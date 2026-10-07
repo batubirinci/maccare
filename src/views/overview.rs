@@ -36,7 +36,15 @@ pub fn show(ui: &mut egui::Ui) -> Option<Destination> {
                     ui.label(RichText::new(tool.title()).strong().size(17.0));
                     ui.label(RichText::new(tool.introduction()).color(theme::MUTED));
                     ui.add_space(8.0);
-                    if ui.button("Aracı aç").clicked() {
+                    let response = ui.button("Aracı aç");
+                    response.widget_info(|| {
+                        egui::WidgetInfo::labeled(
+                            egui::WidgetType::Button,
+                            ui.is_enabled(),
+                            format!("{} aracını aç", tool.title()),
+                        )
+                    });
+                    if response.clicked() {
                         selected = Some(*tool);
                     }
                 });

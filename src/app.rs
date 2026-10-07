@@ -82,6 +82,11 @@ impl MacCareApp {
         ui.horizontal(|ui| {
             let selected = self.selected == destination;
             let title = destination.title();
+            if selected {
+                ui.label(RichText::new("✓").strong().color(theme::BLUE));
+            } else {
+                ui.add_space(13.0);
+            }
             let button = egui::Button::new(RichText::new(title).color(if selected {
                 Color32::WHITE
             } else {
@@ -92,6 +97,7 @@ impl MacCareApp {
             } else {
                 Color32::TRANSPARENT
             })
+            .selected(selected)
             .min_size(egui::vec2(225.0, 34.0));
             let response = ui.add(button).on_hover_text(format!(
                 "{} {}",
@@ -101,6 +107,8 @@ impl MacCareApp {
             if response.clicked() {
                 self.selected = destination;
             }
+            ui.ctx()
+                .accesskit_node_builder(response.id, |node| node.set_selected(selected));
         });
         if let Some(shortcut) = destination.shortcut() {
             ui.label(RichText::new(shortcut).small().color(theme::MUTED));
