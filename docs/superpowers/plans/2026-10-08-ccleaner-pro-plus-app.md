@@ -15,6 +15,7 @@
 - UI copy is Turkish and `<html lang="tr">`.
 - All scans, cleanup, driver/software updates, cloud results, and file recovery use labeled sample data only.
 - No operation changes user files, installed software, drivers, or cloud accounts.
+- No automatic third-party requests. A user-initiated link to official CCleaner support is permitted.
 - Recuva and Speccy are separate Pro Plus companion apps.
 - Prices and plan selection are outside the app UI.
 - Runtime uses Python's standard `http.server`; no runtime packages.
@@ -68,7 +69,7 @@
 - [ ] Add failing tests for sleep/wake states, driver selection/skip/update/rollback messaging, software Outdated/Up-to-date tabs, selected updates, per-app result, and restart-required status.
 - [ ] Run tests and confirm failures.
 - [ ] Implement each flow with explicit progress, success, error, retry, and cancel states.
-- [ ] Run the tool-flow tests and verify no network request or real system action occurs.
+- [ ] Run the tool-flow tests and verify no automatic network request or real system action occurs.
 
 ## Task 4: Cloud Cleaning, Smart Cleaning, Recuva, and Speccy
 
