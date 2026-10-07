@@ -81,11 +81,11 @@
 
 ## Task 2: Safe Scan Core and Quick Clean
 
-**Files:** `src/scanner/mod.rs`, `src/scanner/roots.rs`, `src/model.rs`, `src/cleanup.rs`, `src/app.rs`, `src/views/quick_clean.rs`, `tests/ui.rs`
+**Files:** `Cargo.toml`, `Cargo.lock`, `src/scanner/mod.rs`, `src/scanner/roots.rs`, `src/model.rs`, `src/cleanup.rs`, `src/app.rs`, `src/views/quick_clean.rs`, `tests/ui.rs`
 
 - [ ] Add failing tests for root allowlist, age filter, progress/cancel, selected categories, cookie/history default-off, confirmation, path revalidation, and fake Trash backend calls.
 - [ ] Run focused tests and confirm failures.
-- [ ] Implement scanner, typed review state, background progress channel, accessible results, explicit confirmation, and Trash outcome report.
+- [ ] Add the reviewed `trash` 5.2.9 dependency and `tempfile` 3.27.0 for safe test fixtures. Implement scanner, typed review state, background progress channel, accessible results, explicit confirmation, and Trash outcome report.
 - [ ] Test permission errors, changed files, symlink swaps, cancellation, and no-op on cancelled confirmation.
 
 ## Task 3: Duplicates, Photos, and Cloud Folders
