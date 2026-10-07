@@ -74,9 +74,9 @@
 
 **Files:** `Cargo.toml`, `Cargo.lock`, `.gitignore`, `LICENSE-MIT`, `LICENSE-APACHE`, `src/main.rs`, `src/app.rs`, `src/theme.rs`, `src/model.rs`, `src/views/mod.rs`, `src/views/overview.rs`, `tests/ui.rs`
 
-- [ ] Add failing UI tests for initial Overview, all 11 navigation destinations, app title, safe-operation notice, keyboard labels, and narrow-window layout.
+- [ ] Add failing UI tests for initial Overview, all 11 navigation destinations, selected navigation state in AccessKit and visible UI, unique names for all five card actions, app title, safe-operation notice, keyboard labels, and narrow-window overflow.
 - [ ] Run tests and confirm expected failures before app code exists.
-- [ ] Implement eframe entry point, MacCare shell, sidebar, overview, design tokens, keyboard navigation, AccessKit labels, and open-source license.
+- [ ] Implement eframe entry point, MacCare shell, sidebar, overview, design tokens, keyboard navigation, AccessKit labels and selected state, unique card-action labels, and open-source license.
 - [ ] Run `cargo test` and confirm the native window starts with `cargo run`.
 
 ## Task 2: Safe Scan Core and Quick Clean
