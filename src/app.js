@@ -15,6 +15,7 @@ const navigation = document.querySelector("#tool-navigation");
 const main = document.querySelector("#main-content");
 const initialHealthView = main.innerHTML;
 const sidebar = document.querySelector("#sidebar");
+const workspace = document.querySelector(".workspace");
 const menuToggle = document.querySelector(".menu-toggle");
 const menuBackdrop = document.querySelector(".menu-backdrop");
 const status = document.querySelector("#app-status");
@@ -24,6 +25,8 @@ function closeMobileMenu() {
   sidebar.classList.remove("is-open");
   sidebar.inert = mobileViewport.matches;
   sidebar.setAttribute("aria-hidden", String(mobileViewport.matches));
+  workspace.inert = false;
+  workspace.setAttribute("aria-hidden", "false");
   menuBackdrop.hidden = true;
   menuToggle.setAttribute("aria-expanded", "false");
   menuToggle.setAttribute("aria-label", "Menüyü aç");
@@ -82,6 +85,8 @@ menuToggle.addEventListener("click", () => {
   menuToggle.setAttribute("aria-expanded", "true");
   menuToggle.setAttribute("aria-label", "Menüyü kapat");
   navigation.querySelector("[data-view]").focus();
+  workspace.inert = true;
+  workspace.setAttribute("aria-hidden", "true");
 });
 
 menuBackdrop.addEventListener("click", () => {
@@ -89,9 +94,25 @@ menuBackdrop.addEventListener("click", () => {
   menuToggle.focus();
 });
 document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && sidebar.classList.contains("is-open")) {
+  if (!sidebar.classList.contains("is-open")) return;
+
+  if (event.key === "Escape") {
     closeMobileMenu();
     menuToggle.focus();
+    return;
+  }
+
+  if (event.key === "Tab") {
+    const menuItems = navigation.querySelectorAll("[data-view]");
+    const firstItem = menuItems[0];
+    const lastItem = menuItems[menuItems.length - 1];
+    if (event.shiftKey && document.activeElement === firstItem) {
+      event.preventDefault();
+      lastItem.focus();
+    } else if (!event.shiftKey && document.activeElement === lastItem) {
+      event.preventDefault();
+      firstItem.focus();
+    }
   }
 });
 

@@ -136,3 +136,23 @@ def test_mobile_menu_closes_after_navigation(page: Page) -> None:
     expect(page.get_by_role("main").get_by_role("heading", level=1)).to_have_text(
         "Özel Temizleme"
     )
+
+
+def test_mobile_menu_tab_wraps_from_last_to_first_tool(page: Page) -> None:
+    """Forward Tab cannot move behind the open drawer."""
+    page.set_viewport_size({"width": 320, "height": 700})
+    page.get_by_role("button", name="Menüyü aç").click()
+    navigation = page.get_by_role("navigation", name="Araçlar")
+    navigation.get_by_role("button", name="Ayarlar").focus()
+    page.keyboard.press("Tab")
+    expect(navigation.get_by_role("button", name="Sağlık Kontrolü")).to_be_focused()
+
+
+def test_mobile_menu_shift_tab_wraps_from_first_to_last_tool(page: Page) -> None:
+    """Reverse Tab cannot move behind the open drawer."""
+    page.set_viewport_size({"width": 320, "height": 700})
+    page.get_by_role("button", name="Menüyü aç").click()
+    navigation = page.get_by_role("navigation", name="Araçlar")
+    expect(navigation.get_by_role("button", name="Sağlık Kontrolü")).to_be_focused()
+    page.keyboard.press("Shift+Tab")
+    expect(navigation.get_by_role("button", name="Ayarlar")).to_be_focused()
