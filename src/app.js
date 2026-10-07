@@ -18,9 +18,12 @@ const sidebar = document.querySelector("#sidebar");
 const menuToggle = document.querySelector(".menu-toggle");
 const menuBackdrop = document.querySelector(".menu-backdrop");
 const status = document.querySelector("#app-status");
+const mobileViewport = window.matchMedia("(max-width: 700px)");
 
 function closeMobileMenu() {
   sidebar.classList.remove("is-open");
+  sidebar.inert = mobileViewport.matches;
+  sidebar.setAttribute("aria-hidden", String(mobileViewport.matches));
   menuBackdrop.hidden = true;
   menuToggle.setAttribute("aria-expanded", "false");
   menuToggle.setAttribute("aria-label", "Menüyü aç");
@@ -66,19 +69,35 @@ navigation.addEventListener("click", (event) => {
 });
 
 menuToggle.addEventListener("click", () => {
-  const open = sidebar.classList.toggle("is-open");
-  menuBackdrop.hidden = !open;
-  menuToggle.setAttribute("aria-expanded", String(open));
-  menuToggle.setAttribute("aria-label", open ? "Menüyü kapat" : "Menüyü aç");
+  if (sidebar.classList.contains("is-open")) {
+    closeMobileMenu();
+    menuToggle.focus();
+    return;
+  }
+
+  sidebar.inert = false;
+  sidebar.setAttribute("aria-hidden", "false");
+  sidebar.classList.add("is-open");
+  menuBackdrop.hidden = false;
+  menuToggle.setAttribute("aria-expanded", "true");
+  menuToggle.setAttribute("aria-label", "Menüyü kapat");
+  navigation.querySelector("[data-view]").focus();
 });
 
-menuBackdrop.addEventListener("click", closeMobileMenu);
+menuBackdrop.addEventListener("click", () => {
+  closeMobileMenu();
+  menuToggle.focus();
+});
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && sidebar.classList.contains("is-open")) {
     closeMobileMenu();
     menuToggle.focus();
   }
 });
+
+mobileViewport.addEventListener("change", closeMobileMenu);
+sidebar.inert = mobileViewport.matches;
+sidebar.setAttribute("aria-hidden", String(mobileViewport.matches));
 
 main.addEventListener("click", (event) => {
   if (event.target.closest("#health-scan")) {

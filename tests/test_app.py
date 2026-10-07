@@ -61,6 +61,11 @@ def test_initial_health_check_shows_four_categories(page: Page) -> None:
     expect(main.get_by_role("button", name="Tara")).to_be_visible()
 
 
+def test_health_check_kicker_is_turkish(page: Page) -> None:
+    """The Health Check hero uses Turkish copy throughout."""
+    expect(page.get_by_text("CCLEANER SAĞLIK KONTROLÜ")).to_be_visible()
+
+
 def test_mobile_navigation_opens_and_closes_without_horizontal_overflow(
     page: Page,
 ) -> None:
@@ -84,4 +89,50 @@ def test_keyboard_navigation_has_visible_focus(page: Page) -> None:
     assert focused.count() == 1
     assert focused.evaluate(
         "element => getComputedStyle(element).outlineStyle !== 'none'"
+    )
+
+
+def test_closed_mobile_menu_is_outside_accessibility_and_tab_order(
+    page: Page,
+) -> None:
+    """An offscreen sidebar must not expose controls to phone keyboard users."""
+    page.set_viewport_size({"width": 320, "height": 700})
+    page.reload()
+    expect(page.get_by_role("navigation", name="Araçlar")).to_have_count(0)
+    assert page.locator("#sidebar").get_attribute("inert") is not None
+    page.get_by_role("button", name="Menüyü aç").focus()
+    page.keyboard.press("Tab")
+    assert not page.evaluate(
+        "document.activeElement.closest('#sidebar') !== null"
+    )
+
+
+def test_open_mobile_menu_moves_focus_to_first_tool(page: Page) -> None:
+    """Opening the phone menu places keyboard focus inside it."""
+    page.set_viewport_size({"width": 320, "height": 700})
+    page.get_by_role("button", name="Menüyü aç").click()
+    expect(page.get_by_role("navigation", name="Araçlar")).to_be_visible()
+    assert page.evaluate("document.activeElement.dataset.view") == "health"
+
+
+def test_escape_closes_mobile_menu_and_restores_toggle_focus(page: Page) -> None:
+    """Escape dismisses the phone menu and returns to its trigger."""
+    page.set_viewport_size({"width": 320, "height": 700})
+    page.get_by_role("button", name="Menüyü aç").click()
+    page.keyboard.press("Escape")
+    expect(page.get_by_role("navigation", name="Araçlar")).to_have_count(0)
+    expect(page.get_by_role("button", name="Menüyü aç")).to_be_focused()
+
+
+def test_mobile_menu_closes_after_navigation(page: Page) -> None:
+    """Selecting a phone menu item returns focus to the selected view."""
+    page.set_viewport_size({"width": 320, "height": 700})
+    page.get_by_role("button", name="Menüyü aç").click()
+    page.get_by_role("navigation", name="Araçlar").get_by_role(
+        "button", name="Özel Temizleme"
+    ).click()
+    expect(page.get_by_role("navigation", name="Araçlar")).to_have_count(0)
+    expect(page.get_by_role("main")).to_be_focused()
+    expect(page.get_by_role("main").get_by_role("heading", level=1)).to_have_text(
+        "Özel Temizleme"
     )
