@@ -15,6 +15,23 @@ The initial focused run, `cargo test --test ui --no-fail-fast`, failed to compil
 - `cargo fmt --check`: passed.
 - `cargo clippy --all-targets -- -D warnings`: passed.
 
+## Final reviewer follow-up: results, rename race, and scan UI
+
+Added per-candidate Turkish result rows containing the reviewed relative path and its individual success/error; restore failures include `.Trash/<destination>` from the cleanup error. Added a deterministic pre-rename seam after the final leaf identity check. The test swaps the source at that point and confirms the destination identity mismatch is reported, the replacement is exclusively restored, the originally reviewed bytes remain available, and Trash stays empty.
+
+Progress now uses an atomic counter updated at first observation and every 64 inspected entries, rather than one channel message per entry. The worker sends only its final result through a capacity-one sync channel, and the UI polls at most one result per frame. Completed results expose a new-scan action that clears the previous report, confirmation state, progress and result before starting again.
+
+### RED / GREEN
+
+- RED: regression tests initially failed to compile because the final-rename test seam, coalesced progress type, per-file formatter and one-result polling/reset API did not exist.
+- GREEN: final-rename restore, path/error display (including `.Trash` location), progress coalescing, per-frame result polling and state reset tests pass.
+- Focused UI suite: 27 passed.
+- Full `cargo test`: 27 passed across 2 suites.
+- `cargo fmt --check`: passed.
+- `cargo clippy --all-targets -- -D warnings`: passed.
+
+All race and Trash tests use temporary directories. No user files were scanned or changed.
+
 ## Exclusive Trash move review blockers
 
 Pinned `libc` 0.2.190 and replaced the overwrite-capable directory rename with macOS `renameatx_np(RENAME_EXCL)`. A collision retries with the next generated name; other errors fail closed, with no overwrite fallback. Candidate parent resolution now returns one verified capability handle and leaf name; identity is checked against that same handle before the move and at the destination afterward. A post-move identity mismatch triggers an exclusive restore attempt to the source name, and the returned error records whether restore succeeded.

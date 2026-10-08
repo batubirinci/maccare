@@ -3,6 +3,7 @@ use std::{
     sync::{
         Arc,
         atomic::AtomicBool,
+        atomic::AtomicUsize,
         mpsc::{self, Receiver},
     },
     time::{Duration, SystemTime},
@@ -16,18 +17,36 @@ use crate::{
     scanner::{self, ScanConfig, ScanEvent, ScanResult},
 };
 
+#[derive(Clone, Default)]
+pub struct ScanProgress(Arc<AtomicUsize>);
+
+impl ScanProgress {
+    pub fn publish(&self, inspected: usize) {
+        if inspected == 1 || inspected.is_multiple_of(64) {
+            self.0
+                .store(inspected, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+    pub fn current(&self) -> usize {
+        self.0.load(std::sync::atomic::Ordering::Relaxed)
+    }
+}
+
 #[derive(Default)]
 pub struct QuickCleanView {
-    receiver: Option<Receiver<ScanEvent>>,
-    cancelled: Option<Arc<AtomicBool>>,
-    result: Option<ScanResult>,
-    inspected: usize,
-    confirm: bool,
-    report: Option<cleanup::CleanupReport>,
+    pub(crate) receiver: Option<Receiver<ScanEvent>>,
+    pub(crate) cancelled: Option<Arc<AtomicBool>>,
+    pub(crate) result: Option<ScanResult>,
+    pub(crate) progress: ScanProgress,
+    pub(crate) inspected: usize,
+    pub(crate) last_poll_count: usize,
+    pub(crate) confirm: bool,
+    pub(crate) report: Option<cleanup::CleanupReport>,
 }
 
 impl QuickCleanView {
     pub fn show(&mut self, ui: &mut egui::Ui) {
+        self.poll_scan_result();
         ui.label("Tarayıcı geçmişi ve çerezler taranmaz; oturumları etkileyebilir.");
         if self.receiver.is_none() && self.result.is_none() {
             if ui.button("Taramayı başlat").clicked() {
@@ -35,34 +54,22 @@ impl QuickCleanView {
             }
             return;
         }
-        if let Some(receiver) = &self.receiver {
-            while let Ok(event) = receiver.try_recv() {
-                match event {
-                    ScanEvent::Progress { inspected } => self.inspected = inspected,
-                    ScanEvent::Finished(result) => {
-                        self.result = Some(result);
-                        self.receiver = None;
-                        self.cancelled = None;
-                        break;
-                    }
-                }
+        if self.receiver.is_some() {
+            self.inspected = self.progress.current();
+            ui.label(format!("Taranan öğe: {}", self.inspected));
+            if ui.button("Taramayı iptal et").clicked()
+                && let Some(flag) = &self.cancelled
+            {
+                flag.store(true, std::sync::atomic::Ordering::Relaxed);
             }
-            if self.receiver.is_some() {
-                ui.label(format!("Taranan öğe: {}", self.inspected));
-                if ui.button("Taramayı iptal et").clicked()
-                    && let Some(flag) = &self.cancelled
-                {
-                    flag.store(true, std::sync::atomic::Ordering::Relaxed);
-                }
-                ui.ctx().request_repaint();
-                return;
-            }
+            ui.ctx().request_repaint();
+            return;
         }
         if let Some(result) = &mut self.result {
             if result.cancelled {
                 ui.label("Tarama iptal edildi.");
                 if ui.button("Yeniden tara").clicked() {
-                    self.result = None;
+                    self.reset_for_new_scan();
                     self.start_scan();
                 }
                 return;
@@ -114,9 +121,17 @@ impl QuickCleanView {
                     "Çöp Sepeti: {} taşındı, {} başarısız.",
                     report.moved, report.failed
                 ));
+                for (path, outcome) in &report.outcomes {
+                    ui.label(Self::format_outcome(path, outcome));
+                }
             }
             if ui.button("Seçilenleri temizle").clicked() && result.review.selected_count() > 0 {
                 self.confirm = true;
+            }
+            if ui.button("Yeni tarama").clicked() {
+                self.reset_for_new_scan();
+                self.start_scan();
+                return;
             }
         }
         if self.confirm {
@@ -157,9 +172,11 @@ impl QuickCleanView {
     }
 
     fn start_scan(&mut self) {
-        let (sender, receiver) = mpsc::channel();
+        let (sender, receiver) = mpsc::sync_channel(1);
         let cancelled = Arc::new(AtomicBool::new(false));
         let worker_cancelled = Arc::clone(&cancelled);
+        self.progress = ScanProgress::default();
+        let worker_progress = self.progress.clone();
         let home = std::env::var_os("HOME")
             .map(PathBuf::from)
             .unwrap_or_default();
@@ -170,11 +187,49 @@ impl QuickCleanView {
         );
         std::thread::spawn(move || {
             let result = scanner::scan(&config, &worker_cancelled, |event| {
-                let _ = sender.send(event);
+                if let scanner::ScanEvent::Progress { inspected } = event {
+                    worker_progress.publish(inspected);
+                }
             });
             let _ = sender.send(ScanEvent::Finished(result));
         });
         self.receiver = Some(receiver);
         self.cancelled = Some(cancelled);
+    }
+
+    pub(crate) fn poll_scan_result(&mut self) {
+        self.last_poll_count = 0;
+        let result = self
+            .receiver
+            .as_ref()
+            .and_then(|receiver| receiver.try_recv().ok())
+            .and_then(|event| match event {
+                ScanEvent::Finished(result) => Some(result),
+                ScanEvent::Progress { .. } => None,
+            });
+        if let Some(result) = result {
+            self.last_poll_count = 1;
+            self.result = Some(result);
+            self.receiver = None;
+            self.cancelled = None;
+        }
+    }
+
+    pub(crate) fn reset_for_new_scan(&mut self) {
+        self.receiver = None;
+        self.cancelled = None;
+        self.result = None;
+        self.report = None;
+        self.confirm = false;
+        self.inspected = 0;
+        self.last_poll_count = 0;
+        self.progress = ScanProgress::default();
+    }
+
+    pub fn format_outcome(path: &std::path::Path, outcome: &Result<(), String>) -> String {
+        match outcome {
+            Ok(()) => format!("Çöp Sepeti'ne taşındı: {}", path.display()),
+            Err(error) => format!("Taşınamadı: {} · {error}", path.display()),
+        }
     }
 }

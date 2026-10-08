@@ -34,6 +34,16 @@ impl SystemTrash {
         candidate: &FileCandidate,
         after_revalidation: impl FnOnce(),
     ) -> io::Result<()> {
+        self.move_to_trash_with_hooks(home, candidate, after_revalidation, || {})
+    }
+
+    pub fn move_to_trash_with_hooks(
+        &mut self,
+        home: &Dir,
+        candidate: &FileCandidate,
+        after_revalidation: impl FnOnce(),
+        mut before_rename: impl FnMut(),
+    ) -> io::Result<()> {
         let (parent, name) = scanner::open_candidate_parent(home, candidate)?;
         let trash_meta = home.symlink_metadata(".Trash")?;
         if trash_meta.file_type().is_symlink()
@@ -66,6 +76,8 @@ impl SystemTrash {
                 std::process::id(),
                 self.next_name.fetch_add(1, Ordering::Relaxed),
             );
+            scanner::verify_candidate_leaf(&parent, &name, candidate)?;
+            before_rename();
             match rename_exclusive(&parent, &name, &trash, unique.as_ref()) {
                 Ok(()) => {
                     destination = Some(unique);

@@ -637,6 +637,105 @@ fn production_trash_move_rejects_a_source_swapped_after_revalidation() {
     assert_eq!(fs::read_dir(trash_dir).unwrap().count(), 0);
 }
 
+#[test]
+fn final_rename_race_is_detected_and_replacement_is_exclusively_restored() {
+    use std::{
+        fs,
+        sync::atomic::AtomicBool,
+        time::{Duration, SystemTime},
+    };
+    let home = tempfile::tempdir().unwrap();
+    let cache = home.path().join("Library/Caches");
+    let trash_dir = home.path().join(".Trash");
+    fs::create_dir_all(&cache).unwrap();
+    fs::create_dir_all(&trash_dir).unwrap();
+    let source = cache.join("old");
+    let reviewed = cache.join("reviewed-original");
+    fs::write(&source, b"reviewed bytes").unwrap();
+    let config = scanner::ScanConfig::for_home(
+        home.path().canonicalize().unwrap(),
+        Duration::ZERO,
+        SystemTime::now(),
+    );
+    let result = scanner::scan(&config, &AtomicBool::new(false), |_| {});
+    let mut backend = cleanup::SystemTrash::default();
+    let error = backend
+        .move_to_trash_with_hooks(
+            result.home.as_deref().unwrap(),
+            &result.candidates[0],
+            || {},
+            || {
+                fs::rename(&source, &reviewed).unwrap();
+                fs::write(&source, b"replacement bytes").unwrap();
+            },
+        )
+        .unwrap_err();
+    assert!(error.to_string().contains("identity mismatch"));
+    assert_eq!(fs::read(&reviewed).unwrap(), b"reviewed bytes");
+    assert_eq!(fs::read(&source).unwrap(), b"replacement bytes");
+    assert_eq!(fs::read_dir(trash_dir).unwrap().count(), 0);
+}
+
+#[test]
+fn quick_clean_outcome_label_includes_path_error_and_trash_recovery_location() {
+    let label = views::quick_clean::QuickCleanView::format_outcome(
+        std::path::Path::new("Caches/old.log"),
+        &Err(
+            "moved item identity mismatch; restore failed; item remains at .Trash/item-123"
+                .to_owned(),
+        ),
+    );
+    assert!(label.contains("Caches/old.log"));
+    assert!(label.contains(".Trash/item-123"));
+    assert!(label.contains("restore failed"));
+}
+
+#[test]
+fn scan_progress_is_coalesced_to_the_latest_inspected_count() {
+    let progress = views::quick_clean::ScanProgress::default();
+    for inspected in 1..=999 {
+        progress.publish(inspected);
+    }
+    assert_eq!(progress.current(), 960);
+}
+
+#[test]
+fn quick_clean_polls_at_most_one_result_and_rescan_resets_old_state() {
+    let first = scanner::ScanResult {
+        candidates: vec![],
+        review: model::ReviewState::new(vec![]),
+        issues: vec![],
+        cancelled: false,
+        inspected: 2,
+        home: None,
+    };
+    let second = scanner::ScanResult {
+        inspected: 99,
+        ..first.clone()
+    };
+    let (sender, receiver) = std::sync::mpsc::sync_channel(2);
+    sender.send(scanner::ScanEvent::Finished(first)).unwrap();
+    sender.send(scanner::ScanEvent::Finished(second)).unwrap();
+    let mut view = views::quick_clean::QuickCleanView {
+        receiver: Some(receiver),
+        report: Some(cleanup::CleanupReport::default()),
+        confirm: true,
+        inspected: 900,
+        ..Default::default()
+    };
+    view.poll_scan_result();
+    assert_eq!(view.result.as_ref().unwrap().inspected, 2);
+    assert_eq!(
+        view.last_poll_count, 1,
+        "one frame may process at most one channel result"
+    );
+    view.reset_for_new_scan();
+    assert!(view.result.is_none());
+    assert!(view.report.is_none());
+    assert!(!view.confirm);
+    assert_eq!(view.inspected, 0);
+}
+
 #[derive(Default)]
 struct FakeTrash {
     paths: Vec<std::path::PathBuf>,
