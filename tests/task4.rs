@@ -109,14 +109,14 @@ fn malformed_startup_plist_does_not_hide_sibling() {
 #[test]
 fn corrupt_preferences_survive_load_and_save_atomically() {
     let temp = tempfile::tempdir().unwrap();
-    let store = LocalStore::new(temp.path().to_path_buf());
-    fs::create_dir_all(temp.path()).unwrap();
-    fs::write(temp.path().join("preferences.toml"), b"invalid = [").unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let store = LocalStore::new(root.clone()).unwrap();
+    fs::write(root.join("preferences.toml"), b"invalid = [").unwrap();
     let loaded = store.load_preferences();
     assert!(loaded.issue.is_some());
     assert_eq!(loaded.value, Preferences::default());
     assert_eq!(
-        fs::read(temp.path().join("preferences.toml")).unwrap(),
+        fs::read(root.join("preferences.toml")).unwrap(),
         b"invalid = ["
     );
     store.save_preferences(&Preferences::default()).unwrap();
@@ -124,31 +124,39 @@ fn corrupt_preferences_survive_load_and_save_atomically() {
 }
 
 #[test]
-fn statistics_count_success_only() {
+fn privacy_opt_out_skips_new_statistics_at_commit_time() {
     let temp = tempfile::tempdir().unwrap();
-    let store = LocalStore::new(temp.path().to_path_buf());
+    let store = LocalStore::new(temp.path().canonicalize().unwrap()).unwrap();
+    let mut preferences = Preferences {
+        keep_local_statistics: false,
+        ..Preferences::default()
+    };
+    store.save_preferences(&preferences).unwrap();
     store
-        .record_success(OperationKind::Application, 5, true)
+        .record_success(OperationKind::Application, 10)
         .unwrap();
+    assert_eq!(store.load_statistics().value.operations, 0);
+    preferences.keep_local_statistics = true;
+    store.save_preferences(&preferences).unwrap();
     store
-        .record_success(OperationKind::Application, 10, false)
+        .record_success(OperationKind::Application, 10)
         .unwrap();
-    let stats = store.load_statistics().value;
-    assert_eq!(stats.operations, 1);
-    assert_eq!(stats.logical_bytes, 5);
+    let statistics = store.load_statistics().value;
+    assert_eq!(statistics.operations, 1);
+    assert_eq!(statistics.logical_bytes, 10);
 }
 
 #[test]
 fn concurrent_successes_are_counted_once_each() {
     let temp = tempfile::tempdir().unwrap();
-    let store = LocalStore::new(temp.path().to_path_buf());
+    let store = LocalStore::new(temp.path().canonicalize().unwrap()).unwrap();
     std::thread::scope(|scope| {
         for _ in 0..2 {
             let worker_store = store.clone();
             scope.spawn(move || {
                 for _ in 0..5 {
                     worker_store
-                        .record_success(OperationKind::SelectedFolder, 2, true)
+                        .record_success(OperationKind::SelectedFolder, 2)
                         .unwrap();
                 }
             });
@@ -157,6 +165,29 @@ fn concurrent_successes_are_counted_once_each() {
     let statistics = store.load_statistics().value;
     assert_eq!(statistics.operations, 10);
     assert_eq!(statistics.logical_bytes, 20);
+}
+
+#[test]
+fn separate_store_handles_share_one_atomic_ledger() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let first = LocalStore::new(root.clone()).unwrap();
+    let second = LocalStore::new(root).unwrap();
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            first
+                .record_success_batch(OperationKind::QuickClean, &[1, 1, 1])
+                .unwrap()
+        });
+        scope.spawn(|| {
+            second
+                .record_success_batch(OperationKind::QuickClean, &[1, 1, 1])
+                .unwrap()
+        });
+    });
+    let statistics = first.load_statistics().value;
+    assert_eq!(statistics.operations, 6);
+    assert_eq!(statistics.logical_bytes, 6);
 }
 
 #[test]
@@ -215,14 +246,15 @@ fn app_cleanup_requires_confirmation_and_revalidates_whole_bundle() {
 #[test]
 fn out_of_range_preferences_fall_back_without_overwrite() {
     let temp = tempfile::tempdir().unwrap();
-    let store = LocalStore::new(temp.path().to_path_buf());
+    let root = temp.path().canonicalize().unwrap();
+    let store = LocalStore::new(root.clone()).unwrap();
     let bad = "quick_clean_age_days = 0\nclutter_minimum_bytes = 1\nclutter_minimum_age_days = 365\nkeep_local_statistics = true\n";
-    fs::write(temp.path().join("preferences.toml"), bad).unwrap();
+    fs::write(root.join("preferences.toml"), bad).unwrap();
     let loaded = store.load_preferences();
     assert_eq!(loaded.value, Preferences::default());
     assert!(loaded.issue.is_some());
     assert_eq!(
-        fs::read_to_string(temp.path().join("preferences.toml")).unwrap(),
+        fs::read_to_string(root.join("preferences.toml")).unwrap(),
         bad
     );
 }
@@ -287,4 +319,143 @@ fn whole_bundle_trash_move_retries_a_destination_collision() {
             ))
             .exists()
     );
+}
+
+#[test]
+fn local_store_rejects_relative_and_symlinked_roots() {
+    use std::os::unix::fs::symlink;
+    let temp = tempfile::tempdir().unwrap();
+    let real = temp.path().canonicalize().unwrap();
+    let linked = real.join("linked");
+    symlink(&real, &linked).unwrap();
+    assert!(LocalStore::new(std::path::PathBuf::from("relative-store")).is_err());
+    assert!(LocalStore::new(linked).is_err());
+    assert!(LocalStore::new(real).is_ok());
+}
+
+#[test]
+fn batched_statistics_use_the_saved_privacy_setting_at_commit_time() {
+    let temp = tempfile::tempdir().unwrap();
+    let store = LocalStore::new(temp.path().canonicalize().unwrap()).unwrap();
+    let mut preferences = Preferences {
+        keep_local_statistics: false,
+        ..Preferences::default()
+    };
+    store.save_preferences(&preferences).unwrap();
+    store
+        .record_success_batch(OperationKind::Application, &[5, 7])
+        .unwrap();
+    assert_eq!(store.load_statistics().value.operations, 0);
+    preferences.keep_local_statistics = true;
+    store.save_preferences(&preferences).unwrap();
+    store
+        .record_success_batch(OperationKind::Application, &[5, 7])
+        .unwrap();
+    let statistics = store.load_statistics().value;
+    assert_eq!(statistics.operations, 2);
+    assert_eq!(statistics.logical_bytes, 12);
+}
+
+#[test]
+fn bundle_size_walk_can_be_cancelled_and_reports_progress() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("Applications");
+    fs::create_dir_all(root.join("Large.app/Contents")).unwrap();
+    for index in 0..500 {
+        fs::write(root.join(format!("Large.app/Contents/{index:04}")), b"x").unwrap();
+    }
+    let cancelled = AtomicBool::new(false);
+    let mut last_progress = 0;
+    let result = apps::scan(
+        SelectedRoot::open(&root.canonicalize().unwrap()).unwrap(),
+        &cancelled,
+        |count| {
+            last_progress = count;
+            if count >= 10 {
+                cancelled.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+        },
+    );
+    assert!(last_progress >= 10);
+    assert!(result.cancelled);
+    assert!(result.bundles.iter().all(|bundle| !bundle.complete));
+}
+
+#[test]
+fn unavailable_system_samples_stay_unavailable() {
+    let missing = system_metrics::metrics_from_samples(false, 0.0, 0, 0, &[]);
+    assert_eq!(missing.cpu_percent, None);
+    assert_eq!(missing.memory_total, None);
+    assert_eq!(missing.disk_total, None);
+    let present = system_metrics::metrics_from_samples(true, 0.0, 100, 40, &[(200, 0)]);
+    assert_eq!(present.cpu_percent, Some(0.0));
+    assert_eq!(present.memory_available, Some(40));
+    assert_eq!(present.disk_available, Some(0));
+    let invalid = system_metrics::metrics_from_samples(true, f32::NAN, 50, 60, &[(0, 0)]);
+    assert_eq!(invalid.cpu_percent, None);
+    assert_eq!(invalid.memory_total, None);
+    assert_eq!(invalid.memory_available, None);
+    assert_eq!(invalid.disk_total, None);
+}
+
+#[test]
+fn operation_kinds_expose_turkish_titles() {
+    assert_eq!(OperationKind::QuickClean.title(), "Hızlı Temizlik");
+    assert_eq!(OperationKind::SelectedFolder.title(), "Seçilen Klasör");
+    assert_eq!(OperationKind::Application.title(), "Uygulama Kaldırma");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn successful_cleanup_is_recorded_once_in_local_statistics() {
+    use std::time::{Duration, SystemTime};
+    let temp = tempfile::tempdir().unwrap();
+    let home_path = temp.path().canonicalize().unwrap();
+    fs::create_dir(home_path.join(".Trash")).unwrap();
+    fs::create_dir_all(home_path.join("Library/Caches")).unwrap();
+    fs::create_dir_all(home_path.join("Library/Logs")).unwrap();
+    fs::write(home_path.join("Library/Caches/old.log"), b"cache").unwrap();
+    fs::write(home_path.join("Library/Logs/old.log"), b"log").unwrap();
+    fs::write(home_path.join("Library/Caches/gone.log"), b"gone!").unwrap();
+    let config =
+        scanner::ScanConfig::for_home(home_path.clone(), Duration::ZERO, SystemTime::now());
+    let scan = scanner::scan(&config, &AtomicBool::new(false), |_| {});
+    assert_eq!(scan.candidates.len(), 3);
+    fs::remove_file(home_path.join("Library/Caches/gone.log")).unwrap();
+    let mut review = scan.review.clone();
+    review.confirmed = true;
+    let home = scanner::open_verified_home(&home_path).unwrap();
+    let report = cleanup::move_selected(&home, &review, &mut cleanup::SystemTrash::default())
+        .expect("cleanup report");
+    assert_eq!(report.moved, 2);
+    assert_eq!(report.failed, 1);
+    let sizes = review
+        .candidates
+        .iter()
+        .zip(&review.selected)
+        .filter_map(|(candidate, selected)| selected.then_some(candidate))
+        .zip(&report.outcomes)
+        .filter_map(|(candidate, (_, outcome))| outcome.is_ok().then_some(candidate.identity.size))
+        .collect::<Vec<_>>();
+    assert_eq!(sizes, vec![5, 3]);
+    fs::create_dir(home_path.join("state")).unwrap();
+    let store = LocalStore::new(home_path.join("state")).unwrap();
+    store
+        .record_success_batch(OperationKind::QuickClean, &sizes)
+        .unwrap();
+    let statistics = store.load_statistics().value;
+    assert_eq!(
+        statistics.operations, 2,
+        "each success counted exactly once"
+    );
+    assert_eq!(statistics.logical_bytes, 8);
+    let preferences = Preferences {
+        keep_local_statistics: false,
+        ..Preferences::default()
+    };
+    store.save_preferences(&preferences).unwrap();
+    store
+        .record_success_batch(OperationKind::QuickClean, &sizes)
+        .unwrap();
+    assert_eq!(store.load_statistics().value.operations, 2);
 }

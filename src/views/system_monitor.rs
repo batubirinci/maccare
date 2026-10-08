@@ -1,4 +1,7 @@
-use std::sync::mpsc::{self, Receiver};
+use std::{
+    sync::mpsc::{self, Receiver},
+    time::Duration,
+};
 
 use eframe::egui;
 
@@ -37,10 +40,11 @@ impl SystemMonitorView {
     pub fn show(&mut self, ui: &mut egui::Ui) {
         self.poll();
         if ui.button("Sistem bilgilerini yenile").clicked() {
-            self.refresh_with(SystemMetricsProvider);
+            self.refresh_with(SystemMetricsProvider::default());
         }
         if self.receiver.is_some() {
             ui.label("İkinci CPU örneği alınıyor…");
+            ui.ctx().request_repaint_after(Duration::from_millis(100));
         }
         if let Some(metrics) = &self.metrics {
             ui.label(format!(
@@ -65,5 +69,43 @@ fn format_space(available: Option<u64>, total: Option<u64>) -> String {
     match (available, total) {
         (Some(available), Some(total)) => format!("{} / {} bayt kullanılabilir", available, total),
         _ => "Desteklenmiyor".to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::SystemMonitorView;
+    use crate::system_metrics::{Metrics, MetricsProvider};
+
+    struct SlowFake;
+
+    impl MetricsProvider for SlowFake {
+        fn refresh(&mut self) -> Metrics {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            Metrics {
+                cpu_percent: Some(21.5),
+                ..Metrics::default()
+            }
+        }
+    }
+
+    #[test]
+    fn metrics_result_reaches_the_view_without_user_input() {
+        let mut view = SystemMonitorView::default();
+        view.refresh_with(SlowFake);
+        assert!(view.metrics.is_none());
+        for _ in 0..400 {
+            view.poll();
+            if view.metrics.is_some() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert_eq!(
+            view.metrics
+                .as_ref()
+                .and_then(|metrics| metrics.cpu_percent),
+            Some(21.5)
+        );
     }
 }

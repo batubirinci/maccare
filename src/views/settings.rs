@@ -1,3 +1,5 @@
+use std::ops::RangeInclusive;
+
 use eframe::egui;
 
 use crate::persistence::{LocalStore, Preferences};
@@ -15,32 +17,41 @@ impl SettingsView {
         self.issue = loaded.issue;
     }
 
-    pub fn show(&mut self, ui: &mut egui::Ui, store: &LocalStore) {
-        ui.horizontal(|ui| {
-            ui.label("Hızlı Temizlik yaşı (gün)");
-            ui.add(
-                egui::DragValue::new(&mut self.preferences.quick_clean_age_days).range(1..=3650),
-            );
-        });
-        ui.horizontal(|ui| {
-            ui.label("Büyük dosya eşiği (bayt)");
-            ui.add(
-                egui::DragValue::new(&mut self.preferences.clutter_minimum_bytes)
-                    .range(1..=10 * 1024 * 1024 * 1024u64),
-            );
-        });
-        ui.horizontal(|ui| {
-            ui.label("Eski dosya eşiği (gün)");
-            ui.add(
-                egui::DragValue::new(&mut self.preferences.clutter_minimum_age_days)
-                    .range(1..=3650),
-            );
-        });
-        ui.checkbox(
-            &mut self.preferences.keep_local_statistics,
-            "Yerel istatistikleri sakla",
+    pub fn show(&mut self, ui: &mut egui::Ui, store: Option<&LocalStore>) {
+        let enabled = store.is_some();
+        numeric_row(
+            ui,
+            enabled,
+            "Hızlı Temizlik yaşı (gün)",
+            &mut self.preferences.quick_clean_age_days,
+            1..=3650,
         );
-        if ui.button("Ayarları kaydet").clicked() {
+        numeric_row(
+            ui,
+            enabled,
+            "Büyük dosya eşiği (bayt)",
+            &mut self.preferences.clutter_minimum_bytes,
+            1..=10 * 1024 * 1024 * 1024,
+        );
+        numeric_row(
+            ui,
+            enabled,
+            "Eski dosya eşiği (gün)",
+            &mut self.preferences.clutter_minimum_age_days,
+            1..=3650,
+        );
+        ui.add_enabled(
+            enabled,
+            egui::Checkbox::new(
+                &mut self.preferences.keep_local_statistics,
+                "Yerel istatistikleri sakla",
+            ),
+        );
+        if ui
+            .add_enabled(enabled, egui::Button::new("Ayarları kaydet"))
+            .clicked()
+            && let Some(store) = store
+        {
             self.issue = store
                 .save_preferences(&self.preferences)
                 .err()
@@ -50,4 +61,19 @@ impl SettingsView {
             ui.label(issue);
         }
     }
+}
+
+/// Draw one accessible numeric setting row with a visible label and range.
+fn numeric_row<Num: egui::emath::Numeric>(
+    ui: &mut egui::Ui,
+    enabled: bool,
+    name: &str,
+    value: &mut Num,
+    range: RangeInclusive<i64>,
+) {
+    ui.label(name);
+    let response = ui.add_enabled(enabled, egui::DragValue::new(value).range(range));
+    let name = name.to_owned();
+    ui.ctx()
+        .accesskit_node_builder(response.id, |node| node.set_label(name));
 }

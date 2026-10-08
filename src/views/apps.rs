@@ -1,14 +1,15 @@
 use std::{
     io,
-    path::Path,
+    path::{Path, PathBuf},
     sync::{
         Arc,
         atomic::{AtomicBool, AtomicUsize, Ordering},
         mpsc::{self, Receiver},
     },
+    time::Duration,
 };
 
-use cap_std::fs::MetadataExt;
+use cap_std::fs::{Dir, MetadataExt};
 use eframe::egui;
 
 use crate::{
@@ -23,6 +24,10 @@ pub struct AppsView {
     pub report: Option<CleanupReport>,
     pub error: Option<String>,
     pub confirm: bool,
+    pub cleanup_available: bool,
+    home_path: Option<PathBuf>,
+    statistics_store: Option<LocalStore>,
+    pending_plan: Option<AppCleanupPlan>,
     scan_receiver: Option<Receiver<AppScanResult>>,
     cleanup_receiver: Option<Receiver<io::Result<CleanupReport>>>,
     cancelled: Option<Arc<AtomicBool>>,
@@ -30,12 +35,22 @@ pub struct AppsView {
 }
 
 impl AppsView {
-    /// Start inventory only after the user chooses an Applications folder.
+    /// Configure a home used only after the user asks to inventory or remove apps.
+    pub fn configure_home(&mut self, home: PathBuf, store: Option<LocalStore>) {
+        self.home_path = Some(home);
+        self.statistics_store = store;
+    }
+
+    /// Start inventory only after a user chooses an Applications folder.
     pub fn start_scan_path(&mut self, path: &Path) -> io::Result<()> {
         if self.scan_receiver.is_some() || self.cleanup_receiver.is_some() {
             return Err(io::Error::new(io::ErrorKind::WouldBlock, "worker active"));
         }
         let root = SelectedRoot::open(path)?;
+        self.cleanup_available = self.verified_home(&root).is_ok();
+        self.error = (!self.cleanup_available).then(|| {
+            "Bu klasör yalnız analiz edilebilir; doğrulanmış aynı disk Çöp Sepeti yok.".to_owned()
+        });
         let (sender, receiver) = mpsc::sync_channel(1);
         let cancelled = Arc::new(AtomicBool::new(false));
         let worker_cancelled = Arc::clone(&cancelled);
@@ -52,9 +67,90 @@ impl AppsView {
         self.progress = progress;
         self.result = None;
         self.report = None;
-        self.error = None;
-        self.confirm = false;
+        self.cancel_confirmation();
         Ok(())
+    }
+
+    fn verified_home(&self, root: &SelectedRoot) -> io::Result<Dir> {
+        let path = self
+            .home_path
+            .as_ref()
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "HOME unavailable"))?;
+        let home = scanner::open_verified_home(path)?;
+        let home_device = home.metadata(".")?.dev();
+        let trash = home.symlink_metadata(".Trash")?;
+        if root.device != home_device
+            || trash.file_type().is_symlink()
+            || !trash.is_dir()
+            || trash.dev() != home_device
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "same-device Trash unavailable",
+            ));
+        }
+        let opened = home.open_dir(".Trash")?.metadata(".")?;
+        if opened.dev() != trash.dev() || opened.ino() != trash.ino() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "Trash changed while opening",
+            ));
+        }
+        Ok(home)
+    }
+
+    /// Change one reviewed bundle and invalidate any prior confirmation.
+    pub fn set_selected(&mut self, index: usize, selected: bool) -> io::Result<()> {
+        let result = self
+            .result
+            .as_mut()
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "no inventory"))?;
+        if !self.cleanup_available || result.cancelled {
+            return Err(io::Error::new(io::ErrorKind::Unsupported, "analysis only"));
+        }
+        let slot = result
+            .selected
+            .get_mut(index)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "invalid bundle index"))?;
+        if *slot != selected {
+            *slot = selected;
+            self.cancel_confirmation();
+        }
+        Ok(())
+    }
+
+    /// Freeze the exact bundle identities before final confirmation.
+    pub fn prepare_confirmation(&mut self) -> io::Result<()> {
+        let result = self
+            .result
+            .as_ref()
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "no inventory"))?;
+        if !self.cleanup_available || result.cancelled || self.scan_receiver.is_some() {
+            return Err(io::Error::new(io::ErrorKind::Unsupported, "analysis only"));
+        }
+        let bundles = result
+            .bundles
+            .iter()
+            .zip(&result.selected)
+            .filter_map(|(bundle, selected)| selected.then_some(bundle.clone()))
+            .collect::<Vec<_>>();
+        if bundles.is_empty() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "choose an app first",
+            ));
+        }
+        self.pending_plan = Some(AppCleanupPlan {
+            bundles,
+            confirmed: false,
+        });
+        self.confirm = true;
+        Ok(())
+    }
+
+    pub fn cancel_confirmation(&mut self) {
+        self.confirm = false;
+        self.pending_plan = None;
     }
 
     pub fn poll(&mut self) {
@@ -76,25 +172,27 @@ impl AppsView {
             match receiver.try_recv() {
                 Ok(Ok(report)) => {
                     self.report = Some(report);
-                    self.result = None;
-                    self.cleanup_receiver = None;
-                    self.cancelled = None;
+                    self.finish_cleanup();
                 }
                 Ok(Err(error)) => {
                     self.error = Some(error.to_string());
-                    self.result = None;
-                    self.cleanup_receiver = None;
-                    self.cancelled = None;
+                    self.finish_cleanup();
                 }
                 Err(mpsc::TryRecvError::Disconnected) => {
                     self.error =
                         Some("Taşıma işçisi kesildi; Çöp Sepeti'ni denetleyin.".to_owned());
-                    self.result = None;
-                    self.cleanup_receiver = None;
+                    self.finish_cleanup();
                 }
                 Err(mpsc::TryRecvError::Empty) => {}
             }
         }
+    }
+
+    fn finish_cleanup(&mut self) {
+        self.result = None;
+        self.cleanup_receiver = None;
+        self.cancelled = None;
+        self.cancel_confirmation();
     }
 
     pub fn cancel(&self) {
@@ -104,69 +202,49 @@ impl AppsView {
     }
 
     fn start_cleanup(&mut self) -> io::Result<()> {
-        if self.cleanup_receiver.is_some() || self.scan_receiver.is_some() {
-            return Err(io::Error::new(io::ErrorKind::WouldBlock, "worker active"));
-        }
-        let result = self
-            .result
-            .as_ref()
-            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "no scan result"))?;
-        let bundles = result
-            .bundles
-            .iter()
-            .zip(&result.selected)
-            .filter_map(|(bundle, selected)| selected.then_some(bundle.clone()))
-            .collect::<Vec<_>>();
-        if bundles.is_empty() || !self.confirm {
+        if self.cleanup_receiver.is_some() || self.scan_receiver.is_some() || !self.confirm {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
-                "select and confirm bundles",
+                "confirmation required",
             ));
         }
-        let root = result.root.clone();
-        let home_path = std::env::var_os("HOME")
-            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "HOME unavailable"))?;
-        let home = scanner::open_verified_home(Path::new(&home_path))?;
-        if home.metadata(".")?.dev() != root.device {
-            return Err(io::Error::new(
-                io::ErrorKind::Unsupported,
-                "external device is analysis only",
-            ));
-        }
-        let enabled = LocalStore::for_home(Path::new(&home_path))
-            .load_preferences()
-            .value
-            .keep_local_statistics;
-        let store = LocalStore::for_home(Path::new(&home_path));
-        let plan = AppCleanupPlan {
-            bundles,
-            confirmed: true,
-        };
+        let root = self
+            .result
+            .as_ref()
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "no inventory"))?
+            .root
+            .clone();
+        let home = self.verified_home(&root)?;
+        let mut plan = self
+            .pending_plan
+            .take()
+            .ok_or_else(|| io::Error::new(io::ErrorKind::PermissionDenied, "review expired"))?;
+        plan.confirmed = true;
+        let statistics_store = self.statistics_store.clone();
         let (sender, receiver) = mpsc::sync_channel(1);
         let cancelled = Arc::new(AtomicBool::new(false));
         let worker_cancelled = Arc::clone(&cancelled);
         let progress = Arc::new(AtomicUsize::new(0));
         let worker_progress = Arc::clone(&progress);
         std::thread::spawn(move || {
-            let mut backend = SystemTrash::default();
             let report = cleanup::move_app_plan(
                 &home,
                 &root,
                 &plan,
                 &worker_cancelled,
                 |count| worker_progress.store(count, Ordering::Relaxed),
-                &mut backend,
+                &mut SystemTrash::default(),
             );
-            if let Ok(report) = &report {
-                for (bundle, outcome) in plan.bundles.iter().zip(&report.outcomes) {
-                    if outcome.1.is_ok() {
-                        let _ = store.record_success(
-                            OperationKind::Application,
-                            bundle.logical_bytes,
-                            enabled,
-                        );
-                    }
-                }
+            if let (Ok(report), Some(store)) = (&report, statistics_store) {
+                let sizes = plan
+                    .bundles
+                    .iter()
+                    .zip(&report.outcomes)
+                    .filter_map(|(bundle, outcome)| {
+                        outcome.1.is_ok().then_some(bundle.logical_bytes)
+                    })
+                    .collect::<Vec<_>>();
+                let _ = store.record_success_batch(OperationKind::Application, &sizes);
             }
             let _ = sender.send(report);
         });
@@ -175,6 +253,14 @@ impl AppsView {
         self.progress = progress;
         self.confirm = false;
         Ok(())
+    }
+
+    /// Keep the full failed path and recovery location in the accessible result.
+    pub fn format_outcome(path: &Path, outcome: &Result<(), String>) -> String {
+        match outcome {
+            Ok(()) => format!("Taşındı: {}", path.display()),
+            Err(error) => format!("Taşınamadı: {} · {error}", path.display()),
+        }
     }
 
     pub fn show(&mut self, ui: &mut egui::Ui) {
@@ -193,6 +279,7 @@ impl AppsView {
             if ui.button("İptal et").clicked() {
                 self.cancel();
             }
+            ui.ctx().request_repaint_after(Duration::from_millis(100));
         }
         if let Some(error) = &self.error {
             ui.label(error);
@@ -202,43 +289,243 @@ impl AppsView {
                 "Taşınan: {} · Hata: {} · İptal: {}",
                 report.moved, report.failed, report.cancelled
             ));
+            egui::ScrollArea::vertical()
+                .id_salt("app-outcomes")
+                .max_height(220.0)
+                .show_rows(ui, 32.0, report.outcomes.len(), |ui, rows| {
+                    for row in rows {
+                        let (path, outcome) = &report.outcomes[row];
+                        let full = Self::format_outcome(path, outcome);
+                        ui.add(
+                            egui::Label::new(
+                                super::quick_clean::QuickCleanView::single_line_preview(&full, 48),
+                            )
+                            .wrap_mode(egui::TextWrapMode::Truncate),
+                        )
+                        .on_hover_text(&full)
+                        .widget_info(|| {
+                            egui::WidgetInfo::labeled(
+                                egui::WidgetType::Label,
+                                ui.is_enabled(),
+                                full.clone(),
+                            )
+                        });
+                    }
+                });
         }
-        if let Some(result) = &mut self.result {
-            ui.label(format!("{} uygulama bulundu", result.bundles.len()));
-            for issue in &result.issues {
-                ui.label(issue);
-            }
-            for (bundle, selected) in result.bundles.iter().zip(&mut result.selected) {
-                let completeness = if bundle.complete {
-                    ""
-                } else {
-                    " · eksik tahmin"
-                };
-                let label = format!(
-                    "{} · yaklaşık {} bayt{completeness}",
-                    bundle.relative_path.display(),
-                    bundle.logical_bytes
-                );
-                ui.checkbox(selected, label);
-            }
-            let count = result.selected.iter().filter(|selected| **selected).count();
-            if count > 0 {
-                ui.checkbox(
-                    &mut self.confirm,
-                    format!("{count} uygulamayı Çöp Sepeti'ne taşımayı onaylıyorum"),
-                );
-            }
-            if ui
-                .add_enabled(
-                    count > 0 && self.confirm && self.cleanup_receiver.is_none(),
-                    egui::Button::new("Seçili uygulamaları Çöp Sepeti'ne taşı"),
-                )
-                .clicked()
-                && let Err(error) = self.start_cleanup()
-            {
-                self.error = Some(error.to_string());
-                self.result = None;
-            }
+        self.show_inventory(ui);
+        if self.confirm {
+            egui::Window::new("Uygulamaları taşımayı onayla")
+                .collapsible(false)
+                .show(ui.ctx(), |ui| {
+                    let count = self
+                        .pending_plan
+                        .as_ref()
+                        .map_or(0, |plan| plan.bundles.len());
+                    ui.label(format!(
+                        "{count} uygulama bütünüyle Çöp Sepeti'ne taşınacak."
+                    ));
+                    if ui.button("İptal").clicked() {
+                        self.cancel_confirmation();
+                    }
+                    if ui.button("Onayla ve Çöp Sepeti'ne taşı").clicked()
+                        && let Err(error) = self.start_cleanup()
+                    {
+                        self.error = Some(error.to_string());
+                        self.finish_cleanup();
+                    }
+                });
         }
+    }
+
+    fn show_inventory(&mut self, ui: &mut egui::Ui) {
+        let Some(result) = &mut self.result else {
+            return;
+        };
+        ui.label(format!(
+            "{} uygulama bulundu · {} öğe incelendi",
+            result.bundles.len(),
+            result.inspected
+        ));
+        if result.cancelled {
+            ui.label("Tarama iptal edildi; boyut tahminleri eksik olabilir.");
+        }
+        for issue in &result.issues {
+            ui.label(issue);
+        }
+        let mut changed = Vec::new();
+        egui::ScrollArea::vertical()
+            .id_salt("app-bundles")
+            .max_height(300.0)
+            .show_rows(ui, 30.0, result.bundles.len(), |ui, rows| {
+                for index in rows {
+                    let bundle = &result.bundles[index];
+                    let completeness = if bundle.complete {
+                        ""
+                    } else {
+                        " · eksik tahmin"
+                    };
+                    let full = format!(
+                        "{} · yaklaşık {} bayt{completeness}",
+                        bundle.relative_path.display(),
+                        bundle.logical_bytes
+                    );
+                    let mut selected = result.selected[index];
+                    let response = ui
+                        .add_enabled(
+                            self.cleanup_available
+                                && !self.confirm
+                                && !result.cancelled
+                                && self.cleanup_receiver.is_none(),
+                            egui::Checkbox::new(
+                                &mut selected,
+                                super::quick_clean::QuickCleanView::single_line_preview(&full, 48),
+                            ),
+                        )
+                        .on_hover_text(&full);
+                    response.widget_info(|| {
+                        egui::WidgetInfo::selected(
+                            egui::WidgetType::Checkbox,
+                            ui.is_enabled(),
+                            selected,
+                            full.clone(),
+                        )
+                    });
+                    if response.changed() {
+                        changed.push((index, selected));
+                    }
+                }
+            });
+        for (index, selected) in changed {
+            let _ = self.set_selected(index, selected);
+        }
+        if !self.cleanup_available {
+            ui.label("Yalnız analiz: bu diskte güvenli Çöp Sepeti taşıması kullanılamıyor.");
+        }
+        let count = self.result.as_ref().map_or(0, |result| {
+            result.selected.iter().filter(|selected| **selected).count()
+        });
+        if ui
+            .add_enabled(
+                self.cleanup_available && !self.confirm && count > 0,
+                egui::Button::new("Seçili uygulamaları incele"),
+            )
+            .clicked()
+            && let Err(error) = self.prepare_confirmation()
+        {
+            self.error = Some(error.to_string());
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{path::Path, time::Duration};
+
+    use super::AppsView;
+
+    fn applications_root(home: &Path) -> std::path::PathBuf {
+        let applications = home.join("Applications");
+        std::fs::create_dir_all(applications.join("Alpha.app/Contents")).unwrap();
+        std::fs::write(applications.join("Alpha.app/Contents/file"), b"alpha").unwrap();
+        std::fs::create_dir_all(applications.join("Beta.app/Contents")).unwrap();
+        std::fs::write(applications.join("Beta.app/Contents/file"), b"beta").unwrap();
+        applications
+    }
+
+    fn index_of(view: &AppsView, name: &str) -> usize {
+        view.result
+            .as_ref()
+            .unwrap()
+            .bundles
+            .iter()
+            .position(|bundle| bundle.relative_path == Path::new(name))
+            .expect("bundle present")
+    }
+
+    fn wait_for_scan(view: &mut AppsView) {
+        for _ in 0..400 {
+            view.poll();
+            if view.result.is_some() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        panic!("app inventory did not arrive");
+    }
+
+    fn wait_for_report(view: &mut AppsView) {
+        for _ in 0..800 {
+            view.poll();
+            if view.report.is_some() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        panic!("app cleanup report did not arrive");
+    }
+
+    #[test]
+    fn selection_change_clears_the_frozen_confirmation() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().canonicalize().unwrap();
+        std::fs::create_dir(home.join(".Trash")).unwrap();
+        let applications = applications_root(&home);
+        let mut view = AppsView::default();
+        view.configure_home(home.clone(), None);
+        view.start_scan_path(&applications).unwrap();
+        wait_for_scan(&mut view);
+        assert!(view.cleanup_available);
+        let alpha = index_of(&view, "Alpha.app");
+        let beta = index_of(&view, "Beta.app");
+        view.set_selected(alpha, true).unwrap();
+        view.prepare_confirmation().unwrap();
+        assert!(view.confirm);
+        assert_eq!(
+            view.pending_plan.as_ref().unwrap().bundles[0].relative_path,
+            Path::new("Alpha.app")
+        );
+        // Switching the selection must drop the frozen plan and its confirmation.
+        view.set_selected(alpha, false).unwrap();
+        view.set_selected(beta, true).unwrap();
+        assert!(!view.confirm);
+        assert!(view.pending_plan.is_none());
+        assert!(
+            view.start_cleanup().is_err(),
+            "a stale confirmation must not start cleanup"
+        );
+        // Only a fresh confirmation for the new selection can move Beta.
+        view.prepare_confirmation().unwrap();
+        view.start_cleanup().unwrap();
+        wait_for_report(&mut view);
+        let report = view.report.as_ref().expect("cleanup report");
+        assert_eq!(report.moved, 1);
+        assert!(!home.join("Applications/Beta.app").exists());
+        assert!(home.join("Applications/Alpha.app").exists());
+    }
+
+    #[test]
+    fn missing_verified_trash_keeps_apps_analysis_only() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().canonicalize().unwrap();
+        let applications = applications_root(&home);
+        let mut view = AppsView::default();
+        view.configure_home(home.clone(), None);
+        view.start_scan_path(&applications).unwrap();
+        wait_for_scan(&mut view);
+        assert!(!view.cleanup_available);
+        assert!(
+            view.error
+                .as_deref()
+                .unwrap_or_default()
+                .contains("yalnız analiz")
+        );
+        assert!(view.set_selected(0, true).is_err());
+        assert!(view.prepare_confirmation().is_err());
+        // Even a forged confirmation cannot bypass the missing Trash check.
+        view.confirm = true;
+        assert!(view.start_cleanup().is_err());
+        assert!(home.join("Applications/Alpha.app").exists());
+        assert!(home.join("Applications/Beta.app").exists());
     }
 }

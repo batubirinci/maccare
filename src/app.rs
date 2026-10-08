@@ -16,7 +16,8 @@ pub struct MacCareApp {
     system: views::system_monitor::SystemMonitorView,
     statistics: views::statistics::StatisticsView,
     settings: views::settings::SettingsView,
-    store: LocalStore,
+    store: Option<LocalStore>,
+    storage_issue: Option<String>,
 }
 
 impl Default for MacCareApp {
@@ -34,9 +35,8 @@ impl Default for MacCareApp {
             system: views::system_monitor::SystemMonitorView::default(),
             statistics: views::statistics::StatisticsView::default(),
             settings: views::settings::SettingsView::default(),
-            store: LocalStore::for_home(std::path::Path::new(
-                &std::env::var_os("HOME").unwrap_or_default(),
-            )),
+            store: None,
+            storage_issue: None,
         }
     }
 }
@@ -46,19 +46,42 @@ impl MacCareApp {
     pub fn new(context: &eframe::CreationContext<'_>) -> Self {
         theme::configure(&context.egui_ctx);
         let mut app = Self::default();
-        app.settings.load(&app.store);
-        app.quick_clean.statistics_store = Some(app.store.clone());
-        app.duplicates.statistics_store = Some(app.store.clone());
-        app.photos.statistics_store = Some(app.store.clone());
-        app.clutter.statistics_store = Some(app.store.clone());
+        let home = std::env::var_os("HOME")
+            .map(std::path::PathBuf::from)
+            .filter(|path| path.is_absolute());
+        if let Some(home) = home {
+            match LocalStore::for_home(&home) {
+                Ok(store) => {
+                    app.settings.load(&store);
+                    app.quick_clean.statistics_store = Some(store.clone());
+                    app.duplicates.statistics_store = Some(store.clone());
+                    app.photos.statistics_store = Some(store.clone());
+                    app.clutter.statistics_store = Some(store.clone());
+                    app.apps.configure_home(home, Some(store.clone()));
+                    app.store = Some(store);
+                }
+                Err(error) => {
+                    app.apps.configure_home(home, None);
+                    app.storage_issue = Some(format!("Yerel veri klasörü doğrulanamadı: {error}"));
+                }
+            }
+        } else {
+            app.storage_issue =
+                Some("HOME mutlak bir klasör değil; yerel kayıtlar kapalı.".to_owned());
+        }
         app
+    }
+
+    /// Copy the saved thresholds into the views that start scans.
+    pub fn apply_preferences(&mut self) {
+        self.quick_clean.age_days = self.settings.preferences.quick_clean_age_days;
+        self.clutter.clutter_minimum_bytes = self.settings.preferences.clutter_minimum_bytes;
+        self.clutter.clutter_minimum_age_days = self.settings.preferences.clutter_minimum_age_days;
     }
 
     /// Render the app inside a supplied egui UI, including test harnesses.
     pub fn render(&mut self, ui: &mut egui::Ui) {
-        self.quick_clean.age_days = self.settings.preferences.quick_clean_age_days;
-        self.clutter.clutter_minimum_bytes = self.settings.preferences.clutter_minimum_bytes;
-        self.clutter.clutter_minimum_age_days = self.settings.preferences.clutter_minimum_age_days;
+        self.apply_preferences();
         self.handle_shortcuts(ui.ctx());
         let compact = ui.available_width() < COMPACT_WIDTH;
         if compact {
@@ -210,9 +233,21 @@ impl MacCareApp {
             Destination::Applications => self.apps.show(ui),
             Destination::Startup => self.startup.show(ui),
             Destination::System => self.system.show(ui),
-            Destination::Statistics => self.statistics.show(ui, &self.store),
-            Destination::Settings => self.settings.show(ui, &self.store),
+            Destination::Statistics => {
+                self.statistics.show(ui, self.store.as_ref());
+                self.show_storage_issue(ui);
+            }
+            Destination::Settings => {
+                self.settings.show(ui, self.store.as_ref());
+                self.show_storage_issue(ui);
+            }
             _ => {}
+        }
+    }
+
+    fn show_storage_issue(&self, ui: &mut egui::Ui) {
+        if let Some(issue) = &self.storage_issue {
+            ui.label(issue);
         }
     }
 }
@@ -220,5 +255,22 @@ impl MacCareApp {
 impl eframe::App for MacCareApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.render(ui);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::MacCareApp;
+
+    #[test]
+    fn saved_thresholds_reach_the_scan_views() {
+        let mut app = MacCareApp::default();
+        app.settings.preferences.quick_clean_age_days = 7;
+        app.settings.preferences.clutter_minimum_bytes = 4096;
+        app.settings.preferences.clutter_minimum_age_days = 30;
+        app.apply_preferences();
+        assert_eq!(app.quick_clean.age_days, 7);
+        assert_eq!(app.clutter.clutter_minimum_bytes, 4096);
+        assert_eq!(app.clutter.clutter_minimum_age_days, 30);
     }
 }

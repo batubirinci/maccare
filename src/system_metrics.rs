@@ -3,7 +3,7 @@ use std::{
     time::Duration,
 };
 
-use sysinfo::{Disks, MINIMUM_CPU_UPDATE_INTERVAL, System};
+use sysinfo::{Disks, IS_SUPPORTED_SYSTEM, MINIMUM_CPU_UPDATE_INTERVAL, System};
 
 /// A point-in-time summary; missing metrics are shown as unsupported.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -20,34 +20,71 @@ pub trait MetricsProvider: Send + 'static {
     fn refresh(&mut self) -> Metrics;
 }
 
-#[derive(Default)]
-pub struct SystemMetricsProvider;
+pub struct SystemMetricsProvider {
+    system: System,
+    disks: Disks,
+}
+
+impl Default for SystemMetricsProvider {
+    fn default() -> Self {
+        Self {
+            system: System::new(),
+            disks: Disks::new_with_refreshed_list(),
+        }
+    }
+}
 
 impl MetricsProvider for SystemMetricsProvider {
     fn refresh(&mut self) -> Metrics {
-        let mut system = System::new();
-        system.refresh_cpu_all();
+        self.system.refresh_cpu_all();
         std::thread::sleep(MINIMUM_CPU_UPDATE_INTERVAL.max(Duration::from_millis(200)));
-        system.refresh_cpu_all();
-        system.refresh_memory();
-        let disks = Disks::new_with_refreshed_list();
-        let (disk_total, disk_available) =
-            disks
-                .list()
-                .iter()
-                .fold((0u64, 0u64), |(total, available), disk| {
-                    (
-                        total.saturating_add(disk.total_space()),
-                        available.saturating_add(disk.available_space()),
-                    )
-                });
-        Metrics {
-            cpu_percent: Some(system.global_cpu_usage()),
-            memory_total: Some(system.total_memory()),
-            memory_available: Some(system.available_memory()),
-            disk_total: (disk_total > 0).then_some(disk_total),
-            disk_available: (disk_total > 0).then_some(disk_available),
-        }
+        self.system.refresh_cpu_all();
+        self.system.refresh_memory();
+        self.disks.refresh(true);
+        let disks = self
+            .disks
+            .list()
+            .iter()
+            .map(|disk| (disk.total_space(), disk.available_space()))
+            .collect::<Vec<_>>();
+        metrics_from_samples(
+            IS_SUPPORTED_SYSTEM && !self.system.cpus().is_empty(),
+            self.system.global_cpu_usage(),
+            self.system.total_memory(),
+            self.system.available_memory(),
+            &disks,
+        )
+    }
+}
+
+/// Translate raw provider values into available metrics without inventing zeros.
+pub fn metrics_from_samples(
+    cpu_available: bool,
+    cpu: f32,
+    memory_total: u64,
+    memory_available: u64,
+    disks: &[(u64, u64)],
+) -> Metrics {
+    let memory_valid = memory_total > 0 && memory_available <= memory_total;
+    let (disk_total, disk_available) = disks
+        .iter()
+        .filter(|(total, available)| *total > 0 && *available <= *total)
+        .fold(
+            (0u64, 0u64),
+            |(total, available), (disk_total, disk_available)| {
+                (
+                    total.saturating_add(*disk_total),
+                    available.saturating_add(*disk_available),
+                )
+            },
+        );
+    Metrics {
+        cpu_percent: (cpu_available && cpu.is_finite() && (0.0..=100.0).contains(&cpu))
+            .then_some(cpu),
+        memory_total: memory_valid.then_some(memory_total),
+        memory_available: memory_valid.then_some(memory_available),
+        disk_total: (disk_total > 0).then_some(disk_total),
+        disk_available: (disk_total > 0).then_some(disk_available),
     }
 }
 

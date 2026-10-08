@@ -76,28 +76,28 @@
 
 **Files:** `Cargo.toml`, `Cargo.lock`, `.gitignore`, `LICENSE-MIT`, `LICENSE-APACHE`, `src/main.rs`, `src/app.rs`, `src/theme.rs`, `src/model.rs`, `src/views/mod.rs`, `src/views/overview.rs`, `tests/ui.rs`
 
-- [ ] Add failing UI tests for initial Overview, all 11 navigation destinations, selected navigation state in AccessKit and visible UI, unique names for all five card actions, app title, safe-operation notice, keyboard labels, and narrow-window overflow.
-- [ ] Run tests and confirm expected failures before app code exists.
-- [ ] Implement eframe entry point, MacCare shell, sidebar, overview, design tokens, keyboard navigation, AccessKit labels and selected state, unique card-action labels, and open-source license.
-- [ ] Run `cargo test` and confirm the native window starts with `cargo run`.
+- [x] Add failing UI tests for initial Overview, all 11 navigation destinations, selected navigation state in AccessKit and visible UI, unique names for all five card actions, app title, safe-operation notice, keyboard labels, and narrow-window overflow.
+- [x] Run tests and confirm expected failures before app code exists.
+- [x] Implement eframe entry point, MacCare shell, sidebar, overview, design tokens, keyboard navigation, AccessKit labels and selected state, unique card-action labels, and open-source license.
+- [x] Run `cargo test` and confirm the native window starts with `cargo run`.
 
 ## Task 2: Safe Scan Core and Quick Clean
 
 **Files:** `Cargo.toml`, `Cargo.lock`, `src/main.rs`, `src/scanner/mod.rs`, `src/scanner/roots.rs`, `src/model.rs`, `src/cleanup.rs`, `src/app.rs`, `src/views/quick_clean.rs`, `src/views/mod.rs`, `tests/ui.rs`
 
-- [ ] Add failing tests for root allowlist, ancestor/descendant symlinks, mount-device mismatch, injected permission denial, age filter, progress/in-flight cancel/restart, selected categories, cookie/history default-off, confirmation/cancel, path revalidation, fake Trash backend calls, and no-replace destination collision.
-- [ ] Run focused tests and confirm failures.
-- [ ] Add reviewed `cap-std` 4.0.3 and `libc` 0.2.190 dependencies plus `tempfile` 3.27.0 for safe test fixtures. Implement capability-rooted scanner, typed review state, background progress channel, accessible category selection, explicit confirmation, atomic no-replace `.Trash` move, collision retry, and per-item outcome report.
-- [ ] Test injected permission errors, changed files, ancestor/descendant symlink swaps, cancellation/restart, successful/cancelled confirmation, and no-op on unconfirmed cleanup.
+- [x] Add failing tests for root allowlist, ancestor/descendant symlinks, mount-device mismatch, injected permission denial, age filter, progress/in-flight cancel/restart, selected categories, cookie/history default-off, confirmation/cancel, path revalidation, fake Trash backend calls, and no-replace destination collision.
+- [x] Run focused tests and confirm failures.
+- [x] Add reviewed `cap-std` 4.0.3 and `libc` 0.2.190 dependencies plus `tempfile` 3.27.0 for safe test fixtures. Implement capability-rooted scanner, typed review state, background progress channel, accessible category selection, explicit confirmation, atomic no-replace `.Trash` move, collision retry, and per-item outcome report.
+- [x] Test injected permission errors, changed files, ancestor/descendant symlink swaps, cancellation/restart, successful/cancelled confirmation, and no-op on unconfirmed cleanup.
 
 ## Task 3: Duplicates, Photos, and Cloud Folders
 
 **Files:** `src/scanner/duplicates.rs`, `src/scanner/photos.rs`, `src/views/duplicates.rs`, `src/views/photos.rs`, `src/views/clutter.rs`, `src/cleanup.rs`, tests
 
-- [ ] Add failing temp-directory tests for same-size/different-hash files, symlink exclusion, per-image resolution, unreadable files, and selected folder boundaries.
-- [ ] Run focused tests and confirm failures.
-- [ ] Implement rfd folder selection, streaming BLAKE3 duplicate scan, image dimension inspection, and user-reviewed results.
-- [ ] Use the same preview/confirm/Trash path as Quick Clean; no cloud account login or network API.
+- [x] Add failing temp-directory tests for same-size/different-hash files, symlink exclusion, per-image resolution, unreadable files, and selected folder boundaries.
+- [x] Run focused tests and confirm failures.
+- [x] Implement rfd folder selection, streaming BLAKE3 duplicate scan, image dimension inspection, and user-reviewed results.
+- [x] Use the same preview/confirm/Trash path as Quick Clean; no cloud account login or network API.
 
 ## Task 4: Apps, Startup, System Monitor, Statistics, Settings
 

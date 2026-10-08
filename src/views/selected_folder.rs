@@ -401,21 +401,14 @@ impl FolderView {
                 &mut backend,
             );
             if let (Ok(report), Some(store)) = (&outcome, statistics_store) {
-                let enabled = store.load_preferences().value.keep_local_statistics;
-                for (file, item) in plan
+                let sizes = plan
                     .groups
                     .iter()
                     .flat_map(|group| &group.files)
                     .zip(&report.outcomes)
-                {
-                    if item.1.is_ok() {
-                        let _ = store.record_success(
-                            OperationKind::SelectedFolder,
-                            file.identity.size,
-                            enabled,
-                        );
-                    }
-                }
+                    .filter_map(|(file, item)| item.1.is_ok().then_some(file.identity.size))
+                    .collect::<Vec<_>>();
+                let _ = store.record_success_batch(OperationKind::SelectedFolder, &sizes);
             }
             let _ = sender.send(outcome);
         });

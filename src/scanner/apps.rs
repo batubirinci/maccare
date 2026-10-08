@@ -59,7 +59,7 @@ pub fn scan(
             break;
         }
         result.inspected += 1;
-        if result.inspected == 1 || result.inspected.is_multiple_of(64) {
+        if result.inspected == 1 || result.inspected.is_multiple_of(16) {
             progress(result.inspected);
         }
         let entry = match entry {
@@ -73,7 +73,13 @@ pub fn scan(
         if Path::new(&name).extension() != Some(std::ffi::OsStr::new("app")) {
             continue;
         }
-        match inspect_bundle(&result.root, &name) {
+        match inspect_bundle(
+            &result.root,
+            &name,
+            cancelled,
+            &mut result.inspected,
+            &mut progress,
+        ) {
             Ok(bundle) => {
                 result.bundles.push(bundle);
                 result.selected.push(false);
@@ -82,16 +88,21 @@ pub fn scan(
                 .issues
                 .push(format!("{}: {error}", name.to_string_lossy())),
         }
+        if cancelled.load(Ordering::Relaxed) {
+            break;
+        }
     }
     result.cancelled = cancelled.load(Ordering::Relaxed);
-    if result.cancelled {
-        result.bundles.clear();
-        result.selected.clear();
-    }
     result
 }
 
-fn inspect_bundle(root: &SelectedRoot, name: &std::ffi::OsStr) -> io::Result<AppBundle> {
+fn inspect_bundle(
+    root: &SelectedRoot,
+    name: &std::ffi::OsStr,
+    cancelled: &AtomicBool,
+    inspected: &mut usize,
+    progress: &mut impl FnMut(usize),
+) -> io::Result<AppBundle> {
     let before = root.dir.symlink_metadata(name)?;
     if before.file_type().is_symlink() || !before.is_dir() || before.dev() != root.device {
         return Err(io::Error::new(
@@ -107,7 +118,7 @@ fn inspect_bundle(root: &SelectedRoot, name: &std::ffi::OsStr) -> io::Result<App
             "bundle changed while opening",
         ));
     }
-    let (logical_bytes, complete) = estimate(opened, root.device);
+    let (logical_bytes, complete) = estimate(opened, root.device, cancelled, inspected, progress);
     Ok(AppBundle {
         relative_path: PathBuf::from(name),
         device: before.dev(),
@@ -118,21 +129,34 @@ fn inspect_bundle(root: &SelectedRoot, name: &std::ffi::OsStr) -> io::Result<App
     })
 }
 
-fn estimate(bundle: Dir, device: u64) -> (u64, bool) {
+fn estimate(
+    bundle: Dir,
+    device: u64,
+    cancelled: &AtomicBool,
+    inspected: &mut usize,
+    progress: &mut impl FnMut(usize),
+) -> (u64, bool) {
     let entries = match bundle.read_dir(".") {
         Ok(entries) => entries,
         Err(_) => return (0, false),
     };
     let mut stack = vec![(bundle, entries)];
-    let (mut total, mut complete, mut inspected) = (0u64, true, 0usize);
+    let (mut total, mut complete, mut walked) = (0u64, true, 0usize);
     while !stack.is_empty() {
+        if cancelled.load(Ordering::Relaxed) {
+            return (total, false);
+        }
         let Some(entry) = stack.last_mut().and_then(|(_, entries)| entries.next()) else {
             stack.pop();
             continue;
         };
         let directory = &stack.last().expect("nonempty traversal stack").0;
-        inspected += 1;
-        if inspected > MAX_ENTRIES {
+        walked += 1;
+        *inspected = (*inspected).saturating_add(1);
+        if *inspected == 1 || (*inspected).is_multiple_of(16) {
+            progress(*inspected);
+        }
+        if walked > MAX_ENTRIES {
             return (total, false);
         }
         let entry = match entry {

@@ -63,11 +63,11 @@ fn task4_screens_expose_explicit_controls_in_compact_layout() {
         harness.get_by_role_and_label(Role::Button, control);
     }
     let temp = tempfile::tempdir().unwrap();
-    let store = persistence::LocalStore::new(temp.path().to_path_buf());
+    let store = persistence::LocalStore::new(temp.path().canonicalize().unwrap()).unwrap();
     let mut settings = views::settings::SettingsView::default();
     let mut settings_harness = Harness::new_ui(move |ui| {
         let _keep_temp_alive = &temp;
-        settings.show(ui, &store);
+        settings.show(ui, Some(&store));
     });
     settings_harness.set_size(egui::vec2(390.0, 650.0));
     settings_harness.run();
@@ -1543,4 +1543,134 @@ impl cleanup::TrashBackend for FakeTrash {
             Ok(())
         }
     }
+}
+
+#[test]
+fn settings_numeric_controls_expose_names_and_ranges() {
+    let temp = tempfile::tempdir().unwrap();
+    let store = persistence::LocalStore::new(temp.path().canonicalize().unwrap()).unwrap();
+    let mut settings = views::settings::SettingsView::default();
+    let mut harness = Harness::new_ui(move |ui| {
+        let _keep_temp_alive = &temp;
+        settings.show(ui, Some(&store));
+    });
+    harness.run();
+    for (name, minimum, maximum) in [
+        ("Hızlı Temizlik yaşı (gün)", 1.0, 3650.0),
+        (
+            "Büyük dosya eşiği (bayt)",
+            1.0,
+            10.0 * 1024.0 * 1024.0 * 1024.0,
+        ),
+        ("Eski dosya eşiği (gün)", 1.0, 3650.0),
+    ] {
+        let node = harness.get_by_role_and_label(Role::SpinButton, name);
+        assert_eq!(node.accesskit_node().min_numeric_value(), Some(minimum));
+        assert_eq!(node.accesskit_node().max_numeric_value(), Some(maximum));
+    }
+}
+
+#[test]
+fn statistics_history_uses_turkish_names_and_readable_time() {
+    let view = views::statistics::StatisticsView {
+        statistics: persistence::Statistics {
+            operations: 1,
+            logical_bytes: 5,
+            history: vec![persistence::HistoryEntry {
+                kind: persistence::OperationKind::QuickClean,
+                logical_bytes: 5,
+                at_unix_seconds: 0,
+            }],
+        },
+        ..Default::default()
+    };
+    let mut harness = Harness::new_ui_state(|ui, view| view.show(ui, None), view);
+    harness.run();
+    let entry = harness.get_by_label_contains("Hızlı Temizlik · 5 bayt ·");
+    let text = entry.accesskit_node().value().unwrap_or_default();
+    let timestamp = text.rsplit(" · ").next().unwrap_or_default();
+    assert_eq!(timestamp.chars().count(), 16, "rendered: {text}");
+    assert!(harness.query_by_label_contains("QuickClean").is_none());
+}
+
+#[test]
+fn system_monitor_reports_unavailable_metrics_as_unsupported() {
+    let mut view = views::system_monitor::SystemMonitorView::default();
+    view.metrics = Some(system_metrics::Metrics::default());
+    let mut harness = Harness::new_ui_state(|ui, view| view.show(ui), view);
+    harness.run();
+    harness.get_by_label_contains("CPU: Desteklenmiyor");
+    harness.get_by_label_contains("Bellek: Desteklenmiyor");
+    harness.get_by_label_contains("Disk: Desteklenmiyor");
+}
+
+#[test]
+fn app_cleanup_outcomes_keep_full_text_and_recovery_location() {
+    let outcome = Err(
+        "moved item identity mismatch; restore failed; item remains at .Trash/maccare-1-0-Broken.app"
+            .to_owned(),
+    );
+    let full = views::apps::AppsView::format_outcome(
+        std::path::Path::new("/Applications/Broken.app"),
+        &outcome,
+    );
+    let mut view = views::apps::AppsView::default();
+    view.report = Some(cleanup::CleanupReport {
+        moved: 0,
+        failed: 1,
+        cancelled: 0,
+        outcomes: vec![(
+            std::path::PathBuf::from("/Applications/Broken.app"),
+            outcome,
+        )],
+    });
+    let mut harness = Harness::new_ui_state(|ui, view| view.show(ui), view);
+    harness.run();
+    harness.get_by_label(&full);
+    harness.get_by_label_contains(".Trash/maccare-1-0-Broken.app");
+}
+
+#[test]
+fn apps_analysis_only_root_disables_selection_in_the_ui() {
+    let folder = tempfile::tempdir().unwrap();
+    let root =
+        scanner::selected::SelectedRoot::open(&folder.path().canonicalize().unwrap()).unwrap();
+    let mut view = views::apps::AppsView::default();
+    view.cleanup_available = false;
+    view.error = Some(
+        "Bu klasör yalnız analiz edilebilir; doğrulanmış aynı disk Çöp Sepeti yok.".to_owned(),
+    );
+    view.result = Some(scanner::apps::AppScanResult {
+        root,
+        bundles: vec![scanner::apps::AppBundle {
+            relative_path: std::path::PathBuf::from("Gamma.app"),
+            device: 0,
+            inode: 0,
+            modified: std::time::SystemTime::UNIX_EPOCH,
+            logical_bytes: 10,
+            complete: true,
+        }],
+        selected: vec![false],
+        issues: Vec::new(),
+        inspected: 1,
+        cancelled: false,
+    });
+    let mut harness = Harness::new_ui_state(|ui, view| view.show(ui), view);
+    harness.set_size(egui::vec2(390.0, 650.0));
+    harness.run();
+    harness.get_by_label_contains("Bu klasör yalnız analiz edilebilir");
+    harness.get_by_label_contains(
+        "Yalnız analiz: bu diskte güvenli Çöp Sepeti taşıması kullanılamıyor",
+    );
+    let checkbox = harness
+        .get_all_by_role(Role::CheckBox)
+        .next()
+        .expect("bundle checkbox");
+    assert!(checkbox.accesskit_node().is_disabled());
+    assert!(
+        harness
+            .get_by_role_and_label(Role::Button, "Seçili uygulamaları incele")
+            .accesskit_node()
+            .is_disabled()
+    );
 }

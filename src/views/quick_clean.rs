@@ -42,6 +42,8 @@ pub struct QuickCleanView {
     pub(crate) last_poll_count: usize,
     pub(crate) confirm: bool,
     pub(crate) report: Option<cleanup::CleanupReport>,
+    pub(crate) cleanup_receiver: Option<Receiver<std::io::Result<cleanup::CleanupReport>>>,
+    pub(crate) cleanup_error: Option<String>,
     pub age_days: u32,
     pub statistics_store: Option<LocalStore>,
 }
@@ -57,6 +59,8 @@ impl Default for QuickCleanView {
             last_poll_count: 0,
             confirm: false,
             report: None,
+            cleanup_receiver: None,
+            cleanup_error: None,
             age_days: 30,
             statistics_store: None,
         }
@@ -66,6 +70,14 @@ impl Default for QuickCleanView {
 impl QuickCleanView {
     pub fn show(&mut self, ui: &mut egui::Ui) {
         self.poll_scan_result();
+        self.poll_cleanup_result();
+        if self.cleanup_receiver.is_some() {
+            ui.label("Seçili dosyalar Çöp Sepeti'ne taşınıyor…");
+            ui.ctx().request_repaint_after(Duration::from_millis(100));
+        }
+        if let Some(error) = &self.cleanup_error {
+            ui.label(error);
+        }
         ui.label("Tarayıcı geçmişi ve çerezler taranmaz; oturumları etkileyebilir.");
         if self.receiver.is_none() && self.result.is_none() {
             if ui.button("Taramayı başlat").clicked() {
@@ -189,10 +201,23 @@ impl QuickCleanView {
                         }
                     });
             }
-            if ui.button("Seçilenleri temizle").clicked() && result.review.selected_count() > 0 {
+            if ui
+                .add_enabled(
+                    self.cleanup_receiver.is_none() && self.report.is_none(),
+                    egui::Button::new("Seçilenleri temizle"),
+                )
+                .clicked()
+                && result.review.selected_count() > 0
+            {
                 self.confirm = true;
             }
-            if ui.button("Yeni tarama").clicked() {
+            if ui
+                .add_enabled(
+                    self.cleanup_receiver.is_none(),
+                    egui::Button::new("Yeni tarama"),
+                )
+                .clicked()
+            {
                 self.reset_for_new_scan();
                 self.start_scan();
                 return;
@@ -219,43 +244,65 @@ impl QuickCleanView {
                         if ui.button("Onayla ve Çöp Sepeti'ne taşı").clicked() {
                             if let Some(result) = &mut self.result {
                                 result.review.confirmed = true;
-                                self.report = result.home.as_deref().and_then(|home| {
-                                    cleanup::move_selected(
-                                        home,
-                                        &result.review,
-                                        &mut SystemTrash::default(),
-                                    )
-                                    .ok()
-                                });
-                                if let (Some(report), Some(store)) =
-                                    (&self.report, &self.statistics_store)
-                                {
-                                    let enabled =
-                                        store.load_preferences().value.keep_local_statistics;
-                                    for (candidate, outcome) in result
-                                        .review
-                                        .candidates
-                                        .iter()
-                                        .zip(&result.review.selected)
-                                        .filter_map(|(candidate, selected)| {
-                                            selected.then_some(candidate)
-                                        })
-                                        .zip(&report.outcomes)
-                                    {
-                                        if outcome.1.is_ok() {
-                                            let _ = store.record_success(
+                                if let Some(home) = &result.home {
+                                    let home = Arc::clone(home);
+                                    let review = result.review.clone();
+                                    let store = self.statistics_store.clone();
+                                    let (sender, receiver) = mpsc::sync_channel(1);
+                                    std::thread::spawn(move || {
+                                        let report = cleanup::move_selected(
+                                            &home,
+                                            &review,
+                                            &mut SystemTrash::default(),
+                                        );
+                                        if let (Ok(report), Some(store)) = (&report, store) {
+                                            let sizes = review
+                                                .candidates
+                                                .iter()
+                                                .zip(&review.selected)
+                                                .filter_map(|(candidate, selected)| {
+                                                    selected.then_some(candidate.identity.size)
+                                                })
+                                                .zip(&report.outcomes)
+                                                .filter_map(|(size, outcome)| {
+                                                    outcome.1.is_ok().then_some(size)
+                                                })
+                                                .collect::<Vec<_>>();
+                                            let _ = store.record_success_batch(
                                                 OperationKind::QuickClean,
-                                                candidate.identity.size,
-                                                enabled,
+                                                &sizes,
                                             );
                                         }
-                                    }
+                                        let _ = sender.send(report);
+                                    });
+                                    self.cleanup_receiver = Some(receiver);
                                 }
                             }
                             self.confirm = false;
                         }
                     });
                 });
+        }
+    }
+
+    fn poll_cleanup_result(&mut self) {
+        if let Some(receiver) = &self.cleanup_receiver {
+            match receiver.try_recv() {
+                Ok(Ok(report)) => {
+                    self.report = Some(report);
+                    self.cleanup_receiver = None;
+                }
+                Ok(Err(error)) => {
+                    self.cleanup_error = Some(error.to_string());
+                    self.cleanup_receiver = None;
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.cleanup_error =
+                        Some("Taşıma işçisi kesildi; Çöp Sepeti'ni denetleyin.".to_owned());
+                    self.cleanup_receiver = None;
+                }
+                Err(mpsc::TryRecvError::Empty) => {}
+            }
         }
     }
 
