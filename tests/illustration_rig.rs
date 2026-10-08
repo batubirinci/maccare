@@ -43,13 +43,15 @@ fn sparkles_twinkle_smoothly() {
     let (_, _, s2, o2) = rig::layer_transform("sparkles", 0.5, 0.0, false);
     assert!(s1 > 0.0 && s2 > 0.0);
     assert!(o1 > 0.0 && o2 > 0.0);
+    assert_ne!(s1, s2, "sparkle scale should oscillate over time");
+    assert_ne!(o1, o2, "sparkle opacity should oscillate over time");
 }
 
 #[test]
 fn actor_sweeps_and_bobs() {
     let (off, rot, _, _) = rig::layer_transform("actor", 1.0, 0.0, false);
-    assert!(off.y.abs() >= 0.0);
-    assert!(rot.abs() >= 0.0);
+    assert!(off.y.abs() > 0.1, "actor bob should be non-zero");
+    assert!(rot.abs() > 0.01, "actor wiggle should be non-zero");
 }
 
 #[test]
@@ -83,6 +85,13 @@ fn negative_and_nan_time_handled_safely() {
     assert!(!rot_nan.is_nan());
     assert!(!scale_nan.is_nan());
     assert!(!op_nan.is_nan());
+
+    let (off_inf, rot_inf, scale_inf, op_inf) =
+        rig::layer_transform("actor", f32::INFINITY, 0.5, false);
+    assert!(!off_inf.y.is_nan());
+    assert!(!rot_inf.is_nan());
+    assert!(!scale_inf.is_nan());
+    assert!(!op_inf.is_nan());
 
     let (off_neg, rot_neg, scale_neg, op_neg) = rig::layer_transform("particles", -2.0, 0.5, false);
     assert!(!off_neg.y.is_nan());

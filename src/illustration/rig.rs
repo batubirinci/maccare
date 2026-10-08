@@ -1,6 +1,15 @@
 use eframe::egui::Vec2;
 
-/// Computes (translation_offset, rotation_radians, scale, opacity) for a named layer.
+/// Computes affine transformation and opacity for a named SVG layer.
+///
+/// Returns a tuple containing:
+/// - `translation_offset: Vec2` (pixel displacement)
+/// - `rotation_radians: f32` (rotation angle in radians)
+/// - `scale: f32` (relative layer scale factor)
+/// - `opacity: f32` (normalized alpha factor in `[0.0, 1.0]`)
+///
+/// Recognizes named animation layers (`particles`, `sparkles`, `actor`, `progress`).
+/// Other layers produce identity transform `(Vec2::ZERO, 0.0, 1.0, 1.0)`.
 #[must_use]
 pub fn layer_transform(
     layer_id: &str,
@@ -21,7 +30,7 @@ pub fn layer_transform(
         };
     }
 
-    let safe_time = if time_seconds.is_nan() || time_seconds < 0.0 {
+    let safe_time = if !time_seconds.is_finite() || time_seconds < 0.0 {
         0.0
     } else {
         time_seconds
