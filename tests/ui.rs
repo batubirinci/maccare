@@ -173,9 +173,17 @@ fn large_photo_review_keeps_fixed_rows_and_reaches_final_metadata() {
     }
     let root_path = folder.path().canonicalize().unwrap();
     let root = scanner::selected::SelectedRoot::open(&root_path).unwrap();
-    let result = scanner::photos::scan(root, &AtomicBool::new(false), |_| {});
+    let mut result = scanner::photos::scan(root, &AtomicBool::new(false), |_| {});
     assert_eq!(result.images.len(), 32);
-    let final_path = result.root.path.join("photo-31.png").display().to_string();
+    result
+        .images
+        .sort_by(|left, right| left.file.relative_path.cmp(&right.file.relative_path));
+    let final_path = result
+        .root
+        .path
+        .join(&result.images.last().unwrap().file.relative_path)
+        .display()
+        .to_string();
     let mut view =
         views::selected_folder::FolderView::new(views::selected_folder::FolderMode::Photos);
     view.result = Some(views::selected_folder::FolderResult::Photos(result));
@@ -228,10 +236,18 @@ fn large_photo_review_keeps_fixed_rows_and_reaches_final_metadata() {
         .min
         .y;
     for label in ["69 bayt", "1 × 1 · okunabilir"] {
-        assert!(
-            harness
-                .get_all_by_label(label)
-                .any(|node| (node.rect().min.y - final_y).abs() <= 68.0)
+        let in_final_row = harness
+            .get_all_by_label(label)
+            .filter(|node| {
+                let y = node.rect().min.y;
+                final_y <= y && y < final_y + 68.0
+            })
+            .count();
+        assert_eq!(
+            in_final_row,
+            1,
+            "expected exactly one `{label}` label in final photo row [{final_y}, {})",
+            final_y + 68.0
         );
     }
     assert!(harness.get_all_by_role(Role::CheckBox).count() < 20);
