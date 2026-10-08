@@ -120,20 +120,23 @@ impl QuickCleanView {
                                 Self::candidate_display_path(candidate).display(),
                                 candidate.identity.size
                             );
-                            let response = ui
-                                .checkbox(
-                                    &mut result.review.selected[index],
-                                    Self::single_line_preview(&full_label, 38),
-                                )
-                                .on_hover_text(&full_label);
-                            let checked = result.review.selected[index];
-                            response.widget_info(|| {
-                                egui::WidgetInfo::selected(
-                                    egui::WidgetType::Checkbox,
-                                    ui.is_enabled(),
-                                    checked,
-                                    full_label.clone(),
-                                )
+                            ui.scope(|ui| {
+                                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
+                                let response = ui
+                                    .checkbox(
+                                        &mut result.review.selected[index],
+                                        Self::single_line_preview(&full_label, 38),
+                                    )
+                                    .on_hover_text(&full_label);
+                                let checked = result.review.selected[index];
+                                response.widget_info(|| {
+                                    egui::WidgetInfo::selected(
+                                        egui::WidgetType::Checkbox,
+                                        ui.is_enabled(),
+                                        checked,
+                                        full_label.clone(),
+                                    )
+                                });
                             });
                         }
                     },
@@ -152,15 +155,18 @@ impl QuickCleanView {
                         for row in visible_rows {
                             let (path, outcome) = &report.outcomes[row];
                             let full_label = Self::format_outcome(path, outcome);
-                            ui.label(Self::single_line_preview(&full_label, 42))
-                                .on_hover_text(&full_label)
-                                .widget_info(|| {
-                                    egui::WidgetInfo::labeled(
-                                        egui::WidgetType::Label,
-                                        ui.is_enabled(),
-                                        full_label.clone(),
-                                    )
-                                });
+                            ui.add(
+                                egui::Label::new(Self::single_line_preview(&full_label, 42))
+                                    .wrap_mode(egui::TextWrapMode::Truncate),
+                            )
+                            .on_hover_text(&full_label)
+                            .widget_info(|| {
+                                egui::WidgetInfo::labeled(
+                                    egui::WidgetType::Label,
+                                    ui.is_enabled(),
+                                    full_label.clone(),
+                                )
+                            });
                         }
                     });
             }
@@ -276,8 +282,16 @@ impl QuickCleanView {
         Self::display_rooted_path(candidate.root, &candidate.relative_path)
     }
 
-    fn single_line_preview(text: &str, max_chars: usize) -> String {
-        let mut characters = text.chars();
+    pub(crate) fn single_line_preview(text: &str, max_chars: usize) -> String {
+        let single_line = text
+            .chars()
+            .map(|character| match character {
+                '\n' | '\r' | '\t' | '\u{2028}' | '\u{2029}' => ' ',
+                _ if character.is_control() => ' ',
+                _ => character,
+            })
+            .collect::<String>();
+        let mut characters = single_line.chars();
         let preview = characters.by_ref().take(max_chars).collect::<String>();
         if characters.next().is_some() {
             let mut truncated = preview

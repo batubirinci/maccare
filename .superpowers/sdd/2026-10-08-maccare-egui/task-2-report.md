@@ -15,6 +15,12 @@ The initial focused run, `cargo test --test ui --no-fail-fast`, failed to compil
 - `cargo fmt --check`: passed.
 - `cargo clippy --all-targets -- -D warnings`: passed.
 
+## Fixed-height row newline and wide-Unicode regression
+
+Added a 360 px UI test with POSIX-legal path names and restore errors containing embedded newlines, CJK-wide glyphs, and emoji. RED showed `single_line_preview` preserved a newline in the long outcome text. The visible preview now replaces line-breaking controls with spaces and both virtualized row widgets use `egui::TextWrapMode::Truncate`; complete paths and errors remain in AccessKit labels and hover text. The test checks 30/36 px row bounds, full accessible text, scroll behavior, and access to the final outcome.
+
+GREEN: focused UI suite 31 passed; full `cargo test` 31 passed across 2 suites; `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings` passed. No user files were accessed.
+
 ## Final reviewer follow-up: results, rename race, and scan UI
 
 Added per-candidate Turkish result rows containing the reviewed relative path and its individual success/error; restore failures include `.Trash/<destination>` from the cleanup error. Added a deterministic pre-rename seam after the final leaf identity check. The test swaps the source at that point and confirms the destination identity mismatch is reported, the replacement is exclusively restored, the originally reviewed bytes remain available, and Trash stays empty.

@@ -961,11 +961,97 @@ fn long_virtualized_rows_keep_full_accessible_text_without_growing_row_height() 
     harness.run();
 
     let candidate_label = format!("{full_path} · 42 bayt");
+    let candidate_preview =
+        views::quick_clean::QuickCleanView::single_line_preview(&candidate_label, 38);
+    assert!(!candidate_preview.contains('\n') && !candidate_preview.contains('\r'));
     let candidate_node = harness.get_by_role_and_label(Role::CheckBox, &candidate_label);
     assert!(candidate_node.rect().height() <= 30.0);
     let outcome_label = format!("Taşınamadı: {full_path} · {long_error}");
     let outcome_node = harness.get_by_label(&outcome_label);
     assert!(outcome_node.rect().height() <= 36.0);
+}
+
+#[test]
+fn virtual_rows_clip_newlines_and_wide_unicode_without_losing_accessibility() {
+    use std::{path::PathBuf, time::SystemTime};
+    let long_name = format!("folder\n界🔥{}", "wide 界".repeat(18));
+    let relative_path = PathBuf::from(&long_name);
+    let full_path = format!("~/Library/Caches/{long_name}");
+    let candidate = scanner::FileCandidate {
+        relative_path: relative_path.clone(),
+        root: scanner::roots::RootKind::Caches,
+        root_device: 1,
+        root_inode: 2,
+        category: model::CleanCategory::Caches,
+        identity: scanner::FileIdentity {
+            size: 42,
+            modified: SystemTime::now(),
+            device: 1,
+            inode: 3,
+        },
+    };
+    let full_error = format!("restore failed\n{} .Trash/recovery", "失敗界🔥".repeat(18));
+    let outcomes = (0..24)
+        .map(|index| {
+            (
+                PathBuf::from(format!("~/Library/Caches/ordinary-{index:02}.log")),
+                Err("test failure".to_owned()),
+            )
+        })
+        .chain(std::iter::once((
+            PathBuf::from(full_path.clone()),
+            Err(full_error.clone()),
+        )))
+        .collect::<Vec<_>>();
+    let result = scanner::ScanResult {
+        candidates: vec![candidate.clone()],
+        review: model::ReviewState::new(vec![candidate]),
+        issues: vec![],
+        cancelled: false,
+        inspected: 1,
+        home: None,
+    };
+    let report = cleanup::CleanupReport {
+        failed: outcomes.len(),
+        outcomes,
+        ..Default::default()
+    };
+    let view = views::quick_clean::QuickCleanView {
+        result: Some(result),
+        report: Some(report),
+        ..Default::default()
+    };
+    let mut harness = Harness::new_ui_state(|ui, view| view.show(ui), view);
+    harness.set_size(egui::vec2(360.0, 600.0));
+    harness.run();
+
+    let candidate_label = format!("{full_path} · 42 bayt");
+    let candidate_node = harness.get_by_role_and_label(Role::CheckBox, &candidate_label);
+    assert!(candidate_node.rect().height() <= 30.0);
+    assert!(candidate_node.rect().max.x <= 360.0);
+    let final_outcome = format!("Taşınamadı: {full_path} · {full_error}");
+    let outcome_preview =
+        views::quick_clean::QuickCleanView::single_line_preview(&final_outcome, 42);
+    assert!(!outcome_preview.contains('\n') && !outcome_preview.contains('\r'));
+    for _ in 0..100 {
+        if harness.query_all_by_label(&final_outcome).next().is_some() {
+            break;
+        }
+        let visible_index = (0..24)
+            .find(|index| {
+                let label =
+                    format!("Taşınamadı: ~/Library/Caches/ordinary-{index:02}.log · test failure");
+                harness.query_all_by_label(&label).next().is_some()
+            })
+            .expect("an outcome row should remain visible while scrolling");
+        let visible_label =
+            format!("Taşınamadı: ~/Library/Caches/ordinary-{visible_index:02}.log · test failure");
+        harness.get_by_label(&visible_label).scroll_down();
+        harness.run();
+    }
+    let final_row = harness.get_by_label(&final_outcome);
+    assert!(final_row.rect().height() <= 36.0);
+    assert!(final_row.rect().max.x <= 360.0);
 }
 
 #[derive(Default)]
