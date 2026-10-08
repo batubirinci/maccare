@@ -736,6 +736,110 @@ fn quick_clean_polls_at_most_one_result_and_rescan_resets_old_state() {
     assert_eq!(view.inspected, 0);
 }
 
+#[test]
+fn large_quick_clean_lists_virtualize_rows_but_keep_a_candidate_accessible() {
+    use std::{path::PathBuf, time::SystemTime};
+    let candidates = (0..1_000)
+        .map(|index| scanner::FileCandidate {
+            relative_path: PathBuf::from(format!("item-{index:04}.log")),
+            root: scanner::roots::RootKind::Caches,
+            root_device: 1,
+            root_inode: 2,
+            category: model::CleanCategory::Caches,
+            identity: scanner::FileIdentity {
+                size: index as u64 + 1,
+                modified: SystemTime::now(),
+                device: 1,
+                inode: index as u64 + 3,
+            },
+        })
+        .collect::<Vec<_>>();
+    let report = cleanup::CleanupReport {
+        failed: candidates.len(),
+        outcomes: candidates
+            .iter()
+            .map(|candidate| {
+                (
+                    candidate.relative_path.clone(),
+                    Err("test failure".to_owned()),
+                )
+            })
+            .collect(),
+        ..Default::default()
+    };
+    let result = scanner::ScanResult {
+        review: model::ReviewState::new(candidates.clone()),
+        candidates,
+        issues: vec![],
+        cancelled: false,
+        inspected: 1_000,
+        home: None,
+    };
+    let view = views::quick_clean::QuickCleanView {
+        result: Some(result),
+        report: Some(report),
+        ..Default::default()
+    };
+    let mut harness = Harness::new_ui_state(|ui, view| view.show(ui), view);
+    harness.set_size(egui::vec2(360.0, 600.0));
+    harness.run();
+
+    let candidate_rows = harness.get_all_by_role(Role::CheckBox).count();
+    let outcome_rows = harness.get_all_by_label_contains("Taşınamadı:").count();
+    assert!(
+        candidate_rows < 40,
+        "candidate rows were not viewport bounded: {candidate_rows}"
+    );
+    assert!(
+        outcome_rows < 40,
+        "outcome rows were not viewport bounded: {outcome_rows}"
+    );
+
+    let first_outcome = "Taşınamadı: ~/Library/Caches/item-0000.log · test failure";
+    harness.get_by_label(first_outcome);
+    let first_row = "~/Library/Caches/item-0000.log · 1 bayt";
+    harness
+        .get_by_role_and_label(Role::CheckBox, first_row)
+        .click();
+    harness.run();
+    assert!(!harness.state().result.as_ref().unwrap().review.selected[0]);
+    let first_row_node = harness.get_by_role_and_label(Role::CheckBox, first_row);
+    for _ in 0..20 {
+        first_row_node.scroll_down();
+    }
+    harness.run();
+    assert_eq!(
+        harness.query_all_by_label(first_row).count(),
+        0,
+        "the candidate list should scroll independently"
+    );
+    let visible_after_scroll = (0..1_000)
+        .filter(|index| {
+            let label = format!("~/Library/Caches/item-{index:04}.log · {} bayt", index + 1);
+            harness
+                .query_all_by_role_and_label(Role::CheckBox, &label)
+                .next()
+                .is_some()
+        })
+        .collect::<Vec<_>>();
+    assert!(visible_after_scroll.iter().any(|index| *index > 0));
+    assert!(harness.get_all_by_role(Role::CheckBox).count() < 40);
+
+    let first_outcome_node = harness.get_by_label(first_outcome);
+    for _ in 0..20 {
+        first_outcome_node.scroll_down();
+    }
+    harness.run();
+    assert_eq!(harness.query_all_by_label(first_outcome).count(), 0);
+    let visible_outcomes_after_scroll = (0..1_000)
+        .filter(|index| {
+            let label = format!("Taşınamadı: ~/Library/Caches/item-{index:04}.log · test failure");
+            harness.query_all_by_label(&label).next().is_some()
+        })
+        .collect::<Vec<_>>();
+    assert!(visible_outcomes_after_scroll.iter().any(|index| *index > 0));
+}
+
 #[derive(Default)]
 struct FakeTrash {
     paths: Vec<std::path::PathBuf>,

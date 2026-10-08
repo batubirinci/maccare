@@ -105,25 +105,54 @@ impl QuickCleanView {
                 result.candidates.len(),
                 result.review.selected_bytes()
             ));
-            for (index, candidate) in result.review.candidates.iter().enumerate() {
-                ui.checkbox(
-                    &mut result.review.selected[index],
-                    format!(
-                        "{} · {} bayt",
-                        candidate.relative_path.display(),
-                        candidate.identity.size
-                    ),
+            egui::ScrollArea::vertical()
+                .id_salt("quick-clean-candidates")
+                .max_height(260.0)
+                .show_rows(
+                    ui,
+                    30.0,
+                    result.review.candidates.len(),
+                    |ui, visible_rows| {
+                        for index in visible_rows {
+                            let candidate = &result.review.candidates[index];
+                            ui.checkbox(
+                                &mut result.review.selected[index],
+                                format!(
+                                    "{} · {} bayt",
+                                    Self::candidate_display_path(candidate).display(),
+                                    candidate.identity.size
+                                ),
+                            );
+                        }
+                    },
                 );
-            }
             ui.label("Geçmiş ve çerezler seçili değildir.");
             if let Some(report) = &self.report {
+                let selected_roots = result
+                    .review
+                    .candidates
+                    .iter()
+                    .zip(&result.review.selected)
+                    .filter_map(|(candidate, selected)| selected.then_some(candidate.root))
+                    .collect::<Vec<_>>();
                 ui.label(format!(
                     "Çöp Sepeti: {} taşındı, {} başarısız.",
                     report.moved, report.failed
                 ));
-                for (path, outcome) in &report.outcomes {
-                    ui.label(Self::format_outcome(path, outcome));
-                }
+                ui.label(format!("Dosya sonuçları ({})", report.outcomes.len()));
+                egui::ScrollArea::vertical()
+                    .id_salt("quick-clean-outcomes")
+                    .max_height(220.0)
+                    .show_rows(ui, 36.0, report.outcomes.len(), |ui, visible_rows| {
+                        for row in visible_rows {
+                            let (path, outcome) = &report.outcomes[row];
+                            let display_path = selected_roots
+                                .get(row)
+                                .map(|root| Self::display_rooted_path(*root, path))
+                                .unwrap_or_else(|| path.clone());
+                            ui.label(Self::format_outcome(&display_path, outcome));
+                        }
+                    });
             }
             if ui.button("Seçilenleri temizle").clicked() && result.review.selected_count() > 0 {
                 self.confirm = true;
@@ -231,5 +260,20 @@ impl QuickCleanView {
             Ok(()) => format!("Çöp Sepeti'ne taşındı: {}", path.display()),
             Err(error) => format!("Taşınamadı: {} · {error}", path.display()),
         }
+    }
+
+    fn candidate_display_path(candidate: &scanner::FileCandidate) -> PathBuf {
+        Self::display_rooted_path(candidate.root, &candidate.relative_path)
+    }
+
+    fn display_rooted_path(
+        root_kind: scanner::roots::RootKind,
+        relative_path: &std::path::Path,
+    ) -> PathBuf {
+        let root = match root_kind {
+            scanner::roots::RootKind::Caches => "~/Library/Caches",
+            scanner::roots::RootKind::Logs => "~/Library/Logs",
+        };
+        PathBuf::from(root).join(relative_path)
     }
 }

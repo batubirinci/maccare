@@ -32,6 +32,12 @@ Progress now uses an atomic counter updated at first observation and every 64 in
 
 All race and Trash tests use temporary directories. No user files were scanned or changed.
 
+## Large-result list virtualization
+
+Virtualized candidate and cleanup outcome rows with bounded-height egui `show_rows` panels. Candidate accessibility labels show `~/Library/Caches/...` or `~/Library/Logs/...` full paths; per-file outcome rows retain the path, error and any `.Trash/<destination>` recovery detail. A 1,000-candidate/1,000-outcome UI regression initially observed 1,004 checkbox nodes before the change. It now verifies fewer than 40 visible rows per list, scrolling changes the visible rows in both panels, a visible candidate remains readable and selectable, and the layout works at 360 px wide.
+
+Checks: focused UI suite 28 passed; full `cargo test` 28 passed across 2 suites; `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings` passed. All data was synthetic; no user files were scanned or changed.
+
 ## Exclusive Trash move review blockers
 
 Pinned `libc` 0.2.190 and replaced the overwrite-capable directory rename with macOS `renameatx_np(RENAME_EXCL)`. A collision retries with the next generated name; other errors fail closed, with no overwrite fallback. Candidate parent resolution now returns one verified capability handle and leaf name; identity is checked against that same handle before the move and at the destination afterward. A post-move identity mismatch triggers an exclusive restore attempt to the source name, and the returned error records whether restore succeeded.
