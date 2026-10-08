@@ -57,11 +57,21 @@ ve tamamen açık kaynaklıdır.
 Gereksinimler: macOS, Rust 1.95+ (Cargo). Proje yalnızca yerel kaynak kullanır.
 
 ```sh
-cargo run          # uygulamayı açar; hiçbir tarama kendiliğinden başlamaz
-cargo test         # 157 test (birim + kittest + güvenlik senaryoları)
+cargo run              # uygulamayı açar; hiçbir tarama kendiliğinden başlamaz
+tools/build-app.sh     # target/MacCare.app paketini üretir (çift tıklanabilir)
+cargo test             # 157 test (birim + kittest + güvenlik senaryoları)
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
 ```
+
+`tools/build-app.sh [--release]` derlemeyi yapar ve `target/MacCare.app` paketini
+kurar: ikili paketin içine kopyalanır, `Info.plist` sürümü `Cargo.toml`'dan gelir,
+Dock ikonu `assets/icons/svg/brand_maccare.svg`'den (arayüzün kullandığı kaynağın
+aynısı) üretilen `MacCare.icns`'tir. Paket `open target/MacCare.app` ile veya
+Finder'dan çift tıklanarak açılır; Dock'a ya da `/Applications` klasörüne
+sürüklenebilir. Uygulama ikonlarını gömülü taşıdığı için paket depodan bağımsız
+çalışır; ancak ikili kopyalandığından kodu değiştirdikten sonra betiği yeniden
+çalıştırmak gerekir (`target/` sürüm kontrolüne girmez, `cargo clean` paketi siler).
 
 Kısayollar: `⌘1`…`⌘9` ilgili ekranı açar. 650 px altındaki pencere genişliklerinde
 kenar çubuğu yerine "Araçlar" menüsü görünür.
