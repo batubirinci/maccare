@@ -124,8 +124,24 @@ pub fn walk(
 pub(crate) fn walk_with_metadata(
     root: &SelectedRoot,
     cancelled: &AtomicBool,
+    progress: impl FnMut(usize),
+    metadata_for: impl FnMut(&Dir, &OsStr) -> io::Result<cap_std::fs::Metadata>,
+) -> WalkResult {
+    walk_with_metadata_and_open(
+        root,
+        cancelled,
+        progress,
+        metadata_for,
+        |directory, name| directory.open_dir(name),
+    )
+}
+
+pub(crate) fn walk_with_metadata_and_open(
+    root: &SelectedRoot,
+    cancelled: &AtomicBool,
     mut progress: impl FnMut(usize),
     mut metadata_for: impl FnMut(&Dir, &OsStr) -> io::Result<cap_std::fs::Metadata>,
+    mut open_directory: impl FnMut(&Dir, &OsStr) -> io::Result<Dir>,
 ) -> WalkResult {
     let mut result = WalkResult {
         files: Vec::new(),
@@ -181,7 +197,7 @@ pub(crate) fn walk_with_metadata(
             if is_package(&name) {
                 continue;
             }
-            match directory.open_dir(&name) {
+            match open_directory(directory, &name) {
                 Ok(child) => match child.metadata(".") {
                     Ok(opened)
                         if opened.dev() == metadata.dev() && opened.ino() == metadata.ino() =>

@@ -87,6 +87,157 @@ fn photo_review_shows_size_dimensions_and_status_as_visible_labels() {
 }
 
 #[test]
+fn large_duplicate_review_keeps_fixed_rows_and_reaches_final_group() {
+    use std::{fs, sync::atomic::AtomicBool};
+    let folder = tempfile::tempdir().unwrap();
+    for index in 0..24 {
+        let payload = format!("pair-{index:02}");
+        fs::write(folder.path().join(format!("a-{index:02}")), &payload).unwrap();
+        fs::write(folder.path().join(format!("b-{index:02}")), &payload).unwrap();
+    }
+    let root_path = folder.path().canonicalize().unwrap();
+    let root = scanner::selected::SelectedRoot::open(&root_path).unwrap();
+    let result = scanner::duplicates::scan(root, &AtomicBool::new(false), |_| {});
+    assert_eq!(result.groups.len(), 24);
+    let mut view =
+        views::selected_folder::FolderView::new(views::selected_folder::FolderMode::Duplicates);
+    view.result = Some(views::selected_folder::FolderResult::Duplicates(result));
+    let mut harness = Harness::new_ui_state(
+        |ui, view| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            view.show(ui);
+        },
+        view,
+    );
+    harness.set_size(egui::vec2(360.0, 600.0));
+    harness.run();
+    let first = harness.get_by_label("Grup 1 · 2 kopya").rect();
+    let second = harness.get_by_label("Grup 2 · 2 kopya").rect();
+    assert!(
+        (second.min.y - first.min.y - 162.0).abs() <= 3.0,
+        "row span: {}",
+        second.min.y - first.min.y
+    );
+    assert!(harness.get_all_by_role(Role::RadioButton).count() < 20);
+    let keep_label = format!("Tut: {} · 7 bayt", root_path.join("a-00").display());
+    harness
+        .get_by_role_and_label(Role::RadioButton, &keep_label)
+        .click();
+    harness.run();
+    let remove_label = format!("{} · 7 bayt", root_path.join("b-00").display());
+    harness
+        .get_by_role_and_label(Role::CheckBox, &remove_label)
+        .click();
+    harness.run();
+    let Some(views::selected_folder::FolderResult::Duplicates(result)) = &harness.state().result
+    else {
+        panic!("duplicate review was lost");
+    };
+    assert_eq!(result.groups[0].keep, Some(0));
+    assert_eq!(result.groups[0].selected, vec![false, true]);
+    for _ in 0..100 {
+        if harness
+            .query_all_by_label("Grup 24 · 2 kopya")
+            .next()
+            .is_some()
+        {
+            break;
+        }
+        let visible = (1..=24)
+            .find(|index| {
+                harness
+                    .query_all_by_label(&format!("Grup {index} · 2 kopya"))
+                    .next()
+                    .is_some()
+            })
+            .expect("some group remains visible while scrolling");
+        harness
+            .get_by_label(&format!("Grup {visible} · 2 kopya"))
+            .scroll_down();
+        harness.run();
+    }
+    harness.get_by_label("Grup 24 · 2 kopya");
+    assert!(harness.get_all_by_role(Role::RadioButton).count() < 20);
+}
+
+#[test]
+fn large_photo_review_keeps_fixed_rows_and_reaches_final_metadata() {
+    use std::{fs, sync::atomic::AtomicBool};
+    let folder = tempfile::tempdir().unwrap();
+    for index in 0..32 {
+        fs::write(
+            folder.path().join(format!("photo-{index:02}.png")),
+            include_bytes!("fixtures/one-pixel.png"),
+        )
+        .unwrap();
+    }
+    let root_path = folder.path().canonicalize().unwrap();
+    let root = scanner::selected::SelectedRoot::open(&root_path).unwrap();
+    let result = scanner::photos::scan(root, &AtomicBool::new(false), |_| {});
+    assert_eq!(result.images.len(), 32);
+    let final_path = result.root.path.join("photo-31.png").display().to_string();
+    let mut view =
+        views::selected_folder::FolderView::new(views::selected_folder::FolderMode::Photos);
+    view.result = Some(views::selected_folder::FolderResult::Photos(result));
+    let mut harness = Harness::new_ui_state(
+        |ui, view| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            view.show(ui);
+        },
+        view,
+    );
+    harness.set_size(egui::vec2(360.0, 600.0));
+    harness.run();
+    let sizes = harness
+        .get_all_by_label("69 bayt")
+        .map(|node| node.rect())
+        .collect::<Vec<_>>();
+    assert!(sizes.len() >= 2);
+    assert!(
+        (sizes[1].min.y - sizes[0].min.y - 68.0).abs() <= 3.0,
+        "row span: {}",
+        sizes[1].min.y - sizes[0].min.y
+    );
+    assert!(harness.get_all_by_role(Role::CheckBox).count() < 20);
+    for _ in 0..100 {
+        if harness
+            .query_all_by_role_and_label(Role::CheckBox, &final_path)
+            .next()
+            .is_some()
+        {
+            break;
+        }
+        let visible = (0..32)
+            .find(|index| {
+                let path = root_path.join(format!("photo-{index:02}.png"));
+                harness
+                    .query_all_by_role_and_label(Role::CheckBox, &path.display().to_string())
+                    .next()
+                    .is_some()
+            })
+            .expect("some photo remains visible while scrolling");
+        let path = root_path.join(format!("photo-{visible:02}.png"));
+        harness
+            .get_by_role_and_label(Role::CheckBox, &path.display().to_string())
+            .scroll_down();
+        harness.run();
+    }
+    let final_y = harness
+        .get_by_role_and_label(Role::CheckBox, &final_path)
+        .rect()
+        .min
+        .y;
+    for label in ["69 bayt", "1 × 1 · okunabilir"] {
+        assert!(
+            harness
+                .get_all_by_label(label)
+                .any(|node| (node.rect().min.y - final_y).abs() <= 68.0)
+        );
+    }
+    assert!(harness.get_all_by_role(Role::CheckBox).count() < 20);
+}
+
+#[test]
 fn selected_scan_rejects_replacement_until_cancelled_worker_finishes() {
     let first = tempfile::tempdir().unwrap();
     let second = tempfile::tempdir().unwrap();

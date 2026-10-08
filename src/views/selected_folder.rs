@@ -588,6 +588,15 @@ fn checkbox(ui: &mut egui::Ui, selected: &mut bool, label: String, enabled: bool
     .inner
 }
 
+fn fixed_row(ui: &mut egui::Ui, height: f32, add_contents: impl FnOnce(&mut egui::Ui)) {
+    let (rect, _) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), height),
+        egui::Sense::hover(),
+    );
+    let mut row = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+    add_contents(&mut row);
+}
+
 fn show_duplicates(
     ui: &mut egui::Ui,
     result: &mut DuplicateResult,
@@ -601,55 +610,57 @@ fn show_duplicates(
         .max_height(330.0)
         .show_rows(ui, 54.0, rows.len(), |ui, visible| {
             for row in visible {
-                let (group_index, file_index) = match rows[row] {
-                    DuplicateRow::Header(group_index) => {
-                        let group = &result.groups[group_index];
-                        ui.strong(format!(
-                            "Grup {} · {} kopya",
-                            group_index + 1,
-                            group.files.len()
-                        ));
-                        continue;
-                    }
-                    DuplicateRow::File(group_index, file_index) => (group_index, file_index),
-                };
-                let group = &mut result.groups[group_index];
-                let file = &group.files[file_index];
-                let label = format!(
-                    "{} · {} bayt",
-                    result.root.path.join(&file.relative_path).display(),
-                    file.identity.size
-                );
-                ui.horizontal(|ui| {
-                    let keep_response = ui
-                        .add_enabled(
-                            writable,
-                            egui::RadioButton::new(group.keep == Some(file_index), "Tut"),
-                        )
-                        .on_hover_text(&label);
-                    keep_response.widget_info(|| {
-                        egui::WidgetInfo::selected(
-                            egui::WidgetType::RadioButton,
-                            writable,
-                            group.keep == Some(file_index),
-                            format!("Tut: {label}"),
-                        )
-                    });
-                    if keep_response.clicked() {
-                        if group.selected[file_index] {
-                            summary.changed(file.identity.size, false);
+                fixed_row(ui, 54.0, |ui| {
+                    let (group_index, file_index) = match rows[row] {
+                        DuplicateRow::Header(group_index) => {
+                            let group = &result.groups[group_index];
+                            ui.strong(format!(
+                                "Grup {} · {} kopya",
+                                group_index + 1,
+                                group.files.len()
+                            ));
+                            return;
                         }
-                        group.keep = Some(file_index);
-                        group.selected[file_index] = false;
-                    }
-                    if checkbox(
-                        ui,
-                        &mut group.selected[file_index],
-                        label,
-                        writable && group.keep.is_some() && group.keep != Some(file_index),
-                    ) {
-                        summary.changed(file.identity.size, group.selected[file_index]);
-                    }
+                        DuplicateRow::File(group_index, file_index) => (group_index, file_index),
+                    };
+                    let group = &mut result.groups[group_index];
+                    let file = &group.files[file_index];
+                    let label = format!(
+                        "{} · {} bayt",
+                        result.root.path.join(&file.relative_path).display(),
+                        file.identity.size
+                    );
+                    ui.horizontal(|ui| {
+                        let keep_response = ui
+                            .add_enabled(
+                                writable,
+                                egui::RadioButton::new(group.keep == Some(file_index), "Tut"),
+                            )
+                            .on_hover_text(&label);
+                        keep_response.widget_info(|| {
+                            egui::WidgetInfo::selected(
+                                egui::WidgetType::RadioButton,
+                                writable,
+                                group.keep == Some(file_index),
+                                format!("Tut: {label}"),
+                            )
+                        });
+                        if keep_response.clicked() {
+                            if group.selected[file_index] {
+                                summary.changed(file.identity.size, false);
+                            }
+                            group.keep = Some(file_index);
+                            group.selected[file_index] = false;
+                        }
+                        if checkbox(
+                            ui,
+                            &mut group.selected[file_index],
+                            label,
+                            writable && group.keep.is_some() && group.keep != Some(file_index),
+                        ) {
+                            summary.changed(file.identity.size, group.selected[file_index]);
+                        }
+                    });
                 });
             }
         });
@@ -667,30 +678,32 @@ fn show_photos(
         .max_height(330.0)
         .show_rows(ui, 68.0, result.images.len(), |ui, rows| {
             for index in rows {
-                let image = &result.images[index];
-                let status = match (image.dimensions, &image.error) {
-                    (Some((width, height)), _) => format!("{width} × {height} · okunabilir"),
-                    (_, Some(error)) => format!("bozuk/okunamadı: {error}"),
-                    _ => "okunamadı".to_owned(),
-                };
-                let path = result
-                    .root
-                    .path
-                    .join(&image.file.relative_path)
-                    .display()
-                    .to_string();
-                let changed = checkbox(
-                    ui,
-                    &mut result.selected[index],
-                    path,
-                    writable && image.error.is_none(),
-                );
-                if changed {
-                    summary.changed(image.file.identity.size, result.selected[index]);
-                }
-                ui.horizontal(|ui| {
-                    ui.label(format!("{} bayt", image.file.identity.size));
-                    full_label(ui, status);
+                fixed_row(ui, 68.0, |ui| {
+                    let image = &result.images[index];
+                    let status = match (image.dimensions, &image.error) {
+                        (Some((width, height)), _) => format!("{width} × {height} · okunabilir"),
+                        (_, Some(error)) => format!("bozuk/okunamadı: {error}"),
+                        _ => "okunamadı".to_owned(),
+                    };
+                    let path = result
+                        .root
+                        .path
+                        .join(&image.file.relative_path)
+                        .display()
+                        .to_string();
+                    let changed = checkbox(
+                        ui,
+                        &mut result.selected[index],
+                        path,
+                        writable && image.error.is_none(),
+                    );
+                    if changed {
+                        summary.changed(image.file.identity.size, result.selected[index]);
+                    }
+                    ui.horizontal(|ui| {
+                        ui.label(format!("{} bayt", image.file.identity.size));
+                        full_label(ui, status);
+                    });
                 });
             }
         });
@@ -781,5 +794,42 @@ mod tests {
                 .start_scan_path(&folder.path().canonicalize().unwrap())
                 .is_ok()
         );
+    }
+
+    #[test]
+    fn disconnected_cleanup_discards_review_and_allows_rescan() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().canonicalize().unwrap();
+        let root = crate::scanner::selected::SelectedRoot::open(&path).unwrap();
+        let result = crate::scanner::selected::scan_clutter(
+            root,
+            0,
+            std::time::Duration::ZERO,
+            std::time::SystemTime::now(),
+            &std::sync::atomic::AtomicBool::new(false),
+            |_| {},
+        );
+        let (sender, receiver) = std::sync::mpsc::sync_channel(1);
+        drop(sender);
+        let mut view = FolderView::new(FolderMode::Clutter);
+        view.result = Some(FolderResult::Clutter(result));
+        view.cleanup_receiver = Some(receiver);
+        view.pending_plan = Some(crate::cleanup::SelectedCleanupPlan {
+            groups: Vec::new(),
+            confirmed: false,
+        });
+        let mut harness = Harness::new_ui_state(|ui, view| view.show(ui), view);
+        harness.run();
+        harness.get_by_label_contains("Taşıma işçisi bağlantısı kesildi");
+        assert!(!harness.state().cleanup_active());
+        assert!(harness.state().result.is_none());
+        assert!(harness.state().pending_plan.is_none());
+        assert!(
+            !harness
+                .get_by_role_and_label(Role::Button, "Klasör seç")
+                .accesskit_node()
+                .is_disabled()
+        );
+        assert!(harness.state_mut().start_scan_path(&path).is_ok());
     }
 }

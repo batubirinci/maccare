@@ -164,6 +164,39 @@ fn injected_unreadable_directory_is_reported_and_sibling_still_scanned() {
 }
 
 #[test]
+fn injected_directory_open_denial_is_reported_and_sibling_still_scanned() {
+    let folder = tempfile::tempdir().unwrap();
+    fs::create_dir(folder.path().join("denied-directory")).unwrap();
+    fs::write(folder.path().join("denied-directory/hidden"), b"hidden").unwrap();
+    fs::create_dir(folder.path().join("allowed-directory")).unwrap();
+    fs::write(folder.path().join("allowed-directory/visible"), b"visible").unwrap();
+    let root = selected::SelectedRoot::open(&folder.path().canonicalize().unwrap()).unwrap();
+    let result = selected::walk_with_metadata_and_open(
+        &root,
+        &AtomicBool::new(false),
+        |_| {},
+        |directory, name| directory.symlink_metadata(name),
+        |directory, name| {
+            if name == "denied-directory" {
+                Err(std::io::Error::new(
+                    std::io::ErrorKind::PermissionDenied,
+                    "injected open denial",
+                ))
+            } else {
+                directory.open_dir(name)
+            }
+        },
+    );
+    assert_eq!(result.files.len(), 1);
+    assert_eq!(
+        result.files[0].relative_path.to_str(),
+        Some("allowed-directory/visible")
+    );
+    assert_eq!(result.issues.len(), 1);
+    assert!(result.issues[0].contains("injected open denial"));
+}
+
+#[test]
 fn duplicate_scan_hashes_same_size_files_and_skips_packages_and_links() {
     let folder = tempfile::tempdir().unwrap();
     fs::write(folder.path().join("a"), b"same").unwrap();
