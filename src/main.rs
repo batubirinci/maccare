@@ -1,5 +1,7 @@
 mod app;
+mod cleanup;
 mod model;
+mod scanner;
 mod theme;
 mod views;
 

@@ -81,7 +81,7 @@
 
 ## Task 2: Safe Scan Core and Quick Clean
 
-**Files:** `Cargo.toml`, `Cargo.lock`, `src/scanner/mod.rs`, `src/scanner/roots.rs`, `src/model.rs`, `src/cleanup.rs`, `src/app.rs`, `src/views/quick_clean.rs`, `tests/ui.rs`
+**Files:** `Cargo.toml`, `Cargo.lock`, `src/main.rs`, `src/scanner/mod.rs`, `src/scanner/roots.rs`, `src/model.rs`, `src/cleanup.rs`, `src/app.rs`, `src/views/quick_clean.rs`, `src/views/mod.rs`, `tests/ui.rs`
 
 - [ ] Add failing tests for root allowlist, age filter, progress/cancel, selected categories, cookie/history default-off, confirmation, path revalidation, and fake Trash backend calls.
 - [ ] Run focused tests and confirm failures.

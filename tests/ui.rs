@@ -1,9 +1,13 @@
 #[allow(dead_code)]
 #[path = "../src/app.rs"]
 mod app;
+#[path = "../src/cleanup.rs"]
+mod cleanup;
 #[allow(dead_code)]
 #[path = "../src/model.rs"]
 mod model;
+#[path = "../src/scanner/mod.rs"]
+mod scanner;
 #[allow(dead_code)]
 #[path = "../src/theme.rs"]
 mod theme;
@@ -155,5 +159,159 @@ fn overview_cards_have_distinct_accessible_actions() {
         "Başlangıç Uygulamalarını Yönetin aracını aç",
     ] {
         harness.get_by_role_and_label(Role::Button, label);
+    }
+}
+
+#[test]
+fn quick_clean_starts_idle_and_warns_about_browser_data() {
+    let mut harness = harness();
+    harness
+        .get_by_role_and_label(Role::Button, "Hızlı Temizlik")
+        .click();
+    harness.run();
+    harness.get_by_role_and_label(Role::Button, "Taramayı başlat");
+    harness.get_by_label("Tarayıcı geçmişi ve çerezler taranmaz; oturumları etkileyebilir.");
+}
+
+#[test]
+fn quick_clean_requires_review_before_trash() {
+    use scanner::{ScanConfig, scan};
+    use std::{
+        fs,
+        time::{Duration, SystemTime},
+    };
+    let home = tempfile::tempdir().unwrap();
+    let cache = home.path().join("Library/Caches");
+    fs::create_dir_all(&cache).unwrap();
+    fs::write(cache.join("old.tmp"), b"abc").unwrap();
+    let config = ScanConfig::for_home(home.path().to_path_buf(), Duration::ZERO, SystemTime::now());
+    let result = scan(&config, &std::sync::atomic::AtomicBool::new(false), |_| {});
+    assert_eq!(result.candidates.len(), 1);
+    assert!(!result.review.confirmed);
+    assert_eq!(result.review.selected_count(), 1);
+}
+
+#[test]
+fn scan_stays_in_explicit_roots_and_skips_symlinks_and_app_bundles() {
+    use std::{
+        fs,
+        os::unix::fs::symlink,
+        sync::atomic::AtomicBool,
+        time::{Duration, SystemTime},
+    };
+    let home = tempfile::tempdir().unwrap();
+    let cache = home.path().join("Library/Caches");
+    fs::create_dir_all(cache.join("Nested.app/Contents")).unwrap();
+    fs::write(cache.join("safe.tmp"), b"safe").unwrap();
+    fs::write(cache.join("Nested.app/Contents/private"), b"private").unwrap();
+    fs::write(home.path().join("outside"), b"outside").unwrap();
+    symlink(home.path().join("outside"), cache.join("link")).unwrap();
+    let config =
+        scanner::ScanConfig::for_home(home.path().to_path_buf(), Duration::ZERO, SystemTime::now());
+    let result = scanner::scan(&config, &AtomicBool::new(false), |_| {});
+    assert_eq!(result.candidates.len(), 1);
+    assert_eq!(result.candidates[0].path, cache.join("safe.tmp"));
+}
+
+#[test]
+fn cancelled_scan_returns_no_review_candidates() {
+    use std::{
+        fs,
+        sync::atomic::AtomicBool,
+        time::{Duration, SystemTime},
+    };
+    let home = tempfile::tempdir().unwrap();
+    let cache = home.path().join("Library/Caches");
+    fs::create_dir_all(&cache).unwrap();
+    fs::write(cache.join("old.tmp"), b"old").unwrap();
+    let cancelled = AtomicBool::new(true);
+    let config =
+        scanner::ScanConfig::for_home(home.path().to_path_buf(), Duration::ZERO, SystemTime::now());
+    let result = scanner::scan(&config, &cancelled, |_| {});
+    assert!(result.cancelled);
+    assert!(result.candidates.is_empty());
+}
+
+#[test]
+fn scan_excludes_files_younger_than_the_configured_age() {
+    use std::{
+        fs,
+        sync::atomic::AtomicBool,
+        time::{Duration, SystemTime},
+    };
+    let home = tempfile::tempdir().unwrap();
+    let cache = home.path().join("Library/Caches");
+    fs::create_dir_all(&cache).unwrap();
+    fs::write(cache.join("recent.tmp"), b"recent").unwrap();
+    let config = scanner::ScanConfig::for_home(
+        home.path().to_path_buf(),
+        Duration::from_secs(100 * 365 * 24 * 60 * 60),
+        SystemTime::now(),
+    );
+    let result = scanner::scan(&config, &AtomicBool::new(false), |_| {});
+    assert!(result.candidates.is_empty());
+}
+
+#[test]
+fn selected_files_need_confirmation_and_are_revalidated_before_trash() {
+    use std::{
+        fs,
+        sync::atomic::AtomicBool,
+        time::{Duration, SystemTime},
+    };
+    let home = tempfile::tempdir().unwrap();
+    let cache = home.path().join("Library/Caches");
+    fs::create_dir_all(&cache).unwrap();
+    let file = cache.join("old.tmp");
+    fs::write(&file, b"old").unwrap();
+    let config =
+        scanner::ScanConfig::for_home(home.path().to_path_buf(), Duration::ZERO, SystemTime::now());
+    let result = scanner::scan(&config, &AtomicBool::new(false), |_| {});
+    let mut backend = FakeTrash::default();
+    assert!(cleanup::move_selected(&result.review, &mut backend).is_err());
+    assert!(backend.paths.is_empty());
+    let mut review = result.review;
+    review.confirmed = true;
+    fs::write(&file, b"changed and longer").unwrap();
+    let report = cleanup::move_selected(&review, &mut backend).unwrap();
+    assert_eq!(report.failed, 1);
+    assert!(backend.paths.is_empty());
+}
+
+#[test]
+fn symlink_swap_after_scan_is_never_sent_to_trash() {
+    use std::{
+        fs,
+        os::unix::fs::symlink,
+        sync::atomic::AtomicBool,
+        time::{Duration, SystemTime},
+    };
+    let home = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    let cache = home.path().join("Library/Caches");
+    fs::create_dir_all(&cache).unwrap();
+    let file = cache.join("old.tmp");
+    fs::write(&file, b"old").unwrap();
+    let config =
+        scanner::ScanConfig::for_home(home.path().to_path_buf(), Duration::ZERO, SystemTime::now());
+    let mut review = scanner::scan(&config, &AtomicBool::new(false), |_| {}).review;
+    review.confirmed = true;
+    fs::remove_file(&file).unwrap();
+    symlink(outside.path(), &file).unwrap();
+    let mut backend = FakeTrash::default();
+    let report = cleanup::move_selected(&review, &mut backend).unwrap();
+    assert_eq!(report.failed, 1);
+    assert!(backend.paths.is_empty());
+}
+
+#[derive(Default)]
+struct FakeTrash {
+    paths: Vec<std::path::PathBuf>,
+}
+
+impl cleanup::TrashBackend for FakeTrash {
+    fn move_to_trash(&mut self, path: &std::path::Path) -> std::io::Result<()> {
+        self.paths.push(path.to_path_buf());
+        Ok(())
     }
 }

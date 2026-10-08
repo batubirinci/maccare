@@ -15,6 +15,70 @@ pub enum Destination {
     Settings,
 }
 
+/// Quick Clean categories with explicit user selection state.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub enum CleanCategory {
+    Caches,
+    Logs,
+    BrowserCookies,
+    BrowserHistory,
+}
+
+impl CleanCategory {
+    pub const ALL: [Self; 4] = [
+        Self::Caches,
+        Self::Logs,
+        Self::BrowserCookies,
+        Self::BrowserHistory,
+    ];
+    pub const fn title(self) -> &'static str {
+        match self {
+            Self::Caches => "Önbellekler",
+            Self::Logs => "Günlükler",
+            Self::BrowserCookies => "Tarayıcı çerezleri",
+            Self::BrowserHistory => "Tarayıcı geçmişi",
+        }
+    }
+}
+
+/// User-reviewed Quick Clean selection. Browser data is always disabled by default.
+#[derive(Clone, Debug)]
+pub struct ReviewState {
+    pub candidates: Vec<crate::scanner::FileCandidate>,
+    pub selected: Vec<bool>,
+    pub confirmed: bool,
+}
+
+impl ReviewState {
+    pub fn new(candidates: Vec<crate::scanner::FileCandidate>) -> Self {
+        let selected = candidates
+            .iter()
+            .map(|candidate| {
+                matches!(
+                    candidate.category,
+                    CleanCategory::Caches | CleanCategory::Logs
+                )
+            })
+            .collect();
+        Self {
+            candidates,
+            selected,
+            confirmed: false,
+        }
+    }
+    pub fn selected_count(&self) -> usize {
+        self.selected.iter().filter(|selected| **selected).count()
+    }
+    pub fn selected_bytes(&self) -> u64 {
+        self.candidates
+            .iter()
+            .zip(&self.selected)
+            .filter(|(_, selected)| **selected)
+            .map(|(candidate, _)| candidate.size)
+            .sum()
+    }
+}
+
 impl Destination {
     /// Navigation order used by both the sidebar and the compact menu.
     pub const ALL: [Self; 11] = [
