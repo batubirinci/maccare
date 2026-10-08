@@ -3,7 +3,7 @@ use std::{
     sync::{
         Arc,
         atomic::{AtomicBool, AtomicUsize, Ordering},
-        mpsc::{self, Receiver},
+        mpsc::{self, Receiver, TryRecvError},
     },
     time::{Duration, SystemTime},
 };
@@ -12,12 +12,15 @@ use cap_std::fs::MetadataExt;
 use eframe::egui;
 
 use crate::{
-    cleanup::{self, CleanupReport, SystemTrash},
+    cleanup::{
+        self, CleanupReport, SelectedCleanupGroup, SelectedCleanupPlan, SelectedTrashBackend,
+        SystemTrash,
+    },
     scanner::{
         self,
         duplicates::DuplicateResult,
         photos::PhotoResult,
-        selected::{ClutterResult, SelectedFile, SelectedRoot},
+        selected::{ClutterResult, SelectedRoot},
     },
 };
 
@@ -64,23 +67,86 @@ impl FolderResult {
             Self::Clutter(value) => value.inspected,
         }
     }
-    fn reviewed_files(&self) -> std::io::Result<Vec<SelectedFile>> {
+    fn cleanup_plan(&self) -> std::io::Result<SelectedCleanupPlan> {
+        let mut groups = Vec::new();
         match self {
-            Self::Duplicates(value) => value
-                .reviewed_files()
-                .map(|files| files.into_iter().cloned().collect()),
-            Self::Photos(value) => Ok(value
-                .images
-                .iter()
-                .zip(&value.selected)
-                .filter_map(|(item, selected)| selected.then_some(item.file.clone()))
-                .collect()),
-            Self::Clutter(value) => Ok(value
-                .files
-                .iter()
-                .zip(&value.selected)
-                .filter_map(|(file, selected)| selected.then_some(file.clone()))
-                .collect()),
+            Self::Duplicates(value) => {
+                value.reviewed_files()?;
+                for group in &value.groups {
+                    if !group.selected.iter().any(|selected| *selected) {
+                        continue;
+                    }
+                    let keep = group.keep.ok_or_else(|| {
+                        std::io::Error::new(
+                            std::io::ErrorKind::InvalidInput,
+                            "tutulacak kopyayı seçin",
+                        )
+                    })?;
+                    if keep >= group.files.len() || group.selected.get(keep) != Some(&false) {
+                        return Err(std::io::Error::new(
+                            std::io::ErrorKind::InvalidInput,
+                            "geçersiz tutulacak kopya",
+                        ));
+                    }
+                    groups.push(SelectedCleanupGroup {
+                        keeper: Some(group.files[keep].clone()),
+                        files: group
+                            .files
+                            .iter()
+                            .zip(&group.selected)
+                            .filter_map(|(file, selected)| selected.then_some(file.clone()))
+                            .collect(),
+                    });
+                }
+            }
+            Self::Photos(value) => groups.push(SelectedCleanupGroup {
+                keeper: None,
+                files: value
+                    .images
+                    .iter()
+                    .zip(&value.selected)
+                    .filter_map(|(item, selected)| {
+                        (*selected && item.error.is_none()).then_some(item.file.clone())
+                    })
+                    .collect(),
+            }),
+            Self::Clutter(value) => groups.push(SelectedCleanupGroup {
+                keeper: None,
+                files: value
+                    .files
+                    .iter()
+                    .zip(&value.selected)
+                    .filter_map(|(file, selected)| selected.then_some(file.clone()))
+                    .collect(),
+            }),
+        }
+        Ok(SelectedCleanupPlan {
+            groups,
+            confirmed: false,
+        })
+    }
+}
+
+#[derive(Clone, Copy)]
+enum DuplicateRow {
+    Header(usize),
+    File(usize, usize),
+}
+
+#[derive(Default)]
+struct SelectionSummary {
+    count: usize,
+    bytes: u64,
+}
+
+impl SelectionSummary {
+    fn changed(&mut self, size: u64, selected: bool) {
+        if selected {
+            self.count += 1;
+            self.bytes += size;
+        } else {
+            self.count -= 1;
+            self.bytes -= size;
         }
     }
 }
@@ -95,7 +161,14 @@ pub struct FolderView {
     receiver: Option<Receiver<FolderResult>>,
     cancelled: Option<Arc<AtomicBool>>,
     progress: Arc<AtomicUsize>,
-    duplicate_rows: Vec<(usize, usize)>,
+    cleanup_receiver: Option<Receiver<std::io::Result<CleanupReport>>>,
+    cleanup_cancelled: Option<Arc<AtomicBool>>,
+    cleanup_progress: Arc<AtomicUsize>,
+    cleanup_total: usize,
+    pending_plan: Option<SelectedCleanupPlan>,
+    selection: SelectionSummary,
+    cleanup_available: Option<bool>,
+    duplicate_rows: Vec<DuplicateRow>,
 }
 
 impl FolderView {
@@ -108,6 +181,12 @@ impl FolderView {
 
     /// Begin scanning a chosen path; also used by tests without a native dialog.
     pub fn start_scan_path(&mut self, path: &Path) -> std::io::Result<()> {
+        if self.scan_active() || self.cleanup_active() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::WouldBlock,
+                "worker still active",
+            ));
+        }
         let root = SelectedRoot::open(path)?;
         let (sender, receiver) = mpsc::sync_channel(1);
         let cancelled = Arc::new(AtomicBool::new(false));
@@ -146,38 +225,199 @@ impl FolderView {
         self.report = None;
         self.confirm = false;
         self.error = None;
+        self.pending_plan = None;
+        self.cleanup_available = None;
+        self.selection = SelectionSummary::default();
         self.duplicate_rows.clear();
         Ok(())
     }
 
-    fn poll(&mut self) {
-        if let Some(result) = self
-            .receiver
-            .as_ref()
-            .and_then(|receiver| receiver.try_recv().ok())
-        {
-            if let FolderResult::Duplicates(duplicates) = &result {
-                self.duplicate_rows = duplicates
-                    .groups
-                    .iter()
-                    .enumerate()
-                    .flat_map(|(group, value)| {
-                        (0..value.files.len()).map(move |index| (group, index))
-                    })
-                    .collect();
-            }
-            self.result = Some(result);
-            self.receiver = None;
-            self.cancelled = None;
+    pub fn scan_active(&self) -> bool {
+        self.receiver.is_some()
+    }
+
+    pub fn cleanup_active(&self) -> bool {
+        self.cleanup_receiver.is_some()
+    }
+
+    pub fn cancel_scan(&self) {
+        if let Some(cancelled) = &self.cancelled {
+            cancelled.store(true, Ordering::Relaxed);
         }
     }
 
+    pub fn cancel_cleanup(&self) {
+        if let Some(cancelled) = &self.cleanup_cancelled {
+            cancelled.store(true, Ordering::Relaxed);
+        }
+    }
+
+    pub fn poll_workers(&mut self) {
+        if let Some(receiver) = &self.receiver {
+            match receiver.try_recv() {
+                Ok(result) => {
+                    self.result = Some(result);
+                    self.receiver = None;
+                    self.cancelled = None;
+                    self.build_duplicate_rows();
+                }
+                Err(TryRecvError::Disconnected) => {
+                    self.receiver = None;
+                    self.cancelled = None;
+                    self.error = Some(
+                        "Tarama işçisi bağlantısı kesildi. Yeniden klasör seçebilirsiniz."
+                            .to_owned(),
+                    );
+                }
+                Err(TryRecvError::Empty) => {}
+            }
+        }
+        if let Some(receiver) = &self.cleanup_receiver {
+            match receiver.try_recv() {
+                Ok(Ok(report)) => {
+                    self.report = Some(report);
+                    self.finish_cleanup();
+                }
+                Ok(Err(error)) => {
+                    self.error = Some(format!("Taşıma başarısız: {error}"));
+                    self.finish_cleanup();
+                }
+                Err(TryRecvError::Disconnected) => {
+                    self.error = Some("Taşıma işçisi bağlantısı kesildi. İşlemlerin durumunu Çöp Sepeti'nde kontrol edin.".to_owned());
+                    self.finish_cleanup();
+                }
+                Err(TryRecvError::Empty) => {}
+            }
+        }
+    }
+
+    fn finish_cleanup(&mut self) {
+        self.cleanup_receiver = None;
+        self.cleanup_cancelled = None;
+        self.pending_plan = None;
+        self.result = None;
+        self.duplicate_rows.clear();
+        self.selection = SelectionSummary::default();
+    }
+
+    fn build_duplicate_rows(&mut self) {
+        self.duplicate_rows.clear();
+        if let Some(FolderResult::Duplicates(result)) = &self.result {
+            for (group_index, group) in result.groups.iter().enumerate() {
+                self.duplicate_rows.push(DuplicateRow::Header(group_index));
+                self.duplicate_rows.extend(
+                    (0..group.files.len())
+                        .map(|file_index| DuplicateRow::File(group_index, file_index)),
+                );
+            }
+        }
+    }
+
+    /// Freeze the visible review when the user opens the confirmation dialog.
+    pub fn prepare_confirmation(&mut self) -> std::io::Result<()> {
+        if self.scan_active() || self.cleanup_active() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::WouldBlock,
+                "worker still active",
+            ));
+        }
+        let result = self.result.as_ref().ok_or_else(|| {
+            std::io::Error::new(std::io::ErrorKind::InvalidInput, "scan result required")
+        })?;
+        let plan = result.cleanup_plan()?;
+        let count = plan
+            .groups
+            .iter()
+            .map(|group| group.files.len())
+            .sum::<usize>();
+        if count == 0 {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "choose files first",
+            ));
+        }
+        self.cleanup_total = count;
+        self.pending_plan = Some(plan);
+        self.confirm = true;
+        Ok(())
+    }
+
+    /// Record the user's confirmation and start the frozen plan on a worker.
+    pub fn start_cleanup_with<B: SelectedTrashBackend + Send + 'static>(
+        &mut self,
+        home: cap_std::fs::Dir,
+        mut backend: B,
+    ) -> std::io::Result<()> {
+        if !self.confirm {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                "cleanup requires confirmation",
+            ));
+        }
+        if self.scan_active() || self.cleanup_active() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::WouldBlock,
+                "worker still active",
+            ));
+        }
+        let root = self
+            .result
+            .as_ref()
+            .ok_or_else(|| {
+                std::io::Error::new(std::io::ErrorKind::InvalidInput, "scan result required")
+            })?
+            .root()
+            .clone();
+        let mut plan = self.pending_plan.take().ok_or_else(|| {
+            std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                "cleanup requires confirmation",
+            )
+        })?;
+        plan.confirmed = true;
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let worker_cancelled = Arc::clone(&cancelled);
+        let progress = Arc::new(AtomicUsize::new(0));
+        let worker_progress = Arc::clone(&progress);
+        let (sender, receiver) = mpsc::sync_channel(1);
+        std::thread::spawn(move || {
+            let outcome = cleanup::move_selected_plan(
+                &home,
+                &root,
+                &plan,
+                &worker_cancelled,
+                |count| {
+                    worker_progress.store(count, Ordering::Relaxed);
+                },
+                &mut backend,
+            );
+            let _ = sender.send(outcome);
+        });
+        self.cleanup_receiver = Some(receiver);
+        self.cleanup_cancelled = Some(cancelled);
+        self.cleanup_progress = progress;
+        self.result = None;
+        self.report = None;
+        self.confirm = false;
+        self.duplicate_rows.clear();
+        self.selection = SelectionSummary::default();
+        Ok(())
+    }
+
     pub fn show(&mut self, ui: &mut egui::Ui) {
-        self.poll();
+        self.poll_workers();
+        if self.duplicate_rows.is_empty() {
+            self.build_duplicate_rows();
+        }
         if matches!(self.mode, FolderMode::Clutter) {
             ui.label("Google Drive ve OneDrive: yalnızca yerel olarak eşitlenen klasörler incelenir. Çevrimiçi hesaba bağlanılmaz.");
         }
-        if ui.button("Klasör seç").clicked()
+        if ui
+            .add_enabled(
+                !self.scan_active() && !self.cleanup_active(),
+                egui::Button::new("Klasör seç"),
+            )
+            .clicked()
             && let Some(path) = rfd::FileDialog::new().pick_folder()
             && let Err(error) = self.start_scan_path(&path)
         {
@@ -186,18 +426,32 @@ impl FolderView {
         if let Some(error) = &self.error {
             ui.label(format!("Hata: {error}"));
         }
-        if self.receiver.is_some() {
+        if self.scan_active() {
             ui.label(format!(
                 "Taranan öğe: {}",
                 self.progress.load(Ordering::Relaxed)
             ));
-            if ui.button("Taramayı iptal et").clicked()
-                && let Some(cancelled) = &self.cancelled
-            {
-                cancelled.store(true, Ordering::Relaxed);
+            if ui.button("Taramayı iptal et").clicked() {
+                self.cancel_scan();
             }
             ui.ctx().request_repaint();
             return;
+        }
+        if self.cleanup_active() {
+            ui.label(format!(
+                "Taşıma sonucu: {} / {}",
+                self.cleanup_progress.load(Ordering::Relaxed),
+                self.cleanup_total
+            ));
+            ui.label("İptal, devam eden atomik taşıma bittikten sonra sonraki dosyaları durdurur.");
+            if ui.button("Taşımayı iptal et").clicked() {
+                self.cancel_cleanup();
+            }
+            ui.ctx().request_repaint();
+            return;
+        }
+        if let Some(report) = &self.report {
+            show_report(ui, report);
         }
         let Some(result) = &mut self.result else {
             return;
@@ -208,98 +462,117 @@ impl FolderView {
         }
         ui.label(format!("{} öğe incelendi", result.inspected()));
         ui.label(format!("Seçilen klasör: {}", result.root().path.display()));
-        for issue in result.issues() {
-            ui.label(format!("Atlandı: {issue}"));
-        }
-        let writable = std::env::var_os("HOME")
-            .and_then(|path| scanner::open_verified_home(Path::new(&path)).ok())
-            .and_then(|home| home.metadata(".").ok())
-            .is_some_and(|home| home.dev() == result.root().device);
+        show_issues(ui, result.issues());
+        let writable = *self.cleanup_available.get_or_insert_with(|| {
+            std::env::var_os("HOME")
+                .and_then(|path| scanner::open_verified_home(Path::new(&path)).ok())
+                .and_then(|home| home.metadata(".").ok())
+                .is_some_and(|home| home.dev() == result.root().device)
+        });
         if !writable {
             ui.label("Bu klasör başka bir aygıtta veya ev klasörüne erişilemiyor: yalnızca analiz yapılabilir; taşıma devre dışı.");
         }
         match result {
-            FolderResult::Duplicates(value) => {
-                show_duplicates(ui, value, &self.duplicate_rows, writable)
+            FolderResult::Duplicates(value) => show_duplicates(
+                ui,
+                value,
+                &self.duplicate_rows,
+                writable && !self.confirm,
+                &mut self.selection,
+            ),
+            FolderResult::Photos(value) => {
+                show_photos(ui, value, writable && !self.confirm, &mut self.selection)
             }
-            FolderResult::Photos(value) => show_photos(ui, value, writable),
-            FolderResult::Clutter(value) => show_clutter(ui, value, writable),
+            FolderResult::Clutter(value) => {
+                show_clutter(ui, value, writable && !self.confirm, &mut self.selection)
+            }
         }
-        if let Some(report) = &self.report {
-            ui.label(format!(
-                "Çöp Sepeti: {} taşındı, {} başarısız.",
-                report.moved, report.failed
-            ));
-            egui::ScrollArea::vertical()
-                .id_salt("selected-outcomes")
-                .max_height(180.0)
-                .show_rows(ui, 28.0, report.outcomes.len(), |ui, rows| {
-                    for row in rows {
-                        let (path, outcome) = &report.outcomes[row];
-                        ui.label(crate::views::quick_clean::QuickCleanView::format_outcome(
-                            path, outcome,
-                        ));
-                    }
-                });
-        }
-        let selected_count = result.reviewed_files().map_or(0, |files| files.len());
+        let selected_count = self.selection.count;
+        ui.label(format!(
+            "{} dosya · {} bayt seçili",
+            selected_count, self.selection.bytes
+        ));
         if ui
             .add_enabled(
-                writable && selected_count > 0,
+                writable && selected_count > 0 && !self.confirm,
                 egui::Button::new("Seçilenleri Çöp Sepeti'ne taşı"),
             )
             .clicked()
+            && let Err(error) = self.prepare_confirmation()
         {
-            self.confirm = true;
+            self.error = Some(error.to_string());
         }
         if self.confirm {
             egui::Window::new("Taşımayı onayla")
                 .collapsible(false)
                 .show(ui.ctx(), |ui| {
-                    ui.label(format!("{selected_count} dosya Çöp Sepeti'ne taşınacak."));
+                    ui.label(format!(
+                        "{} dosya Çöp Sepeti'ne taşınacak.",
+                        self.cleanup_total
+                    ));
                     if ui.button("İptal").clicked() {
                         self.confirm = false;
+                        self.pending_plan = None;
                     }
                     if ui.button("Onayla ve Çöp Sepeti'ne taşı").clicked() {
-                        self.confirm = false;
-                        self.move_reviewed();
+                        let home_path = std::env::var_os("HOME")
+                            .map(PathBuf::from)
+                            .unwrap_or_default();
+                        let outcome = scanner::open_verified_home(&home_path)
+                            .and_then(|home| self.start_cleanup_with(home, SystemTrash::default()));
+                        if let Err(error) = outcome {
+                            self.error = Some(error.to_string());
+                        }
                     }
                 });
         }
     }
-
-    fn move_reviewed(&mut self) {
-        let Some(result) = &self.result else {
-            return;
-        };
-        let files = match result.reviewed_files() {
-            Ok(files) => files,
-            Err(error) => {
-                self.error = Some(error.to_string());
-                return;
-            }
-        };
-        let home_path = std::env::var_os("HOME")
-            .map(PathBuf::from)
-            .unwrap_or_default();
-        let outcome = scanner::open_verified_home(&home_path).and_then(|home| {
-            cleanup::move_selected_folder(
-                &home,
-                result.root(),
-                &files,
-                &vec![true; files.len()],
-                true,
-                &mut SystemTrash::default(),
-            )
-        });
-        match outcome {
-            Ok(report) => self.report = Some(report),
-            Err(error) => self.error = Some(error.to_string()),
-        }
-    }
 }
 
-fn checkbox(ui: &mut egui::Ui, selected: &mut bool, label: String, enabled: bool) {
+fn show_issues(ui: &mut egui::Ui, issues: &[String]) {
+    if issues.is_empty() {
+        return;
+    }
+    ui.label(format!("Atlanan öğeler ({})", issues.len()));
+    egui::ScrollArea::vertical()
+        .id_salt("selected-issues")
+        .max_height(160.0)
+        .show_rows(ui, 28.0, issues.len(), |ui, rows| {
+            for index in rows {
+                full_label(ui, format!("Atlandı: {}", issues[index]));
+            }
+        });
+}
+
+fn show_report(ui: &mut egui::Ui, report: &CleanupReport) {
+    ui.label(format!(
+        "Çöp Sepeti: {} taşındı, {} başarısız, {} iptal edildi.",
+        report.moved, report.failed, report.cancelled
+    ));
+    egui::ScrollArea::vertical()
+        .id_salt("selected-outcomes")
+        .max_height(180.0)
+        .show_rows(ui, 28.0, report.outcomes.len(), |ui, rows| {
+            for index in rows {
+                let (path, outcome) = &report.outcomes[index];
+                full_label(
+                    ui,
+                    crate::views::quick_clean::QuickCleanView::format_outcome(path, outcome),
+                );
+            }
+        });
+}
+
+fn full_label(ui: &mut egui::Ui, label: String) {
+    let preview = crate::views::quick_clean::QuickCleanView::single_line_preview(&label, 56);
+    ui.add(egui::Label::new(preview).wrap_mode(egui::TextWrapMode::Truncate))
+        .on_hover_text(&label)
+        .widget_info(|| {
+            egui::WidgetInfo::labeled(egui::WidgetType::Label, ui.is_enabled(), label.clone())
+        });
+}
+
+fn checkbox(ui: &mut egui::Ui, selected: &mut bool, label: String, enabled: bool) -> bool {
     ui.scope(|ui| {
         ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
         let preview = crate::views::quick_clean::QuickCleanView::single_line_preview(&label, 56);
@@ -310,14 +583,17 @@ fn checkbox(ui: &mut egui::Ui, selected: &mut bool, label: String, enabled: bool
         response.widget_info(|| {
             egui::WidgetInfo::selected(egui::WidgetType::Checkbox, enabled, checked, label.clone())
         });
-    });
+        response.changed()
+    })
+    .inner
 }
 
 fn show_duplicates(
     ui: &mut egui::Ui,
     result: &mut DuplicateResult,
-    rows: &[(usize, usize)],
+    rows: &[DuplicateRow],
     writable: bool,
+    summary: &mut SelectionSummary,
 ) {
     ui.label(format!("{} yinelenen grup", result.groups.len()));
     egui::ScrollArea::vertical()
@@ -325,7 +601,18 @@ fn show_duplicates(
         .max_height(330.0)
         .show_rows(ui, 54.0, rows.len(), |ui, visible| {
             for row in visible {
-                let (group_index, file_index) = rows[row];
+                let (group_index, file_index) = match rows[row] {
+                    DuplicateRow::Header(group_index) => {
+                        let group = &result.groups[group_index];
+                        ui.strong(format!(
+                            "Grup {} · {} kopya",
+                            group_index + 1,
+                            group.files.len()
+                        ));
+                        continue;
+                    }
+                    DuplicateRow::File(group_index, file_index) => (group_index, file_index),
+                };
                 let group = &mut result.groups[group_index];
                 let file = &group.files[file_index];
                 let label = format!(
@@ -335,7 +622,10 @@ fn show_duplicates(
                 );
                 ui.horizontal(|ui| {
                     let keep_response = ui
-                        .radio(group.keep == Some(file_index), "Tut")
+                        .add_enabled(
+                            writable,
+                            egui::RadioButton::new(group.keep == Some(file_index), "Tut"),
+                        )
                         .on_hover_text(&label);
                     keep_response.widget_info(|| {
                         egui::WidgetInfo::selected(
@@ -346,26 +636,36 @@ fn show_duplicates(
                         )
                     });
                     if keep_response.clicked() {
+                        if group.selected[file_index] {
+                            summary.changed(file.identity.size, false);
+                        }
                         group.keep = Some(file_index);
                         group.selected[file_index] = false;
                     }
-                    checkbox(
+                    if checkbox(
                         ui,
                         &mut group.selected[file_index],
                         label,
                         writable && group.keep.is_some() && group.keep != Some(file_index),
-                    );
+                    ) {
+                        summary.changed(file.identity.size, group.selected[file_index]);
+                    }
                 });
             }
         });
 }
 
-fn show_photos(ui: &mut egui::Ui, result: &mut PhotoResult, writable: bool) {
+fn show_photos(
+    ui: &mut egui::Ui,
+    result: &mut PhotoResult,
+    writable: bool,
+    summary: &mut SelectionSummary,
+) {
     ui.label(format!("{} görsel bulundu", result.images.len()));
     egui::ScrollArea::vertical()
         .id_salt("photos-rows")
         .max_height(330.0)
-        .show_rows(ui, 32.0, result.images.len(), |ui, rows| {
+        .show_rows(ui, 68.0, result.images.len(), |ui, rows| {
             for index in rows {
                 let image = &result.images[index];
                 let status = match (image.dimensions, &image.error) {
@@ -373,22 +673,35 @@ fn show_photos(ui: &mut egui::Ui, result: &mut PhotoResult, writable: bool) {
                     (_, Some(error)) => format!("bozuk/okunamadı: {error}"),
                     _ => "okunamadı".to_owned(),
                 };
-                let label = format!(
-                    "{} · {} bayt · {status}",
-                    result.root.path.join(&image.file.relative_path).display(),
-                    image.file.identity.size
-                );
-                checkbox(
+                let path = result
+                    .root
+                    .path
+                    .join(&image.file.relative_path)
+                    .display()
+                    .to_string();
+                let changed = checkbox(
                     ui,
                     &mut result.selected[index],
-                    label,
+                    path,
                     writable && image.error.is_none(),
                 );
+                if changed {
+                    summary.changed(image.file.identity.size, result.selected[index]);
+                }
+                ui.horizontal(|ui| {
+                    ui.label(format!("{} bayt", image.file.identity.size));
+                    full_label(ui, status);
+                });
             }
         });
 }
 
-fn show_clutter(ui: &mut egui::Ui, result: &mut ClutterResult, writable: bool) {
+fn show_clutter(
+    ui: &mut egui::Ui,
+    result: &mut ClutterResult,
+    writable: bool,
+    summary: &mut SelectionSummary,
+) {
     ui.label(format!(
         "{} büyük veya eski dosya bulundu",
         result.files.len()
@@ -404,7 +717,69 @@ fn show_clutter(ui: &mut egui::Ui, result: &mut ClutterResult, writable: bool) {
                     result.root.path.join(&file.relative_path).display(),
                     file.identity.size
                 );
-                checkbox(ui, &mut result.selected[index], label, writable);
+                if checkbox(ui, &mut result.selected[index], label, writable) {
+                    summary.changed(file.identity.size, result.selected[index]);
+                }
             }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use eframe::egui::accesskit::Role;
+    use egui_kittest::{
+        Harness,
+        kittest::{NodeT, Queryable},
+    };
+
+    use super::{FolderMode, FolderResult, FolderView};
+
+    #[test]
+    fn prepared_cleanup_plan_is_not_yet_user_confirmed() {
+        let folder = tempfile::tempdir().unwrap();
+        std::fs::write(folder.path().join("candidate"), b"candidate").unwrap();
+        let root =
+            crate::scanner::selected::SelectedRoot::open(&folder.path().canonicalize().unwrap())
+                .unwrap();
+        let mut result = crate::scanner::selected::scan_clutter(
+            root,
+            0,
+            std::time::Duration::ZERO,
+            std::time::SystemTime::now(),
+            &std::sync::atomic::AtomicBool::new(false),
+            |_| {},
+        );
+        result.selected[0] = true;
+        let mut view = FolderView::new(FolderMode::Clutter);
+        view.result = Some(FolderResult::Clutter(result));
+        view.prepare_confirmation().unwrap();
+        assert!(view.confirm);
+        assert!(!view.pending_plan.as_ref().unwrap().confirmed);
+        assert!(!view.cleanup_active());
+    }
+
+    #[test]
+    fn disconnected_scan_is_visible_and_allows_a_new_selection() {
+        let (sender, receiver) = std::sync::mpsc::sync_channel(1);
+        drop(sender);
+        let mut view = FolderView::new(FolderMode::Duplicates);
+        view.receiver = Some(receiver);
+        let mut harness = Harness::new_ui_state(|ui, view| view.show(ui), view);
+        harness.run();
+        harness.get_by_label_contains("Tarama işçisi bağlantısı kesildi");
+        assert!(
+            !harness
+                .get_by_role_and_label(Role::Button, "Klasör seç")
+                .accesskit_node()
+                .is_disabled()
+        );
+        assert!(!harness.state().scan_active());
+        let folder = tempfile::tempdir().unwrap();
+        assert!(
+            harness
+                .state_mut()
+                .start_scan_path(&folder.path().canonicalize().unwrap())
+                .is_ok()
+        );
+    }
 }

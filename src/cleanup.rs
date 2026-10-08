@@ -3,7 +3,7 @@ use std::{
     io,
     os::{fd::AsRawFd, unix::ffi::OsStrExt},
     path::Path,
-    sync::atomic::{AtomicU64, Ordering},
+    sync::atomic::{AtomicBool, AtomicU64, Ordering},
 };
 
 use crate::{
@@ -141,6 +141,19 @@ pub trait SelectedTrashBackend {
     ) -> io::Result<()>;
 }
 
+/// A frozen cleanup operation, grouped by duplicate keeper.
+#[derive(Clone, Debug)]
+pub struct SelectedCleanupPlan {
+    pub groups: Vec<SelectedCleanupGroup>,
+    pub confirmed: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct SelectedCleanupGroup {
+    pub keeper: Option<SelectedFile>,
+    pub files: Vec<SelectedFile>,
+}
+
 impl SelectedTrashBackend for SystemTrash {
     fn move_selected(
         &mut self,
@@ -160,25 +173,19 @@ impl SelectedTrashBackend for SystemTrash {
     }
 }
 
-/// Move only confirmed, explicitly selected files from a retained chosen root.
-pub fn move_selected_folder(
+/// Execute a frozen plan, checking each keeper before any removal in its group.
+pub fn move_selected_plan(
     home: &Dir,
     root: &SelectedRoot,
-    files: &[SelectedFile],
-    selected: &[bool],
-    confirmed: bool,
+    plan: &SelectedCleanupPlan,
+    cancelled: &AtomicBool,
+    mut progress: impl FnMut(usize),
     backend: &mut impl SelectedTrashBackend,
 ) -> io::Result<CleanupReport> {
-    if !confirmed {
+    if !plan.confirmed {
         return Err(io::Error::new(
             io::ErrorKind::PermissionDenied,
             "cleanup requires confirmation",
-        ));
-    }
-    if files.len() != selected.len() {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "selection count differs from files",
         ));
     }
     let home_device = home.metadata(".")?.dev();
@@ -190,22 +197,53 @@ pub fn move_selected_folder(
     }
     root.revalidate_identity()?;
     let mut report = CleanupReport::default();
-    for (file, is_selected) in files.iter().zip(selected) {
-        if !is_selected {
-            continue;
+    for group in &plan.groups {
+        if let Some(keeper) = &group.keeper
+            && group
+                .files
+                .iter()
+                .any(|file| file.relative_path == keeper.relative_path)
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "keeper is selected for removal",
+            ));
         }
-        let outcome = root
-            .open_parent(file)
-            .and_then(|(parent, name)| scanner::selected::verify_leaf(&parent, &name, file))
-            .and_then(|()| backend.move_selected(home, root, file));
-        match &outcome {
-            Ok(()) => report.moved += 1,
-            Err(_) => report.failed += 1,
+        for file in &group.files {
+            let outcome = if cancelled.load(Ordering::Relaxed) {
+                report.cancelled += 1;
+                Err("İptal edildi; devam eden atomik taşıma tamamlandı".to_owned())
+            } else {
+                let result = group
+                    .keeper
+                    .as_ref()
+                    .map_or(Ok(()), |keeper| {
+                        root.open_parent(keeper)
+                            .and_then(|(parent, name)| {
+                                scanner::selected::verify_leaf(&parent, &name, keeper)
+                            })
+                            .map_err(|error| {
+                                io::Error::other(format!("keeper missing or changed: {error}"))
+                            })
+                    })
+                    .and_then(|()| {
+                        root.open_parent(file)
+                            .and_then(|(parent, name)| {
+                                scanner::selected::verify_leaf(&parent, &name, file)
+                            })
+                            .and_then(|()| backend.move_selected(home, root, file))
+                    });
+                match &result {
+                    Ok(()) => report.moved += 1,
+                    Err(_) => report.failed += 1,
+                }
+                result.map_err(|error| error.to_string())
+            };
+            report
+                .outcomes
+                .push((root.path.join(&file.relative_path), outcome));
+            progress(report.outcomes.len());
         }
-        report.outcomes.push((
-            root.path.join(&file.relative_path),
-            outcome.map_err(|error| error.to_string()),
-        ));
     }
     Ok(report)
 }
@@ -253,6 +291,7 @@ fn rename_exclusive(
 pub struct CleanupReport {
     pub moved: usize,
     pub failed: usize,
+    pub cancelled: usize,
     pub outcomes: Vec<(std::path::PathBuf, Result<(), String>)>,
 }
 

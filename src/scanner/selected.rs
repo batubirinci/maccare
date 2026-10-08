@@ -25,6 +25,12 @@ pub struct SelectedRoot {
 impl SelectedRoot {
     /// Open an absolute directory without following symlink components.
     pub fn open(path: &Path) -> io::Result<Self> {
+        if path.components().any(|component| match component {
+            Component::Normal(name) => is_package(name),
+            _ => false,
+        }) {
+            return Err(invalid("selected folder is inside a package"));
+        }
         let dir = open_verified_home(path)?;
         let metadata = dir.metadata(".")?;
         Ok(Self {
@@ -108,7 +114,18 @@ pub struct WalkResult {
 pub fn walk(
     root: &SelectedRoot,
     cancelled: &AtomicBool,
+    progress: impl FnMut(usize),
+) -> WalkResult {
+    walk_with_metadata(root, cancelled, progress, |directory, name| {
+        directory.symlink_metadata(name)
+    })
+}
+
+pub(crate) fn walk_with_metadata(
+    root: &SelectedRoot,
+    cancelled: &AtomicBool,
     mut progress: impl FnMut(usize),
+    mut metadata_for: impl FnMut(&Dir, &OsStr) -> io::Result<cap_std::fs::Metadata>,
 ) -> WalkResult {
     let mut result = WalkResult {
         files: Vec::new(),
@@ -116,94 +133,95 @@ pub fn walk(
         inspected: 0,
         cancelled: false,
     };
-    let mut pending = match root.dir.try_clone() {
-        Ok(dir) => vec![(dir, PathBuf::new())],
+    let mut stack = match root.dir.try_clone().and_then(|dir| {
+        let entries = dir.read_dir(".")?;
+        Ok(vec![(dir, entries, PathBuf::new())])
+    }) {
+        Ok(stack) => stack,
         Err(error) => {
             result.issues.push(error.to_string());
             return result;
         }
     };
-    while let Some((directory, prefix)) = pending.pop() {
+    while !stack.is_empty() {
         if cancelled.load(Ordering::Relaxed) {
             break;
         }
-        let entries = match directory.read_dir(".") {
-            Ok(entries) => entries,
+        let Some(entry) = stack.last_mut().and_then(|(_, entries, _)| entries.next()) else {
+            stack.pop();
+            continue;
+        };
+        let (directory, _, prefix) = stack.last().expect("nonempty traversal stack");
+        let entry = match entry {
+            Ok(entry) => entry,
             Err(error) => {
-                result.issues.push(format!("{}: {error}", prefix.display()));
+                result.issues.push(error.to_string());
                 continue;
             }
         };
-        for entry in entries {
-            if cancelled.load(Ordering::Relaxed) {
-                break;
-            }
-            let entry = match entry {
-                Ok(entry) => entry,
-                Err(error) => {
-                    result.issues.push(error.to_string());
-                    continue;
-                }
-            };
-            result.inspected += 1;
-            if result.inspected == 1 || result.inspected.is_multiple_of(64) {
-                progress(result.inspected);
-            }
-            let name = entry.file_name();
-            let relative = prefix.join(&name);
-            let metadata = match directory.symlink_metadata(&name) {
-                Ok(meta) => meta,
-                Err(error) => {
-                    result
-                        .issues
-                        .push(format!("{}: {error}", relative.display()));
-                    continue;
-                }
-            };
-            if metadata.file_type().is_symlink() || metadata.dev() != root.device {
+        result.inspected += 1;
+        if result.inspected == 1 || result.inspected.is_multiple_of(64) {
+            progress(result.inspected);
+        }
+        let name = entry.file_name();
+        let relative = prefix.join(&name);
+        let metadata = match metadata_for(directory, &name) {
+            Ok(meta) => meta,
+            Err(error) => {
+                result
+                    .issues
+                    .push(format!("{}: {error}", relative.display()));
                 continue;
             }
-            if metadata.is_dir() {
-                if is_package(&name) {
-                    continue;
-                }
-                match directory.open_dir(&name) {
-                    Ok(child) => match child.metadata(".") {
-                        Ok(opened)
-                            if opened.dev() == metadata.dev() && opened.ino() == metadata.ino() =>
-                        {
-                            pending.push((child, relative))
+        };
+        if metadata.file_type().is_symlink() || metadata.dev() != root.device {
+            continue;
+        }
+        if metadata.is_dir() {
+            if is_package(&name) {
+                continue;
+            }
+            match directory.open_dir(&name) {
+                Ok(child) => match child.metadata(".") {
+                    Ok(opened)
+                        if opened.dev() == metadata.dev() && opened.ino() == metadata.ino() =>
+                    {
+                        match child.read_dir(".") {
+                            Ok(entries) => stack.push((child, entries, relative)),
+                            Err(error) => result
+                                .issues
+                                .push(format!("{}: {error}", relative.display())),
                         }
-                        Ok(_) => result
-                            .issues
-                            .push(format!("{}: directory changed", relative.display())),
-                        Err(error) => result
-                            .issues
-                            .push(format!("{}: {error}", relative.display())),
-                    },
+                    }
+                    Ok(_) => result
+                        .issues
+                        .push(format!("{}: directory changed", relative.display())),
                     Err(error) => result
                         .issues
                         .push(format!("{}: {error}", relative.display())),
-                }
-                continue;
-            }
-            if !metadata.is_file() {
-                continue;
-            }
-            match metadata.modified() {
-                Ok(modified) => result.files.push(SelectedFile {
-                    relative_path: relative,
-                    identity: FileIdentity {
-                        size: metadata.len(),
-                        modified: modified.into_std(),
-                        device: metadata.dev(),
-                        inode: metadata.ino(),
-                    },
-                }),
+                },
                 Err(error) => result
                     .issues
                     .push(format!("{}: {error}", relative.display())),
             }
+            continue;
+        }
+        if !metadata.is_file() {
+            continue;
+        }
+        match metadata.modified() {
+            Ok(modified) => result.files.push(SelectedFile {
+                relative_path: relative,
+                identity: FileIdentity {
+                    size: metadata.len(),
+                    modified: modified.into_std(),
+                    device: metadata.dev(),
+                    inode: metadata.ino(),
+                },
+            }),
+            Err(error) => result
+                .issues
+                .push(format!("{}: {error}", relative.display())),
         }
     }
     result.cancelled = cancelled.load(Ordering::Relaxed);

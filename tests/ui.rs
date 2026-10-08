@@ -46,6 +46,246 @@ fn selected_folder_destinations_offer_a_folder_picker() {
 }
 
 #[test]
+fn duplicate_review_shows_visible_group_heading_and_keeper_control() {
+    use std::{fs, sync::atomic::AtomicBool};
+    let folder = tempfile::tempdir().unwrap();
+    fs::write(folder.path().join("a"), b"same").unwrap();
+    fs::write(folder.path().join("b"), b"same").unwrap();
+    let root =
+        scanner::selected::SelectedRoot::open(&folder.path().canonicalize().unwrap()).unwrap();
+    let result = scanner::duplicates::scan(root, &AtomicBool::new(false), |_| {});
+    let mut view =
+        views::selected_folder::FolderView::new(views::selected_folder::FolderMode::Duplicates);
+    view.result = Some(views::selected_folder::FolderResult::Duplicates(result));
+    let mut harness = Harness::new_ui_state(|ui, view| view.show(ui), view);
+    harness.set_size(egui::vec2(390.0, 600.0));
+    harness.run();
+    harness.get_by_label("Grup 1 · 2 kopya");
+    assert!(harness.get_all_by_role(Role::RadioButton).count() >= 2);
+}
+
+#[test]
+fn photo_review_shows_size_dimensions_and_status_as_visible_labels() {
+    use std::{fs, sync::atomic::AtomicBool};
+    let folder = tempfile::tempdir().unwrap();
+    fs::write(
+        folder.path().join("good.png"),
+        include_bytes!("fixtures/one-pixel.png"),
+    )
+    .unwrap();
+    let root =
+        scanner::selected::SelectedRoot::open(&folder.path().canonicalize().unwrap()).unwrap();
+    let result = scanner::photos::scan(root, &AtomicBool::new(false), |_| {});
+    let mut view =
+        views::selected_folder::FolderView::new(views::selected_folder::FolderMode::Photos);
+    view.result = Some(views::selected_folder::FolderResult::Photos(result));
+    let mut harness = Harness::new_ui_state(|ui, view| view.show(ui), view);
+    harness.set_size(egui::vec2(390.0, 600.0));
+    harness.run();
+    harness.get_by_label("69 bayt");
+    harness.get_by_label("1 × 1 · okunabilir");
+}
+
+#[test]
+fn selected_scan_rejects_replacement_until_cancelled_worker_finishes() {
+    let first = tempfile::tempdir().unwrap();
+    let second = tempfile::tempdir().unwrap();
+    let mut view =
+        views::selected_folder::FolderView::new(views::selected_folder::FolderMode::Clutter);
+    view.start_scan_path(&first.path().canonicalize().unwrap())
+        .unwrap();
+    assert!(
+        view.start_scan_path(&second.path().canonicalize().unwrap())
+            .is_err()
+    );
+    view.cancel_scan();
+    for _ in 0..200 {
+        view.poll_workers();
+        if !view.scan_active() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    assert!(!view.scan_active());
+    assert!(
+        view.start_scan_path(&second.path().canonicalize().unwrap())
+            .is_ok()
+    );
+}
+
+#[test]
+fn selected_cleanup_runs_off_ui_thread_and_invalidates_review_after_cancel() {
+    use std::{
+        fs,
+        sync::{
+            Arc,
+            atomic::{AtomicUsize, Ordering},
+            mpsc,
+        },
+    };
+    let home = tempfile::tempdir().unwrap();
+    fs::write(home.path().join("first"), b"first").unwrap();
+    fs::write(home.path().join("second"), b"second").unwrap();
+    let root = scanner::selected::SelectedRoot::open(&home.path().canonicalize().unwrap()).unwrap();
+    let mut result = scanner::selected::scan_clutter(
+        root,
+        0,
+        std::time::Duration::ZERO,
+        std::time::SystemTime::now(),
+        &std::sync::atomic::AtomicBool::new(false),
+        |_| {},
+    );
+    result.selected.fill(true);
+    let mut view =
+        views::selected_folder::FolderView::new(views::selected_folder::FolderMode::Clutter);
+    view.result = Some(views::selected_folder::FolderResult::Clutter(result));
+    view.prepare_confirmation().unwrap();
+    let home_capability =
+        scanner::open_verified_home(&home.path().canonicalize().unwrap()).unwrap();
+    let (entered_sender, entered_receiver) = mpsc::channel();
+    let (release_sender, release_receiver) = mpsc::channel();
+    let calls = Arc::new(AtomicUsize::new(0));
+    view.start_cleanup_with(
+        home_capability,
+        BlockingSelectedTrash {
+            entered_sender,
+            release_receiver,
+            calls: Arc::clone(&calls),
+        },
+    )
+    .unwrap();
+    entered_receiver
+        .recv_timeout(std::time::Duration::from_secs(2))
+        .unwrap();
+    assert!(view.cleanup_active());
+    assert!(view.result.is_none());
+    assert!(
+        view.start_scan_path(&home.path().canonicalize().unwrap())
+            .is_err()
+    );
+    view.cancel_cleanup();
+    release_sender.send(()).unwrap();
+    for _ in 0..10_000 {
+        view.poll_workers();
+        if !view.cleanup_active() {
+            break;
+        }
+        std::thread::yield_now();
+    }
+    assert!(!view.cleanup_active());
+    assert_eq!(calls.load(Ordering::Relaxed), 1);
+    let report = view.report.as_ref().unwrap();
+    assert_eq!((report.moved, report.cancelled), (1, 1));
+    assert!(view.result.is_none());
+    assert!(view.prepare_confirmation().is_err());
+}
+
+#[test]
+fn cancelling_selected_confirmation_starts_no_worker_or_backend_call() {
+    use std::{
+        fs,
+        sync::{
+            Arc,
+            atomic::{AtomicBool, AtomicUsize, Ordering},
+        },
+    };
+    let home = tempfile::tempdir().unwrap();
+    fs::write(home.path().join("candidate"), b"candidate").unwrap();
+    let root = scanner::selected::SelectedRoot::open(&home.path().canonicalize().unwrap()).unwrap();
+    let mut result = scanner::selected::scan_clutter(
+        root,
+        0,
+        std::time::Duration::ZERO,
+        std::time::SystemTime::now(),
+        &AtomicBool::new(false),
+        |_| {},
+    );
+    result.selected.fill(true);
+    let mut view =
+        views::selected_folder::FolderView::new(views::selected_folder::FolderMode::Clutter);
+    view.result = Some(views::selected_folder::FolderResult::Clutter(result));
+    view.prepare_confirmation().unwrap();
+    let mut harness = Harness::new_ui_state(|ui, view| view.show(ui), view);
+    harness.set_size(egui::vec2(500.0, 600.0));
+    harness.run();
+    harness.get_by_role_and_label(Role::Button, "İptal").click();
+    harness.run();
+    let calls = Arc::new(AtomicUsize::new(0));
+    let home_capability =
+        scanner::open_verified_home(&home.path().canonicalize().unwrap()).unwrap();
+    assert!(
+        harness
+            .state_mut()
+            .start_cleanup_with(home_capability, CountingSelectedTrash(Arc::clone(&calls)),)
+            .is_err()
+    );
+    assert!(!harness.state().cleanup_active());
+    assert_eq!(calls.load(Ordering::Relaxed), 0);
+    assert!(home.path().join("candidate").exists());
+}
+
+struct CountingSelectedTrash(std::sync::Arc<std::sync::atomic::AtomicUsize>);
+
+impl cleanup::SelectedTrashBackend for CountingSelectedTrash {
+    fn move_selected(
+        &mut self,
+        _home: &cap_std::fs::Dir,
+        _root: &scanner::selected::SelectedRoot,
+        _file: &scanner::selected::SelectedFile,
+    ) -> std::io::Result<()> {
+        self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        Ok(())
+    }
+}
+
+#[test]
+fn selected_folder_issues_render_only_visible_rows() {
+    let folder = tempfile::tempdir().unwrap();
+    let root =
+        scanner::selected::SelectedRoot::open(&folder.path().canonicalize().unwrap()).unwrap();
+    let mut result = scanner::selected::scan_clutter(
+        root,
+        u64::MAX,
+        std::time::Duration::MAX,
+        std::time::SystemTime::now(),
+        &std::sync::atomic::AtomicBool::new(false),
+        |_| {},
+    );
+    result.issues = (0..1_000)
+        .map(|index| format!("denied-{index:04}"))
+        .collect();
+    let mut view =
+        views::selected_folder::FolderView::new(views::selected_folder::FolderMode::Clutter);
+    view.result = Some(views::selected_folder::FolderResult::Clutter(result));
+    let mut harness = Harness::new_ui_state(|ui, view| view.show(ui), view);
+    harness.set_size(egui::vec2(360.0, 600.0));
+    harness.run();
+    assert!(harness.get_all_by_label_contains("Atlandı:").count() < 30);
+    harness.get_by_label("Atlanan öğeler (1000)");
+}
+
+struct BlockingSelectedTrash {
+    entered_sender: std::sync::mpsc::Sender<()>,
+    release_receiver: std::sync::mpsc::Receiver<()>,
+    calls: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+}
+
+impl cleanup::SelectedTrashBackend for BlockingSelectedTrash {
+    fn move_selected(
+        &mut self,
+        _home: &cap_std::fs::Dir,
+        _root: &scanner::selected::SelectedRoot,
+        _file: &scanner::selected::SelectedFile,
+    ) -> std::io::Result<()> {
+        self.calls
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.entered_sender.send(()).unwrap();
+        self.release_receiver.recv().unwrap();
+        Ok(())
+    }
+}
+
+#[test]
 fn starts_on_overview_with_brand_and_safe_operation_notice() {
     let harness = harness();
     harness.get_by_label("MacCare");

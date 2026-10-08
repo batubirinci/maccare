@@ -47,6 +47,36 @@ fn selected_root_rejects_symlink_and_walk_prunes_device_mismatch() {
 }
 
 #[test]
+fn selected_package_root_and_nested_package_path_are_rejected() {
+    let folder = tempfile::tempdir().unwrap();
+    let package = folder.path().join("Foo.app");
+    fs::create_dir_all(package.join("Contents")).unwrap();
+    let package = package.canonicalize().unwrap();
+    assert!(selected::SelectedRoot::open(&package).is_err());
+    assert!(selected::SelectedRoot::open(&package.join("Contents")).is_err());
+}
+
+#[test]
+fn wide_tree_and_deep_tree_are_scanned_without_losing_files() {
+    let folder = tempfile::tempdir().unwrap();
+    for index in 0..256 {
+        let branch = folder.path().join(format!("branch-{index:03}"));
+        fs::create_dir(&branch).unwrap();
+        fs::write(branch.join("item"), b"data").unwrap();
+    }
+    let mut deep = folder.path().to_path_buf();
+    for _ in 0..32 {
+        deep.push("d");
+        fs::create_dir(&deep).unwrap();
+    }
+    fs::write(deep.join("deep-item"), b"data").unwrap();
+    let root = selected::SelectedRoot::open(&folder.path().canonicalize().unwrap()).unwrap();
+    let result = selected::walk(&root, &AtomicBool::new(false), |_| {});
+    assert_eq!(result.files.len(), 257);
+    assert!(result.issues.is_empty());
+}
+
+#[test]
 fn changed_file_is_rejected_without_affecting_other_selected_files() {
     let folder = tempfile::tempdir().unwrap();
     fs::write(folder.path().join("changed"), b"original").unwrap();
@@ -72,6 +102,65 @@ fn changed_file_is_rejected_without_affecting_other_selected_files() {
         )
         .is_ok()
     );
+}
+
+#[test]
+fn injected_unreadable_entry_is_reported_and_neighbor_still_scanned() {
+    let folder = tempfile::tempdir().unwrap();
+    fs::write(folder.path().join("denied"), b"no").unwrap();
+    fs::write(folder.path().join("allowed"), b"yes").unwrap();
+    let root = selected::SelectedRoot::open(&folder.path().canonicalize().unwrap()).unwrap();
+    let result = selected::walk_with_metadata(
+        &root,
+        &AtomicBool::new(false),
+        |_| {},
+        |directory, name| {
+            if name == "denied" {
+                Err(std::io::Error::new(
+                    std::io::ErrorKind::PermissionDenied,
+                    "injected denial",
+                ))
+            } else {
+                directory.symlink_metadata(name)
+            }
+        },
+    );
+    assert_eq!(result.files.len(), 1);
+    assert_eq!(result.files[0].relative_path.to_str(), Some("allowed"));
+    assert_eq!(result.issues.len(), 1);
+    assert!(result.issues[0].contains("injected denial"));
+}
+
+#[test]
+fn injected_unreadable_directory_is_reported_and_sibling_still_scanned() {
+    let folder = tempfile::tempdir().unwrap();
+    fs::create_dir(folder.path().join("denied-directory")).unwrap();
+    fs::write(folder.path().join("denied-directory/hidden"), b"hidden").unwrap();
+    fs::create_dir(folder.path().join("allowed-directory")).unwrap();
+    fs::write(folder.path().join("allowed-directory/visible"), b"visible").unwrap();
+    let root = selected::SelectedRoot::open(&folder.path().canonicalize().unwrap()).unwrap();
+    let result = selected::walk_with_metadata(
+        &root,
+        &AtomicBool::new(false),
+        |_| {},
+        |directory, name| {
+            if name == "denied-directory" {
+                Err(std::io::Error::new(
+                    std::io::ErrorKind::PermissionDenied,
+                    "injected directory denial",
+                ))
+            } else {
+                directory.symlink_metadata(name)
+            }
+        },
+    );
+    assert_eq!(result.files.len(), 1);
+    assert_eq!(
+        result.files[0].relative_path.to_str(),
+        Some("allowed-directory/visible")
+    );
+    assert_eq!(result.issues.len(), 1);
+    assert!(result.issues[0].contains("injected directory denial"));
 }
 
 #[test]
@@ -104,6 +193,151 @@ fn duplicate_review_requires_keep_and_separate_move_selection() {
     assert_eq!(result.reviewed_files().unwrap().len(), 1);
     result.groups[0].selected[0] = true;
     assert!(result.reviewed_files().is_err());
+}
+
+#[test]
+fn vanished_keeper_blocks_every_removal_in_its_group() {
+    let home = tempfile::tempdir().unwrap();
+    let chosen = home.path().join("chosen");
+    fs::create_dir(&chosen).unwrap();
+    fs::write(chosen.join("keeper"), b"same").unwrap();
+    fs::write(chosen.join("remove-a"), b"same").unwrap();
+    fs::write(chosen.join("remove-b"), b"same").unwrap();
+    let root = selected::SelectedRoot::open(&chosen.canonicalize().unwrap()).unwrap();
+    let files = selected::walk(&root, &AtomicBool::new(false), |_| {}).files;
+    let keeper = files
+        .iter()
+        .find(|file| file.relative_path.to_str() == Some("keeper"))
+        .unwrap()
+        .clone();
+    let removals = files
+        .into_iter()
+        .filter(|file| file.relative_path != keeper.relative_path)
+        .collect();
+    let plan = cleanup::SelectedCleanupPlan {
+        groups: vec![cleanup::SelectedCleanupGroup {
+            keeper: Some(keeper),
+            files: removals,
+        }],
+        confirmed: true,
+    };
+    fs::remove_file(chosen.join("keeper")).unwrap();
+    let home_capability =
+        scanner::open_verified_home(&home.path().canonicalize().unwrap()).unwrap();
+    let mut backend = SelectedFakeTrash::default();
+    let report = cleanup::move_selected_plan(
+        &home_capability,
+        &root,
+        &plan,
+        &AtomicBool::new(false),
+        |_| {},
+        &mut backend,
+    )
+    .unwrap();
+    assert_eq!((report.moved, report.failed), (0, 2));
+    assert!(backend.paths.is_empty());
+    assert!(
+        report
+            .outcomes
+            .iter()
+            .all(|(_, outcome)| outcome.as_ref().unwrap_err().contains("keeper"))
+    );
+}
+
+#[test]
+fn changed_keeper_blocks_its_group_before_backend_runs() {
+    let home = tempfile::tempdir().unwrap();
+    let chosen = home.path().join("chosen");
+    fs::create_dir(&chosen).unwrap();
+    fs::write(chosen.join("keeper"), b"same").unwrap();
+    fs::write(chosen.join("remove"), b"same").unwrap();
+    let root = selected::SelectedRoot::open(&chosen.canonicalize().unwrap()).unwrap();
+    let files = selected::walk(&root, &AtomicBool::new(false), |_| {}).files;
+    let keeper = files
+        .iter()
+        .find(|file| file.relative_path.to_str() == Some("keeper"))
+        .unwrap()
+        .clone();
+    let removals = files
+        .into_iter()
+        .filter(|file| file.relative_path != keeper.relative_path)
+        .collect();
+    let plan = cleanup::SelectedCleanupPlan {
+        groups: vec![cleanup::SelectedCleanupGroup {
+            keeper: Some(keeper),
+            files: removals,
+        }],
+        confirmed: true,
+    };
+    fs::write(chosen.join("keeper"), b"changed content").unwrap();
+    let home_capability =
+        scanner::open_verified_home(&home.path().canonicalize().unwrap()).unwrap();
+    let mut backend = SelectedFakeTrash::default();
+    let report = cleanup::move_selected_plan(
+        &home_capability,
+        &root,
+        &plan,
+        &AtomicBool::new(false),
+        |_| {},
+        &mut backend,
+    )
+    .unwrap();
+    assert_eq!((report.moved, report.failed), (0, 1));
+    assert!(backend.paths.is_empty());
+}
+
+#[test]
+fn cancellation_marks_remaining_selected_files_without_moving_them() {
+    let home = tempfile::tempdir().unwrap();
+    fs::write(home.path().join("one"), b"one").unwrap();
+    fs::write(home.path().join("two"), b"two").unwrap();
+    let root = selected::SelectedRoot::open(&home.path().canonicalize().unwrap()).unwrap();
+    let files = selected::walk(&root, &AtomicBool::new(false), |_| {}).files;
+    let plan = cleanup::SelectedCleanupPlan {
+        groups: vec![cleanup::SelectedCleanupGroup {
+            keeper: None,
+            files,
+        }],
+        confirmed: true,
+    };
+    let home_capability =
+        scanner::open_verified_home(&home.path().canonicalize().unwrap()).unwrap();
+    let cancelled = AtomicBool::new(false);
+    let mut backend = CancellingTrash {
+        cancelled: &cancelled,
+        calls: 0,
+    };
+    let report = cleanup::move_selected_plan(
+        &home_capability,
+        &root,
+        &plan,
+        &cancelled,
+        |_| {},
+        &mut backend,
+    )
+    .unwrap();
+    assert_eq!(backend.calls, 1);
+    assert_eq!((report.moved, report.cancelled), (1, 1));
+    assert_eq!(report.outcomes.len(), 2);
+}
+
+struct CancellingTrash<'a> {
+    cancelled: &'a AtomicBool,
+    calls: usize,
+}
+
+impl cleanup::SelectedTrashBackend for CancellingTrash<'_> {
+    fn move_selected(
+        &mut self,
+        _home: &cap_std::fs::Dir,
+        _root: &selected::SelectedRoot,
+        _file: &selected::SelectedFile,
+    ) -> std::io::Result<()> {
+        self.calls += 1;
+        self.cancelled
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+        Ok(())
+    }
 }
 
 #[test]
@@ -141,6 +375,21 @@ fn photo_decoder_rejects_oversized_dimensions_before_decoding() {
     let result = photos::scan(root, &AtomicBool::new(false), |_| {});
     assert_eq!(result.images.len(), 1);
     assert!(result.images[0].error.as_deref().unwrap().contains("pixel"));
+}
+
+#[test]
+fn photo_dimension_pass_enforces_width_limit_before_decode() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut header = include_bytes!("fixtures/one-pixel.png").to_vec();
+    header[16..20].copy_from_slice(&20_001_u32.to_be_bytes());
+    let crc = crc32_for_png_chunk(&header[12..29]);
+    header[29..33].copy_from_slice(&crc.to_be_bytes());
+    fs::write(folder.path().join("wide.png"), header).unwrap();
+    let root = selected::SelectedRoot::open(&folder.path().canonicalize().unwrap()).unwrap();
+    let result = photos::scan(root, &AtomicBool::new(false), |_| {});
+    assert_eq!(result.images.len(), 1);
+    let error = result.images[0].error.as_deref().unwrap();
+    assert!(error.contains("limit"), "unexpected image error: {error}");
 }
 
 fn crc32_for_png_chunk(bytes: &[u8]) -> u32 {
@@ -186,25 +435,33 @@ fn selected_cleanup_needs_confirmation_and_reports_each_result() {
     let home_capability =
         scanner::open_verified_home(&home.path().canonicalize().unwrap()).unwrap();
     let mut backend = SelectedFakeTrash::default();
+    let mut plan = cleanup::SelectedCleanupPlan {
+        groups: vec![cleanup::SelectedCleanupGroup {
+            keeper: None,
+            files,
+        }],
+        confirmed: false,
+    };
     assert!(
-        cleanup::move_selected_folder(
+        cleanup::move_selected_plan(
             &home_capability,
             &root,
-            &files,
-            &[true, true],
-            false,
+            &plan,
+            &AtomicBool::new(false),
+            |_| {},
             &mut backend
         )
         .is_err()
     );
     assert!(backend.paths.is_empty());
     backend.fail = Some("second".into());
-    let report = cleanup::move_selected_folder(
+    plan.confirmed = true;
+    let report = cleanup::move_selected_plan(
         &home_capability,
         &root,
-        &files,
-        &[true, true],
-        true,
+        &plan,
+        &AtomicBool::new(false),
+        |_| {},
         &mut backend,
     )
     .unwrap();
@@ -222,12 +479,67 @@ fn selected_cleanup_rejects_other_device_before_backend_runs() {
         scanner::open_verified_home(&home.path().canonicalize().unwrap()).unwrap();
     root.device += 1;
     let mut backend = SelectedFakeTrash::default();
-    let error =
-        cleanup::move_selected_folder(&home_capability, &root, &files, &[true], true, &mut backend)
-            .unwrap_err();
+    let plan = cleanup::SelectedCleanupPlan {
+        groups: vec![cleanup::SelectedCleanupGroup {
+            keeper: None,
+            files,
+        }],
+        confirmed: true,
+    };
+    let error = cleanup::move_selected_plan(
+        &home_capability,
+        &root,
+        &plan,
+        &AtomicBool::new(false),
+        |_| {},
+        &mut backend,
+    )
+    .unwrap_err();
     assert_eq!(error.kind(), std::io::ErrorKind::Unsupported);
     assert!(backend.paths.is_empty());
     assert_eq!(fs::read(home.path().join("file")).unwrap(), b"data");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn selected_system_trash_preserves_collision_in_temp_home() {
+    let home = tempfile::tempdir().unwrap();
+    let folder = home.path().join("chosen");
+    let trash = home.path().join(".Trash");
+    fs::create_dir(&folder).unwrap();
+    fs::create_dir(&trash).unwrap();
+    fs::write(folder.join("file"), b"selected payload").unwrap();
+    let collision = format!("maccare-{}-0-file", std::process::id());
+    fs::write(trash.join(&collision), b"keep collision").unwrap();
+    let root = selected::SelectedRoot::open(&folder.canonicalize().unwrap()).unwrap();
+    let files = selected::walk(&root, &AtomicBool::new(false), |_| {}).files;
+    let home_capability =
+        scanner::open_verified_home(&home.path().canonicalize().unwrap()).unwrap();
+    let plan = cleanup::SelectedCleanupPlan {
+        groups: vec![cleanup::SelectedCleanupGroup {
+            keeper: None,
+            files,
+        }],
+        confirmed: true,
+    };
+    let report = cleanup::move_selected_plan(
+        &home_capability,
+        &root,
+        &plan,
+        &AtomicBool::new(false),
+        |_| {},
+        &mut cleanup::SystemTrash::default(),
+    )
+    .unwrap();
+    assert_eq!((report.moved, report.failed), (1, 0));
+    assert!(!folder.join("file").exists());
+    assert_eq!(fs::read(trash.join(collision)).unwrap(), b"keep collision");
+    let payloads = fs::read_dir(trash)
+        .unwrap()
+        .map(|entry| fs::read(entry.unwrap().path()).unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(payloads.len(), 2);
+    assert!(payloads.contains(&b"selected payload".to_vec()));
 }
 
 #[derive(Default)]

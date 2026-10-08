@@ -101,11 +101,17 @@ fn decode_image(root: &SelectedRoot, file: &SelectedFile) -> io::Result<(u32, u3
         ));
     }
     let header = root.open_file(file)?;
-    let dimensions = ImageReader::new(BufReader::new(header))
+    let mut header_reader = ImageReader::new(BufReader::new(header))
         .with_guessed_format()
-        .map_err(io::Error::other)?
-        .into_dimensions()
         .map_err(io::Error::other)?;
+    header_reader.limits(image_limits());
+    let dimensions = header_reader.into_dimensions().map_err(io::Error::other)?;
+    if dimensions.0 > MAX_IMAGE_WIDTH || dimensions.1 > MAX_IMAGE_HEIGHT {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "image width or height exceeds limit",
+        ));
+    }
     if u64::from(dimensions.0) * u64::from(dimensions.1) * 4 > MAX_ALLOC_BYTES {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
@@ -116,11 +122,7 @@ fn decode_image(root: &SelectedRoot, file: &SelectedFile) -> io::Result<(u32, u3
     let mut reader = ImageReader::new(BufReader::new(opened))
         .with_guessed_format()
         .map_err(io::Error::other)?;
-    let mut limits = Limits::default();
-    limits.max_image_width = Some(MAX_IMAGE_WIDTH);
-    limits.max_image_height = Some(MAX_IMAGE_HEIGHT);
-    limits.max_alloc = Some(MAX_ALLOC_BYTES);
-    reader.limits(limits);
+    reader.limits(image_limits());
     let decoded = reader.decode().map_err(io::Error::other)?;
     if (decoded.width(), decoded.height()) != dimensions {
         return Err(io::Error::new(
@@ -129,4 +131,12 @@ fn decode_image(root: &SelectedRoot, file: &SelectedFile) -> io::Result<(u32, u3
         ));
     }
     Ok(dimensions)
+}
+
+fn image_limits() -> Limits {
+    let mut limits = Limits::default();
+    limits.max_image_width = Some(MAX_IMAGE_WIDTH);
+    limits.max_image_height = Some(MAX_IMAGE_HEIGHT);
+    limits.max_alloc = Some(MAX_ALLOC_BYTES);
+    limits
 }
