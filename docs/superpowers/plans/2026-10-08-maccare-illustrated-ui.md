@@ -487,7 +487,7 @@ rtk git commit -m "feat: implement SVG tessellation and layer mesh compiler"
 - Create: `src/illustration/rig.rs`
 - Create: `tests/illustration_rig.rs`
 
-- [ ] **Step 1: Write failing test for layer animation math**
+- [x] **Step 1: Write failing test for layer animation math**
 
 Create `tests/illustration_rig.rs`:
 ```rust
@@ -525,12 +525,12 @@ fn progress_clamps_nan_and_out_of_bounds() {
 }
 ```
 
-- [ ] **Step 2: Run test to verify failure**
+- [x] **Step 2: Run test to verify failure**
 
 Run: `rtk cargo test --test illustration_rig`
 Expected: FAIL (missing `rig.rs`).
 
-- [ ] **Step 3: Implement rig animation calculations**
+- [x] **Step 3: Implement rig animation calculations**
 
 Create `src/illustration/rig.rs`:
 ```rust
@@ -585,12 +585,12 @@ pub fn layer_transform(
 }
 ```
 
-- [ ] **Step 4: Run test to verify it passes**
+- [x] **Step 4: Run test to verify it passes**
 
 Run: `rtk cargo test --test illustration_rig`
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 rtk git add src/illustration/rig.rs tests/illustration_rig.rs
