@@ -68,7 +68,46 @@ fn validate_svg(path: &Path, is_scene: bool) {
     let root = doc.root_element();
     assert_eq!(root.tag_name().name(), "svg");
 
+    let expected_viewbox = if is_scene { "0 0 480 300" } else { "0 0 96 96" };
+    assert_eq!(
+        root.attribute("viewBox"),
+        Some(expected_viewbox),
+        "File {} must have viewBox='{}'",
+        path.display(),
+        expected_viewbox
+    );
+
     let mut group_ids = Vec::new();
+
+    // Verify all direct child elements of <svg> are strictly either <defs> or a valid named <g id="...">
+    for child in root.children() {
+        if child.is_element() {
+            let child_tag = child.tag_name().name();
+            if child_tag == "defs" {
+                continue;
+            }
+            assert_eq!(
+                child_tag,
+                "g",
+                "Direct child of <svg> in {} must be <g> or <defs>, found <{}>",
+                path.display(),
+                child_tag
+            );
+            let id = child.attribute("id").unwrap_or_else(|| {
+                panic!(
+                    "Direct child <g> in {} must have an id attribute",
+                    path.display()
+                )
+            });
+            assert!(
+                ALLOWED_GROUP_IDS.contains(&id),
+                "Invalid top-level group id '{}' in {}",
+                id,
+                path.display()
+            );
+            group_ids.push(id);
+        }
+    }
 
     for node in doc.descendants() {
         if node.is_element() {
@@ -85,31 +124,29 @@ fn validate_svg(path: &Path, is_scene: bool) {
                 tag,
                 path.display()
             );
-
-            if tag == "g"
-                && node.parent_element() == Some(root)
-                && let Some(id) = node.attribute("id")
-            {
-                assert!(
-                    ALLOWED_GROUP_IDS.contains(&id),
-                    "Invalid top-level group id '{}' in {}",
-                    id,
-                    path.display()
-                );
-                group_ids.push(id);
-            }
         }
     }
 
-    if is_scene {
+    assert!(
+        group_ids.contains(&"background"),
+        "Asset {} must have a 'background' layer group",
+        path.display()
+    );
+    assert!(
+        group_ids.contains(&"subject"),
+        "Asset {} must have a 'subject' layer group",
+        path.display()
+    );
+
+    if path.to_string_lossy().contains("scanning.svg") {
         assert!(
-            group_ids.contains(&"background"),
-            "Scene {} must have a 'background' layer group",
+            group_ids.contains(&"actor"),
+            "Scanning scene {} must have an 'actor' layer group",
             path.display()
         );
         assert!(
-            group_ids.contains(&"subject"),
-            "Scene {} must have a 'subject' layer group",
+            group_ids.contains(&"progress"),
+            "Scanning scene {} must have a 'progress' layer group",
             path.display()
         );
     }
