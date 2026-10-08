@@ -1,4 +1,6 @@
 mod app;
+#[allow(dead_code)]
+mod charts;
 mod cleanup;
 mod icons;
 #[allow(dead_code)]
