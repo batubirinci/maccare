@@ -9,6 +9,8 @@ pub const MUTED: Color32 = Color32::from_rgb(90, 107, 126);
 pub const AMBER: Color32 = Color32::from_rgb(155, 99, 21);
 /// Text/icon color used on the selected blue navigation chip.
 pub const WHITE_ON_BLUE: Color32 = Color32::WHITE;
+/// Hover highlight for the navigation icon rail chips.
+pub const CHIP_HOVER: Color32 = Color32::from_rgb(198, 222, 247);
 const BORDER: Color32 = Color32::from_rgb(224, 232, 242);
 const HOVER: Color32 = Color32::from_rgb(216, 233, 250);
 

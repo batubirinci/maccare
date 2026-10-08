@@ -128,26 +128,6 @@ impl Destination {
         }
     }
 
-    /// Return the symbol shown beside the visible navigation title.
-    ///
-    /// Only glyphs present in the bundled egui fonts are used; the
-    /// `navigation_glyphs_render_with_the_bundled_fonts` test guards this.
-    pub const fn icon(self) -> &'static str {
-        match self {
-            Self::Overview => "◎",
-            Self::QuickClean => "🗑",
-            Self::JunkFiles => "🗄",
-            Self::Browser => "🗺",
-            Self::Duplicates => "🗐",
-            Self::Photos => "🖼",
-            Self::Applications => "▣",
-            Self::Startup => "⏶",
-            Self::System => "🖥",
-            Self::Statistics => "⏱",
-            Self::Settings => "⚙",
-        }
-    }
-
     /// Return the visible keyboard shortcut, when assigned.
     pub const fn shortcut(self) -> Option<&'static str> {
         match self {

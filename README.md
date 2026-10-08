@@ -58,13 +58,30 @@ Gereksinimler: macOS, Rust 1.95+ (Cargo). Proje yalnızca yerel kaynak kullanır
 
 ```sh
 cargo run          # uygulamayı açar; hiçbir tarama kendiliğinden başlamaz
-cargo test         # 123 test (birim + kittest + güvenlik senaryoları)
+cargo test         # 124 test (birim + kittest + güvenlik senaryoları)
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
 ```
 
 Kısayollar: `⌘1`…`⌘9` ilgili ekranı açar. 650 px altındaki pencere genişliklerinde
 kenar çubuğu yerine "Araçlar" menüsü görünür.
+
+## İkonlar
+
+Kenar çubuğu, başlık ve kart ikonları `assets/icons/png` altındaki 96 px PNG'ler
+olarak ikiliye gömülür (`include_bytes!`); uygulama çalışma zamanında ağdan veya
+disk üzerinden görsel yüklemez. Tek renkli beyaz vuruşlar `src/icons.rs` içinde bir
+kez dokuya yüklenir ve çizim anında hedef renge boyanır: varsayılan metin rengi ya da
+seçili çip üzerinde beyaz.
+
+Kaynak SVG'ler `assets/icons/svg` altında sürümlenir. PNG'ler geliştirme zamanında
+`tools/build-icons.sh` ile üretilir (macOS AppKit tabanlı `tools/svgtopng.swift`).
+Bir SVG düzenlendikten sonra:
+
+```sh
+tools/build-icons.sh   # assets/icons/svg/*.svg → assets/icons/png/*.png
+cargo test             # gömülü varlıkların beyaz/alfa ve 96 px olduğunu doğrular
+```
 
 ## Lisanslar
 

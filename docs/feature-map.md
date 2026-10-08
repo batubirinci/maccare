@@ -29,6 +29,18 @@ Durum işaretleri: **var** (kullanıcı akışı tamam), **bilgi** (salt bilgile
 - Yazma: aynı dizinde geçici dosya + `rename`, süreç içi mutex ve süreçler arası
   `flock` kilidi.
 
+## İkon seti
+
+- Kaynak: `assets/icons/svg` altındaki 12 çizim (11 hedef ekran + kalkan biçimli marka
+  işareti), geliştirme zamanında `agy` CLI'ı ve `gemini-3.8-flash` modeliyle
+  üretildi; ayrıntılar `docs/validation.md`.
+- Derleme: `tools/build-icons.sh`, SVG'leri `tools/svgtopng.swift` (macOS AppKit) ile
+  96 px PNG'ye çevirir. PNG'ler depoda sürümlenir ve `include_bytes!` ile ikiliye
+  gömülür; çalışma zamanında ağdan veya diskten görsel okunmaz.
+- Kullanım: `src/icons.rs` doku başına bir kez yükler ve çizim anında renklendirir
+  (varsayılan metin rengi veya seçili mavi çip üzerinde beyaz). Kenar çubuğu öğeleri
+  34×26 çip olarak çizilir ve erişilebilir adı/seçili durumu korur.
+
 ## Kapsam dışı (v1)
 
 - Windows'a özel sürücü/yazılım güncelleyicileri, Recuva ve Speccy ekranları.
@@ -46,3 +58,4 @@ Durum işaretleri: **var** (kullanıcı akışı tamam), **bilgi** (salt bilgile
   "Desteklenmiyor" gösterilir.
 - Startup envanteri yalnızca herkese açık launchd dizinlerini okur.
 - Azaltılmış hareket (reduced motion) desteği egui 0.36'da yoktur.
+- İkonlar tek renkli üretilir; koyu tema için yeni çizim değil, palet geçişi gerekir.

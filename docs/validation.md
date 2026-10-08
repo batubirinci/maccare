@@ -32,10 +32,11 @@ Latest full verification on this workstation (after the Task 5 hardening):
   parsing, injected system metrics, batched statistics with the live privacy opt-out,
   cleanup→statistics integration, cancellable bundle size walk, Turkish operation
   titles.
-- `tests/ui.rs` (70): shell navigation, AccessKit labels and selected state,
+- `tests/ui.rs` (72): shell navigation, AccessKit labels and selected state,
   responsive layouts at 320/390/1280 px, quick-clean and selected-folder confirm
   flows, error/outcome rendering, virtualized rows, light-surface guards, dialog
-  Escape handling, and the interactive-control accessible-name sweep.
+  Escape handling, the interactive-control accessible-name sweep, and the embedded
+  icon-asset checks.
 
 Task 5 additions include, among others:
 
@@ -60,10 +61,16 @@ Task 5 additions include, among others:
   `app_confirmation_dialog_cancels_on_escape` — Escape cancels the confirmation
   dialogs; events are queued through `Harness::event` because kittest feeds its own
   `RawInput`.
-- `navigation_glyphs_render_with_the_bundled_fonts` — every navigation icon, shortcut
-  caption (⌘1…⌘9) and the visible selection marker (⏺) exists in the bundled egui
-  fonts. This test was RED before the Task 5 icon fix (⌂ ✦ ▤ ▧ ▦ ↗ ◉ ▥ were missing)
-  and is GREEN afterwards.
+- `navigation_icons_decode_to_white_rgba_assets` — every embedded navigation icon and
+  the brand mark decode as RGBA PNGs at `icons::ICON_PIXELS` (96 px), contain only
+  white pixels with alpha, and are not blank.
+- `icon_set_loads_one_texture_per_destination` — `IconSet::load` uploads exactly one
+  texture per destination plus the brand mark into the live egui context.
+- Icon artwork is generated at development time with the `agy` CLI on
+  `gemini-3.8-flash` (stroke-only SVG brief: 24×24 viewBox, `stroke="#ffffff"`,
+  `stroke-width="2"`, round caps/joins, geometry inside 2..22). `tools/build-icons.sh`
+  rasterizes the SVGs to 96 px PNGs and the PNGs are committed; the app never loads
+  artwork from the network or from disk at runtime.
 - `interactive_controls_expose_accessible_names_on_every_screen` — walks the AccessKit
   tree of all eleven screens and asserts every Button/CheckBox/ComboBox/RadioButton/
   Slider/SpinButton/TextInput node exposes a name or value.
@@ -77,6 +84,10 @@ captured with `screencapture -x -o -l<window id>`:
 - Default size: light content surface, dark readable headings and card titles, narrow
   icon rail (≈104 px including margins) with fully rendered icons, shortcut captions,
   and a highlighted selected chip in the Overview row.
+- Custom icon set: the default capture also confirms the bespoke SVG-derived icons
+  (gauge on the selected chip, broom, archive box, globe, pages, photos, app grid,
+  rocket, monitor, bar chart, gear) plus the shield brand mark in the rail header and
+  the Overview heading, all tinted at draw time.
 - Compact size: the app was started once with a temporary `with_inner_size([390, 700])`
   to capture the compact layout (brand, "Araçlar" menu, single-column cards) and the
   size was reverted afterwards. AppleScript window resizing is unavailable in this
@@ -112,8 +123,7 @@ Compared with the supplied CCleaner macOS reference:
   wording.
 - Deliberately different: MacCare shows its own safety card, avoids cross-promotion
   panels, and the Startup screen states that it lists only LaunchAgent/Daemon plists.
-- Remaining differences to revisit: icon artwork is glyph-based rather than a custom
-  icon set, and card spacing is slightly looser than the reference.
+- Remaining differences to revisit: card spacing is slightly looser than the reference.
 
 ## Safety notes for future verification
 

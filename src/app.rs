@@ -1,6 +1,6 @@
-use eframe::egui::{self, Color32, RichText};
+use eframe::egui::{self, RichText};
 
-use crate::{model::Destination, persistence::LocalStore, theme, views};
+use crate::{icons, model::Destination, persistence::LocalStore, theme, views};
 
 const COMPACT_WIDTH: f32 = 650.0;
 /// Narrow icon rail width, matching the reference app's sidebar proportions.
@@ -20,6 +20,7 @@ pub struct MacCareApp {
     settings: views::settings::SettingsView,
     store: Option<LocalStore>,
     storage_issue: Option<String>,
+    icons: Option<icons::IconSet>,
 }
 
 impl Default for MacCareApp {
@@ -39,6 +40,7 @@ impl Default for MacCareApp {
             settings: views::settings::SettingsView::default(),
             store: None,
             storage_issue: None,
+            icons: None,
         }
     }
 }
@@ -88,17 +90,25 @@ impl MacCareApp {
         theme::configure(ui.ctx());
         self.apply_preferences();
         self.handle_shortcuts(ui.ctx());
+        let icons = match &self.icons {
+            Some(icons) => icons.clone(),
+            None => {
+                let loaded = icons::IconSet::load(ui.ctx());
+                self.icons = Some(loaded.clone());
+                loaded
+            }
+        };
         egui::Frame::new().fill(theme::BACKGROUND).show(ui, |ui| {
             let compact = ui.available_width() < COMPACT_WIDTH;
             if compact {
-                self.render_compact_header(ui);
+                self.render_compact_header(ui, &icons);
                 ui.separator();
                 egui::ScrollArea::vertical()
                     .auto_shrink([false, false])
-                    .show(ui, |ui| self.render_content(ui));
+                    .show(ui, |ui| self.render_content(ui, &icons));
             } else {
                 ui.horizontal_top(|ui| {
-                    self.render_sidebar(ui);
+                    self.render_sidebar(ui, &icons);
                     ui.separator();
                     egui::ScrollArea::vertical()
                         .auto_shrink([false, false])
@@ -106,7 +116,7 @@ impl MacCareApp {
                             ui.set_min_width((ui.available_width() - 16.0).max(320.0));
                             // A ScrollArea child inherits this row layout, so the
                             // content column needs an explicit vertical layout.
-                            ui.vertical(|ui| self.render_content(ui));
+                            ui.vertical(|ui| self.render_content(ui, &icons));
                         });
                 });
             }
@@ -132,7 +142,7 @@ impl MacCareApp {
         }
     }
 
-    fn render_sidebar(&mut self, ui: &mut egui::Ui) {
+    fn render_sidebar(&mut self, ui: &mut egui::Ui, icons: &icons::IconSet) {
         egui::Frame::new()
             .fill(theme::SIDEBAR)
             .inner_margin(egui::Margin::symmetric(8, 12))
@@ -145,14 +155,20 @@ impl MacCareApp {
                 ui.set_min_height(ui.available_height());
                 ui.vertical(|ui| {
                     ui.vertical_centered(|ui| {
+                        ui.add(
+                            egui::Image::from_texture(icons.brand())
+                                .fit_to_exact_size(egui::vec2(26.0, 26.0))
+                                .tint(theme::BLUE),
+                        );
+                        ui.add_space(2.0);
                         ui.label(
                             RichText::new("MacCare")
-                                .size(14.0)
+                                .size(13.0)
                                 .strong()
                                 .color(theme::BLUE),
                         );
                     });
-                    ui.add_space(10.0);
+                    ui.add_space(8.0);
                     egui::ScrollArea::vertical()
                         .id_salt("sidebar-rail")
                         .show(ui, |ui| {
@@ -160,7 +176,7 @@ impl MacCareApp {
                             ui.spacing_mut().item_spacing.y = 2.0;
                             ui.vertical_centered(|ui| {
                                 for destination in Destination::ALL {
-                                    self.render_nav_item(ui, destination);
+                                    self.render_nav_item(ui, destination, icons);
                                 }
                             });
                         });
@@ -168,26 +184,35 @@ impl MacCareApp {
             });
     }
 
-    fn render_nav_item(&mut self, ui: &mut egui::Ui, destination: Destination) {
+    fn render_nav_item(
+        &mut self,
+        ui: &mut egui::Ui,
+        destination: Destination,
+        icons: &icons::IconSet,
+    ) {
         let selected = self.selected == destination;
         let title = destination.title();
         ui.vertical_centered(|ui| {
-            let icon = egui::Button::new(RichText::new(destination.icon()).size(16.0).color(
-                if selected {
-                    theme::WHITE_ON_BLUE
+            let (rect, response) =
+                ui.allocate_exact_size(egui::vec2(34.0, 26.0), egui::Sense::click());
+            if selected || response.hovered() {
+                let fill = if selected {
+                    theme::BLUE
                 } else {
-                    theme::TEXT
-                },
-            ))
-            .fill(if selected {
-                theme::BLUE
+                    theme::CHIP_HOVER
+                };
+                ui.painter()
+                    .rect_filled(rect, egui::CornerRadius::same(7), fill);
+            }
+            let icon_rect = egui::Rect::from_center_size(rect.center(), egui::vec2(18.0, 18.0));
+            let tint = if selected {
+                theme::WHITE_ON_BLUE
             } else {
-                Color32::TRANSPARENT
-            })
-            .selected(selected)
-            .min_size(egui::vec2(34.0, 26.0));
-            let response = ui.add(icon).on_hover_text(match destination.shortcut() {
-                Some(shortcut) => format!("{} · {shortcut}", title),
+                theme::TEXT
+            };
+            icons.paint(ui.painter(), destination, icon_rect, tint);
+            let response = response.on_hover_text(match destination.shortcut() {
+                Some(shortcut) => format!("{title} · {shortcut}"),
                 None => title.to_owned(),
             });
             // Keep the full Turkish title as the accessible name of the icon rail.
@@ -217,13 +242,20 @@ impl MacCareApp {
         });
     }
 
-    fn render_compact_header(&mut self, ui: &mut egui::Ui) {
-        ui.label(
-            RichText::new("MacCare")
-                .size(23.0)
-                .strong()
-                .color(theme::BLUE),
-        );
+    fn render_compact_header(&mut self, ui: &mut egui::Ui, icons: &icons::IconSet) {
+        ui.horizontal(|ui| {
+            ui.add(
+                egui::Image::from_texture(icons.brand())
+                    .fit_to_exact_size(egui::vec2(22.0, 22.0))
+                    .tint(theme::BLUE),
+            );
+            ui.label(
+                RichText::new("MacCare")
+                    .size(23.0)
+                    .strong()
+                    .color(theme::BLUE),
+            );
+        });
         egui::ComboBox::from_label("Araçlar")
             .selected_text(self.selected.title())
             .show_ui(ui, |ui| {
@@ -233,10 +265,10 @@ impl MacCareApp {
             });
     }
 
-    fn render_content(&mut self, ui: &mut egui::Ui) {
+    fn render_content(&mut self, ui: &mut egui::Ui, icons: &icons::IconSet) {
         ui.add_space(20.0);
         if self.selected == Destination::Overview {
-            if let Some(destination) = views::overview::show(ui) {
+            if let Some(destination) = views::overview::show(ui, icons) {
                 self.selected = destination;
             }
             return;

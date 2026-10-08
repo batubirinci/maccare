@@ -1,5 +1,6 @@
 mod app;
 mod cleanup;
+mod icons;
 mod model;
 mod persistence;
 mod scanner;

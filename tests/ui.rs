@@ -4,6 +4,9 @@ mod app;
 #[path = "../src/cleanup.rs"]
 mod cleanup;
 #[allow(dead_code)]
+#[path = "../src/icons.rs"]
+mod icons;
+#[allow(dead_code)]
 #[path = "../src/model.rs"]
 mod model;
 #[allow(dead_code)]
@@ -1711,37 +1714,60 @@ fn the_content_surface_is_actually_painted_light() {
 }
 
 #[test]
-fn navigation_glyphs_render_with_the_bundled_fonts() {
-    let markers = ["⏺"];
-    let (sender, receiver) = std::sync::mpsc::channel();
+fn navigation_icons_decode_to_white_rgba_assets() {
+    for destination in model::Destination::ALL {
+        let decoded = image::load_from_memory(icons::asset_bytes(destination))
+            .expect("icon asset decodes as an image");
+        let rgba = decoded.to_rgba8();
+        assert_eq!(
+            rgba.dimensions(),
+            (icons::ICON_PIXELS as u32, icons::ICON_PIXELS as u32),
+            "{}",
+            destination.title()
+        );
+        let mut visible = 0usize;
+        for pixel in rgba.pixels() {
+            let [red, green, blue, alpha] = pixel.0;
+            if alpha == 0 {
+                continue;
+            }
+            visible += 1;
+            assert!(
+                red == 255 && green == 255 && blue == 255,
+                "{} has a non-white pixel: {pixel:?}",
+                destination.title()
+            );
+        }
+        assert!(visible > 200, "{} icon is blank", destination.title());
+    }
+    let brand = image::load_from_memory(icons::brand_bytes()).expect("brand asset decodes");
+    assert_eq!(
+        brand.to_rgba8().dimensions(),
+        (icons::ICON_PIXELS as u32, icons::ICON_PIXELS as u32)
+    );
+}
+
+#[test]
+fn icon_set_loads_one_texture_per_destination() {
+    let loaded = std::sync::Arc::new(std::sync::Mutex::new(None));
+    let worker = std::sync::Arc::clone(&loaded);
     let mut harness = Harness::new_ui(move |ui| {
-        let mut missing = Vec::new();
-        ui.ctx().fonts_mut(|fonts| {
-            for destination in model::Destination::ALL {
-                if !fonts.has_glyphs(&egui::FontId::proportional(16.0), destination.icon()) {
-                    missing.push(format!(
-                        "{} icon {}",
-                        destination.title(),
-                        destination.icon()
-                    ));
-                }
-                if let Some(shortcut) = destination.shortcut()
-                    && !fonts.has_glyphs(&egui::FontId::proportional(10.0), shortcut)
-                {
-                    missing.push(format!("{} shortcut {shortcut}", destination.title()));
-                }
-            }
-            for marker in markers {
-                if !fonts.has_glyphs(&egui::FontId::proportional(10.0), marker) {
-                    missing.push(format!("marker {marker}"));
-                }
-            }
-        });
-        let _ = sender.send(missing);
+        let mut slot = worker.lock().unwrap();
+        if slot.is_none() {
+            *slot = Some(icons::IconSet::load(ui.ctx()));
+        }
     });
     harness.run();
-    let missing = receiver.try_recv().unwrap();
-    assert!(missing.is_empty(), "missing glyphs: {missing:?}");
+    let set = loaded.lock().unwrap().take().expect("icon set loaded");
+    for destination in model::Destination::ALL {
+        assert_eq!(
+            set.texture(destination).size(),
+            [icons::ICON_PIXELS, icons::ICON_PIXELS],
+            "{}",
+            destination.title()
+        );
+    }
+    assert_eq!(set.brand().size(), [icons::ICON_PIXELS, icons::ICON_PIXELS]);
 }
 
 #[test]

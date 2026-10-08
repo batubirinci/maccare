@@ -1,6 +1,6 @@
 use eframe::egui::{self, RichText};
 
-use crate::{model::Destination, theme};
+use crate::{icons, model::Destination, theme};
 
 const QUICK_TOOLS: [Destination; 5] = [
     Destination::QuickClean,
@@ -11,9 +11,16 @@ const QUICK_TOOLS: [Destination; 5] = [
 ];
 
 /// Draw the opening screen and return a selected quick tool, if any.
-pub fn show(ui: &mut egui::Ui) -> Option<Destination> {
+pub fn show(ui: &mut egui::Ui, icons: &icons::IconSet) -> Option<Destination> {
     let mut selected = None;
-    ui.heading(RichText::new("Genel Bakış").size(30.0).strong());
+    ui.horizontal(|ui| {
+        ui.add(
+            egui::Image::from_texture(icons.brand())
+                .fit_to_exact_size(egui::vec2(30.0, 30.0))
+                .tint(theme::BLUE),
+        );
+        ui.heading(RichText::new("Genel Bakış").size(30.0).strong());
+    });
     ui.add_space(10.0);
     ui.label(RichText::new("Mac'iniz için yerel ve açık kaynaklı bakım.").size(17.0));
     ui.add_space(24.0);
@@ -32,7 +39,11 @@ pub fn show(ui: &mut egui::Ui) -> Option<Destination> {
         ui.columns(columns, |column_uis| {
             for (column, tool) in row.iter().enumerate() {
                 theme::card().show(&mut column_uis[column], |ui| {
-                    ui.label(RichText::new(tool.icon()).size(24.0).color(theme::BLUE));
+                    ui.add(
+                        egui::Image::from_texture(icons.texture(*tool))
+                            .fit_to_exact_size(egui::vec2(24.0, 24.0))
+                            .tint(theme::BLUE),
+                    );
                     ui.label(RichText::new(tool.title()).strong().size(17.0));
                     ui.label(RichText::new(tool.introduction()).color(theme::MUTED));
                     ui.add_space(8.0);
