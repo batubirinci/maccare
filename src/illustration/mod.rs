@@ -135,14 +135,15 @@ fn asset_source(illustration: Illustration, is_dark: bool) -> &'static str {
     }
 }
 
-type IllustrationCache = Mutex<HashMap<(Illustration, bool), Vec<compile::CompiledLayer>>>;
+type IllustrationCache =
+    Mutex<HashMap<(Illustration, bool), std::sync::Arc<[compile::CompiledLayer]>>>;
 
 static CACHE: OnceLock<IllustrationCache> = OnceLock::new();
 
 pub fn get_compiled_layers(
     illustration: Illustration,
     is_dark: bool,
-) -> Vec<compile::CompiledLayer> {
+) -> std::sync::Arc<[compile::CompiledLayer]> {
     let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
     let mut lock = cache
         .lock()
@@ -151,9 +152,23 @@ pub fn get_compiled_layers(
         return layers.clone();
     }
     let src = asset_source(illustration, is_dark);
-    let compiled = compile::compile_svg(src).unwrap_or_default();
+    let compiled: std::sync::Arc<[compile::CompiledLayer]> =
+        compile::compile_svg(src).unwrap_or_default().into();
     lock.insert((illustration, is_dark), compiled.clone());
     compiled
+}
+
+/// Convenience helper to draw a static character illustration into `rect`.
+pub fn draw_character(ui: &mut egui::Ui, rect: Rect, destination: Destination, is_dark: bool) {
+    draw(
+        ui,
+        rect,
+        Illustration::Character(destination),
+        0.0,
+        0.0,
+        true,
+        is_dark,
+    );
 }
 
 pub fn draw(
@@ -191,11 +206,11 @@ pub fn draw(
         rect.min.y + (rect.height() - natural_height * base_scale) * 0.5,
     );
 
-    for layer in layers {
+    for layer in layers.iter() {
         let (layer_offset, rot, layer_scale, opacity) =
             rig::layer_transform(&layer.id, time_seconds, progress, reduce_motion);
 
-        let mut transformed_mesh = layer.mesh;
+        let mut transformed_mesh = layer.mesh.clone();
         let pivot = if layer.bounds.is_positive() {
             layer.bounds.center()
         } else {

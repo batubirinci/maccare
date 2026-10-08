@@ -92,3 +92,26 @@ fn illustration_draws_all_scenes_and_characters_light_and_dark() {
     });
     harness.run();
 }
+
+#[test]
+fn illustration_handles_degenerate_rect_and_draw_character() {
+    let mut harness = Harness::builder().build_ui(|ui| {
+        // Zero rect
+        let zero_rect = egui::Rect::ZERO;
+        illustration::draw(
+            ui,
+            zero_rect,
+            Illustration::Scene(SceneId::OverviewHero),
+            0.5,
+            1.0,
+            false,
+            false,
+        );
+
+        // draw_character helper
+        let (rect, _) = ui.allocate_exact_size(egui::vec2(64.0, 64.0), egui::Sense::hover());
+        illustration::draw_character(ui, rect, Destination::QuickClean, false);
+        illustration::draw_character(ui, rect, Destination::QuickClean, true);
+    });
+    harness.run();
+}
