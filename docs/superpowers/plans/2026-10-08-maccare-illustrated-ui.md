@@ -606,7 +606,7 @@ rtk git commit -m "feat: implement pure mathematical animation rigging for SVG l
 - Modify: `src/main.rs`
 - Create: `tests/illustration_ui.rs`
 
-- [ ] **Step 1: Write failing UI harness test for Illustration::draw**
+- [x] **Step 1: Write failing UI harness test for Illustration::draw**
 
 Create `tests/illustration_ui.rs`:
 ```rust
@@ -667,12 +667,12 @@ fn illustration_draws_scene_into_rect_without_panic() {
 }
 ```
 
-- [ ] **Step 2: Run test to verify failure**
+- [x] **Step 2: Run test to verify failure**
 
 Run: `rtk cargo test --test illustration_ui`
 Expected: FAIL (missing `src/illustration/mod.rs`).
 
-- [ ] **Step 3: Implement src/illustration/mod.rs and register module in main.rs**
+- [x] **Step 3: Implement src/illustration/mod.rs and register module in main.rs**
 
 Create `src/illustration/mod.rs`:
 ```rust
@@ -812,12 +812,12 @@ In `src/main.rs`, add:
 mod illustration;
 ```
 
-- [ ] **Step 4: Run test to verify it passes**
+- [x] **Step 4: Run test to verify it passes**
 
 Run: `rtk cargo test --test illustration_ui`
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 rtk git add src/illustration/mod.rs src/main.rs tests/illustration_ui.rs

@@ -1,6 +1,8 @@
 mod app;
 mod cleanup;
 mod icons;
+#[allow(dead_code)]
+mod illustration;
 mod model;
 mod motion;
 mod persistence;
