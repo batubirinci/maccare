@@ -8,7 +8,10 @@ use std::{
 
 use crate::{
     model::ReviewState,
-    scanner::{self, FileCandidate},
+    scanner::{
+        self, FileCandidate,
+        selected::{SelectedFile, SelectedRoot},
+    },
 };
 use cap_std::fs::{Dir, MetadataExt};
 
@@ -45,10 +48,30 @@ impl SystemTrash {
         mut before_rename: impl FnMut(),
     ) -> io::Result<()> {
         let (parent, name) = scanner::open_candidate_parent(home, candidate)?;
+        self.move_verified(
+            home,
+            &parent,
+            &name,
+            candidate.identity.device,
+            |directory, leaf| scanner::verify_candidate_leaf(directory, leaf, candidate),
+            (after_revalidation, &mut before_rename),
+        )
+    }
+
+    fn move_verified(
+        &mut self,
+        home: &Dir,
+        parent: &Dir,
+        name: &std::ffi::OsStr,
+        source_device: u64,
+        verify: impl Fn(&Dir, &std::ffi::OsStr) -> io::Result<()>,
+        hooks: (impl FnOnce(), &mut impl FnMut()),
+    ) -> io::Result<()> {
+        let (after_revalidation, before_rename) = hooks;
         let trash_meta = home.symlink_metadata(".Trash")?;
         if trash_meta.file_type().is_symlink()
             || !trash_meta.is_dir()
-            || trash_meta.dev() != candidate.identity.device
+            || trash_meta.dev() != source_device
         {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
@@ -64,7 +87,7 @@ impl SystemTrash {
             ));
         }
         after_revalidation();
-        scanner::verify_candidate_leaf(&parent, &name, candidate)?;
+        verify(parent, name)?;
         let leaf = Path::new(&name)
             .file_name()
             .unwrap_or_default()
@@ -76,9 +99,9 @@ impl SystemTrash {
                 std::process::id(),
                 self.next_name.fetch_add(1, Ordering::Relaxed),
             );
-            scanner::verify_candidate_leaf(&parent, &name, candidate)?;
+            verify(parent, name)?;
             before_rename();
-            match rename_exclusive(&parent, &name, &trash, unique.as_ref()) {
+            match rename_exclusive(parent, name, &trash, unique.as_ref()) {
                 Ok(()) => {
                     destination = Some(unique);
                     break;
@@ -93,15 +116,9 @@ impl SystemTrash {
                 "could not reserve a unique Trash name",
             )
         })?;
-        if let Err(error) =
-            scanner::verify_candidate_leaf(&trash, std::ffi::OsStr::new(&destination), candidate)
-        {
-            return match rename_exclusive(
-                &trash,
-                std::ffi::OsStr::new(&destination),
-                &parent,
-                &name,
-            ) {
+        if let Err(error) = verify(&trash, std::ffi::OsStr::new(&destination)) {
+            return match rename_exclusive(&trash, std::ffi::OsStr::new(&destination), parent, name)
+            {
                 Ok(()) => Err(io::Error::other(format!(
                     "moved item identity mismatch; restored to source: {error}"
                 ))),
@@ -112,6 +129,85 @@ impl SystemTrash {
         }
         Ok(())
     }
+}
+
+/// Move a selected-folder file using the same no-clobber Trash operation.
+pub trait SelectedTrashBackend {
+    fn move_selected(
+        &mut self,
+        home: &Dir,
+        root: &SelectedRoot,
+        file: &SelectedFile,
+    ) -> io::Result<()>;
+}
+
+impl SelectedTrashBackend for SystemTrash {
+    fn move_selected(
+        &mut self,
+        home: &Dir,
+        root: &SelectedRoot,
+        file: &SelectedFile,
+    ) -> io::Result<()> {
+        let (parent, name) = root.open_parent(file)?;
+        self.move_verified(
+            home,
+            &parent,
+            &name,
+            file.identity.device,
+            |directory, leaf| scanner::selected::verify_leaf(directory, leaf, file),
+            (|| {}, &mut || {}),
+        )
+    }
+}
+
+/// Move only confirmed, explicitly selected files from a retained chosen root.
+pub fn move_selected_folder(
+    home: &Dir,
+    root: &SelectedRoot,
+    files: &[SelectedFile],
+    selected: &[bool],
+    confirmed: bool,
+    backend: &mut impl SelectedTrashBackend,
+) -> io::Result<CleanupReport> {
+    if !confirmed {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "cleanup requires confirmation",
+        ));
+    }
+    if files.len() != selected.len() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "selection count differs from files",
+        ));
+    }
+    let home_device = home.metadata(".")?.dev();
+    if root.device != home_device {
+        return Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "selected folder is on another device; analysis only",
+        ));
+    }
+    root.revalidate_identity()?;
+    let mut report = CleanupReport::default();
+    for (file, is_selected) in files.iter().zip(selected) {
+        if !is_selected {
+            continue;
+        }
+        let outcome = root
+            .open_parent(file)
+            .and_then(|(parent, name)| scanner::selected::verify_leaf(&parent, &name, file))
+            .and_then(|()| backend.move_selected(home, root, file));
+        match &outcome {
+            Ok(()) => report.moved += 1,
+            Err(_) => report.failed += 1,
+        }
+        report.outcomes.push((
+            root.path.join(&file.relative_path),
+            outcome.map_err(|error| error.to_string()),
+        ));
+    }
+    Ok(report)
 }
 
 fn rename_exclusive(

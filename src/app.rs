@@ -5,10 +5,26 @@ use crate::{model::Destination, theme, views};
 const COMPACT_WIDTH: f32 = 650.0;
 
 /// Native MacCare window state.
-#[derive(Default)]
 pub struct MacCareApp {
     selected: Destination,
     quick_clean: views::quick_clean::QuickCleanView,
+    duplicates: views::duplicates::DuplicatesView,
+    photos: views::photos::PhotosView,
+    clutter: views::clutter::ClutterView,
+}
+
+impl Default for MacCareApp {
+    fn default() -> Self {
+        Self {
+            selected: Destination::Overview,
+            quick_clean: views::quick_clean::QuickCleanView::default(),
+            duplicates: views::duplicates::DuplicatesView::new(
+                views::selected_folder::FolderMode::Duplicates,
+            ),
+            photos: views::photos::PhotosView::new(views::selected_folder::FolderMode::Photos),
+            clutter: views::clutter::ClutterView::new(views::selected_folder::FolderMode::Clutter),
+        }
+    }
 }
 
 impl MacCareApp {
@@ -163,6 +179,13 @@ impl MacCareApp {
             ui.add_space(6.0);
             ui.label("Taramalar sizin başlatmanızla çalışır. Sonuçları inceleyip seçmeden hiçbir dosya taşınmaz.");
         });
+        ui.add_space(16.0);
+        match self.selected {
+            Destination::Duplicates => self.duplicates.show(ui),
+            Destination::Photos => self.photos.show(ui),
+            Destination::JunkFiles => self.clutter.show(ui),
+            _ => {}
+        }
     }
 }
 

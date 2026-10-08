@@ -1,4 +1,7 @@
+pub mod duplicates;
+pub mod photos;
 pub mod roots;
+pub mod selected;
 
 use std::{
     path::{Component, Path, PathBuf},

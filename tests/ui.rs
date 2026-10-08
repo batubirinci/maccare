@@ -29,6 +29,23 @@ fn harness() -> Harness<'static> {
 }
 
 #[test]
+fn selected_folder_destinations_offer_a_folder_picker() {
+    let mut app = MacCareApp::default();
+    let mut harness = Harness::new_ui(move |ui| app.render(ui));
+    for destination in [
+        "Gereksiz Dosyaları Temizleyin",
+        "Yinelenen Dosyaları Bulun",
+        "Fotoğrafları Analiz Edin",
+    ] {
+        harness
+            .get_by_role_and_label(Role::Button, destination)
+            .click();
+        harness.run();
+        harness.get_by_role_and_label(Role::Button, "Klasör seç");
+    }
+}
+
+#[test]
 fn starts_on_overview_with_brand_and_safe_operation_notice() {
     let harness = harness();
     harness.get_by_label("MacCare");
