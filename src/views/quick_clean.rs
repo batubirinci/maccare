@@ -227,6 +227,10 @@ impl QuickCleanView {
             egui::Window::new("Temizlemeyi onayla")
                 .collapsible(false)
                 .show(ui.ctx(), |ui| {
+                    if ui.input(|input| input.key_pressed(egui::Key::Escape)) {
+                        self.confirm = false;
+                        ui.ctx().request_repaint();
+                    }
                     ui.label(format!(
                         "{} dosya, {} bayt Çöp Sepeti'ne taşınacak.",
                         self.result

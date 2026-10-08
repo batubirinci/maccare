@@ -103,19 +103,20 @@
 
 **Files:** `src/views/apps.rs`, `src/views/startup.rs`, `src/views/system_monitor.rs`, `src/views/statistics.rs`, `src/views/settings.rs`, `src/persistence.rs`, `src/app.rs`, tests
 
-- [ ] Add failing tests for read-only app/startup inventory, system metrics refresh, local statistics, and safe settings persistence.
-- [ ] Run focused tests and confirm failures.
-- [ ] Implement common Applications-folder inventory; only selected `.app` bundles can be moved to Trash after confirmation. Keep startup inventory read-only.
-- [ ] Implement CPU/memory/disk summary, local stats, scan thresholds, and privacy settings.
-- [ ] Test corrupt preferences fallback, inaccessible directories, and local-only data.
+- [x] Add failing tests for read-only app/startup inventory, system metrics refresh, local statistics, and safe settings persistence.
+- [x] Run focused tests and confirm failures.
+- [x] Implement common Applications-folder inventory; only selected `.app` bundles can be moved to Trash after confirmation. Keep startup inventory read-only.
+- [x] Implement CPU/memory/disk summary, local stats, scan thresholds, and privacy settings.
+- [x] Test corrupt preferences fallback, inaccessible directories, and local-only data.
+- [x] Review fix round (findings 1–9): capability-confined `LocalStore`, per-bundle outcomes with recovery text, worker repaint, frozen app confirmation, batched off-thread statistics, live privacy enforcement, analysis-only cross-device apps, `None` metrics, cancellable size walk. Verified by mutation RED checks plus the full gates (commit `3e764fb`).
 
 ## Task 5: Accessibility, Visual Differential, Docs, and Hardening
 
 **Files:** UI modules, `README.md`, `docs/feature-map.md`, `docs/validation.md`, Cargo config
 
-- [ ] Add failing egui_kittest assertions for all main navigation, dialog focus/escape, selected state labels, 320/390/1280 widths, Turkish long text, and reduced motion if supported.
-- [ ] Run focused tests and confirm failures.
-- [ ] Compare native app to the supplied Mac CCleaner screenshot and actual app states. Refine spacing, typography, icon rail, cards, and scan result screen until no high-impact visual mismatch remains.
-- [ ] Run a VoiceOver/Accessibility Inspector check and fix unlabeled controls.
-- [ ] Document Cargo runtime, safe access boundaries, data deletion rules, crate licenses, and OS-specific feature exclusions.
-- [ ] Run `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`, `cargo run`; capture differential notes.
+- [x] Add failing egui_kittest assertions for all main navigation, dialog focus/escape, selected state labels, 320/390/1280 widths, Turkish long text, and reduced motion if supported. Reduced motion is documented as unsupported (egui 0.36 has no such API) in `docs/validation.md`.
+- [x] Run focused tests and confirm failures (mutation RED checks for the light surface, glyph support, Escape handling, and confirmation invalidation).
+- [x] Compare native app to the supplied Mac CCleaner screenshot and actual app states. Refine spacing, typography, icon rail, cards, and scan result screen until no high-impact visual mismatch remains. Fixed the dark content surface, the vertical content column, the wide sidebar (now an ~104 px icon rail), invisible `strong()` text, and tofu icons; native captures at 1060×760 and 390×700 confirm the result.
+- [x] Automate the VoiceOver proxy: an AccessKit sweep asserts every interactive control on all eleven screens is labeled and Settings exposes names/ranges. A manual VoiceOver/Accessibility Inspector pass remains recommended and is noted in `docs/validation.md`.
+- [x] Document Cargo runtime, safe access boundaries, data deletion rules, crate licenses, and OS-specific feature exclusions.
+- [x] Run `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`, `cargo run`; capture differential notes.

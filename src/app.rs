@@ -3,6 +3,8 @@ use eframe::egui::{self, Color32, RichText};
 use crate::{model::Destination, persistence::LocalStore, theme, views};
 
 const COMPACT_WIDTH: f32 = 650.0;
+/// Narrow icon rail width, matching the reference app's sidebar proportions.
+const SIDEBAR_RAIL_WIDTH: f32 = 88.0;
 
 /// Native MacCare window state.
 pub struct MacCareApp {
@@ -81,23 +83,34 @@ impl MacCareApp {
 
     /// Render the app inside a supplied egui UI, including test harnesses.
     pub fn render(&mut self, ui: &mut egui::Ui) {
+        // Re-apply the light surface every frame so a macOS theme change can
+        // never reintroduce egui's dark default style over the content area.
+        theme::configure(ui.ctx());
         self.apply_preferences();
         self.handle_shortcuts(ui.ctx());
-        let compact = ui.available_width() < COMPACT_WIDTH;
-        if compact {
-            self.render_compact_header(ui);
-            ui.separator();
-            egui::ScrollArea::vertical().show(ui, |ui| self.render_content(ui));
-        } else {
-            ui.horizontal_top(|ui| {
-                self.render_sidebar(ui);
+        egui::Frame::new().fill(theme::BACKGROUND).show(ui, |ui| {
+            let compact = ui.available_width() < COMPACT_WIDTH;
+            if compact {
+                self.render_compact_header(ui);
                 ui.separator();
-                egui::ScrollArea::vertical().show(ui, |ui| {
-                    ui.set_min_width((ui.available_width() - 16.0).max(320.0));
-                    self.render_content(ui);
+                egui::ScrollArea::vertical()
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| self.render_content(ui));
+            } else {
+                ui.horizontal_top(|ui| {
+                    self.render_sidebar(ui);
+                    ui.separator();
+                    egui::ScrollArea::vertical()
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            ui.set_min_width((ui.available_width() - 16.0).max(320.0));
+                            // A ScrollArea child inherits this row layout, so the
+                            // content column needs an explicit vertical layout.
+                            ui.vertical(|ui| self.render_content(ui));
+                        });
                 });
-            });
-        }
+            }
+        });
     }
 
     fn handle_shortcuts(&mut self, ctx: &egui::Context) {
@@ -122,60 +135,86 @@ impl MacCareApp {
     fn render_sidebar(&mut self, ui: &mut egui::Ui) {
         egui::Frame::new()
             .fill(theme::SIDEBAR)
-            .inner_margin(egui::Margin::same(18))
+            .inner_margin(egui::Margin::symmetric(8, 12))
             .show(ui, |ui| {
-                ui.set_min_width(270.0);
+                // Constrain the rail so centered icons cannot stretch the
+                // sidebar across the window. The explicit vertical layout is
+                // required because a Frame child inherits the parent's
+                // (horizontal) layout.
+                ui.set_width(SIDEBAR_RAIL_WIDTH);
+                ui.set_min_height(ui.available_height());
                 ui.vertical(|ui| {
-                    ui.label(
-                        RichText::new("MacCare")
-                            .size(25.0)
-                            .strong()
-                            .color(theme::BLUE),
-                    );
-                    ui.label(RichText::new("Açık kaynak · Yerel").color(theme::MUTED));
-                    ui.add_space(24.0);
-                    for destination in Destination::ALL {
-                        self.render_nav_item(ui, destination);
-                    }
+                    ui.vertical_centered(|ui| {
+                        ui.label(
+                            RichText::new("MacCare")
+                                .size(14.0)
+                                .strong()
+                                .color(theme::BLUE),
+                        );
+                    });
+                    ui.add_space(10.0);
+                    egui::ScrollArea::vertical()
+                        .id_salt("sidebar-rail")
+                        .show(ui, |ui| {
+                            ui.set_width(SIDEBAR_RAIL_WIDTH);
+                            ui.spacing_mut().item_spacing.y = 2.0;
+                            ui.vertical_centered(|ui| {
+                                for destination in Destination::ALL {
+                                    self.render_nav_item(ui, destination);
+                                }
+                            });
+                        });
                 });
             });
     }
 
     fn render_nav_item(&mut self, ui: &mut egui::Ui, destination: Destination) {
-        ui.horizontal(|ui| {
-            let selected = self.selected == destination;
-            let title = destination.title();
-            if selected {
-                ui.label(RichText::new("✓").strong().color(theme::BLUE));
-            } else {
-                ui.add_space(13.0);
-            }
-            let button = egui::Button::new(RichText::new(title).color(if selected {
-                Color32::WHITE
-            } else {
-                theme::TEXT
-            }))
+        let selected = self.selected == destination;
+        let title = destination.title();
+        ui.vertical_centered(|ui| {
+            let icon = egui::Button::new(RichText::new(destination.icon()).size(16.0).color(
+                if selected {
+                    theme::WHITE_ON_BLUE
+                } else {
+                    theme::TEXT
+                },
+            ))
             .fill(if selected {
                 theme::BLUE
             } else {
                 Color32::TRANSPARENT
             })
             .selected(selected)
-            .min_size(egui::vec2(225.0, 34.0));
-            let response = ui.add(button).on_hover_text(format!(
-                "{} {}",
-                destination.icon(),
-                destination.shortcut().unwrap_or("")
-            ));
+            .min_size(egui::vec2(34.0, 26.0));
+            let response = ui.add(icon).on_hover_text(match destination.shortcut() {
+                Some(shortcut) => format!("{} · {shortcut}", title),
+                None => title.to_owned(),
+            });
+            // Keep the full Turkish title as the accessible name of the icon rail.
+            response.widget_info(|| {
+                egui::WidgetInfo::selected(
+                    egui::WidgetType::Button,
+                    ui.is_enabled(),
+                    selected,
+                    title,
+                )
+            });
             if response.clicked() {
                 self.selected = destination;
             }
             ui.ctx()
                 .accesskit_node_builder(response.id, |node| node.set_selected(selected));
+            ui.horizontal(|ui| {
+                if selected {
+                    ui.label(RichText::new("⏺").size(9.0).color(theme::BLUE));
+                } else {
+                    ui.add_space(8.0);
+                }
+                if let Some(shortcut) = destination.shortcut() {
+                    ui.label(RichText::new(shortcut).size(9.0).color(theme::MUTED));
+                }
+            });
         });
-        if let Some(shortcut) = destination.shortcut() {
-            ui.label(RichText::new(shortcut).small().color(theme::MUTED));
-        }
     }
 
     fn render_compact_header(&mut self, ui: &mut egui::Ui) {
@@ -253,6 +292,11 @@ impl MacCareApp {
 }
 
 impl eframe::App for MacCareApp {
+    /// Keep the native backdrop light; eframe's default is a near-black gray.
+    fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
+        theme::clear_color()
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.render(ui);
     }

@@ -318,6 +318,10 @@ impl AppsView {
             egui::Window::new("Uygulamaları taşımayı onayla")
                 .collapsible(false)
                 .show(ui.ctx(), |ui| {
+                    if ui.input(|input| input.key_pressed(egui::Key::Escape)) {
+                        self.cancel_confirmation();
+                        ui.ctx().request_repaint();
+                    }
                     let count = self
                         .pending_plan
                         .as_ref()

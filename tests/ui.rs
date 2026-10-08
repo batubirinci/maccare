@@ -538,17 +538,16 @@ fn every_navigation_destination_opens_with_its_heading() {
 #[test]
 fn keyboard_shortcuts_select_navigation_destinations() {
     let mut harness = harness();
-    harness.ctx.input_mut(|input| {
-        input.events.push(egui::Event::Key {
-            key: egui::Key::Num2,
-            physical_key: None,
-            pressed: true,
-            repeat: false,
-            modifiers: egui::Modifiers::COMMAND,
-        });
+    harness.event(egui::Event::Key {
+        key: egui::Key::Num2,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::COMMAND,
     });
     harness.run();
-    assert!(harness.get_all_by_label("Hızlı Temizlik").count() >= 2);
+    // Cmd+2 must switch to Quick Clean, not only add a matching label.
+    harness.get_by_role_and_label(Role::Button, "Taramayı başlat");
     harness.get_by_label("⌘2");
 }
 
@@ -596,7 +595,7 @@ fn active_sidebar_item_has_accessible_and_visible_selected_state() {
     let mut harness = harness();
     let overview = harness.get_by_role_and_label(Role::Button, "Genel Bakış");
     assert_eq!(overview.accesskit_node().is_selected(), Some(true));
-    harness.get_by_label("✓");
+    harness.get_by_label("⏺");
 
     harness
         .get_by_role_and_label(Role::Button, "Ayarlar")
@@ -1673,4 +1672,345 @@ fn apps_analysis_only_root_disables_selection_in_the_ui() {
             .accesskit_node()
             .is_disabled()
     );
+}
+
+#[test]
+fn the_content_surface_is_actually_painted_light() {
+    let mut harness = harness();
+    harness.set_size(egui::vec2(1280.0, 800.0));
+    harness.run();
+    let (mut background_area, mut sidebar_area, mut dark_area) = (0.0_f32, 0.0_f32, 0.0_f32);
+    for clipped in &harness.output().shapes {
+        if let egui::epaint::Shape::Rect(rect) = &clipped.shape {
+            let area = rect.rect.width() * rect.rect.height();
+            if rect.fill == theme::BACKGROUND {
+                background_area += area;
+            } else if rect.fill == theme::SIDEBAR {
+                sidebar_area += area;
+            } else if rect.fill.a() > 128
+                && rect.fill.r() < 80
+                && rect.fill.g() < 80
+                && rect.fill.b() < 80
+            {
+                dark_area += area;
+            }
+        }
+    }
+    assert!(
+        background_area > 500_000.0,
+        "light content surface was not painted: {background_area}"
+    );
+    assert!(
+        sidebar_area > 20_000.0,
+        "sidebar surface was not painted: {sidebar_area}"
+    );
+    assert!(
+        dark_area < 20_000.0,
+        "a dark surface covers the window: {dark_area}"
+    );
+}
+
+#[test]
+fn navigation_glyphs_render_with_the_bundled_fonts() {
+    let markers = ["⏺"];
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let mut harness = Harness::new_ui(move |ui| {
+        let mut missing = Vec::new();
+        ui.ctx().fonts_mut(|fonts| {
+            for destination in model::Destination::ALL {
+                if !fonts.has_glyphs(&egui::FontId::proportional(16.0), destination.icon()) {
+                    missing.push(format!(
+                        "{} icon {}",
+                        destination.title(),
+                        destination.icon()
+                    ));
+                }
+                if let Some(shortcut) = destination.shortcut()
+                    && !fonts.has_glyphs(&egui::FontId::proportional(10.0), shortcut)
+                {
+                    missing.push(format!("{} shortcut {shortcut}", destination.title()));
+                }
+            }
+            for marker in markers {
+                if !fonts.has_glyphs(&egui::FontId::proportional(10.0), marker) {
+                    missing.push(format!("marker {marker}"));
+                }
+            }
+        });
+        let _ = sender.send(missing);
+    });
+    harness.run();
+    let missing = receiver.try_recv().unwrap();
+    assert!(missing.is_empty(), "missing glyphs: {missing:?}");
+}
+
+#[test]
+fn strong_text_stays_dark_on_the_light_surface() {
+    let ctx = egui::Context::default();
+    theme::configure(&ctx);
+    // `strong()` headings use the active widget text color; it must stay dark.
+    assert_eq!(ctx.global_style().visuals.strong_text_color(), theme::TEXT);
+}
+
+#[test]
+fn theme_text_contrast_meets_wcag_aa() {
+    assert!(
+        contrast_ratio(theme::TEXT, theme::BACKGROUND) >= 4.5,
+        "body text contrast"
+    );
+    assert!(
+        contrast_ratio(theme::TEXT, theme::CARD) >= 4.5,
+        "card text contrast"
+    );
+    assert!(
+        contrast_ratio(theme::MUTED, theme::CARD) >= 4.5,
+        "muted text contrast"
+    );
+    assert!(
+        contrast_ratio(theme::WHITE_ON_BLUE, theme::BLUE) >= 4.5,
+        "selected rail icon contrast"
+    );
+}
+
+fn contrast_ratio(a: egui::Color32, b: egui::Color32) -> f32 {
+    let luminance = |color: egui::Color32| {
+        let channel = |value: u8| {
+            let value = f32::from(value) / 255.0;
+            if value <= 0.03928 {
+                value / 12.92
+            } else {
+                ((value + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * channel(color.r()) + 0.7152 * channel(color.g()) + 0.0722 * channel(color.b())
+    };
+    let (lighter, darker) = if luminance(a) > luminance(b) {
+        (a, b)
+    } else {
+        (b, a)
+    };
+    (luminance(lighter) + 0.05) / (luminance(darker) + 0.05)
+}
+
+#[test]
+fn light_surface_survives_a_dark_system_theme() {
+    let ctx = egui::Context::default();
+    ctx.set_theme(egui::Theme::Dark);
+    theme::configure(&ctx);
+    assert_eq!(ctx.theme(), egui::Theme::Light);
+    assert_eq!(ctx.global_style().visuals.panel_fill, theme::BACKGROUND);
+    // Both theme slots stay light, so a later macOS theme flip cannot darken
+    // the content area either.
+    ctx.set_theme(egui::Theme::Dark);
+    assert_eq!(ctx.global_style().visuals.panel_fill, theme::BACKGROUND);
+    let dark_slot = ctx.style_of(egui::Theme::Dark);
+    assert_eq!(dark_slot.visuals.panel_fill, theme::BACKGROUND);
+    assert_eq!(dark_slot.visuals.override_text_color, Some(theme::TEXT));
+}
+
+#[test]
+fn window_backdrop_matches_the_light_surface() {
+    use eframe::App as _;
+    let app = MacCareApp::default();
+    assert_eq!(
+        app.clear_color(&egui::Visuals::dark()),
+        theme::BACKGROUND.to_normalized_gamma_f32()
+    );
+}
+
+#[test]
+fn sidebar_rail_stays_narrow_while_content_uses_the_width() {
+    let mut harness = harness();
+    harness.set_size(egui::vec2(1280.0, 800.0));
+    harness.run();
+    let overview = harness.get_by_role_and_label(Role::Button, "Genel Bakış");
+    assert!(
+        overview.rect().max.x <= 130.0,
+        "sidebar rail too wide: {:?}",
+        overview.rect()
+    );
+    let notice =
+        harness.get_by_label("Dosyalar yalnızca seçiminiz ve onayınızla Çöp Sepeti'ne taşınır.");
+    assert!(
+        notice.rect().min.x > 100.0,
+        "content starts inside the rail: {:?}",
+        notice.rect()
+    );
+    assert!(notice.rect().max.x <= 1280.0);
+}
+
+#[test]
+fn key_screens_fit_320_390_and_1280_widths() {
+    for width in [320.0, 390.0, 1280.0] {
+        let mut harness = harness();
+        harness.set_size(egui::vec2(width, 800.0));
+        harness.run();
+        if width >= 650.0 {
+            harness
+                .get_by_role_and_label(Role::Button, "Başlangıç Uygulamalarını Yönetin")
+                .click();
+        } else {
+            harness.get_by_label("Araçlar").click();
+            harness.run();
+            harness
+                .get_by_role_and_label(Role::Button, "Başlangıç Uygulamalarını Yönetin")
+                .click();
+        }
+        harness.run();
+        let introduction = harness.get_by_label("Başlangıç öğelerini macOS ayarlarında yönetin.");
+        assert!(
+            introduction.rect().max.x <= width,
+            "{width}px intro overflow: {:?}",
+            introduction.rect()
+        );
+        let safety = harness.get_by_label(
+            "Taramalar sizin başlatmanızla çalışır. Sonuçları inceleyip seçmeden hiçbir dosya taşınmaz.",
+        );
+        assert!(
+            safety.rect().max.x <= width,
+            "{width}px safety notice overflow: {:?}",
+            safety.rect()
+        );
+    }
+}
+
+#[test]
+fn quick_clean_confirmation_dialog_cancels_on_escape() {
+    use std::time::SystemTime;
+    let candidate = scanner::FileCandidate {
+        relative_path: std::path::PathBuf::from("old.tmp"),
+        root: scanner::roots::RootKind::Caches,
+        root_device: 1,
+        root_inode: 2,
+        category: model::CleanCategory::Caches,
+        identity: scanner::FileIdentity {
+            size: 3,
+            modified: SystemTime::now(),
+            device: 1,
+            inode: 4,
+        },
+    };
+    let result = scanner::ScanResult {
+        review: model::ReviewState::new(vec![candidate.clone()]),
+        candidates: vec![candidate],
+        issues: Vec::new(),
+        cancelled: false,
+        inspected: 1,
+        home: None,
+    };
+    let view = views::quick_clean::QuickCleanView {
+        result: Some(result),
+        ..Default::default()
+    };
+    let mut harness = Harness::new_ui_state(|ui, view| view.show(ui), view);
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Seçilenleri temizle")
+        .click();
+    harness.run();
+    harness.get_by_label("Temizlemeyi onayla");
+    harness.event(egui::Event::Key {
+        key: egui::Key::Escape,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    });
+    harness.run();
+    assert!(harness.query_by_label("Temizlemeyi onayla").is_none());
+    assert!(!harness.state().confirm);
+}
+
+#[test]
+fn app_confirmation_dialog_cancels_on_escape() {
+    let folder = tempfile::tempdir().unwrap();
+    let root =
+        scanner::selected::SelectedRoot::open(&folder.path().canonicalize().unwrap()).unwrap();
+    let mut view = views::apps::AppsView::default();
+    view.cleanup_available = true;
+    view.result = Some(scanner::apps::AppScanResult {
+        root,
+        bundles: vec![scanner::apps::AppBundle {
+            relative_path: std::path::PathBuf::from("Gamma.app"),
+            device: 0,
+            inode: 0,
+            modified: std::time::SystemTime::UNIX_EPOCH,
+            logical_bytes: 10,
+            complete: true,
+        }],
+        selected: vec![true],
+        issues: Vec::new(),
+        inspected: 1,
+        cancelled: false,
+    });
+    let mut harness = Harness::new_ui_state(|ui, view| view.show(ui), view);
+    harness.set_size(egui::vec2(800.0, 700.0));
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Seçili uygulamaları incele")
+        .click();
+    harness.run();
+    harness.get_by_label("Uygulamaları taşımayı onayla");
+    harness.event(egui::Event::Key {
+        key: egui::Key::Escape,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    });
+    harness.run();
+    assert!(
+        harness
+            .query_by_label("Uygulamaları taşımayı onayla")
+            .is_none()
+    );
+    assert!(!harness.state().confirm);
+}
+
+#[test]
+fn interactive_controls_expose_accessible_names_on_every_screen() {
+    let mut harness = harness();
+    harness.set_size(egui::vec2(1024.0, 800.0));
+    harness.run();
+    assert_interactive_controls_are_named(&harness);
+    for destination in [
+        "Hızlı Temizlik",
+        "Gereksiz Dosyaları Temizleyin",
+        "Tarayıcıyı Temizleyin",
+        "Yinelenen Dosyaları Bulun",
+        "Fotoğrafları Analiz Edin",
+        "Uygulamaları Kaldırın",
+        "Başlangıç Uygulamalarını Yönetin",
+        "Sistem İzleme",
+        "İstatistikler",
+        "Ayarlar",
+    ] {
+        harness
+            .get_by_role_and_label(Role::Button, destination)
+            .click();
+        harness.run();
+        assert_interactive_controls_are_named(&harness);
+    }
+}
+
+fn assert_interactive_controls_are_named(harness: &Harness<'static>) {
+    let interactive_roles = [
+        Role::Button,
+        Role::CheckBox,
+        Role::ComboBox,
+        Role::RadioButton,
+        Role::Slider,
+        Role::SpinButton,
+        Role::TextInput,
+    ];
+    for node in harness.query_all(egui_kittest::kittest::By::new()) {
+        let accesskit = node.accesskit_node();
+        if interactive_roles.contains(&accesskit.role()) {
+            assert!(
+                accesskit.label().is_some() || accesskit.value().is_some(),
+                "unlabeled {:?} control",
+                accesskit.role()
+            );
+        }
+    }
 }
