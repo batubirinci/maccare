@@ -1,4 +1,7 @@
-use eframe::egui::{Color32, Mesh, Pos2, Rect, epaint::Vertex};
+use eframe::egui::{
+    Color32, Mesh, Pos2, Rect,
+    epaint::{Vertex, WHITE_UV},
+};
 use lyon_tessellation::{
     BuffersBuilder, FillOptions, FillTessellator, FillVertex, StrokeOptions, StrokeTessellator,
     StrokeVertex, VertexBuffers, path::Path,
@@ -20,58 +23,36 @@ pub fn compile_svg(svg_str: &str) -> Result<Vec<CompiledLayer>, String> {
     let root = tree.root();
 
     for node in root.children() {
-        match node {
-            Node::Group(group) => {
-                let id = if group.id().is_empty() {
-                    "default".to_string()
-                } else {
-                    group.id().to_string()
-                };
+        let id_str = match node {
+            Node::Group(group) => group.id(),
+            Node::Path(path) => path.id(),
+            _ => continue,
+        };
 
-                let mut mesh = Mesh::default();
-                let mut min_x = f32::MAX;
-                let mut min_y = f32::MAX;
-                let mut max_x = f32::MIN;
-                let mut max_y = f32::MIN;
+        let id = if id_str.is_empty() {
+            "default".to_string()
+        } else {
+            id_str.to_string()
+        };
 
-                tessellate_node(
-                    node, &mut mesh, &mut min_x, &mut min_y, &mut max_x, &mut max_y,
-                );
+        let mut mesh = Mesh::default();
+        let mut min_x = f32::MAX;
+        let mut min_y = f32::MAX;
+        let mut max_x = f32::MIN;
+        let mut max_y = f32::MIN;
 
-                let bounds = if min_x <= max_x && min_y <= max_y {
-                    Rect::from_min_max(Pos2::new(min_x, min_y), Pos2::new(max_x, max_y))
-                } else {
-                    Rect::ZERO
-                };
+        tessellate_node(
+            node, 1.0, &mut mesh, &mut min_x, &mut min_y, &mut max_x, &mut max_y,
+        );
 
-                layers.push(CompiledLayer { id, mesh, bounds });
-            }
-            Node::Path(path) => {
-                let id = if path.id().is_empty() {
-                    "default".to_string()
-                } else {
-                    path.id().to_string()
-                };
+        if !mesh.is_empty() {
+            let bounds = if min_x <= max_x && min_y <= max_y {
+                Rect::from_min_max(Pos2::new(min_x, min_y), Pos2::new(max_x, max_y))
+            } else {
+                Rect::ZERO
+            };
 
-                let mut mesh = Mesh::default();
-                let mut min_x = f32::MAX;
-                let mut min_y = f32::MAX;
-                let mut max_x = f32::MIN;
-                let mut max_y = f32::MIN;
-
-                tessellate_node(
-                    node, &mut mesh, &mut min_x, &mut min_y, &mut max_x, &mut max_y,
-                );
-
-                let bounds = if min_x <= max_x && min_y <= max_y {
-                    Rect::from_min_max(Pos2::new(min_x, min_y), Pos2::new(max_x, max_y))
-                } else {
-                    Rect::ZERO
-                };
-
-                layers.push(CompiledLayer { id, mesh, bounds });
-            }
-            _ => {}
+            layers.push(CompiledLayer { id, mesh, bounds });
         }
     }
 
@@ -84,7 +65,7 @@ pub fn compile_svg(svg_str: &str) -> Result<Vec<CompiledLayer>, String> {
 
         for child in root.children() {
             tessellate_node(
-                child, &mut mesh, &mut min_x, &mut min_y, &mut max_x, &mut max_y,
+                child, 1.0, &mut mesh, &mut min_x, &mut min_y, &mut max_x, &mut max_y,
             );
         }
 
@@ -105,21 +86,23 @@ pub fn compile_svg(svg_str: &str) -> Result<Vec<CompiledLayer>, String> {
     Ok(layers)
 }
 
-fn usvg_color_to_color32(c: usvg::Color, opacity: usvg::Opacity) -> Color32 {
-    let a = (opacity.get() * 255.0).round().clamp(0.0, 255.0) as u8;
+fn usvg_color_to_color32(c: usvg::Color, opacity: f32) -> Color32 {
+    let a = (opacity * 255.0).round().clamp(0.0, 255.0) as u8;
     Color32::from_rgba_unmultiplied(c.red, c.green, c.blue, a)
 }
 
 fn resolve_color(
     paint: &usvg::Paint,
     elem_opacity: usvg::Opacity,
+    inherited_opacity: f32,
     default_color: Color32,
 ) -> Color32 {
+    let combined_opacity = (elem_opacity.get() * inherited_opacity).clamp(0.0, 1.0);
     match paint {
-        usvg::Paint::Color(c) => usvg_color_to_color32(*c, elem_opacity),
+        usvg::Paint::Color(c) => usvg_color_to_color32(*c, combined_opacity),
         usvg::Paint::LinearGradient(lg) => {
             if let Some(stop) = lg.stops().first() {
-                let a = (stop.opacity().get() * elem_opacity.get() * 255.0)
+                let a = (stop.opacity().get() * combined_opacity * 255.0)
                     .round()
                     .clamp(0.0, 255.0) as u8;
                 Color32::from_rgba_unmultiplied(
@@ -134,7 +117,7 @@ fn resolve_color(
         }
         usvg::Paint::RadialGradient(rg) => {
             if let Some(stop) = rg.stops().first() {
-                let a = (stop.opacity().get() * elem_opacity.get() * 255.0)
+                let a = (stop.opacity().get() * combined_opacity * 255.0)
                     .round()
                     .clamp(0.0, 255.0) as u8;
                 Color32::from_rgba_unmultiplied(
@@ -153,6 +136,7 @@ fn resolve_color(
 
 fn tessellate_node(
     node: &Node,
+    inherited_opacity: f32,
     mesh: &mut Mesh,
     min_x: &mut f32,
     min_y: &mut f32,
@@ -234,7 +218,12 @@ fn tessellate_node(
 
             // Fill
             if let Some(fill) = path.fill() {
-                let color = resolve_color(fill.paint(), fill.opacity(), Color32::WHITE);
+                let color = resolve_color(
+                    fill.paint(),
+                    fill.opacity(),
+                    inherited_opacity,
+                    Color32::WHITE,
+                );
                 let fill_rule = match fill.rule() {
                     usvg::FillRule::NonZero => lyon_tessellation::FillRule::NonZero,
                     usvg::FillRule::EvenOdd => lyon_tessellation::FillRule::EvenOdd,
@@ -250,7 +239,7 @@ fn tessellate_node(
                         let pos = Pos2::new(v.position().x, v.position().y);
                         Vertex {
                             pos,
-                            uv: Pos2::ZERO,
+                            uv: WHITE_UV,
                             color,
                         }
                     }),
@@ -260,7 +249,12 @@ fn tessellate_node(
 
             // Stroke
             if let Some(stroke) = path.stroke() {
-                let color = resolve_color(stroke.paint(), stroke.opacity(), Color32::BLACK);
+                let color = resolve_color(
+                    stroke.paint(),
+                    stroke.opacity(),
+                    inherited_opacity,
+                    Color32::BLACK,
+                );
                 let width = stroke.width().get();
                 let mut stroke_opts = StrokeOptions::default()
                     .with_line_width(width)
@@ -289,7 +283,7 @@ fn tessellate_node(
                         let pos = Pos2::new(v.position().x, v.position().y);
                         Vertex {
                             pos,
-                            uv: Pos2::ZERO,
+                            uv: WHITE_UV,
                             color,
                         }
                     }),
@@ -298,8 +292,9 @@ fn tessellate_node(
             }
         }
         Node::Group(g) => {
+            let next_opacity = inherited_opacity * g.opacity().get();
             for child in g.children() {
-                tessellate_node(child, mesh, min_x, min_y, max_x, max_y);
+                tessellate_node(child, next_opacity, mesh, min_x, min_y, max_x, max_y);
             }
         }
         _ => {}
@@ -315,6 +310,8 @@ fn append_buffers(
     max_y: &mut f32,
 ) {
     let index_offset = mesh.vertices.len() as u32;
+    mesh.vertices.reserve(buffers.vertices.len());
+    mesh.indices.reserve(buffers.indices.len());
     for v in buffers.vertices {
         *min_x = min_x.min(v.pos.x);
         *min_y = min_y.min(v.pos.y);
