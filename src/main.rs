@@ -1,7 +1,10 @@
 mod app;
 mod cleanup;
 mod model;
+mod persistence;
 mod scanner;
+mod startup;
+mod system_metrics;
 mod theme;
 mod views;
 

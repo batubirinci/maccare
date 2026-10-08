@@ -10,6 +10,7 @@ use crate::{
     model::ReviewState,
     scanner::{
         self, FileCandidate,
+        apps::{self, AppBundle},
         selected::{SelectedFile, SelectedRoot},
     },
 };
@@ -171,6 +172,93 @@ impl SelectedTrashBackend for SystemTrash {
             (|| {}, &mut || {}),
         )
     }
+}
+
+/// Move only a reviewed whole application bundle.
+pub trait AppTrashBackend {
+    fn move_app(&mut self, home: &Dir, root: &SelectedRoot, bundle: &AppBundle) -> io::Result<()>;
+}
+
+impl AppTrashBackend for SystemTrash {
+    fn move_app(&mut self, home: &Dir, root: &SelectedRoot, bundle: &AppBundle) -> io::Result<()> {
+        apps::verify_bundle(root, bundle)?;
+        let name = bundle.relative_path.as_os_str();
+        self.move_verified(
+            home,
+            &root.dir,
+            name,
+            bundle.device,
+            |parent, leaf| {
+                let metadata = parent.symlink_metadata(leaf)?;
+                if metadata.file_type().is_symlink()
+                    || !metadata.is_dir()
+                    || metadata.dev() != bundle.device
+                    || metadata.ino() != bundle.inode
+                    || metadata.modified()?.into_std() != bundle.modified
+                {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "bundle changed since scan",
+                    ));
+                }
+                Ok(())
+            },
+            (|| {}, &mut || {}),
+        )
+    }
+}
+
+/// Confirmed, default-off selection frozen before cleanup starts.
+#[derive(Clone, Debug)]
+pub struct AppCleanupPlan {
+    pub bundles: Vec<AppBundle>,
+    pub confirmed: bool,
+}
+
+/// Move selected bundles individually, preserving per-item outcomes and cancellation.
+pub fn move_app_plan(
+    home: &Dir,
+    root: &SelectedRoot,
+    plan: &AppCleanupPlan,
+    cancelled: &AtomicBool,
+    mut progress: impl FnMut(usize),
+    backend: &mut impl AppTrashBackend,
+) -> io::Result<CleanupReport> {
+    if !plan.confirmed {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "app removal requires confirmation",
+        ));
+    }
+    let home_device = home.metadata(".")?.dev();
+    if root.device != home_device {
+        return Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "external-device applications are analysis only",
+        ));
+    }
+    root.revalidate_identity()?;
+    let mut report = CleanupReport::default();
+    for bundle in &plan.bundles {
+        let outcome = if cancelled.load(Ordering::Relaxed) {
+            report.cancelled += 1;
+            Err("İptal edildi".to_owned())
+        } else {
+            let result = apps::verify_bundle(root, bundle)
+                .and_then(|()| backend.move_app(home, root, bundle));
+            if result.is_ok() {
+                report.moved += 1;
+            } else {
+                report.failed += 1;
+            }
+            result.map_err(|error| error.to_string())
+        };
+        report
+            .outcomes
+            .push((root.path.join(&bundle.relative_path), outcome));
+        progress(report.outcomes.len());
+    }
+    Ok(report)
 }
 
 /// Execute a frozen plan, checking each keeper before any removal in its group.

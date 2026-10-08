@@ -14,6 +14,7 @@ use eframe::egui;
 use crate::{
     cleanup::{self, SystemTrash},
     model::CleanCategory,
+    persistence::{LocalStore, OperationKind},
     scanner::{self, ScanConfig, ScanEvent, ScanResult},
 };
 
@@ -32,7 +33,6 @@ impl ScanProgress {
     }
 }
 
-#[derive(Default)]
 pub struct QuickCleanView {
     pub(crate) receiver: Option<Receiver<ScanEvent>>,
     pub(crate) cancelled: Option<Arc<AtomicBool>>,
@@ -42,6 +42,25 @@ pub struct QuickCleanView {
     pub(crate) last_poll_count: usize,
     pub(crate) confirm: bool,
     pub(crate) report: Option<cleanup::CleanupReport>,
+    pub age_days: u32,
+    pub statistics_store: Option<LocalStore>,
+}
+
+impl Default for QuickCleanView {
+    fn default() -> Self {
+        Self {
+            receiver: None,
+            cancelled: None,
+            result: None,
+            progress: ScanProgress::default(),
+            inspected: 0,
+            last_poll_count: 0,
+            confirm: false,
+            report: None,
+            age_days: 30,
+            statistics_store: None,
+        }
+    }
 }
 
 impl QuickCleanView {
@@ -208,6 +227,30 @@ impl QuickCleanView {
                                     )
                                     .ok()
                                 });
+                                if let (Some(report), Some(store)) =
+                                    (&self.report, &self.statistics_store)
+                                {
+                                    let enabled =
+                                        store.load_preferences().value.keep_local_statistics;
+                                    for (candidate, outcome) in result
+                                        .review
+                                        .candidates
+                                        .iter()
+                                        .zip(&result.review.selected)
+                                        .filter_map(|(candidate, selected)| {
+                                            selected.then_some(candidate)
+                                        })
+                                        .zip(&report.outcomes)
+                                    {
+                                        if outcome.1.is_ok() {
+                                            let _ = store.record_success(
+                                                OperationKind::QuickClean,
+                                                candidate.identity.size,
+                                                enabled,
+                                            );
+                                        }
+                                    }
+                                }
                             }
                             self.confirm = false;
                         }
@@ -227,7 +270,7 @@ impl QuickCleanView {
             .unwrap_or_default();
         let config = ScanConfig::for_home(
             home,
-            Duration::from_secs(30 * 24 * 60 * 60),
+            Duration::from_secs(u64::from(self.age_days) * 24 * 60 * 60),
             SystemTime::now(),
         );
         std::thread::spawn(move || {

@@ -1,6 +1,6 @@
 use eframe::egui::{self, Color32, RichText};
 
-use crate::{model::Destination, theme, views};
+use crate::{model::Destination, persistence::LocalStore, theme, views};
 
 const COMPACT_WIDTH: f32 = 650.0;
 
@@ -11,6 +11,12 @@ pub struct MacCareApp {
     duplicates: views::duplicates::DuplicatesView,
     photos: views::photos::PhotosView,
     clutter: views::clutter::ClutterView,
+    apps: views::apps::AppsView,
+    startup: views::startup::StartupView,
+    system: views::system_monitor::SystemMonitorView,
+    statistics: views::statistics::StatisticsView,
+    settings: views::settings::SettingsView,
+    store: LocalStore,
 }
 
 impl Default for MacCareApp {
@@ -23,6 +29,14 @@ impl Default for MacCareApp {
             ),
             photos: views::photos::PhotosView::new(views::selected_folder::FolderMode::Photos),
             clutter: views::clutter::ClutterView::new(views::selected_folder::FolderMode::Clutter),
+            apps: views::apps::AppsView::default(),
+            startup: views::startup::StartupView::default(),
+            system: views::system_monitor::SystemMonitorView::default(),
+            statistics: views::statistics::StatisticsView::default(),
+            settings: views::settings::SettingsView::default(),
+            store: LocalStore::for_home(std::path::Path::new(
+                &std::env::var_os("HOME").unwrap_or_default(),
+            )),
         }
     }
 }
@@ -31,11 +45,20 @@ impl MacCareApp {
     /// Construct the desktop app and apply its visual style.
     pub fn new(context: &eframe::CreationContext<'_>) -> Self {
         theme::configure(&context.egui_ctx);
-        Self::default()
+        let mut app = Self::default();
+        app.settings.load(&app.store);
+        app.quick_clean.statistics_store = Some(app.store.clone());
+        app.duplicates.statistics_store = Some(app.store.clone());
+        app.photos.statistics_store = Some(app.store.clone());
+        app.clutter.statistics_store = Some(app.store.clone());
+        app
     }
 
     /// Render the app inside a supplied egui UI, including test harnesses.
     pub fn render(&mut self, ui: &mut egui::Ui) {
+        self.quick_clean.age_days = self.settings.preferences.quick_clean_age_days;
+        self.clutter.clutter_minimum_bytes = self.settings.preferences.clutter_minimum_bytes;
+        self.clutter.clutter_minimum_age_days = self.settings.preferences.clutter_minimum_age_days;
         self.handle_shortcuts(ui.ctx());
         let compact = ui.available_width() < COMPACT_WIDTH;
         if compact {
@@ -184,6 +207,11 @@ impl MacCareApp {
             Destination::Duplicates => self.duplicates.show(ui),
             Destination::Photos => self.photos.show(ui),
             Destination::JunkFiles => self.clutter.show(ui),
+            Destination::Applications => self.apps.show(ui),
+            Destination::Startup => self.startup.show(ui),
+            Destination::System => self.system.show(ui),
+            Destination::Statistics => self.statistics.show(ui, &self.store),
+            Destination::Settings => self.settings.show(ui, &self.store),
             _ => {}
         }
     }

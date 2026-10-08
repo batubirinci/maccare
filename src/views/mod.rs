@@ -1,6 +1,11 @@
+pub mod apps;
 pub mod clutter;
 pub mod duplicates;
 pub mod overview;
 pub mod photos;
 pub mod quick_clean;
 pub mod selected_folder;
+pub mod settings;
+pub mod startup;
+pub mod statistics;
+pub mod system_monitor;

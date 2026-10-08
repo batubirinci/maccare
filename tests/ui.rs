@@ -6,8 +6,17 @@ mod cleanup;
 #[allow(dead_code)]
 #[path = "../src/model.rs"]
 mod model;
+#[allow(dead_code)]
+#[path = "../src/persistence.rs"]
+mod persistence;
 #[path = "../src/scanner/mod.rs"]
 mod scanner;
+#[allow(dead_code)]
+#[path = "../src/startup.rs"]
+mod startup;
+#[allow(dead_code)]
+#[path = "../src/system_metrics.rs"]
+mod system_metrics;
 #[allow(dead_code)]
 #[path = "../src/theme.rs"]
 mod theme;
@@ -26,6 +35,43 @@ use app::MacCareApp;
 fn harness() -> Harness<'static> {
     let mut app = MacCareApp::default();
     Harness::new_ui(move |ui| app.render(ui))
+}
+
+#[test]
+fn task4_screens_expose_explicit_controls_in_compact_layout() {
+    let mut harness = harness();
+    harness.set_size(egui::vec2(390.0, 650.0));
+    harness.run();
+    for (destination, control) in [
+        (
+            model::Destination::Applications,
+            "Uygulamalar klasörünü seç",
+        ),
+        (model::Destination::Startup, "Başlangıç öğelerini tara"),
+        (model::Destination::System, "Sistem bilgilerini yenile"),
+        (
+            model::Destination::Statistics,
+            "Yerel istatistikleri yenile",
+        ),
+    ] {
+        harness.get_by_label("Araçlar").click();
+        harness.run();
+        harness
+            .get_by_role_and_label(Role::Button, destination.title())
+            .click();
+        harness.run();
+        harness.get_by_role_and_label(Role::Button, control);
+    }
+    let temp = tempfile::tempdir().unwrap();
+    let store = persistence::LocalStore::new(temp.path().to_path_buf());
+    let mut settings = views::settings::SettingsView::default();
+    let mut settings_harness = Harness::new_ui(move |ui| {
+        let _keep_temp_alive = &temp;
+        settings.show(ui, &store);
+    });
+    settings_harness.set_size(egui::vec2(390.0, 650.0));
+    settings_harness.run();
+    settings_harness.get_by_role_and_label(Role::Button, "Ayarları kaydet");
 }
 
 #[test]

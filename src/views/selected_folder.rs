@@ -16,6 +16,7 @@ use crate::{
         self, CleanupReport, SelectedCleanupGroup, SelectedCleanupPlan, SelectedTrashBackend,
         SystemTrash,
     },
+    persistence::{LocalStore, OperationKind},
     scanner::{
         self,
         duplicates::DuplicateResult,
@@ -169,12 +170,17 @@ pub struct FolderView {
     selection: SelectionSummary,
     cleanup_available: Option<bool>,
     duplicate_rows: Vec<DuplicateRow>,
+    pub clutter_minimum_bytes: u64,
+    pub clutter_minimum_age_days: u32,
+    pub statistics_store: Option<LocalStore>,
 }
 
 impl FolderView {
     pub fn new(mode: FolderMode) -> Self {
         Self {
             mode,
+            clutter_minimum_bytes: 100 * 1024 * 1024,
+            clutter_minimum_age_days: 365,
             ..Self::default()
         }
     }
@@ -194,6 +200,8 @@ impl FolderView {
         let progress = Arc::new(AtomicUsize::new(0));
         let worker_progress = Arc::clone(&progress);
         let mode = self.mode;
+        let clutter_minimum_bytes = self.clutter_minimum_bytes;
+        let clutter_minimum_age_days = self.clutter_minimum_age_days;
         std::thread::spawn(move || {
             let publish = |count| {
                 worker_progress.store(count, Ordering::Relaxed);
@@ -209,8 +217,8 @@ impl FolderView {
                 }
                 FolderMode::Clutter => FolderResult::Clutter(scanner::selected::scan_clutter(
                     root,
-                    100 * 1024 * 1024,
-                    Duration::from_secs(365 * 24 * 3600),
+                    clutter_minimum_bytes,
+                    Duration::from_secs(u64::from(clutter_minimum_age_days) * 24 * 3600),
                     SystemTime::now(),
                     &worker_cancelled,
                     publish,
@@ -380,6 +388,7 @@ impl FolderView {
         let progress = Arc::new(AtomicUsize::new(0));
         let worker_progress = Arc::clone(&progress);
         let (sender, receiver) = mpsc::sync_channel(1);
+        let statistics_store = self.statistics_store.clone();
         std::thread::spawn(move || {
             let outcome = cleanup::move_selected_plan(
                 &home,
@@ -391,6 +400,23 @@ impl FolderView {
                 },
                 &mut backend,
             );
+            if let (Ok(report), Some(store)) = (&outcome, statistics_store) {
+                let enabled = store.load_preferences().value.keep_local_statistics;
+                for (file, item) in plan
+                    .groups
+                    .iter()
+                    .flat_map(|group| &group.files)
+                    .zip(&report.outcomes)
+                {
+                    if item.1.is_ok() {
+                        let _ = store.record_success(
+                            OperationKind::SelectedFolder,
+                            file.identity.size,
+                            enabled,
+                        );
+                    }
+                }
+            }
             let _ = sender.send(outcome);
         });
         self.cleanup_receiver = Some(receiver);
