@@ -18,7 +18,7 @@ use crate::theme::Appearance;
 static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
 static STATISTICS_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
 
-/// User-editable local thresholds, appearance and statistics privacy choice.
+/// User-editable local thresholds, motion preferences, appearance and statistics privacy choice.
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(default)]
 pub struct Preferences {

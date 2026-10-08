@@ -2270,4 +2270,13 @@ fn warm_flat_palettes_meet_wcag_aa_and_contain_accent_colors() {
         theme::DARK_PALETTE.background,
         eframe::egui::Color32::from_rgb(30, 34, 48)
     );
+    assert_eq!(theme::mint(), eframe::egui::Color32::from_rgb(78, 205, 196));
+    assert_eq!(
+        theme::sunflower(),
+        eframe::egui::Color32::from_rgb(255, 195, 56)
+    );
+    assert_eq!(
+        theme::peach(),
+        eframe::egui::Color32::from_rgb(255, 167, 112)
+    );
 }

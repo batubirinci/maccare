@@ -166,23 +166,29 @@ pub fn warn() -> Color32 {
     palette().warn
 }
 
+/// Primary secondary accent colors for warm flat vector illustrations and charts.
 #[allow(dead_code)]
 pub const MINT: Color32 = Color32::from_rgb(78, 205, 196);
+/// Sunflower accent color for warnings, cleanable highlights, and dynamic rings.
 #[allow(dead_code)]
 pub const SUNFLOWER: Color32 = Color32::from_rgb(255, 195, 56);
+/// Peach accent color for warm flat vector illustrations and badges.
 #[allow(dead_code)]
 pub const PEACH: Color32 = Color32::from_rgb(255, 167, 112);
 
+/// Mint accent color used in vector illustrations and status indicators.
 #[allow(dead_code)]
 pub fn mint() -> Color32 {
     MINT
 }
 
+/// Sunflower accent color used in vector illustrations and chart bars.
 #[allow(dead_code)]
 pub fn sunflower() -> Color32 {
     SUNFLOWER
 }
 
+/// Peach accent color used in vector illustrations.
 #[allow(dead_code)]
 pub fn peach() -> Color32 {
     PEACH
