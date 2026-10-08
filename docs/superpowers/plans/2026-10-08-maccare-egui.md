@@ -6,7 +6,7 @@
 
 **Architecture:** Eframe owns the native window and egui UI. The app uses a typed screen/state model, safe filesystem scan services, and a Trash backend. Slow scans run off the UI thread and send progress/results through channels. UI and scanner tests use egui_kittest and temporary directories.
 
-**Tech Stack:** Rust 1.95+, eframe/egui 0.36.2, egui_kittest 0.36.2, rfd 0.17.2, trash 5.2.9, blake3 1.8.7, image 0.25.10, sysinfo 0.39.6, tempfile 3.27.0.
+**Tech Stack:** Rust 1.95+, eframe/egui 0.36.2, egui_kittest 0.36.2, cap-std 4.0.3, rfd 0.17.2, blake3 1.8.7, image 0.25.10, sysinfo 0.39.6, tempfile 3.27.0.
 
 **Spec:** `docs/superpowers/specs/2026-10-08-maccare-rust-egui-design.md`
 
@@ -26,8 +26,8 @@
 
 ## Review Focus
 
-1. A symlink, `.app` package, or nested mount must not escape the chosen scan root; test each traversal case.
-2. A file changed or replaced after preview must not be moved; test changed size/mtime and symlink swap.
+1. A symlink in any ancestor, `.app` package, or nested mount must not escape or widen the capability root; test ancestor and descendant links plus device mismatch.
+2. A file changed or replaced after preview must not be moved; revalidate by capability handle and test changed identity plus symlink swap.
 3. An unconfirmed cleanup plan must make zero calls to the Trash backend; test cancel and confirm separately.
 4. Cookies/history must stay unchecked by default and expose the sign-out warning; test visible warning and selection state.
 5. A permission error or corrupt image must not stop unrelated results; test per-item failure handling.
@@ -53,7 +53,7 @@
 - `src/views/statistics.rs` — local-only cleanup counts and history.
 - `src/views/settings.rs` — scopes, age threshold, and privacy choices.
 - `src/scanner/mod.rs`, `roots.rs`, `duplicates.rs`, `photos.rs` — safe enumeration and classifiers.
-- `src/cleanup.rs` — cleanup preview, revalidation, `TrashBackend`, and outcome report.
+- `src/cleanup.rs` — cleanup preview, capability-handle revalidation, same-volume `.Trash` rename backend, and outcome report.
 - `src/persistence.rs` — local preferences and statistics.
 - `tests/ui.rs` — egui_kittest navigation, scan, review, dialog, and responsive UI tests.
 - Rust unit tests next to scanner/cleanup/persistence modules — safe temp-dir contracts.
@@ -64,10 +64,10 @@
 ## Shared Interfaces
 
 - `Tool` in `src/model.rs` has variants `Overview`, `QuickClean`, `Clutter`, `BrowserData`, `Duplicates`, `Photos`, `Apps`, `Startup`, `SystemMonitor`, `Statistics`, and `Settings`.
-- `FileCandidate` contains `root: PathBuf`, `path: PathBuf`, `category: FileCategory`, `size_bytes: u64`, `modified: Option<SystemTime>`, and `selected: bool`.
+- `FileCandidate` contains `root: ScanRootKind`, `relative_path: PathBuf`, `category: FileCategory`, `size_bytes: u64`, `modified: Option<SystemTime>`, `device: u64`, `inode: u64`, and `selected: bool`.
 - `ScanReport` contains `candidates: Vec<FileCandidate>` and `failures: Vec<ScanFailure>`; a per-path failure does not fail the entire scan.
-- `TrashBackend` exposes `fn move_to_trash(&self, path: &Path) -> Result<(), CleanupError>`.
-- `CleanupSummary` contains moved paths and per-path failures. Tests inject a fake `TrashBackend`; production uses the `trash` crate.
+- `TrashBackend` exposes `fn move_to_trash(&mut self, home: &cap_std::fs::Dir, candidate: &FileCandidate) -> Result<(), CleanupError>`.
+- `CleanupSummary` contains moved relative paths and per-path failures. Tests inject a fake `TrashBackend`; production uses capability-relative rename into `~/.Trash`.
 - `MacCareApp` owns the selected `Tool`, current view data, and operation state. Scanners return data through channels and never mutate UI state from a worker thread.
 
 ## Task 1: Native Shell and Overview
@@ -83,9 +83,9 @@
 
 **Files:** `Cargo.toml`, `Cargo.lock`, `src/main.rs`, `src/scanner/mod.rs`, `src/scanner/roots.rs`, `src/model.rs`, `src/cleanup.rs`, `src/app.rs`, `src/views/quick_clean.rs`, `src/views/mod.rs`, `tests/ui.rs`
 
-- [ ] Add failing tests for root allowlist, age filter, progress/cancel, selected categories, cookie/history default-off, confirmation, path revalidation, and fake Trash backend calls.
+- [ ] Add failing tests for root allowlist, ancestor/descendant symlinks, mount-device mismatch, age filter, progress/cancel/restart, selected categories, cookie/history default-off, confirmation/cancel, path revalidation, and fake Trash backend calls.
 - [ ] Run focused tests and confirm failures.
-- [ ] Add the reviewed `trash` 5.2.9 dependency and `tempfile` 3.27.0 for safe test fixtures. Implement scanner, typed review state, background progress channel, accessible results, explicit confirmation, and Trash outcome report.
+- [ ] Add the reviewed `cap-std` 4.0.3 dependency and `tempfile` 3.27.0 for safe test fixtures. Implement capability-rooted scanner, typed review state, background progress channel, accessible category selection, explicit confirmation, same-volume Trash rename, and per-item outcome report.
 - [ ] Test permission errors, changed files, symlink swaps, cancellation, and no-op on cancelled confirmation.
 
 ## Task 3: Duplicates, Photos, and Cloud Folders

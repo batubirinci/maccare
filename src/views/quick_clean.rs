@@ -24,7 +24,6 @@ pub struct QuickCleanView {
     inspected: usize,
     confirm: bool,
     report: Option<cleanup::CleanupReport>,
-    scan_issues: Vec<String>,
 }
 
 impl QuickCleanView {
@@ -46,13 +45,6 @@ impl QuickCleanView {
                         self.cancelled = None;
                         break;
                     }
-                    ScanEvent::Issue { path, message } => {
-                        self.scan_issues.push(if path.as_os_str().is_empty() {
-                            message
-                        } else {
-                            format!("{}: {message}", path.display())
-                        })
-                    }
                 }
             }
             if self.receiver.is_some() {
@@ -69,6 +61,10 @@ impl QuickCleanView {
         if let Some(result) = &mut self.result {
             if result.cancelled {
                 ui.label("Tarama iptal edildi.");
+                if ui.button("Yeniden tara").clicked() {
+                    self.result = None;
+                    self.start_scan();
+                }
                 return;
             }
             for category in CleanCategory::ALL {
@@ -78,17 +74,23 @@ impl QuickCleanView {
                     .iter()
                     .filter(|candidate| candidate.category == category)
                     .count();
-                let mut unavailable = false;
-                ui.add_enabled(
-                    false,
-                    egui::Checkbox::new(
-                        &mut unavailable,
-                        format!("{} · {count}", category.title()),
-                    ),
-                );
+                let mut selected = result.review.category_selected(category);
+                let selectable = matches!(category, CleanCategory::Caches | CleanCategory::Logs);
+                if ui
+                    .add_enabled(
+                        selectable,
+                        egui::Checkbox::new(
+                            &mut selected,
+                            format!("{} · {count}", category.title()),
+                        ),
+                    )
+                    .changed()
+                {
+                    result.review.set_category_selected(category, selected);
+                }
             }
             ui.label(format!("{} öğe incelendi", result.inspected));
-            for issue in result.issues.iter().chain(&self.scan_issues) {
+            for issue in &result.issues {
                 ui.label(format!("Atlandı: {issue}"));
             }
             ui.label(format!(
@@ -99,7 +101,11 @@ impl QuickCleanView {
             for (index, candidate) in result.review.candidates.iter().enumerate() {
                 ui.checkbox(
                     &mut result.review.selected[index],
-                    format!("{} · {} bayt", candidate.path.display(), candidate.size),
+                    format!(
+                        "{} · {} bayt",
+                        candidate.relative_path.display(),
+                        candidate.identity.size
+                    ),
                 );
             }
             ui.label("Geçmiş ve çerezler seçili değildir.");
@@ -134,8 +140,10 @@ impl QuickCleanView {
                         if ui.button("Onayla ve Çöp Sepeti'ne taşı").clicked() {
                             if let Some(result) = &mut self.result {
                                 result.review.confirmed = true;
-                                self.report =
-                                    cleanup::move_selected(&result.review, &mut SystemTrash).ok();
+                                self.report = result.home.as_deref().and_then(|home| {
+                                    cleanup::move_selected(home, &result.review, &mut SystemTrash)
+                                        .ok()
+                                });
                             }
                             self.confirm = false;
                         }

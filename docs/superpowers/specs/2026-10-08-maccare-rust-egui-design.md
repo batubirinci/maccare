@@ -56,7 +56,7 @@ Sağlanan Pro Plus web sayfası Windows ve birden fazla platforma ait özellikle
 - **Masaüstü arayüzü:** `eframe` ve `egui` 0.36.2.
 - **Erişilebilirlik testi:** `egui_kittest` 0.36.2.
 - **Dosya seçimi:** `rfd` 0.17.2.
-- **Çöp Sepeti:** `trash` 5.2.9.
+- **Dosya erişimi ve Çöp Sepeti:** `cap-std` 4.0.3 capability directory handles.
 - **Yinelenen dosya parmak izi:** `blake3` 1.8.7.
 - **Fotoğraf boyutları:** `image` 0.25.10.
 - **CPU/bellek/disk ölçümü:** `sysinfo` 0.39.6.
@@ -110,13 +110,15 @@ Sistem İzleme yerel CPU, bellek ve disk bilgisini gösterir. Donanım sensörü
 - Yinelenen, fotoğraf, uygulama ve bulut taraması dosya seçiciyle seçilen klasörle sınırlıdır.
 - Taramalar dosya içeriğini sunucuya göndermez. Uygulamada ağ istemcisi bulunmaz.
 - Sembolik bağları izlemez. `.app` paketleri içinde gezinmez. Başka bir diske veya mount noktasına geçmez.
-- `FileCandidate` kök dizinini ve boyut/zaman bilgisi gibi tarama anı verisini taşır. Taşıma öncesi yol ve metadata yeniden doğrulanır.
+- Tarama kökleri açık directory handle olarak tutulur. Tarama ve taşıma `cap-std` ile kök handle'a göreli yollardan yapılır; uygulama her öğe için yeni bir mutlak dosya yolu çözmez.
+- `FileCandidate` kök kimliğini, göreli yolu ve boyut/zaman/inode gibi tarama anı verisini taşır. Taşıma öncesi handle üzerinden yeniden doğrulanır.
 - Dosyayı kalıcı silme yok. Onaylanan öğeler Çöp Sepeti'ne taşınır.
+- Hızlı Temizlik öğelerini aynı disk üzerindeki `~/.Trash` dizinine handle-relative rename ile taşır. Çöp Sepeti yoksa veya işlem başarısızsa dosyayı olduğu yerde bırakır.
 - Hatalı veya erişilemeyen öğeleri atlar ve tek tek raporlar; bir hata tüm taramayı durdurmaz.
 - Testler geçici klasör ve sahte Trash backend kullanır. Gerçek kullanıcı klasörlerine işlem yapmaz.
 - Uygulama hiçbir zaman kendi kendine tarama veya temizlik başlatmaz.
 
-Bu sınırlar Apple'ın [kullanıcı seçimiyle dosya erişimi](https://developer.apple.com/documentation/security/accessing-files-from-the-macos-app-sandbox), [dosya gezgini kullanımı](https://developer.apple.com/documentation/foundation/using-the-file-system-effectively) ve [Çöp Sepeti'ne taşıma](https://developer.apple.com/documentation/foundation/filemanager/trashitem%28at%3Aresultingitemurl%3A%29) API kılavuzlarıyla uyumludur. Eguis'in erişilebilirlik altyapısı destek sunar; bu tek başına VoiceOver uyumluluğunu kanıtlamaz. Uygulama VoiceOver ve Xcode Accessibility Inspector ile kontrol edilir.
+Bu sınırlar Apple'ın [kullanıcı seçimiyle dosya erişimi](https://developer.apple.com/documentation/security/accessing-files-from-the-macos-app-sandbox) ve [dosya gezgini kullanımı](https://developer.apple.com/documentation/foundation/using-the-file-system-effectively) kılavuzlarıyla ve `cap-std`'nin [capability-relative file API](https://docs.rs/cap-std/4.0.3/cap_std/fs/struct.Dir.html) ile uyumludur. Eguis'in erişilebilirlik altyapısı destek sunar; bu tek başına VoiceOver uyumluluğunu kanıtlamaz. Uygulama VoiceOver ve Xcode Accessibility Inspector ile kontrol edilir.
 
 ## Görsel sistem
 

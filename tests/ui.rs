@@ -184,7 +184,11 @@ fn quick_clean_requires_review_before_trash() {
     let cache = home.path().join("Library/Caches");
     fs::create_dir_all(&cache).unwrap();
     fs::write(cache.join("old.tmp"), b"abc").unwrap();
-    let config = ScanConfig::for_home(home.path().to_path_buf(), Duration::ZERO, SystemTime::now());
+    let config = ScanConfig::for_home(
+        home.path().canonicalize().unwrap(),
+        Duration::ZERO,
+        SystemTime::now(),
+    );
     let result = scan(&config, &std::sync::atomic::AtomicBool::new(false), |_| {});
     assert_eq!(result.candidates.len(), 1);
     assert!(!result.review.confirmed);
@@ -206,11 +210,42 @@ fn scan_stays_in_explicit_roots_and_skips_symlinks_and_app_bundles() {
     fs::write(cache.join("Nested.app/Contents/private"), b"private").unwrap();
     fs::write(home.path().join("outside"), b"outside").unwrap();
     symlink(home.path().join("outside"), cache.join("link")).unwrap();
-    let config =
-        scanner::ScanConfig::for_home(home.path().to_path_buf(), Duration::ZERO, SystemTime::now());
+    let config = scanner::ScanConfig::for_home(
+        home.path().canonicalize().unwrap(),
+        Duration::ZERO,
+        SystemTime::now(),
+    );
     let result = scanner::scan(&config, &AtomicBool::new(false), |_| {});
     assert_eq!(result.candidates.len(), 1);
-    assert_eq!(result.candidates[0].path, cache.join("safe.tmp"));
+    assert_eq!(
+        result.candidates[0].relative_path,
+        std::path::PathBuf::from("safe.tmp")
+    );
+}
+
+#[test]
+fn scan_rejects_a_symlinked_library_ancestor() {
+    use std::{
+        fs,
+        os::unix::fs::symlink,
+        sync::atomic::AtomicBool,
+        time::{Duration, SystemTime},
+    };
+    let home = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    fs::create_dir_all(outside.path().join("Caches")).unwrap();
+    fs::write(outside.path().join("Caches/private"), b"private").unwrap();
+    symlink(outside.path(), home.path().join("Library")).unwrap();
+    let config = scanner::ScanConfig::for_home(
+        home.path().canonicalize().unwrap(),
+        Duration::ZERO,
+        SystemTime::now(),
+    );
+    let result = scanner::scan(&config, &AtomicBool::new(false), |_| {});
+    assert!(
+        result.candidates.is_empty(),
+        "scanner escaped a symlinked Library ancestor"
+    );
 }
 
 #[test]
@@ -225,11 +260,69 @@ fn cancelled_scan_returns_no_review_candidates() {
     fs::create_dir_all(&cache).unwrap();
     fs::write(cache.join("old.tmp"), b"old").unwrap();
     let cancelled = AtomicBool::new(true);
-    let config =
-        scanner::ScanConfig::for_home(home.path().to_path_buf(), Duration::ZERO, SystemTime::now());
+    let config = scanner::ScanConfig::for_home(
+        home.path().canonicalize().unwrap(),
+        Duration::ZERO,
+        SystemTime::now(),
+    );
     let result = scanner::scan(&config, &cancelled, |_| {});
     assert!(result.cancelled);
     assert!(result.candidates.is_empty());
+}
+
+#[test]
+fn cancellation_during_progress_returns_empty_then_a_fresh_scan_can_restart() {
+    use std::{
+        fs,
+        sync::atomic::AtomicBool,
+        time::{Duration, SystemTime},
+    };
+    let home = tempfile::tempdir().unwrap();
+    let cache = home.path().join("Library/Caches");
+    fs::create_dir_all(&cache).unwrap();
+    fs::write(cache.join("one"), b"1").unwrap();
+    fs::write(cache.join("two"), b"2").unwrap();
+    let config = scanner::ScanConfig::for_home(
+        home.path().canonicalize().unwrap(),
+        Duration::ZERO,
+        SystemTime::now(),
+    );
+    let cancelled = AtomicBool::new(false);
+    let first = scanner::scan(&config, &cancelled, |event| {
+        if matches!(event, scanner::ScanEvent::Progress { .. }) {
+            cancelled.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+    });
+    assert!(first.cancelled);
+    assert!(first.candidates.is_empty());
+    let restarted = scanner::scan(&config, &AtomicBool::new(false), |_| {});
+    assert!(!restarted.cancelled);
+    assert_eq!(restarted.candidates.len(), 2);
+}
+
+#[test]
+fn category_selection_updates_all_local_candidates_and_browser_categories_stay_off() {
+    use std::{
+        fs,
+        sync::atomic::AtomicBool,
+        time::{Duration, SystemTime},
+    };
+    let home = tempfile::tempdir().unwrap();
+    let cache = home.path().join("Library/Caches");
+    fs::create_dir_all(&cache).unwrap();
+    fs::write(cache.join("one"), b"1").unwrap();
+    fs::write(cache.join("two"), b"2").unwrap();
+    let config = scanner::ScanConfig::for_home(
+        home.path().canonicalize().unwrap(),
+        Duration::ZERO,
+        SystemTime::now(),
+    );
+    let mut review = scanner::scan(&config, &AtomicBool::new(false), |_| {}).review;
+    assert!(review.category_selected(model::CleanCategory::Caches));
+    review.set_category_selected(model::CleanCategory::Caches, false);
+    assert_eq!(review.selected_count(), 0);
+    assert!(!review.category_selected(model::CleanCategory::BrowserCookies));
+    assert!(!review.category_selected(model::CleanCategory::BrowserHistory));
 }
 
 #[test]
@@ -244,7 +337,7 @@ fn scan_excludes_files_younger_than_the_configured_age() {
     fs::create_dir_all(&cache).unwrap();
     fs::write(cache.join("recent.tmp"), b"recent").unwrap();
     let config = scanner::ScanConfig::for_home(
-        home.path().to_path_buf(),
+        home.path().canonicalize().unwrap(),
         Duration::from_secs(100 * 365 * 24 * 60 * 60),
         SystemTime::now(),
     );
@@ -264,16 +357,20 @@ fn selected_files_need_confirmation_and_are_revalidated_before_trash() {
     fs::create_dir_all(&cache).unwrap();
     let file = cache.join("old.tmp");
     fs::write(&file, b"old").unwrap();
-    let config =
-        scanner::ScanConfig::for_home(home.path().to_path_buf(), Duration::ZERO, SystemTime::now());
+    let config = scanner::ScanConfig::for_home(
+        home.path().canonicalize().unwrap(),
+        Duration::ZERO,
+        SystemTime::now(),
+    );
     let result = scanner::scan(&config, &AtomicBool::new(false), |_| {});
     let mut backend = FakeTrash::default();
-    assert!(cleanup::move_selected(&result.review, &mut backend).is_err());
+    let capability_home = result.home.as_deref().unwrap();
+    assert!(cleanup::move_selected(capability_home, &result.review, &mut backend).is_err());
     assert!(backend.paths.is_empty());
     let mut review = result.review;
     review.confirmed = true;
     fs::write(&file, b"changed and longer").unwrap();
-    let report = cleanup::move_selected(&review, &mut backend).unwrap();
+    let report = cleanup::move_selected(capability_home, &review, &mut backend).unwrap();
     assert_eq!(report.failed, 1);
     assert!(backend.paths.is_empty());
 }
@@ -292,16 +389,106 @@ fn symlink_swap_after_scan_is_never_sent_to_trash() {
     fs::create_dir_all(&cache).unwrap();
     let file = cache.join("old.tmp");
     fs::write(&file, b"old").unwrap();
-    let config =
-        scanner::ScanConfig::for_home(home.path().to_path_buf(), Duration::ZERO, SystemTime::now());
-    let mut review = scanner::scan(&config, &AtomicBool::new(false), |_| {}).review;
+    let config = scanner::ScanConfig::for_home(
+        home.path().canonicalize().unwrap(),
+        Duration::ZERO,
+        SystemTime::now(),
+    );
+    let result = scanner::scan(&config, &AtomicBool::new(false), |_| {});
+    let capability_home = result.home.as_deref().unwrap();
+    let mut review = result.review;
     review.confirmed = true;
     fs::remove_file(&file).unwrap();
     symlink(outside.path(), &file).unwrap();
     let mut backend = FakeTrash::default();
-    let report = cleanup::move_selected(&review, &mut backend).unwrap();
+    let report = cleanup::move_selected(capability_home, &review, &mut backend).unwrap();
     assert_eq!(report.failed, 1);
     assert!(backend.paths.is_empty());
+}
+
+#[test]
+fn confirmed_selected_file_reaches_fake_trash_backend() {
+    use std::{
+        fs,
+        sync::atomic::AtomicBool,
+        time::{Duration, SystemTime},
+    };
+    let home = tempfile::tempdir().unwrap();
+    let cache = home.path().join("Library/Caches");
+    fs::create_dir_all(&cache).unwrap();
+    fs::write(cache.join("old"), b"safe").unwrap();
+    let config = scanner::ScanConfig::for_home(
+        home.path().canonicalize().unwrap(),
+        Duration::ZERO,
+        SystemTime::now(),
+    );
+    let mut result = scanner::scan(&config, &AtomicBool::new(false), |_| {});
+    result.review.confirmed = true;
+    let mut backend = FakeTrash::default();
+    let report = cleanup::move_selected(
+        result.home.as_deref().unwrap(),
+        &result.review,
+        &mut backend,
+    )
+    .unwrap();
+    assert_eq!(report.moved, 1);
+    assert_eq!(backend.paths, vec![std::path::PathBuf::from("old")]);
+}
+
+#[test]
+fn replaced_descendant_directory_is_rejected_before_trash() {
+    use std::{
+        fs,
+        os::unix::fs::symlink,
+        sync::atomic::AtomicBool,
+        time::{Duration, SystemTime},
+    };
+    let home = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    let nested = home.path().join("Library/Caches/Nested");
+    fs::create_dir_all(&nested).unwrap();
+    fs::write(nested.join("old"), b"safe").unwrap();
+    fs::write(outside.path().join("old"), b"outside").unwrap();
+    let config = scanner::ScanConfig::for_home(
+        home.path().canonicalize().unwrap(),
+        Duration::ZERO,
+        SystemTime::now(),
+    );
+    let result = scanner::scan(&config, &AtomicBool::new(false), |_| {});
+    let mut review = result.review;
+    review.confirmed = true;
+    fs::remove_dir_all(&nested).unwrap();
+    symlink(outside.path(), &nested).unwrap();
+    let mut backend = FakeTrash::default();
+    let report =
+        cleanup::move_selected(result.home.as_deref().unwrap(), &review, &mut backend).unwrap();
+    assert_eq!(report.failed, 1);
+    assert!(backend.paths.is_empty());
+}
+
+#[test]
+fn scan_issues_are_not_duplicated_as_progress_events() {
+    use std::{
+        os::unix::fs::symlink,
+        sync::atomic::AtomicBool,
+        time::{Duration, SystemTime},
+    };
+    let home = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    symlink(outside.path(), home.path().join("Library")).unwrap();
+    let config = scanner::ScanConfig::for_home(
+        home.path().canonicalize().unwrap(),
+        Duration::ZERO,
+        SystemTime::now(),
+    );
+    let mut progress_count = 0;
+    let result = scanner::scan(&config, &AtomicBool::new(false), |event| {
+        if matches!(event, scanner::ScanEvent::Progress { .. }) {
+            progress_count += 1;
+        }
+    });
+    assert_eq!(result.issues.len(), 2);
+    assert_eq!(progress_count, 0);
 }
 
 #[derive(Default)]
@@ -310,8 +497,12 @@ struct FakeTrash {
 }
 
 impl cleanup::TrashBackend for FakeTrash {
-    fn move_to_trash(&mut self, path: &std::path::Path) -> std::io::Result<()> {
-        self.paths.push(path.to_path_buf());
+    fn move_to_trash(
+        &mut self,
+        _home: &cap_std::fs::Dir,
+        candidate: &scanner::FileCandidate,
+    ) -> std::io::Result<()> {
+        self.paths.push(candidate.relative_path.clone());
         Ok(())
     }
 }

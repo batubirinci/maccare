@@ -1,24 +1,44 @@
-use std::path::{Path, PathBuf};
-
-use crate::model::CleanCategory;
-
-/// A fixed, user-scoped directory that Quick Clean may inspect.
-#[derive(Clone, Debug)]
-pub struct ScanRoot {
-    pub path: PathBuf,
-    pub category: CleanCategory,
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RootKind {
+    Caches,
+    Logs,
 }
 
-/// Derive the only roots Quick Clean accepts from a user's home directory.
-pub fn user_roots(home: &Path) -> [ScanRoot; 2] {
+impl RootKind {
+    pub const fn category(self) -> CleanCategory {
+        match self {
+            Self::Caches => CleanCategory::Caches,
+            Self::Logs => CleanCategory::Logs,
+        }
+    }
+    pub const fn components(self) -> [&'static str; 2] {
+        [
+            "Library",
+            match self {
+                Self::Caches => "Caches",
+                Self::Logs => "Logs",
+            },
+        ]
+    }
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Caches => "Önbellekler",
+            Self::Logs => "Günlükler",
+        }
+    }
+}
+
+pub struct ScanRoot {
+    pub kind: RootKind,
+}
+pub const fn user_roots() -> [ScanRoot; 2] {
     [
         ScanRoot {
-            path: home.join("Library/Caches"),
-            category: CleanCategory::Caches,
+            kind: RootKind::Caches,
         },
         ScanRoot {
-            path: home.join("Library/Logs"),
-            category: CleanCategory::Logs,
+            kind: RootKind::Logs,
         },
     ]
 }
+use crate::model::CleanCategory;

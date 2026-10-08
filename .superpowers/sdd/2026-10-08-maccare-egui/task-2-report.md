@@ -20,3 +20,22 @@ Coverage includes explicit root boundaries, package and symlink exclusions, mini
 ## Concerns
 
 Permission-denied filesystem behavior is handled as a per-scan issue, but was not directly forced by a test because the environment runs with elevated filesystem access. The native confirmation UI and Trash adapter are compiled and covered through the shared cleanup API; no real user files were scanned or moved during testing.
+
+## Security and UX review fix round
+
+The follow-up review replaced path-based scan and delete operations with `cap-std` 4.0.3 directory capabilities and removed `trash` 5.2.9. The app verifies the home path component-by-component without following symlinks, then verifies `Library`, each allowed root, and descendant directories before and after opening them. Scanned candidates retain root kind, root device/inode, relative path, and file device/inode/size/mtime. Cleanup resolves and revalidates through the retained home capability. The production backend verifies a non-symlink, same-device `~/.Trash` and uses capability-relative `Dir::rename`; an unavailable or unsafe Trash leaves the source untouched.
+
+Quick Clean category checkboxes now reflect and toggle all matching candidates. Browser cookie/history rows remain disabled and unchecked with the warning visible. A canceled scan displays a restart action, and issue messages are sent only through the final result so the UI does not announce them twice. Tests cover in-flight cancellation and a fresh restart, local category selection and browser defaults, unconfirmed/canceled no-op, successful fake backend calls, a `Library` ancestor symlink, a replaced descendant directory, file symlink swap, and issue delivery without duplicate progress events.
+
+### RED
+
+Added `scan_rejects_a_symlinked_library_ancestor` before replacing the scanner. Focused command: `cargo test --test ui scan_rejects_a_symlinked_library_ancestor -- --exact`. It failed as expected because the path-based scanner returned candidates reached through the symlink (`scanner escaped a symlinked Library ancestor`). This reproduced the review finding.
+
+### GREEN
+
+- Focused UI suite: `cargo test --test ui --no-fail-fast` — 19 passed.
+- Full suite: `cargo test` — 19 passed across 2 suites.
+- Formatting: `cargo fmt --check` — passed.
+- Lint: `cargo clippy --all-targets -- -D warnings` — passed.
+
+No scan or mutation was run against the user's home directory. All filesystem tests use canonicalized temporary directories and fake Trash backends.

@@ -74,8 +74,24 @@ impl ReviewState {
             .iter()
             .zip(&self.selected)
             .filter(|(_, selected)| **selected)
-            .map(|(candidate, _)| candidate.size)
+            .map(|(candidate, _)| candidate.identity.size)
             .sum()
+    }
+    pub fn category_selected(&self, category: CleanCategory) -> bool {
+        let members = self
+            .candidates
+            .iter()
+            .enumerate()
+            .filter(|(_, candidate)| candidate.category == category)
+            .collect::<Vec<_>>();
+        !members.is_empty() && members.iter().all(|(index, _)| self.selected[*index])
+    }
+    pub fn set_category_selected(&mut self, category: CleanCategory, selected: bool) {
+        for (index, candidate) in self.candidates.iter().enumerate() {
+            if candidate.category == category {
+                self.selected[index] = selected;
+            }
+        }
     }
 }
 
