@@ -42,3 +42,34 @@ All file fixtures are temporary directories or the committed one-pixel PNG. No u
 - External-volume movement remains disabled; per-volume macOS Trash handling is a future task.
 - The native folder picker and VoiceOver behavior need manual validation in a macOS window; automated tests use direct path injection and egui's accessibility tree.
 - Image decoder allocation limits are not a hard process-memory ceiling; the separate input and decoded-pixel checks bound common image formats, while decoder implementation overhead remains outside a strict cap.
+
+## Review fix round — 2026-10-08
+
+Implementation commit: `52667ff` (`fix: harden selected-folder cleanup review and worker lifecycle`). The pre-existing plan checkbox edit remains uncommitted and was not staged.
+
+### Findings addressed
+
+1. **Duplicate keeper safety:** Confirmation freezes each selected duplicate group with its keeper identity. Cleanup revalidates the keeper before each removal, so a missing or changed keeper fails that group's items without calling the Trash backend. A completed or cancelled cleanup discards the review; a second cleanup requires a new scan. Tests cover a vanished keeper, changed keeper, and prevention of a consecutive cleanup from stale results.
+2. **Asynchronous cleanup and cancellation:** The confirmed plan runs on a worker thread. The UI reads atomic progress and polls a one-result channel once per frame. Cancellation is checked between moves, marks remaining items cancelled, and explains that a move already in progress finishes first. The view blocks duplicate starts. A blocking fake backend proves the UI remains active and that cancellation stops subsequent moves.
+3. **Worker lifecycle:** Folder replacement is disabled while either worker is active. Cancelling a scan lets its worker finish before a replacement can start. Both scan and cleanup channel disconnections become visible terminal errors. Tests cover scan cancellation/replacement and scan disconnection.
+4. **Directory handles:** The selected-folder walk is depth first, holding directory capabilities for the current path rather than queuing every sibling. A fixture with 256 sibling directories and 32 levels finds all 257 files. Injected file and directory metadata permission errors are reported while sibling files continue to scan.
+5. **Package boundaries:** A selected root inside a known package is rejected, including the package directory itself and nested paths. The recursive exclusion and root check share the same package suffix list. Tests cover `Foo.app` and `Foo.app/Contents`.
+6. **Bounded frame work:** Duplicate, photo, clutter, issue, and cleanup outcome rows use virtualized scroll lists. Selection count and bytes update on selection changes; selected paths are cloned only while freezing the confirmation plan. Duplicate groups display headings and separate keeper/removal controls, and photo rows show size, dimensions, and readable/corrupt status alongside the path. Tests inspect visible group and photo labels and confirm only a bounded number of issue rows render.
+7. **Image inspection:** Decoder limits apply during both dimension inspection and decode, and decoded dimensions are compared with the inspected dimensions. Oversized and corrupt images remain isolated per item. A crafted PNG header verifies the width limit during dimension inspection.
+8. **Explicit approval and production Trash:** Preparing the dialog now leaves `SelectedCleanupPlan.confirmed` false; pressing the confirm action records approval and starts the worker. Cancelling the dialog makes zero backend calls and starts no worker. Keeper controls are disabled while the plan is frozen. A macOS temp-home integration test runs `SystemTrash` with a pre-existing destination collision and verifies the collision is preserved and the selected payload moves to a distinct name in `.Trash`.
+
+### RED / GREEN evidence and final checks
+
+- RED: `cargo test prepared_cleanup_plan_is_not_yet_user_confirmed --quiet` failed because preparing the dialog had already set `confirmed=true`. GREEN: it passes after approval is recorded only in `start_cleanup_with`.
+- New tests for dialog cancellation, real selected-folder `SystemTrash` collision handling, and injected unreadable directory passed. Earlier review tests for keeper changes, cancellation, worker lifecycle, virtualized issues, and image limits also passed.
+- `cargo test`: passed, 3 unit + 20 selected-folder integration + 41 UI tests.
+- `cargo fmt --check`: passed.
+- `cargo clippy --all-targets -- -D warnings`: passed after fixing both `collapsible_if` findings.
+- `git diff --check`: passed. All filesystem fixtures used temporary directories; no user data was scanned or modified.
+
+### Remaining limitations
+
+- External-volume selected roots remain analysis only because the current Trash backend requires the same home volume.
+- Native picker behavior and VoiceOver need manual window validation. The automated tests inject selected paths and inspect egui accessibility state.
+- The depth-first walker uses one directory handle per nesting level; extremely deep trees remain subject to the operating system's handle and path limits.
+- Cancellation takes effect between atomic rename attempts. If an atomic move is already underway, it can finish before the cancellation flag is observed.
