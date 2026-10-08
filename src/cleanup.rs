@@ -1,5 +1,7 @@
 use std::{
+    ffi::CString,
     io,
+    os::{fd::AsRawFd, unix::ffi::OsStrExt},
     path::Path,
     sync::atomic::{AtomicU64, Ordering},
 };
@@ -15,12 +17,24 @@ pub trait TrashBackend {
 }
 
 #[derive(Default)]
-pub struct SystemTrash;
+pub struct SystemTrash {
+    next_name: AtomicU64,
+}
 
 impl TrashBackend for SystemTrash {
     fn move_to_trash(&mut self, home: &Dir, candidate: &FileCandidate) -> io::Result<()> {
-        static NEXT_NAME: AtomicU64 = AtomicU64::new(0);
-        let (parent, name) = scanner::validated_parent(home, candidate)?;
+        self.move_to_trash_with_hook(home, candidate, || {})
+    }
+}
+
+impl SystemTrash {
+    pub fn move_to_trash_with_hook(
+        &mut self,
+        home: &Dir,
+        candidate: &FileCandidate,
+        after_revalidation: impl FnOnce(),
+    ) -> io::Result<()> {
+        let (parent, name) = scanner::open_candidate_parent(home, candidate)?;
         let trash_meta = home.symlink_metadata(".Trash")?;
         if trash_meta.file_type().is_symlink()
             || !trash_meta.is_dir()
@@ -39,16 +53,91 @@ impl TrashBackend for SystemTrash {
                 "Trash changed while opening",
             ));
         }
-        let unique = format!(
-            "maccare-{}-{}-{}",
-            std::process::id(),
-            NEXT_NAME.fetch_add(1, Ordering::Relaxed),
-            Path::new(&name)
-                .file_name()
-                .unwrap_or_default()
-                .to_string_lossy()
-        );
-        parent.rename(&name, &trash, unique)
+        after_revalidation();
+        scanner::verify_candidate_leaf(&parent, &name, candidate)?;
+        let leaf = Path::new(&name)
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy();
+        let mut destination = None;
+        for _ in 0..128 {
+            let unique = format!(
+                "maccare-{}-{}-{leaf}",
+                std::process::id(),
+                self.next_name.fetch_add(1, Ordering::Relaxed),
+            );
+            match rename_exclusive(&parent, &name, &trash, unique.as_ref()) {
+                Ok(()) => {
+                    destination = Some(unique);
+                    break;
+                }
+                Err(error) if error.raw_os_error() == Some(libc::EEXIST) => continue,
+                Err(error) => return Err(error),
+            }
+        }
+        let destination = destination.ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                "could not reserve a unique Trash name",
+            )
+        })?;
+        if let Err(error) =
+            scanner::verify_candidate_leaf(&trash, std::ffi::OsStr::new(&destination), candidate)
+        {
+            return match rename_exclusive(
+                &trash,
+                std::ffi::OsStr::new(&destination),
+                &parent,
+                &name,
+            ) {
+                Ok(()) => Err(io::Error::other(format!(
+                    "moved item identity mismatch; restored to source: {error}"
+                ))),
+                Err(restore_error) => Err(io::Error::other(format!(
+                    "moved item identity mismatch; restore failed; item remains at .Trash/{destination}: {error}; {restore_error}"
+                ))),
+            };
+        }
+        Ok(())
+    }
+}
+
+fn rename_exclusive(
+    from_dir: &Dir,
+    from: &std::ffi::OsStr,
+    to_dir: &Dir,
+    to: &std::ffi::OsStr,
+) -> io::Result<()> {
+    let from = CString::new(from.as_bytes())
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "source name contains NUL"))?;
+    let to = CString::new(to.as_bytes()).map_err(|_| {
+        io::Error::new(io::ErrorKind::InvalidInput, "destination name contains NUL")
+    })?;
+    #[cfg(target_os = "macos")]
+    {
+        // SAFETY: both descriptors are live directory capabilities and both names are NUL-free.
+        let result = unsafe {
+            libc::renameatx_np(
+                from_dir.as_raw_fd(),
+                from.as_ptr(),
+                to_dir.as_raw_fd(),
+                to.as_ptr(),
+                libc::RENAME_EXCL,
+            )
+        };
+        if result == 0 {
+            Ok(())
+        } else {
+            Err(io::Error::last_os_error())
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (from_dir, from, to_dir, to);
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "exclusive Trash rename is only available on macOS",
+        ))
     }
 }
 

@@ -57,6 +57,7 @@ Sağlanan Pro Plus web sayfası Windows ve birden fazla platforma ait özellikle
 - **Erişilebilirlik testi:** `egui_kittest` 0.36.2.
 - **Dosya seçimi:** `rfd` 0.17.2.
 - **Dosya erişimi ve Çöp Sepeti:** `cap-std` 4.0.3 capability directory handles.
+- **Atomik, üzerine yazmayan taşıma:** macOS `renameatx_np(RENAME_EXCL)` üzerinden `libc` 0.2.190.
 - **Yinelenen dosya parmak izi:** `blake3` 1.8.7.
 - **Fotoğraf boyutları:** `image` 0.25.10.
 - **CPU/bellek/disk ölçümü:** `sysinfo` 0.39.6.
@@ -113,7 +114,8 @@ Sistem İzleme yerel CPU, bellek ve disk bilgisini gösterir. Donanım sensörü
 - Tarama kökleri açık directory handle olarak tutulur. Tarama ve taşıma `cap-std` ile kök handle'a göreli yollardan yapılır; uygulama her öğe için yeni bir mutlak dosya yolu çözmez.
 - `FileCandidate` kök kimliğini, göreli yolu ve boyut/zaman/inode gibi tarama anı verisini taşır. Taşıma öncesi handle üzerinden yeniden doğrulanır.
 - Dosyayı kalıcı silme yok. Onaylanan öğeler Çöp Sepeti'ne taşınır.
-- Hızlı Temizlik öğelerini aynı disk üzerindeki `~/.Trash` dizinine handle-relative rename ile taşır. Çöp Sepeti yoksa veya işlem başarısızsa dosyayı olduğu yerde bırakır.
+- Hızlı Temizlik öğelerini aynı disk üzerindeki `~/.Trash` dizinine capability-relative, `RENAME_EXCL` taşımasıyla taşır. Ad çakışırsa yeni ad dener; üzerine yazma yapmaz. İşlem desteklenmiyorsa veya hata verirse dosyayı olduğu yerde bırakır.
+- Taşıma öncesi adayın kök, inode, boyut ve değişim zamanı tekrar doğrulanır. Taşıma sonrası hedefin kimliği de doğrulanır. Beklenmeyen öğe taşınırsa mümkünse kaynak adına geri koy; geri koyamazsa Çöp Sepeti'ndeki konumu ve hatayı kullanıcıya bildir.
 - Hatalı veya erişilemeyen öğeleri atlar ve tek tek raporlar; bir hata tüm taramayı durdurmaz.
 - Testler geçici klasör ve sahte Trash backend kullanır. Gerçek kullanıcı klasörlerine işlem yapmaz.
 - Uygulama hiçbir zaman kendi kendine tarama veya temizlik başlatmaz.

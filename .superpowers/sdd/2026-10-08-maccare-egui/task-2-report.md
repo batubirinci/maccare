@@ -15,6 +15,35 @@ The initial focused run, `cargo test --test ui --no-fail-fast`, failed to compil
 - `cargo fmt --check`: passed.
 - `cargo clippy --all-targets -- -D warnings`: passed.
 
+## Exclusive Trash move review blockers
+
+Pinned `libc` 0.2.190 and replaced the overwrite-capable directory rename with macOS `renameatx_np(RENAME_EXCL)`. A collision retries with the next generated name; other errors fail closed, with no overwrite fallback. Candidate parent resolution now returns one verified capability handle and leaf name; identity is checked against that same handle before the move and at the destination afterward. A post-move identity mismatch triggers an exclusive restore attempt to the source name, and the returned error records whether restore succeeded.
+
+### RED
+
+- The production-backend collision test failed because the old rename replaced the pre-existing collision item's bytes with the selected file's bytes.
+- The source-swap test failed because the old backend returned success after moving the replacement file.
+
+Both tests use a temporary home and `.Trash`. The source-swap hook deterministically replaces the entry after initial candidate revalidation while retaining the reviewed file under a separate temporary name.
+
+### GREEN
+
+- Collision retry production-backend test: passed; the pre-existing Trash entry retains its bytes and the selected file appears at a distinct destination.
+- Source swap production-backend test: passed; mismatch is reported, reviewed bytes remain recoverable, replacement stays at source, and Trash remains empty.
+- Focused UI suite: 23 passed.
+- Full `cargo test`: 23 passed across 2 suites.
+- `cargo fmt --check`: passed.
+- `cargo clippy --all-targets -- -D warnings`: passed.
+
+These production-backend syscall tests ran on macOS against temporary directories only. Non-macOS builds fail closed with `Unsupported` for exclusive Trash rename.
+
+### RED / GREEN evidence
+
+- RED collision: `production_trash_move_preserves_collision_and_uses_another_destination_name` failed against overwrite-capable `Dir::rename`: the expected pre-existing bytes were replaced by the selected file.
+- RED swap: `production_trash_move_rejects_a_source_swapped_after_revalidation` failed because the backend returned `Ok(())` after the hook replaced the source.
+- GREEN: both focused production-backend tests now pass with exclusive rename, same-parent leaf revalidation, post-move destination identity verification, and exclusive restore on a post-move identity mismatch.
+- Final verification after this blocker fix: focused suite 23 passed; full `cargo test` 23 passed across 2 suites; `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings` passed.
+
 Coverage includes explicit root boundaries, package and symlink exclusions, minimum age, scan cancellation, default-selected local categories, unconfirmed cleanup rejection, changed-file revalidation, symlink swap rejection, and zero fake backend calls for invalid/unconfirmed paths.
 
 ## Concerns

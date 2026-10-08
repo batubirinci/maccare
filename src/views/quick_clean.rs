@@ -141,8 +141,12 @@ impl QuickCleanView {
                             if let Some(result) = &mut self.result {
                                 result.review.confirmed = true;
                                 self.report = result.home.as_deref().and_then(|home| {
-                                    cleanup::move_selected(home, &result.review, &mut SystemTrash)
-                                        .ok()
+                                    cleanup::move_selected(
+                                        home,
+                                        &result.review,
+                                        &mut SystemTrash::default(),
+                                    )
+                                    .ok()
                                 });
                             }
                             self.confirm = false;

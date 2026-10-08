@@ -561,6 +561,82 @@ fn mismatched_candidate_device_is_rejected_before_trash_backend() {
     assert!(scanner::ensure_same_device(1, 2).is_err());
 }
 
+#[test]
+fn production_trash_move_preserves_collision_and_uses_another_destination_name() {
+    use std::{
+        fs,
+        sync::atomic::AtomicBool,
+        time::{Duration, SystemTime},
+    };
+    let home = tempfile::tempdir().unwrap();
+    let cache = home.path().join("Library/Caches");
+    let trash_dir = home.path().join(".Trash");
+    fs::create_dir_all(&cache).unwrap();
+    fs::create_dir_all(&trash_dir).unwrap();
+    fs::write(cache.join("old"), b"selected bytes").unwrap();
+    let config = scanner::ScanConfig::for_home(
+        home.path().canonicalize().unwrap(),
+        Duration::ZERO,
+        SystemTime::now(),
+    );
+    let mut result = scanner::scan(&config, &AtomicBool::new(false), |_| {});
+    result.review.confirmed = true;
+    let collision = trash_dir.join(format!("maccare-{}-0-old", std::process::id()));
+    fs::write(&collision, b"pre-existing bytes").unwrap();
+    let mut backend = cleanup::SystemTrash::default();
+    let report = cleanup::move_selected(
+        result.home.as_deref().unwrap(),
+        &result.review,
+        &mut backend,
+    )
+    .unwrap();
+    assert_eq!(report.moved, 1);
+    assert_eq!(fs::read(&collision).unwrap(), b"pre-existing bytes");
+    let moved = fs::read_dir(&trash_dir)
+        .unwrap()
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .find(|path| *path != collision)
+        .unwrap();
+    assert_eq!(fs::read(moved).unwrap(), b"selected bytes");
+}
+
+#[test]
+fn production_trash_move_rejects_a_source_swapped_after_revalidation() {
+    use std::{
+        fs,
+        sync::atomic::AtomicBool,
+        time::{Duration, SystemTime},
+    };
+    let home = tempfile::tempdir().unwrap();
+    let cache = home.path().join("Library/Caches");
+    let trash_dir = home.path().join(".Trash");
+    fs::create_dir_all(&cache).unwrap();
+    fs::create_dir_all(&trash_dir).unwrap();
+    let source = cache.join("old");
+    let preserved = cache.join("reviewed-original");
+    fs::write(&source, b"reviewed bytes").unwrap();
+    let config = scanner::ScanConfig::for_home(
+        home.path().canonicalize().unwrap(),
+        Duration::ZERO,
+        SystemTime::now(),
+    );
+    let result = scanner::scan(&config, &AtomicBool::new(false), |_| {});
+    let candidate = &result.candidates[0];
+    let home_capability = result.home.as_deref().unwrap();
+    let mut backend = cleanup::SystemTrash::default();
+    let error = backend
+        .move_to_trash_with_hook(home_capability, candidate, || {
+            fs::rename(&source, &preserved).unwrap();
+            fs::write(&source, b"replacement bytes").unwrap();
+        })
+        .unwrap_err();
+    assert!(error.to_string().contains("changed"));
+    assert_eq!(fs::read(&preserved).unwrap(), b"reviewed bytes");
+    assert_eq!(fs::read(&source).unwrap(), b"replacement bytes");
+    assert_eq!(fs::read_dir(trash_dir).unwrap().count(), 0);
+}
+
 #[derive(Default)]
 struct FakeTrash {
     paths: Vec<std::path::PathBuf>,

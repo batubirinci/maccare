@@ -272,50 +272,8 @@ pub fn open_root(home: &Dir, kind: roots::RootKind) -> std::io::Result<Option<Di
 }
 
 pub fn revalidate(home: &Dir, candidate: &FileCandidate) -> std::io::Result<()> {
-    let root = open_root(home, candidate.root)?.ok_or_else(|| invalid("scan root disappeared"))?;
-    let root_metadata = root.metadata(".")?;
-    if root_metadata.dev() != candidate.root_device || root_metadata.ino() != candidate.root_inode {
-        return Err(invalid("scan root changed since scan"));
-    }
-    let mut current = root.try_clone()?;
-    let components = candidate.relative_path.components().collect::<Vec<_>>();
-    if components.is_empty()
-        || components
-            .iter()
-            .any(|part| !matches!(part, Component::Normal(_)))
-    {
-        return Err(invalid("candidate path is invalid"));
-    }
-    for (index, component) in components.iter().enumerate() {
-        let name = component.as_os_str();
-        let metadata = current.symlink_metadata(name)?;
-        if metadata.file_type().is_symlink()
-            || ensure_same_device(metadata.dev(), candidate.identity.device).is_err()
-        {
-            return Err(invalid("candidate symlink or mount changed"));
-        }
-        if index + 1 == components.len() {
-            let modified: SystemTime = metadata.modified()?.into_std();
-            if !metadata.is_file()
-                || metadata.len() != candidate.identity.size
-                || metadata.ino() != candidate.identity.inode
-                || modified != candidate.identity.modified
-            {
-                return Err(invalid("candidate changed since scan"));
-            }
-        } else {
-            if !metadata.is_dir() {
-                return Err(invalid("candidate parent changed"));
-            }
-            let child = current.open_dir(name)?;
-            let opened = child.metadata(".")?;
-            if opened.dev() != metadata.dev() || opened.ino() != metadata.ino() {
-                return Err(invalid("candidate parent changed while opening"));
-            }
-            current = child;
-        }
-    }
-    Ok(())
+    let (parent, name) = open_candidate_parent(home, candidate)?;
+    verify_candidate_leaf(&parent, &name, candidate)
 }
 
 pub fn ensure_same_device(actual: u64, expected: u64) -> std::io::Result<()> {
@@ -326,14 +284,24 @@ pub fn ensure_same_device(actual: u64, expected: u64) -> std::io::Result<()> {
     }
 }
 
-pub fn validated_parent(
+pub fn open_candidate_parent(
     home: &Dir,
     candidate: &FileCandidate,
 ) -> std::io::Result<(Dir, std::ffi::OsString)> {
-    revalidate(home, candidate)?;
     let mut current =
         open_root(home, candidate.root)?.ok_or_else(|| invalid("scan root disappeared"))?;
+    let root_metadata = current.metadata(".")?;
+    if root_metadata.dev() != candidate.root_device || root_metadata.ino() != candidate.root_inode {
+        return Err(invalid("scan root changed since scan"));
+    }
     let components = candidate.relative_path.components().collect::<Vec<_>>();
+    if components.is_empty()
+        || components
+            .iter()
+            .any(|part| !matches!(part, Component::Normal(_)))
+    {
+        return Err(invalid("candidate path is invalid"));
+    }
     for component in &components[..components.len() - 1] {
         let name = component.as_os_str();
         let before = current.symlink_metadata(name)?;
@@ -347,14 +315,33 @@ pub fn validated_parent(
         }
         current = child;
     }
-    Ok((
-        current,
-        components
-            .last()
-            .ok_or_else(|| invalid("candidate path is empty"))?
-            .as_os_str()
-            .to_os_string(),
-    ))
+    let name = components
+        .last()
+        .ok_or_else(|| invalid("candidate path is empty"))?
+        .as_os_str()
+        .to_os_string();
+    verify_candidate_leaf(&current, &name, candidate)?;
+    Ok((current, name))
+}
+
+pub fn verify_candidate_leaf(
+    parent: &Dir,
+    name: &std::ffi::OsStr,
+    candidate: &FileCandidate,
+) -> std::io::Result<()> {
+    let metadata = parent.symlink_metadata(name)?;
+    if metadata.file_type().is_symlink() || !metadata.is_file() {
+        return Err(invalid("candidate changed to a non-regular file"));
+    }
+    ensure_same_device(metadata.dev(), candidate.identity.device)?;
+    let modified: SystemTime = metadata.modified()?.into_std();
+    if metadata.len() != candidate.identity.size
+        || metadata.ino() != candidate.identity.inode
+        || modified != candidate.identity.modified
+    {
+        return Err(invalid("candidate changed since scan"));
+    }
+    Ok(())
 }
 
 fn invalid(message: &str) -> std::io::Error {
