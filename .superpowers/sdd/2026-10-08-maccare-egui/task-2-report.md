@@ -39,3 +39,20 @@ Added `scan_rejects_a_symlinked_library_ancestor` before replacing the scanner. 
 - Lint: `cargo clippy --all-targets -- -D warnings` — passed.
 
 No scan or mutation was run against the user's home directory. All filesystem tests use canonicalized temporary directories and fake Trash backends.
+
+## Additional test seams
+
+Added an injected root opener so permission failures can be tested without chmod or relying on the elevated test user's OS permissions. The regression test injects `PermissionDenied` for Caches, confirms it is recorded, and confirms Logs still scans. Added `ensure_same_device` as the shared metadata device check and used it during candidate revalidation; the mismatch regression mutates the candidate's expected device and verifies cleanup reports failure without calling the fake Trash backend.
+
+### RED
+
+Before implementing the seams, the focused root-denial test compile failed because `scan_with_root_opener` and `ensure_same_device` were absent. This was the expected RED for the injected behavior hooks. A first assertion also used an OS-generated error phrase, while the injected error preserves its supplied message; the assertion was corrected to check that stable fixture message.
+
+### GREEN
+
+- Root denial/recovery focused test: passed.
+- Device mismatch/no-backend-call focused test: passed.
+- Focused UI suite: 21 passed.
+- Full `cargo test`: 21 passed across 2 suites.
+- `cargo fmt --check`: passed.
+- `cargo clippy --all-targets -- -D warnings`: passed.

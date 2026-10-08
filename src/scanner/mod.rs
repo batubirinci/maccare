@@ -99,6 +99,15 @@ pub fn open_verified_home(path: &Path) -> std::io::Result<Dir> {
 pub fn scan(
     config: &ScanConfig,
     cancelled: &AtomicBool,
+    emit: impl FnMut(ScanEvent),
+) -> ScanResult {
+    scan_with_root_opener(config, cancelled, open_root, emit)
+}
+
+pub fn scan_with_root_opener(
+    config: &ScanConfig,
+    cancelled: &AtomicBool,
+    mut root_opener: impl FnMut(&Dir, roots::RootKind) -> std::io::Result<Option<Dir>>,
     mut emit: impl FnMut(ScanEvent),
 ) -> ScanResult {
     let home = match open_verified_home(&config.home) {
@@ -121,7 +130,7 @@ pub fn scan(
         if cancelled.load(Ordering::Relaxed) {
             break;
         }
-        let root_dir = match open_root(&home, root.kind) {
+        let root_dir = match root_opener(&home, root.kind) {
             Ok(Some(dir)) => dir,
             Ok(None) => continue,
             Err(error) => {
@@ -280,7 +289,9 @@ pub fn revalidate(home: &Dir, candidate: &FileCandidate) -> std::io::Result<()> 
     for (index, component) in components.iter().enumerate() {
         let name = component.as_os_str();
         let metadata = current.symlink_metadata(name)?;
-        if metadata.file_type().is_symlink() || metadata.dev() != candidate.identity.device {
+        if metadata.file_type().is_symlink()
+            || ensure_same_device(metadata.dev(), candidate.identity.device).is_err()
+        {
             return Err(invalid("candidate symlink or mount changed"));
         }
         if index + 1 == components.len() {
@@ -305,6 +316,14 @@ pub fn revalidate(home: &Dir, candidate: &FileCandidate) -> std::io::Result<()> 
         }
     }
     Ok(())
+}
+
+pub fn ensure_same_device(actual: u64, expected: u64) -> std::io::Result<()> {
+    if actual == expected {
+        Ok(())
+    } else {
+        Err(invalid("device changed during scan"))
+    }
 }
 
 pub fn validated_parent(

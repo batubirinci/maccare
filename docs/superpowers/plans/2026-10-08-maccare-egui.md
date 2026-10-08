@@ -30,7 +30,7 @@
 2. A file changed or replaced after preview must not be moved; revalidate by capability handle and test changed identity plus symlink swap.
 3. An unconfirmed cleanup plan must make zero calls to the Trash backend; test cancel and confirm separately.
 4. Cookies/history must stay unchecked by default and expose the sign-out warning; test visible warning and selection state.
-5. A permission error or corrupt image must not stop unrelated results; test per-item failure handling.
+5. A permission-denied root or corrupt image must not stop unrelated results; inject permission errors in tests because this host has elevated filesystem access.
 
 ## File Map
 
@@ -83,10 +83,10 @@
 
 **Files:** `Cargo.toml`, `Cargo.lock`, `src/main.rs`, `src/scanner/mod.rs`, `src/scanner/roots.rs`, `src/model.rs`, `src/cleanup.rs`, `src/app.rs`, `src/views/quick_clean.rs`, `src/views/mod.rs`, `tests/ui.rs`
 
-- [ ] Add failing tests for root allowlist, ancestor/descendant symlinks, mount-device mismatch, age filter, progress/cancel/restart, selected categories, cookie/history default-off, confirmation/cancel, path revalidation, and fake Trash backend calls.
+- [ ] Add failing tests for root allowlist, ancestor/descendant symlinks, mount-device mismatch, injected permission denial, age filter, progress/in-flight cancel/restart, selected categories, cookie/history default-off, confirmation/cancel, path revalidation, and fake Trash backend calls.
 - [ ] Run focused tests and confirm failures.
 - [ ] Add the reviewed `cap-std` 4.0.3 dependency and `tempfile` 3.27.0 for safe test fixtures. Implement capability-rooted scanner, typed review state, background progress channel, accessible category selection, explicit confirmation, same-volume Trash rename, and per-item outcome report.
-- [ ] Test permission errors, changed files, symlink swaps, cancellation, and no-op on cancelled confirmation.
+- [ ] Test injected permission errors, changed files, ancestor/descendant symlink swaps, cancellation/restart, successful/cancelled confirmation, and no-op on unconfirmed cleanup.
 
 ## Task 3: Duplicates, Photos, and Cloud Folders
 

@@ -491,6 +491,76 @@ fn scan_issues_are_not_duplicated_as_progress_events() {
     assert_eq!(progress_count, 0);
 }
 
+#[test]
+fn denied_root_open_is_recorded_while_other_allowed_root_still_scans() {
+    use std::{
+        fs,
+        sync::atomic::AtomicBool,
+        time::{Duration, SystemTime},
+    };
+    let home = tempfile::tempdir().unwrap();
+    let library = home.path().join("Library");
+    fs::create_dir_all(library.join("Caches")).unwrap();
+    fs::create_dir_all(library.join("Logs")).unwrap();
+    fs::write(library.join("Caches/cache-file"), b"cache").unwrap();
+    fs::write(library.join("Logs/log-file"), b"log").unwrap();
+    let config = scanner::ScanConfig::for_home(
+        home.path().canonicalize().unwrap(),
+        Duration::ZERO,
+        SystemTime::now(),
+    );
+    let result = scanner::scan_with_root_opener(
+        &config,
+        &AtomicBool::new(false),
+        |home_dir, kind| {
+            if kind == scanner::roots::RootKind::Caches {
+                Err(std::io::Error::new(
+                    std::io::ErrorKind::PermissionDenied,
+                    "fixture permission denial",
+                ))
+            } else {
+                scanner::open_root(home_dir, kind)
+            }
+        },
+        |_| {},
+    );
+    assert_eq!(result.candidates.len(), 1);
+    assert_eq!(result.candidates[0].category, model::CleanCategory::Logs);
+    assert_eq!(result.issues.len(), 1);
+    assert!(result.issues[0].contains("fixture permission denial"));
+}
+
+#[test]
+fn mismatched_candidate_device_is_rejected_before_trash_backend() {
+    use std::{
+        fs,
+        sync::atomic::AtomicBool,
+        time::{Duration, SystemTime},
+    };
+    let home = tempfile::tempdir().unwrap();
+    let cache = home.path().join("Library/Caches");
+    fs::create_dir_all(&cache).unwrap();
+    fs::write(cache.join("candidate"), b"data").unwrap();
+    let config = scanner::ScanConfig::for_home(
+        home.path().canonicalize().unwrap(),
+        Duration::ZERO,
+        SystemTime::now(),
+    );
+    let mut result = scanner::scan(&config, &AtomicBool::new(false), |_| {});
+    result.review.confirmed = true;
+    result.review.candidates[0].identity.device = u64::MAX;
+    let mut backend = FakeTrash::default();
+    let report = cleanup::move_selected(
+        result.home.as_deref().unwrap(),
+        &result.review,
+        &mut backend,
+    )
+    .unwrap();
+    assert_eq!(report.failed, 1);
+    assert!(backend.paths.is_empty());
+    assert!(scanner::ensure_same_device(1, 2).is_err());
+}
+
 #[derive(Default)]
 struct FakeTrash {
     paths: Vec<std::path::PathBuf>,
