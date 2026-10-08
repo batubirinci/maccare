@@ -73,3 +73,15 @@ Implementation commit: `52667ff` (`fix: harden selected-folder cleanup review an
 - Native picker behavior and VoiceOver need manual window validation. The automated tests inject selected paths and inspect egui accessibility state.
 - The depth-first walker uses one directory handle per nesting level; extremely deep trees remain subject to the operating system's handle and path limits.
 - Cancellation takes effect between atomic rename attempts. If an atomic move is already underway, it can finish before the cancellation flag is observed.
+
+## Final review polish — 2026-10-08
+
+Implementation commit: `cd5099a` (`fix: reserve selected-folder virtual row heights`). The unrelated plan checkbox edit remains uncommitted.
+
+- Duplicate and photo virtual rows now reserve exactly their declared 54 px and 68 px content heights. A fixed row creates an exact egui allocation and renders controls within its rectangle. At 360 px, large-list UI tests verify bounded visible rows, correct vertical positions, keeper and removal interaction, scrolling to the last duplicate group, and size/dimension/status metadata beside the last photo.
+- A cleanup-worker channel disconnect is now covered by a UI state test. It verifies a visible terminal error, cleared worker and review state, an enabled folder picker, and successful rescan. The production disconnect behavior already passed this added characterization test.
+- A focused directory-open injection seam covers failure after metadata succeeds. Its test verifies the denied directory appears as one issue and a sibling directory's file is still found. The earlier metadata-denial test remains separate.
+
+RED: `cargo test large_ --test ui -- --nocapture` failed the duplicate and photo row spacing assertions before the exact allocation. A first `allocate_ui` attempt still failed: the measured row spans were 51 px per three duplicate rows and 36 px per photo row because egui can shrink that allocation to its contents. Exact allocation made both tests GREEN. The directory-open test was RED with the seam absent, then GREEN after adding it.
+
+Final commands: `cargo test` passed (4 unit, 21 selected-folder integration, 44 UI tests); `cargo fmt --check` passed; `cargo clippy --all-targets -- -D warnings` passed; `git diff --check` passed. All fixtures used temporary directories; no user data was accessed.
