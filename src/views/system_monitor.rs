@@ -6,11 +6,15 @@ use std::{
 use eframe::egui;
 
 use crate::system_metrics::{self, Metrics, MetricsProvider, SystemMetricsProvider};
+use crate::{motion, theme};
 
 #[derive(Default)]
 pub struct SystemMonitorView {
     pub metrics: Option<Metrics>,
     receiver: Option<Receiver<Metrics>>,
+    cpu_gauge: motion::Gauge,
+    memory_gauge: motion::Gauge,
+    disk_gauge: motion::Gauge,
 }
 
 impl SystemMonitorView {
@@ -43,25 +47,67 @@ impl SystemMonitorView {
             self.refresh_with(SystemMetricsProvider::default());
         }
         if self.receiver.is_some() {
-            ui.label("İkinci CPU örneği alınıyor…");
+            ui.horizontal(|ui| {
+                motion::spinner(ui, 16.0, theme::accent());
+                ui.label("İkinci CPU örneği alınıyor…");
+            });
             ui.ctx().request_repaint_after(Duration::from_millis(100));
         }
         if let Some(metrics) = &self.metrics {
-            ui.label(format!(
-                "CPU: {}",
-                metrics
-                    .cpu_percent
-                    .map_or("Desteklenmiyor".to_owned(), |value| format!("{value:.1}%"))
-            ));
-            ui.label(format!(
-                "Bellek: {}",
-                format_space(metrics.memory_available, metrics.memory_total)
-            ));
-            ui.label(format!(
-                "Disk: {}",
-                format_space(metrics.disk_available, metrics.disk_total)
-            ));
+            let memory_fraction = fraction(metrics.memory_available, metrics.memory_total);
+            let disk_fraction = fraction(metrics.disk_available, metrics.disk_total);
+            ui.horizontal(|ui| {
+                motion::Gauge::show(
+                    ui,
+                    &mut self.cpu_gauge,
+                    58.0,
+                    metrics.cpu_percent.map(|value| value / 100.0),
+                    theme::accent(),
+                );
+                ui.label(format!(
+                    "CPU: {}",
+                    metrics
+                        .cpu_percent
+                        .map_or("Desteklenmiyor".to_owned(), |value| format!("{value:.1}%"))
+                ));
+            });
+            ui.horizontal(|ui| {
+                motion::Gauge::show(
+                    ui,
+                    &mut self.memory_gauge,
+                    58.0,
+                    memory_fraction,
+                    theme::accent(),
+                );
+                ui.label(format!(
+                    "Bellek: {}",
+                    format_space(metrics.memory_available, metrics.memory_total)
+                ));
+            });
+            ui.horizontal(|ui| {
+                motion::Gauge::show(
+                    ui,
+                    &mut self.disk_gauge,
+                    58.0,
+                    disk_fraction,
+                    theme::accent(),
+                );
+                ui.label(format!(
+                    "Disk: {}",
+                    format_space(metrics.disk_available, metrics.disk_total)
+                ));
+            });
         }
+    }
+}
+
+/// Used fraction of a total, or `None` when the machine does not report values.
+fn fraction(available: Option<u64>, total: Option<u64>) -> Option<f32> {
+    match (available, total) {
+        (Some(available), Some(total)) if total > 0 => {
+            Some(1.0 - (available as f64 / total as f64) as f32)
+        }
+        _ => None,
     }
 }
 

@@ -1,105 +1,148 @@
-//! Monochrome navigation icons.
+//! Vector icon set.
 //!
-//! Icons are white strokes on transparent PNGs and are tinted at draw time, so a
-//! single texture per destination serves both the default ink and the selected
-//! white-on-blue state. SVG sources and the rasterizer live in `assets/icons/svg`
-//! and `tools/svgtopng.swift`; `navigation_icon_assets_decode_to_white_rgba`
-//! guards the embedded bytes.
+//! Every icon ships as SVG source under `assets/icons/svg` and is parsed once at
+//! first use into stroke geometry (see [`crate::vector`]). Painting scales that
+//! geometry to the requested rectangle and tints it, so the same icon is crisp at
+//! 16 px in the rail and at 30 px in a heading, on any display density, and no
+//! raster asset or texture upload is involved.
 
-use eframe::egui;
+use std::sync::OnceLock;
+
+use eframe::egui::{self, Color32, Rect};
 
 use crate::model::Destination;
+use crate::theme::Appearance;
+use crate::vector::VectorIcon;
 
-/// Rasterized icon edge length in pixels (drawn at 16-30 logical points).
-pub const ICON_PIXELS: usize = 96;
+/// The parsed icon set for this process.
+pub fn set() -> &'static IconSet {
+    static SET: OnceLock<IconSet> = OnceLock::new();
+    SET.get_or_init(IconSet::parse)
+}
 
-const FULL_UV: egui::Rect = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
-
-/// Embedded PNG bytes for one navigation destination.
-pub fn asset_bytes(destination: Destination) -> &'static [u8] {
+/// Embedded SVG source for one navigation destination.
+pub fn asset_source(destination: Destination) -> &'static str {
     match destination {
-        Destination::Overview => include_bytes!("../assets/icons/png/overview.png"),
-        Destination::QuickClean => include_bytes!("../assets/icons/png/quick_clean.png"),
-        Destination::JunkFiles => include_bytes!("../assets/icons/png/junk_files.png"),
-        Destination::Browser => include_bytes!("../assets/icons/png/browser.png"),
-        Destination::Duplicates => include_bytes!("../assets/icons/png/duplicates.png"),
-        Destination::Photos => include_bytes!("../assets/icons/png/photos.png"),
-        Destination::Applications => include_bytes!("../assets/icons/png/applications.png"),
-        Destination::Startup => include_bytes!("../assets/icons/png/startup.png"),
-        Destination::System => include_bytes!("../assets/icons/png/system_monitor.png"),
-        Destination::Statistics => include_bytes!("../assets/icons/png/statistics.png"),
-        Destination::Settings => include_bytes!("../assets/icons/png/settings.png"),
+        Destination::Overview => include_str!("../assets/icons/svg/overview.svg"),
+        Destination::QuickClean => include_str!("../assets/icons/svg/quick_clean.svg"),
+        Destination::JunkFiles => include_str!("../assets/icons/svg/junk_files.svg"),
+        Destination::Browser => include_str!("../assets/icons/svg/browser.svg"),
+        Destination::Duplicates => include_str!("../assets/icons/svg/duplicates.svg"),
+        Destination::Photos => include_str!("../assets/icons/svg/photos.svg"),
+        Destination::Applications => include_str!("../assets/icons/svg/applications.svg"),
+        Destination::Startup => include_str!("../assets/icons/svg/startup.svg"),
+        Destination::System => include_str!("../assets/icons/svg/system_monitor.svg"),
+        Destination::Statistics => include_str!("../assets/icons/svg/statistics.svg"),
+        Destination::Settings => include_str!("../assets/icons/svg/settings.svg"),
     }
 }
 
-/// Embedded brand mark for the sidebar header and the overview hero.
-pub fn brand_bytes() -> &'static [u8] {
-    include_bytes!("../assets/icons/png/brand_maccare.png")
+/// Embedded SVG source for the brand mark.
+pub fn brand_source() -> &'static str {
+    include_str!("../assets/icons/svg/brand_maccare.svg")
 }
 
-/// Decoded icon textures, created once per egui context.
-#[derive(Clone)]
+/// Embedded SVG sources for the appearance selector and accents.
+pub fn accent_sources() -> [&'static str; 3] {
+    [
+        include_str!("../assets/icons/svg/sun.svg"),
+        include_str!("../assets/icons/svg/moon.svg"),
+        include_str!("../assets/icons/svg/spark.svg"),
+    ]
+}
+
+/// Parsed vector icons, created once per process.
 pub struct IconSet {
-    icons: Vec<(Destination, egui::TextureHandle)>,
-    brand: egui::TextureHandle,
+    icons: Vec<(Destination, VectorIcon)>,
+    brand: VectorIcon,
+    sun: VectorIcon,
+    moon: VectorIcon,
+    spark: VectorIcon,
 }
 
 impl IconSet {
-    /// Upload every embedded icon to the given context.
-    pub fn load(ctx: &egui::Context) -> Self {
+    fn parse() -> Self {
         let icons = Destination::ALL
             .iter()
             .map(|destination| {
-                let texture = ctx.load_texture(
-                    format!("maccare-icon-{}", destination.title()),
-                    decode(asset_bytes(*destination), destination.title()),
-                    egui::TextureOptions::LINEAR,
-                );
-                (*destination, texture)
+                (
+                    *destination,
+                    source(asset_source(*destination), destination.title()),
+                )
             })
             .collect();
-        let brand = ctx.load_texture(
-            "maccare-brand",
-            decode(brand_bytes(), "MacCare"),
-            egui::TextureOptions::LINEAR,
-        );
-        Self { icons, brand }
+        let [sun, moon, spark] = accent_sources();
+        Self {
+            icons,
+            brand: source(brand_source(), "MacCare brand mark"),
+            sun: source(sun, "sun"),
+            moon: source(moon, "moon"),
+            spark: source(spark, "spark"),
+        }
     }
 
-    pub fn texture(&self, destination: Destination) -> &egui::TextureHandle {
+    /// Vector geometry for one destination.
+    pub fn vector(&self, destination: Destination) -> &VectorIcon {
         &self
             .icons
             .iter()
             .find(|(loaded, _)| *loaded == destination)
-            .expect("every destination icon is loaded")
+            .expect("every destination icon is parsed")
             .1
     }
 
-    pub fn brand(&self) -> &egui::TextureHandle {
+    pub fn brand(&self) -> &VectorIcon {
         &self.brand
     }
 
-    /// Paint one icon inside `rect`, multiplied by `tint`.
+    pub fn spark(&self) -> &VectorIcon {
+        &self.spark
+    }
+
+    /// Icon that represents an appearance choice (system uses the monitor icon).
+    pub fn appearance_icon(&self, appearance: Appearance) -> &VectorIcon {
+        match appearance {
+            Appearance::System => self.vector(Destination::System),
+            Appearance::Light => &self.sun,
+            Appearance::Dark => &self.moon,
+        }
+    }
+
+    /// Paint one icon inside `rect`, tinted with `color`.
     pub fn paint(
         &self,
         painter: &egui::Painter,
         destination: Destination,
-        rect: egui::Rect,
-        tint: egui::Color32,
+        rect: Rect,
+        color: Color32,
     ) {
-        painter.image(self.texture(destination).id(), rect, FULL_UV, tint);
+        self.vector(destination).paint(painter, rect, color);
+    }
+
+    /// Allocate a square and paint one icon into it, returning the response.
+    pub fn image(
+        &self,
+        ui: &mut egui::Ui,
+        destination: Destination,
+        size: f32,
+        color: Color32,
+    ) -> egui::Response {
+        let (rect, response) =
+            ui.allocate_exact_size(egui::Vec2::splat(size), egui::Sense::hover());
+        self.paint(ui.painter(), destination, rect, color);
+        response
+    }
+
+    /// Allocate a square and paint the brand mark into it.
+    pub fn brand_image(&self, ui: &mut egui::Ui, size: f32, color: Color32) -> egui::Response {
+        let (rect, response) =
+            ui.allocate_exact_size(egui::Vec2::splat(size), egui::Sense::hover());
+        self.brand().paint(ui.painter(), rect, color);
+        response
     }
 }
 
-fn decode(bytes: &[u8], name: &str) -> egui::ColorImage {
-    let decoded = image::load_from_memory(bytes)
-        .unwrap_or_else(|error| panic!("embedded icon {name} does not decode: {error}"));
-    let rgba = decoded.to_rgba8();
-    let size = [rgba.width() as usize, rgba.height() as usize];
-    assert_eq!(
-        size,
-        [ICON_PIXELS, ICON_PIXELS],
-        "embedded icon {name} must be {ICON_PIXELS}px square"
-    );
-    egui::ColorImage::from_rgba_unmultiplied(size, rgba.as_raw())
+fn source(text: &str, name: &str) -> VectorIcon {
+    VectorIcon::parse(text)
+        .unwrap_or_else(|error| panic!("embedded icon {name} does not parse: {error}"))
 }

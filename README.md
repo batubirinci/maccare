@@ -58,7 +58,7 @@ Gereksinimler: macOS, Rust 1.95+ (Cargo). Proje yalnızca yerel kaynak kullanır
 
 ```sh
 cargo run          # uygulamayı açar; hiçbir tarama kendiliğinden başlamaz
-cargo test         # 124 test (birim + kittest + güvenlik senaryoları)
+cargo test         # 157 test (birim + kittest + güvenlik senaryoları)
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
 ```
@@ -66,22 +66,44 @@ cargo clippy --all-targets -- -D warnings
 Kısayollar: `⌘1`…`⌘9` ilgili ekranı açar. 650 px altındaki pencere genişliklerinde
 kenar çubuğu yerine "Araçlar" menüsü görünür.
 
-## İkonlar
+## İkonlar (vektörel)
 
-Kenar çubuğu, başlık ve kart ikonları `assets/icons/png` altındaki 96 px PNG'ler
-olarak ikiliye gömülür (`include_bytes!`); uygulama çalışma zamanında ağdan veya
-disk üzerinden görsel yüklemez. Tek renkli beyaz vuruşlar `src/icons.rs` içinde bir
-kez dokuya yüklenir ve çizim anında hedef renge boyanır: varsayılan metin rengi ya da
-seçili çip üzerinde beyaz.
+Kenar çubuğu, başlık ve kart ikonları `assets/icons/svg` altındaki SVG kaynaklarından
+çizim anında üretilir: `src/vector.rs` bir alt küme SVG ayrıştırıcısıdır (`path`,
+`circle`, `ellipse`, `rect`, `line`; `M L H V C S Q T A Z` komutları, yaydan kübik
+dönüşümü dahil), `src/icons.rs` ise kaynakları süreç başına bir kez ayrıştırır.
+`include_str!` ile gömülen kaynaklar hiçbir raster varlık, doku yüklemesi veya disk/ağ
+erişimi gerektirmez; vuruşlar çizim anında hedef renge boyanır.
 
-Kaynak SVG'ler `assets/icons/svg` altında sürümlenir. PNG'ler geliştirme zamanında
-`tools/build-icons.sh` ile üretilir (macOS AppKit tabanlı `tools/svgtopng.swift`).
-Bir SVG düzenlendikten sonra:
+Bu yaklaşım ikonları her boyutta keskin tutar: 16 px kenar çubuğu çipi ile 30 px başlık
+işareti aynı geometriden ölçeklenir, Retina yoğunluklarında yeniden örnekleme olmaz ve
+tema değişiminde yeniden üretim gerekmez.
+
+Kaynak SVG'ler `assets/icons/svg` altında sürümlenir. (Geliştirme zamanına ait
+`tools/build-icons.sh` + `tools/svgtopng.swift` PNG üretimi, ikonların hâlâ raster
+kopyalarını üretmek isteyenler için depoda durur; çalışma zamanı bunları kullanmaz.)
 
 ```sh
-tools/build-icons.sh   # assets/icons/svg/*.svg → assets/icons/png/*.png
-cargo test             # gömülü varlıkların beyaz/alfa ve 96 px olduğunu doğrular
+cargo test             # her kaynağın ayrıştığını, geometrinin viewBox içinde kaldığını
+                       # ve her hedefin kendine özgü vektör şekiller ürettiğini doğrular
 ```
+
+## Tema (açık / koyu / sistem)
+
+`src/theme.rs` iki tam palet tanımlar. Koyu palet `agy` CLI'ı (`gemini-3.8-flash`) ile
+önerildi ve `theme_text_contrast_meets_wcag_aa` testi iki temada da gövde, kart, soluk
+metin, seçili çip ve uyarı renkleri için WCAG AA (≥ 4.5:1) eşiğini doğrular.
+
+Görünüm Ayarlar ekranındaki "Görünüm" seçicisinden değiştirilir (Sistem / Açık / Koyu),
+`preferences.toml` içinde `appearance` anahtarı olarak saklanır ve değişim 0,28 s'lik bir
+palet geçişiyle animasyonlanır. "Sistem" seçiliyken macOS görünümü izlenir.
+
+## Hareket
+
+`src/motion.rs` zaman tabanlı, kare hızından bağımsız yardımcılar sağlar: seçili çip ve
+hover geçişleri, koyu/açık palet geçişi, tarama sırasındaki dönen halka ve sistem
+izleme göstergeleri. Hiçbir animasyon tarama, taşıma veya başka bir arka plan işi
+başlatmaz; yalnızca çizim katmanını etkiler.
 
 ## Lisanslar
 

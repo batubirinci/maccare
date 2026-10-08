@@ -13,17 +13,21 @@ use cap_std::fs::{Dir, MetadataExt, OpenOptions, OpenOptionsExt};
 use serde::{Deserialize, Serialize};
 
 use crate::scanner::open_verified_home;
+use crate::theme::Appearance;
 
 static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
 static STATISTICS_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
 
-/// User-editable local thresholds and statistics privacy choice.
+/// User-editable local thresholds, appearance and statistics privacy choice.
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct Preferences {
     pub quick_clean_age_days: u32,
     pub clutter_minimum_bytes: u64,
     pub clutter_minimum_age_days: u32,
     pub keep_local_statistics: bool,
+    /// Missing in files written before the dark theme existed.
+    #[serde(default)]
+    pub appearance: Appearance,
 }
 
 impl Default for Preferences {
@@ -33,6 +37,7 @@ impl Default for Preferences {
             clutter_minimum_bytes: 100 * 1024 * 1024,
             clutter_minimum_age_days: 365,
             keep_local_statistics: true,
+            appearance: Appearance::default(),
         }
     }
 }

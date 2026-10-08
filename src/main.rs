@@ -2,11 +2,13 @@ mod app;
 mod cleanup;
 mod icons;
 mod model;
+mod motion;
 mod persistence;
 mod scanner;
 mod startup;
 mod system_metrics;
 mod theme;
+mod vector;
 mod views;
 
 use eframe::egui;

@@ -14,11 +14,7 @@ const QUICK_TOOLS: [Destination; 5] = [
 pub fn show(ui: &mut egui::Ui, icons: &icons::IconSet) -> Option<Destination> {
     let mut selected = None;
     ui.horizontal(|ui| {
-        ui.add(
-            egui::Image::from_texture(icons.brand())
-                .fit_to_exact_size(egui::vec2(30.0, 30.0))
-                .tint(theme::BLUE),
-        );
+        icons.brand_image(ui, 30.0, theme::accent());
         ui.heading(RichText::new("Genel Bakış").size(30.0).strong());
     });
     ui.add_space(10.0);
@@ -26,7 +22,11 @@ pub fn show(ui: &mut egui::Ui, icons: &icons::IconSet) -> Option<Destination> {
     ui.add_space(24.0);
 
     theme::card().show(ui, |ui| {
-        ui.label(RichText::new("Güvenli işlem").strong().color(theme::AMBER));
+        ui.horizontal(|ui| {
+            let (rect, _) = ui.allocate_exact_size(egui::Vec2::splat(18.0), egui::Sense::hover());
+            icons.spark().paint(ui.painter(), rect, theme::warn());
+            ui.label(RichText::new("Güvenli işlem").strong().color(theme::warn()));
+        });
         ui.add_space(6.0);
         ui.label("Dosyalar yalnızca seçiminiz ve onayınızla Çöp Sepeti'ne taşınır.");
     });
@@ -39,13 +39,9 @@ pub fn show(ui: &mut egui::Ui, icons: &icons::IconSet) -> Option<Destination> {
         ui.columns(columns, |column_uis| {
             for (column, tool) in row.iter().enumerate() {
                 theme::card().show(&mut column_uis[column], |ui| {
-                    ui.add(
-                        egui::Image::from_texture(icons.texture(*tool))
-                            .fit_to_exact_size(egui::vec2(24.0, 24.0))
-                            .tint(theme::BLUE),
-                    );
+                    icons.image(ui, *tool, 24.0, theme::accent());
                     ui.label(RichText::new(tool.title()).strong().size(17.0));
-                    ui.label(RichText::new(tool.introduction()).color(theme::MUTED));
+                    ui.label(RichText::new(tool.introduction()).color(theme::muted()));
                     ui.add_space(8.0);
                     let response = ui.button("Aracı aç");
                     response.widget_info(|| {

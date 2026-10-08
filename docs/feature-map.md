@@ -29,17 +29,34 @@ Durum işaretleri: **var** (kullanıcı akışı tamam), **bilgi** (salt bilgile
 - Yazma: aynı dizinde geçici dosya + `rename`, süreç içi mutex ve süreçler arası
   `flock` kilidi.
 
-## İkon seti
+## İkon seti (vektörel)
 
-- Kaynak: `assets/icons/svg` altındaki 12 çizim (11 hedef ekran + kalkan biçimli marka
-  işareti), geliştirme zamanında `agy` CLI'ı ve `gemini-3.8-flash` modeliyle
-  üretildi; ayrıntılar `docs/validation.md`.
-- Derleme: `tools/build-icons.sh`, SVG'leri `tools/svgtopng.swift` (macOS AppKit) ile
-  96 px PNG'ye çevirir. PNG'ler depoda sürümlenir ve `include_bytes!` ile ikiliye
-  gömülür; çalışma zamanında ağdan veya diskten görsel okunmaz.
-- Kullanım: `src/icons.rs` doku başına bir kez yükler ve çizim anında renklendirir
-  (varsayılan metin rengi veya seçili mavi çip üzerinde beyaz). Kenar çubuğu öğeleri
-  34×26 çip olarak çizilir ve erişilebilir adı/seçili durumu korur.
+- Kaynak: `assets/icons/svg` altındaki 15 çizim (11 hedef ekran + kalkan biçimli marka
+  işareti + görünüm seçicisi için güneş/ay/parıltı), geliştirme zamanında `agy` CLI'ı ve
+  `gemini-3.8-flash` modeliyle üretildi; ayrıntılar `docs/validation.md`.
+- Çizim: `src/vector.rs` SVG ayrıştırıcısı (`path/circle/ellipse/rect/line`,
+  `M L H V C S Q T A Z`, yay→kübik dönüşümü) kaynakları süreç başına bir kez
+  viewBox birimlerinde geometriye çevirir; `src/icons.rs` bunları istenen dikdörtgene
+  ölçekleyip hedef renge boyar. `include_str!` ile gömülür; çalışma zamanında ağdan,
+  diskten veya doku yükleyicisinden görsel okunmaz.
+- Keskinlik: aynı geometri 16 px kenar çubuğu ikonu ve 30 px başlık işareti için
+  ölçeklenir; Retina yoğunluklarında yeniden örnekleme veya ikinci bir varlık gerekmez.
+- Kenar çubuğu öğeleri 34×26 çip olarak çizilir, seçim/hover geçişi animasyonludur ve
+  erişilebilir ad/seçili durum korunur.
+
+## Tema ve hareket
+
+- Paletler: `src/theme.rs` içinde `LIGHT_PALETTE` / `DARK_PALETTE`; her palet yüzey,
+  kenarlık, metin, aksan, uyarı ve seçim renklerini birlikte tanımlar.
+- Görünüm tercihi: `Appearance::{System, Light, Dark}`, Ayarlar ekranındaki erişilebilir
+  "Görünüm" seçicisiyle değiştirilir ve `preferences.toml` içinde `appearance` anahtarı
+  olarak saklanır (`#[serde(default)]` eski dosyaları da okur). Palet geçişi
+  `PaletteTransition` ile 0,28 s'de yumuşatılır.
+- Hareket: `src/motion.rs` (`approach`, `ease_out_cubic`, `lerp_color`, `arc_points`,
+  `spinner`, `Gauge`) zaman tabanlı çalışır ve yalnızca çizimi etkiler; tarama, taşıma
+  veya başka bir arka plan işi başlatmaz.
+- Sistem izleme ekranında CPU/bellek/disk değerleri animasyonlu vektör göstergelerle
+  sunulur; tarama sürerken dönen halka gösterilir, iptal/menü akışları aynen korunur.
 
 ## Kapsam dışı (v1)
 

@@ -7,6 +7,9 @@ mod cleanup;
 #[path = "../src/model.rs"]
 mod model;
 #[allow(dead_code)]
+#[path = "../src/motion.rs"]
+mod motion;
+#[allow(dead_code)]
 #[path = "../src/persistence.rs"]
 mod persistence;
 #[allow(dead_code)]
@@ -18,6 +21,9 @@ mod startup;
 #[allow(dead_code)]
 #[path = "../src/system_metrics.rs"]
 mod system_metrics;
+#[allow(dead_code)]
+#[path = "../src/theme.rs"]
+mod theme;
 
 use persistence::{LocalStore, OperationKind, Preferences};
 use scanner::{apps, selected::SelectedRoot};

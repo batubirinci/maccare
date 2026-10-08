@@ -16,6 +16,7 @@ use crate::{
         self, CleanupReport, SelectedCleanupGroup, SelectedCleanupPlan, SelectedTrashBackend,
         SystemTrash,
     },
+    motion,
     persistence::{LocalStore, OperationKind},
     scanner::{
         self,
@@ -23,6 +24,7 @@ use crate::{
         photos::PhotoResult,
         selected::{ClutterResult, SelectedRoot},
     },
+    theme,
 };
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -446,10 +448,13 @@ impl FolderView {
             ui.label(format!("Hata: {error}"));
         }
         if self.scan_active() {
-            ui.label(format!(
-                "Taranan öğe: {}",
-                self.progress.load(Ordering::Relaxed)
-            ));
+            ui.horizontal(|ui| {
+                motion::spinner(ui, 16.0, theme::accent());
+                ui.label(format!(
+                    "Taranan öğe: {}",
+                    self.progress.load(Ordering::Relaxed)
+                ));
+            });
             if ui.button("Taramayı iptal et").clicked() {
                 self.cancel_scan();
             }
@@ -457,11 +462,14 @@ impl FolderView {
             return;
         }
         if self.cleanup_active() {
-            ui.label(format!(
-                "Taşıma sonucu: {} / {}",
-                self.cleanup_progress.load(Ordering::Relaxed),
-                self.cleanup_total
-            ));
+            ui.horizontal(|ui| {
+                motion::spinner(ui, 16.0, theme::accent());
+                ui.label(format!(
+                    "Taşıma sonucu: {} / {}",
+                    self.cleanup_progress.load(Ordering::Relaxed),
+                    self.cleanup_total
+                ));
+            });
             ui.label("İptal, devam eden atomik taşıma bittikten sonra sonraki dosyaları durdurur.");
             if ui.button("Taşımayı iptal et").clicked() {
                 self.cancel_cleanup();

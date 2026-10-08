@@ -2,7 +2,9 @@ use std::ops::RangeInclusive;
 
 use eframe::egui;
 
+use crate::icons;
 use crate::persistence::{LocalStore, Preferences};
+use crate::theme::{self, Appearance};
 
 #[derive(Default)]
 pub struct SettingsView {
@@ -17,8 +19,10 @@ impl SettingsView {
         self.issue = loaded.issue;
     }
 
-    pub fn show(&mut self, ui: &mut egui::Ui, store: Option<&LocalStore>) {
+    pub fn show(&mut self, ui: &mut egui::Ui, store: Option<&LocalStore>, icons: &icons::IconSet) {
         let enabled = store.is_some();
+        appearance_row(ui, icons, &mut self.preferences.appearance);
+        ui.add_space(8.0);
         numeric_row(
             ui,
             enabled,
@@ -61,6 +65,43 @@ impl SettingsView {
             ui.label(issue);
         }
     }
+}
+
+/// Draw the appearance selector: vector icon plus an accessible label per option.
+fn appearance_row(ui: &mut egui::Ui, icons: &icons::IconSet, appearance: &mut Appearance) {
+    ui.label("Görünüm");
+    ui.horizontal(|ui| {
+        for option in Appearance::ALL {
+            let selected = *appearance == option;
+            let tint = if selected {
+                theme::accent()
+            } else {
+                theme::muted()
+            };
+            let label = ui
+                .horizontal(|ui| {
+                    let (rect, _) =
+                        ui.allocate_exact_size(egui::Vec2::splat(16.0), egui::Sense::hover());
+                    icons
+                        .appearance_icon(option)
+                        .paint(ui.painter(), rect, tint);
+                    ui.selectable_label(selected, option.title())
+                })
+                .inner;
+            let name = format!("Görünüm: {}", option.title());
+            label.widget_info(|| {
+                egui::WidgetInfo::selected(
+                    egui::WidgetType::Button,
+                    ui.is_enabled(),
+                    selected,
+                    name.clone(),
+                )
+            });
+            if label.clicked() {
+                *appearance = option;
+            }
+        }
+    });
 }
 
 /// Draw one accessible numeric setting row with a visible label and range.

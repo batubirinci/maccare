@@ -7,6 +7,7 @@ use std::{
 use eframe::egui;
 
 use crate::startup::{self, StartupInventory};
+use crate::{motion, theme};
 
 #[derive(Default)]
 pub struct StartupView {
@@ -58,7 +59,10 @@ impl StartupView {
         }
         self.poll();
         if self.receiver.is_some() {
-            ui.label("Taranıyor…");
+            ui.horizontal(|ui| {
+                motion::spinner(ui, 16.0, theme::accent());
+                ui.label("Taranıyor…");
+            });
             ui.ctx().request_repaint_after(Duration::from_millis(100));
         }
         if let Some(result) = &self.result {

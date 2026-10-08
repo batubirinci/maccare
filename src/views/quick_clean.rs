@@ -14,8 +14,10 @@ use eframe::egui;
 use crate::{
     cleanup::{self, SystemTrash},
     model::CleanCategory,
+    motion,
     persistence::{LocalStore, OperationKind},
     scanner::{self, ScanConfig, ScanEvent, ScanResult},
+    theme,
 };
 
 #[derive(Clone, Default)]
@@ -87,7 +89,10 @@ impl QuickCleanView {
         }
         if self.receiver.is_some() {
             self.inspected = self.progress.current();
-            ui.label(format!("Taranan öğe: {}", self.inspected));
+            ui.horizontal(|ui| {
+                motion::spinner(ui, 16.0, theme::accent());
+                ui.label(format!("Taranan öğe: {}", self.inspected));
+            });
             if ui.button("Taramayı iptal et").clicked()
                 && let Some(flag) = &self.cancelled
             {

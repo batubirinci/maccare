@@ -9,6 +9,8 @@ mod icons;
 #[allow(dead_code)]
 #[path = "../src/model.rs"]
 mod model;
+#[path = "../src/motion.rs"]
+mod motion;
 #[allow(dead_code)]
 #[path = "../src/persistence.rs"]
 mod persistence;
@@ -23,6 +25,8 @@ mod system_metrics;
 #[allow(dead_code)]
 #[path = "../src/theme.rs"]
 mod theme;
+#[path = "../src/vector.rs"]
+mod vector;
 #[path = "../src/views/mod.rs"]
 mod views;
 
@@ -37,7 +41,9 @@ use app::MacCareApp;
 
 fn harness() -> Harness<'static> {
     let mut app = MacCareApp::default();
-    Harness::new_ui(move |ui| app.render(ui))
+    Harness::builder()
+        .with_max_steps(600)
+        .build_ui(move |ui| app.render(ui))
 }
 
 #[test]
@@ -68,9 +74,9 @@ fn task4_screens_expose_explicit_controls_in_compact_layout() {
     let temp = tempfile::tempdir().unwrap();
     let store = persistence::LocalStore::new(temp.path().canonicalize().unwrap()).unwrap();
     let mut settings = views::settings::SettingsView::default();
-    let mut settings_harness = Harness::new_ui(move |ui| {
+    let mut settings_harness = Harness::builder().with_max_steps(600).build_ui(move |ui| {
         let _keep_temp_alive = &temp;
-        settings.show(ui, Some(&store));
+        settings.show(ui, Some(&store), icons::set());
     });
     settings_harness.set_size(egui::vec2(390.0, 650.0));
     settings_harness.run();
@@ -80,7 +86,9 @@ fn task4_screens_expose_explicit_controls_in_compact_layout() {
 #[test]
 fn selected_folder_destinations_offer_a_folder_picker() {
     let mut app = MacCareApp::default();
-    let mut harness = Harness::new_ui(move |ui| app.render(ui));
+    let mut harness = Harness::builder()
+        .with_max_steps(600)
+        .build_ui(move |ui| app.render(ui));
     for destination in [
         "Gereksiz Dosyaları Temizleyin",
         "Yinelenen Dosyaları Bulun",
@@ -106,7 +114,9 @@ fn duplicate_review_shows_visible_group_heading_and_keeper_control() {
     let mut view =
         views::selected_folder::FolderView::new(views::selected_folder::FolderMode::Duplicates);
     view.result = Some(views::selected_folder::FolderResult::Duplicates(result));
-    let mut harness = Harness::new_ui_state(|ui, view| view.show(ui), view);
+    let mut harness = Harness::builder()
+        .with_max_steps(600)
+        .build_ui_state(|ui, view| view.show(ui), view);
     harness.set_size(egui::vec2(390.0, 600.0));
     harness.run();
     harness.get_by_label("Grup 1 · 2 kopya");
@@ -128,7 +138,9 @@ fn photo_review_shows_size_dimensions_and_status_as_visible_labels() {
     let mut view =
         views::selected_folder::FolderView::new(views::selected_folder::FolderMode::Photos);
     view.result = Some(views::selected_folder::FolderResult::Photos(result));
-    let mut harness = Harness::new_ui_state(|ui, view| view.show(ui), view);
+    let mut harness = Harness::builder()
+        .with_max_steps(600)
+        .build_ui_state(|ui, view| view.show(ui), view);
     harness.set_size(egui::vec2(390.0, 600.0));
     harness.run();
     harness.get_by_label("69 bayt");
@@ -151,7 +163,7 @@ fn large_duplicate_review_keeps_fixed_rows_and_reaches_final_group() {
     let mut view =
         views::selected_folder::FolderView::new(views::selected_folder::FolderMode::Duplicates);
     view.result = Some(views::selected_folder::FolderResult::Duplicates(result));
-    let mut harness = Harness::new_ui_state(
+    let mut harness = Harness::builder().with_max_steps(600).build_ui_state(
         |ui, view| {
             ui.spacing_mut().item_spacing.y = 0.0;
             view.show(ui);
@@ -236,7 +248,7 @@ fn large_photo_review_keeps_fixed_rows_and_reaches_final_metadata() {
     let mut view =
         views::selected_folder::FolderView::new(views::selected_folder::FolderMode::Photos);
     view.result = Some(views::selected_folder::FolderResult::Photos(result));
-    let mut harness = Harness::new_ui_state(
+    let mut harness = Harness::builder().with_max_steps(600).build_ui_state(
         |ui, view| {
             ui.spacing_mut().item_spacing.y = 0.0;
             view.show(ui);
@@ -421,7 +433,9 @@ fn cancelling_selected_confirmation_starts_no_worker_or_backend_call() {
         views::selected_folder::FolderView::new(views::selected_folder::FolderMode::Clutter);
     view.result = Some(views::selected_folder::FolderResult::Clutter(result));
     view.prepare_confirmation().unwrap();
-    let mut harness = Harness::new_ui_state(|ui, view| view.show(ui), view);
+    let mut harness = Harness::builder()
+        .with_max_steps(600)
+        .build_ui_state(|ui, view| view.show(ui), view);
     harness.set_size(egui::vec2(500.0, 600.0));
     harness.run();
     harness.get_by_role_and_label(Role::Button, "İptal").click();
@@ -473,7 +487,9 @@ fn selected_folder_issues_render_only_visible_rows() {
     let mut view =
         views::selected_folder::FolderView::new(views::selected_folder::FolderMode::Clutter);
     view.result = Some(views::selected_folder::FolderResult::Clutter(result));
-    let mut harness = Harness::new_ui_state(|ui, view| view.show(ui), view);
+    let mut harness = Harness::builder()
+        .with_max_steps(600)
+        .build_ui_state(|ui, view| view.show(ui), view);
     harness.set_size(egui::vec2(360.0, 600.0));
     harness.run();
     assert!(harness.get_all_by_label_contains("Atlandı:").count() < 30);
@@ -1252,7 +1268,9 @@ fn large_quick_clean_lists_virtualize_rows_but_keep_a_candidate_accessible() {
         report: Some(report),
         ..Default::default()
     };
-    let mut harness = Harness::new_ui_state(|ui, view| view.show(ui), view);
+    let mut harness = Harness::builder()
+        .with_max_steps(600)
+        .build_ui_state(|ui, view| view.show(ui), view);
     harness.set_size(egui::vec2(360.0, 600.0));
     harness.run();
 
@@ -1428,7 +1446,9 @@ fn long_virtualized_rows_keep_full_accessible_text_without_growing_row_height() 
         report: Some(report),
         ..Default::default()
     };
-    let mut harness = Harness::new_ui_state(|ui, view| view.show(ui), view);
+    let mut harness = Harness::builder()
+        .with_max_steps(600)
+        .build_ui_state(|ui, view| view.show(ui), view);
     harness.set_size(egui::vec2(360.0, 600.0));
     harness.run();
 
@@ -1493,7 +1513,9 @@ fn virtual_rows_clip_newlines_and_wide_unicode_without_losing_accessibility() {
         report: Some(report),
         ..Default::default()
     };
-    let mut harness = Harness::new_ui_state(|ui, view| view.show(ui), view);
+    let mut harness = Harness::builder()
+        .with_max_steps(600)
+        .build_ui_state(|ui, view| view.show(ui), view);
     harness.set_size(egui::vec2(360.0, 600.0));
     harness.run();
 
@@ -1552,9 +1574,9 @@ fn settings_numeric_controls_expose_names_and_ranges() {
     let temp = tempfile::tempdir().unwrap();
     let store = persistence::LocalStore::new(temp.path().canonicalize().unwrap()).unwrap();
     let mut settings = views::settings::SettingsView::default();
-    let mut harness = Harness::new_ui(move |ui| {
+    let mut harness = Harness::builder().with_max_steps(600).build_ui(move |ui| {
         let _keep_temp_alive = &temp;
-        settings.show(ui, Some(&store));
+        settings.show(ui, Some(&store), icons::set());
     });
     harness.run();
     for (name, minimum, maximum) in [
@@ -1586,7 +1608,9 @@ fn statistics_history_uses_turkish_names_and_readable_time() {
         },
         ..Default::default()
     };
-    let mut harness = Harness::new_ui_state(|ui, view| view.show(ui, None), view);
+    let mut harness = Harness::builder()
+        .with_max_steps(600)
+        .build_ui_state(|ui, view| view.show(ui, None), view);
     harness.run();
     let entry = harness.get_by_label_contains("Hızlı Temizlik · 5 bayt ·");
     let text = entry.accesskit_node().value().unwrap_or_default();
@@ -1599,7 +1623,9 @@ fn statistics_history_uses_turkish_names_and_readable_time() {
 fn system_monitor_reports_unavailable_metrics_as_unsupported() {
     let mut view = views::system_monitor::SystemMonitorView::default();
     view.metrics = Some(system_metrics::Metrics::default());
-    let mut harness = Harness::new_ui_state(|ui, view| view.show(ui), view);
+    let mut harness = Harness::builder()
+        .with_max_steps(600)
+        .build_ui_state(|ui, view| view.show(ui), view);
     harness.run();
     harness.get_by_label_contains("CPU: Desteklenmiyor");
     harness.get_by_label_contains("Bellek: Desteklenmiyor");
@@ -1626,7 +1652,9 @@ fn app_cleanup_outcomes_keep_full_text_and_recovery_location() {
             outcome,
         )],
     });
-    let mut harness = Harness::new_ui_state(|ui, view| view.show(ui), view);
+    let mut harness = Harness::builder()
+        .with_max_steps(600)
+        .build_ui_state(|ui, view| view.show(ui), view);
     harness.run();
     harness.get_by_label(&full);
     harness.get_by_label_contains(".Trash/maccare-1-0-Broken.app");
@@ -1657,7 +1685,9 @@ fn apps_analysis_only_root_disables_selection_in_the_ui() {
         inspected: 1,
         cancelled: false,
     });
-    let mut harness = Harness::new_ui_state(|ui, view| view.show(ui), view);
+    let mut harness = Harness::builder()
+        .with_max_steps(600)
+        .build_ui_state(|ui, view| view.show(ui), view);
     harness.set_size(egui::vec2(390.0, 650.0));
     harness.run();
     harness.get_by_label_contains("Bu klasör yalnız analiz edilebilir");
@@ -1686,9 +1716,9 @@ fn the_content_surface_is_actually_painted_light() {
     for clipped in &harness.output().shapes {
         if let egui::epaint::Shape::Rect(rect) = &clipped.shape {
             let area = rect.rect.width() * rect.rect.height();
-            if rect.fill == theme::BACKGROUND {
+            if rect.fill == theme::background() {
                 background_area += area;
-            } else if rect.fill == theme::SIDEBAR {
+            } else if rect.fill == theme::sidebar() {
                 sidebar_area += area;
             } else if rect.fill.a() > 128
                 && rect.fill.r() < 80
@@ -1714,88 +1744,153 @@ fn the_content_surface_is_actually_painted_light() {
 }
 
 #[test]
-fn navigation_icons_decode_to_white_rgba_assets() {
-    for destination in model::Destination::ALL {
-        let decoded = image::load_from_memory(icons::asset_bytes(destination))
-            .expect("icon asset decodes as an image");
-        let rgba = decoded.to_rgba8();
-        assert_eq!(
-            rgba.dimensions(),
-            (icons::ICON_PIXELS as u32, icons::ICON_PIXELS as u32),
-            "{}",
-            destination.title()
+fn every_icon_source_parses_into_stroke_geometry() {
+    let mut sources: Vec<(String, &str)> = model::Destination::ALL
+        .iter()
+        .map(|destination| {
+            (
+                destination.title().to_owned(),
+                icons::asset_source(*destination),
+            )
+        })
+        .collect();
+    sources.push(("MacCare brand".to_owned(), icons::brand_source()));
+    for (name, source) in icons::accent_sources().iter().enumerate() {
+        sources.push((format!("accent {name}"), source));
+    }
+    for (name, source) in sources {
+        // The sources must stay inside the closed subset the parser supports.
+        assert!(
+            !source.contains("<g") && !source.contains("transform") && !source.contains("style="),
+            "{name} uses a construct outside the vector subset"
         );
-        let mut visible = 0usize;
-        for pixel in rgba.pixels() {
-            let [red, green, blue, alpha] = pixel.0;
-            if alpha == 0 {
-                continue;
-            }
-            visible += 1;
+        for segment in source.split("fill=\"").skip(1) {
             assert!(
-                red == 255 && green == 255 && blue == 255,
-                "{} has a non-white pixel: {pixel:?}",
-                destination.title()
+                segment.starts_with("none\""),
+                "{name} uses a fill outside the vector subset"
             );
         }
-        assert!(visible > 200, "{} icon is blank", destination.title());
+        let icon = vector::VectorIcon::parse(source)
+            .unwrap_or_else(|error| panic!("{name} does not parse: {error}"));
+        assert!(icon.subpath_count() >= 1, "{name} has no geometry");
+        let bounds = icon.bounds();
+        assert!(
+            bounds.min.x >= 0.0 && bounds.min.y >= 0.0,
+            "{name} escapes the viewBox: {bounds:?}"
+        );
+        assert!(
+            bounds.max.x <= 24.0 && bounds.max.y <= 24.0,
+            "{name} escapes the viewBox: {bounds:?}"
+        );
+        assert!(
+            bounds.width() > 2.0 && bounds.height() > 2.0,
+            "{name} is too small to render: {bounds:?}"
+        );
     }
-    let brand = image::load_from_memory(icons::brand_bytes()).expect("brand asset decodes");
+}
+
+#[test]
+fn icon_set_draws_distinct_vector_shapes_for_every_destination() {
+    let icons = icons::set();
+    let rect = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(18.0, 18.0));
+    let mut signatures = Vec::new();
+    for destination in model::Destination::ALL {
+        let shapes = icons.vector(destination).shapes(rect, egui::Color32::WHITE);
+        assert!(
+            shapes.len() >= 2,
+            "{} produced {} shapes",
+            destination.title(),
+            shapes.len()
+        );
+        // Vector geometry: nothing is a texture or a bitmap.
+        assert!(
+            shapes
+                .iter()
+                .all(|shape| !matches!(shape, egui::Shape::Mesh(_) | egui::Shape::Rect(_))),
+            "{} contains raster or surface shapes",
+            destination.title()
+        );
+        let mut signature: Vec<u32> = Vec::new();
+        for shape in &shapes {
+            if let egui::Shape::Path(path) = shape {
+                signature.push(path.points.len() as u32);
+                for point in &path.points {
+                    signature.push(point.x.to_bits());
+                }
+            }
+        }
+        signatures.push(signature);
+    }
+    let distinct = signatures
+        .iter()
+        .enumerate()
+        .filter(|(index, signature)| {
+            signatures
+                .iter()
+                .skip(index + 1)
+                .all(|other| other != *signature)
+        })
+        .count();
+    assert!(
+        distinct >= 10,
+        "only {distinct} icons are visually distinct"
+    );
+
+    // The appearance options resolve to their own vector icons.
+    let sun = icons.appearance_icon(theme::Appearance::Light);
+    let moon = icons.appearance_icon(theme::Appearance::Dark);
+    assert_ne!(sun.bounds(), moon.bounds());
     assert_eq!(
-        brand.to_rgba8().dimensions(),
-        (icons::ICON_PIXELS as u32, icons::ICON_PIXELS as u32)
+        icons.appearance_icon(theme::Appearance::System).bounds(),
+        icons.vector(model::Destination::System).bounds()
     );
 }
 
 #[test]
-fn icon_set_loads_one_texture_per_destination() {
-    let loaded = std::sync::Arc::new(std::sync::Mutex::new(None));
-    let worker = std::sync::Arc::clone(&loaded);
-    let mut harness = Harness::new_ui(move |ui| {
-        let mut slot = worker.lock().unwrap();
-        if slot.is_none() {
-            *slot = Some(icons::IconSet::load(ui.ctx()));
-        }
-    });
-    harness.run();
-    let set = loaded.lock().unwrap().take().expect("icon set loaded");
-    for destination in model::Destination::ALL {
+fn strong_text_stays_readable_in_both_palettes() {
+    for palette in [theme::LIGHT_PALETTE, theme::DARK_PALETTE] {
+        let ctx = egui::Context::default();
+        theme::set_palette(palette);
+        theme::configure(&ctx, palette);
+        // `strong()` headings use the active widget text color; it must match the
+        // palette ink instead of egui's default white.
+        assert_eq!(ctx.global_style().visuals.strong_text_color(), palette.text);
+        assert_eq!(ctx.global_style().visuals.panel_fill, palette.background);
         assert_eq!(
-            set.texture(destination).size(),
-            [icons::ICON_PIXELS, icons::ICON_PIXELS],
-            "{}",
-            destination.title()
+            ctx.global_style().visuals.override_text_color,
+            Some(palette.text)
         );
     }
-    assert_eq!(set.brand().size(), [icons::ICON_PIXELS, icons::ICON_PIXELS]);
-}
-
-#[test]
-fn strong_text_stays_dark_on_the_light_surface() {
-    let ctx = egui::Context::default();
-    theme::configure(&ctx);
-    // `strong()` headings use the active widget text color; it must stay dark.
-    assert_eq!(ctx.global_style().visuals.strong_text_color(), theme::TEXT);
+    theme::set_palette(theme::LIGHT_PALETTE);
 }
 
 #[test]
 fn theme_text_contrast_meets_wcag_aa() {
-    assert!(
-        contrast_ratio(theme::TEXT, theme::BACKGROUND) >= 4.5,
-        "body text contrast"
-    );
-    assert!(
-        contrast_ratio(theme::TEXT, theme::CARD) >= 4.5,
-        "card text contrast"
-    );
-    assert!(
-        contrast_ratio(theme::MUTED, theme::CARD) >= 4.5,
-        "muted text contrast"
-    );
-    assert!(
-        contrast_ratio(theme::WHITE_ON_BLUE, theme::BLUE) >= 4.5,
-        "selected rail icon contrast"
-    );
+    for (name, palette) in [
+        ("light", theme::LIGHT_PALETTE),
+        ("dark", theme::DARK_PALETTE),
+    ] {
+        assert!(
+            contrast_ratio(palette.text, palette.background) >= 4.5,
+            "{name}: body text contrast"
+        );
+        assert!(
+            contrast_ratio(palette.text, palette.card) >= 4.5,
+            "{name}: card text contrast"
+        );
+        assert!(
+            contrast_ratio(palette.muted, palette.card) >= 4.5,
+            "{name}: muted text contrast"
+        );
+        assert!(
+            contrast_ratio(palette.on_accent, palette.accent) >= 4.5,
+            "{name}: selected rail icon contrast"
+        );
+        assert!(
+            contrast_ratio(palette.warn, palette.card) >= 4.5,
+            "{name}: warning text contrast"
+        );
+    }
 }
 
 fn contrast_ratio(a: egui::Color32, b: egui::Color32) -> f32 {
@@ -1819,28 +1914,129 @@ fn contrast_ratio(a: egui::Color32, b: egui::Color32) -> f32 {
 }
 
 #[test]
-fn light_surface_survives_a_dark_system_theme() {
-    let ctx = egui::Context::default();
-    ctx.set_theme(egui::Theme::Dark);
-    theme::configure(&ctx);
-    assert_eq!(ctx.theme(), egui::Theme::Light);
-    assert_eq!(ctx.global_style().visuals.panel_fill, theme::BACKGROUND);
-    // Both theme slots stay light, so a later macOS theme flip cannot darken
-    // the content area either.
-    ctx.set_theme(egui::Theme::Dark);
-    assert_eq!(ctx.global_style().visuals.panel_fill, theme::BACKGROUND);
-    let dark_slot = ctx.style_of(egui::Theme::Dark);
-    assert_eq!(dark_slot.visuals.panel_fill, theme::BACKGROUND);
-    assert_eq!(dark_slot.visuals.override_text_color, Some(theme::TEXT));
+fn a_palette_is_written_into_both_theme_slots() {
+    for palette in [theme::LIGHT_PALETTE, theme::DARK_PALETTE] {
+        let ctx = egui::Context::default();
+        // A macOS theme flip must not be able to swap in egui's default style.
+        ctx.set_theme(egui::Theme::Dark);
+        theme::set_palette(palette);
+        theme::configure(&ctx, palette);
+        let expected_theme = if palette.is_dark() {
+            egui::Theme::Dark
+        } else {
+            egui::Theme::Light
+        };
+        assert_eq!(ctx.theme(), expected_theme);
+        assert_eq!(ctx.global_style().visuals.panel_fill, palette.background);
+        ctx.set_theme(egui::Theme::Dark);
+        assert_eq!(ctx.global_style().visuals.panel_fill, palette.background);
+        let dark_slot = ctx.style_of(egui::Theme::Dark);
+        assert_eq!(dark_slot.visuals.panel_fill, palette.background);
+        assert_eq!(dark_slot.visuals.override_text_color, Some(palette.text));
+        let light_slot = ctx.style_of(egui::Theme::Light);
+        assert_eq!(light_slot.visuals.panel_fill, palette.background);
+    }
+    theme::set_palette(theme::LIGHT_PALETTE);
 }
 
 #[test]
-fn window_backdrop_matches_the_light_surface() {
+fn window_backdrop_matches_the_active_palette() {
     use eframe::App as _;
     let app = MacCareApp::default();
+    for palette in [theme::LIGHT_PALETTE, theme::DARK_PALETTE] {
+        theme::set_palette(palette);
+        assert_eq!(
+            app.clear_color(&egui::Visuals::dark()),
+            palette.background.to_normalized_gamma_f32()
+        );
+    }
+    theme::set_palette(theme::LIGHT_PALETTE);
+}
+
+#[test]
+fn dark_appearance_paints_the_dark_surface_and_stays_readable() {
+    let mut app = MacCareApp::default();
+    app.preferences_mut().appearance = theme::Appearance::Dark;
+    let mut harness = Harness::builder()
+        .with_max_steps(600)
+        .build_ui(move |ui| app.render(ui));
+    harness.set_size(egui::vec2(1280.0, 800.0));
+    // The palette cross-fades, so let the animation settle first.
+    harness.run_steps(30);
+
+    let dark = theme::DARK_PALETTE;
+    let (mut background_area, mut light_area) = (0.0_f32, 0.0_f32);
+    for clipped in &harness.output().shapes {
+        if let egui::epaint::Shape::Rect(rect) = &clipped.shape {
+            let area = rect.rect.width() * rect.rect.height();
+            if rect.fill == dark.background {
+                background_area += area;
+            }
+            if rect.fill == theme::LIGHT_PALETTE.background {
+                light_area += area;
+            }
+        }
+    }
+    assert!(
+        background_area > 500_000.0,
+        "dark content surface was not painted: {background_area}"
+    );
+    assert!(
+        light_area < 20_000.0,
+        "the light surface is still visible in dark appearance: {light_area}"
+    );
+}
+
+#[test]
+fn appearance_selector_exposes_accessible_options_and_switches() {
+    let temporary = tempfile::tempdir().unwrap();
+    let store = persistence::LocalStore::new(temporary.path().canonicalize().unwrap()).unwrap();
+    let mut app = MacCareApp::default();
+    app.attach_store(store);
+    let mut harness = Harness::builder()
+        .with_max_steps(600)
+        .build_ui_state(|ui, app: &mut MacCareApp| app.render(ui), app);
+    harness.set_size(egui::vec2(900.0, 700.0));
+    harness.run();
+
+    harness.get_by_label("Ayarlar").click();
+    harness.run();
+
+    for option in theme::Appearance::ALL {
+        harness.get_by_label(&format!("Görünüm: {}", option.title()));
+    }
+    harness.get_by_label("Görünüm: Koyu").click();
+    harness.run_steps(30);
     assert_eq!(
-        app.clear_color(&egui::Visuals::dark()),
-        theme::BACKGROUND.to_normalized_gamma_f32()
+        harness.state().preferences().appearance,
+        theme::Appearance::Dark,
+        "the settings screen must switch the appearance"
+    );
+    assert_eq!(
+        harness.state().current_palette(),
+        theme::DARK_PALETTE,
+        "the palette must follow the saved appearance"
+    );
+}
+
+#[test]
+fn the_selected_chip_animates_towards_its_target() {
+    let app = MacCareApp::default();
+    let mut harness = Harness::builder()
+        .with_max_steps(600)
+        .build_ui_state(|ui, app: &mut MacCareApp| app.render(ui), app);
+    harness.set_size(egui::vec2(1280.0, 800.0));
+    harness.run_steps(60);
+    let chip = |destination| harness.state().chip_progress(destination);
+    assert_eq!(
+        chip(model::Destination::Overview),
+        1.0,
+        "the selected chip must fade all the way in"
+    );
+    assert_eq!(
+        chip(model::Destination::Settings),
+        0.0,
+        "unselected chips must stay invisible"
     );
 }
 
@@ -1928,7 +2124,9 @@ fn quick_clean_confirmation_dialog_cancels_on_escape() {
         result: Some(result),
         ..Default::default()
     };
-    let mut harness = Harness::new_ui_state(|ui, view| view.show(ui), view);
+    let mut harness = Harness::builder()
+        .with_max_steps(600)
+        .build_ui_state(|ui, view| view.show(ui), view);
     harness.run();
     harness
         .get_by_role_and_label(Role::Button, "Seçilenleri temizle")
@@ -1969,7 +2167,9 @@ fn app_confirmation_dialog_cancels_on_escape() {
         inspected: 1,
         cancelled: false,
     });
-    let mut harness = Harness::new_ui_state(|ui, view| view.show(ui), view);
+    let mut harness = Harness::builder()
+        .with_max_steps(600)
+        .build_ui_state(|ui, view| view.show(ui), view);
     harness.set_size(egui::vec2(800.0, 700.0));
     harness.run();
     harness

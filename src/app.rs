@@ -1,6 +1,6 @@
-use eframe::egui::{self, RichText};
+use eframe::egui::{self, Color32, RichText};
 
-use crate::{icons, model::Destination, persistence::LocalStore, theme, views};
+use crate::{icons, model::Destination, motion, persistence::LocalStore, theme, views};
 
 const COMPACT_WIDTH: f32 = 650.0;
 /// Narrow icon rail width, matching the reference app's sidebar proportions.
@@ -20,7 +20,10 @@ pub struct MacCareApp {
     settings: views::settings::SettingsView,
     store: Option<LocalStore>,
     storage_issue: Option<String>,
-    icons: Option<icons::IconSet>,
+    appearance: theme::Appearance,
+    transition: theme::PaletteTransition,
+    /// Animated 0..1 progress per navigation destination (hover and selection).
+    chip_progress: [f32; Destination::ALL.len()],
 }
 
 impl Default for MacCareApp {
@@ -40,7 +43,9 @@ impl Default for MacCareApp {
             settings: views::settings::SettingsView::default(),
             store: None,
             storage_issue: None,
-            icons: None,
+            appearance: theme::Appearance::default(),
+            transition: theme::PaletteTransition::new(theme::LIGHT_PALETTE),
+            chip_progress: [0.0; Destination::ALL.len()],
         }
     }
 }
@@ -48,21 +53,21 @@ impl Default for MacCareApp {
 impl MacCareApp {
     /// Construct the desktop app and apply its visual style.
     pub fn new(context: &eframe::CreationContext<'_>) -> Self {
-        theme::configure(&context.egui_ctx);
         let mut app = Self::default();
+        let system_dark = context.egui_ctx.system_theme() == Some(egui::Theme::Dark);
+        app.appearance = theme::Appearance::default();
+        let palette = app.appearance.palette(system_dark);
+        theme::set_palette(palette);
+        theme::configure(&context.egui_ctx, palette);
+        app.transition = theme::PaletteTransition::new(palette);
         let home = std::env::var_os("HOME")
             .map(std::path::PathBuf::from)
             .filter(|path| path.is_absolute());
         if let Some(home) = home {
             match LocalStore::for_home(&home) {
                 Ok(store) => {
-                    app.settings.load(&store);
-                    app.quick_clean.statistics_store = Some(store.clone());
-                    app.duplicates.statistics_store = Some(store.clone());
-                    app.photos.statistics_store = Some(store.clone());
-                    app.clutter.statistics_store = Some(store.clone());
-                    app.apps.configure_home(home, Some(store.clone()));
-                    app.store = Some(store);
+                    app.attach_store(store.clone());
+                    app.apps.configure_home(home, Some(store));
                 }
                 Err(error) => {
                     app.apps.configure_home(home, None);
@@ -76,39 +81,83 @@ impl MacCareApp {
         app
     }
 
-    /// Copy the saved thresholds into the views that start scans.
+    /// Attach a local store to the app and every view that records statistics.
+    pub fn attach_store(&mut self, store: LocalStore) {
+        self.settings.load(&store);
+        self.quick_clean.statistics_store = Some(store.clone());
+        self.duplicates.statistics_store = Some(store.clone());
+        self.photos.statistics_store = Some(store.clone());
+        self.clutter.statistics_store = Some(store.clone());
+        self.store = Some(store);
+    }
+
+    /// The preferences as currently rendered by the settings screen.
+    #[allow(dead_code)] // Read by the integration tests in tests/ui.rs.
+    pub fn preferences(&self) -> &crate::persistence::Preferences {
+        &self.settings.preferences
+    }
+
+    /// Editable preferences, shared with the settings screen.
+    #[allow(dead_code)] // Driven by the integration tests in tests/ui.rs.
+    pub fn preferences_mut(&mut self) -> &mut crate::persistence::Preferences {
+        &mut self.settings.preferences
+    }
+
+    /// Copy the saved thresholds and appearance into the live app state.
     pub fn apply_preferences(&mut self) {
         self.quick_clean.age_days = self.settings.preferences.quick_clean_age_days;
         self.clutter.clutter_minimum_bytes = self.settings.preferences.clutter_minimum_bytes;
         self.clutter.clutter_minimum_age_days = self.settings.preferences.clutter_minimum_age_days;
+        self.appearance = self.settings.preferences.appearance;
+    }
+
+    /// Animated chip progress (0..1) for one destination.
+    #[allow(dead_code)] // Read by the integration tests in tests/ui.rs.
+    pub fn chip_progress(&self, destination: Destination) -> f32 {
+        self.chip_progress[destination as usize]
+    }
+
+    /// The palette this app last rendered with.
+    #[allow(dead_code)] // Read by the integration tests in tests/ui.rs.
+    pub fn current_palette(&self) -> theme::Palette {
+        self.transition.current()
+    }
+
+    /// Resolve, animate and apply the palette for this frame.
+    fn apply_appearance(&mut self, ctx: &egui::Context) {
+        let system_dark = ctx.system_theme() == Some(egui::Theme::Dark);
+        self.transition
+            .set_target(self.appearance.palette(system_dark));
+        let delta = ctx.input(|input| input.stable_dt).min(0.1);
+        let animating = self.transition.advance(delta);
+        let palette = self.transition.current();
+        theme::set_palette(palette);
+        theme::configure(ctx, palette);
+        if animating {
+            ctx.request_repaint();
+        }
     }
 
     /// Render the app inside a supplied egui UI, including test harnesses.
     pub fn render(&mut self, ui: &mut egui::Ui) {
-        // Re-apply the light surface every frame so a macOS theme change can
-        // never reintroduce egui's dark default style over the content area.
-        theme::configure(ui.ctx());
+        // The palette is re-applied every frame: the appearance can change with
+        // the settings screen or with macOS itself, and the fade animation needs
+        // intermediate palettes.
         self.apply_preferences();
+        self.apply_appearance(ui.ctx());
         self.handle_shortcuts(ui.ctx());
-        let icons = match &self.icons {
-            Some(icons) => icons.clone(),
-            None => {
-                let loaded = icons::IconSet::load(ui.ctx());
-                self.icons = Some(loaded.clone());
-                loaded
-            }
-        };
-        egui::Frame::new().fill(theme::BACKGROUND).show(ui, |ui| {
+        let icons = icons::set();
+        egui::Frame::new().fill(theme::background()).show(ui, |ui| {
             let compact = ui.available_width() < COMPACT_WIDTH;
             if compact {
-                self.render_compact_header(ui, &icons);
+                self.render_compact_header(ui, icons);
                 ui.separator();
                 egui::ScrollArea::vertical()
                     .auto_shrink([false, false])
-                    .show(ui, |ui| self.render_content(ui, &icons));
+                    .show(ui, |ui| self.render_content(ui, icons));
             } else {
                 ui.horizontal_top(|ui| {
-                    self.render_sidebar(ui, &icons);
+                    self.render_sidebar(ui, icons);
                     ui.separator();
                     egui::ScrollArea::vertical()
                         .auto_shrink([false, false])
@@ -116,7 +165,7 @@ impl MacCareApp {
                             ui.set_min_width((ui.available_width() - 16.0).max(320.0));
                             // A ScrollArea child inherits this row layout, so the
                             // content column needs an explicit vertical layout.
-                            ui.vertical(|ui| self.render_content(ui, &icons));
+                            ui.vertical(|ui| self.render_content(ui, icons));
                         });
                 });
             }
@@ -144,7 +193,7 @@ impl MacCareApp {
 
     fn render_sidebar(&mut self, ui: &mut egui::Ui, icons: &icons::IconSet) {
         egui::Frame::new()
-            .fill(theme::SIDEBAR)
+            .fill(theme::sidebar())
             .inner_margin(egui::Margin::symmetric(8, 12))
             .show(ui, |ui| {
                 // Constrain the rail so centered icons cannot stretch the
@@ -155,17 +204,13 @@ impl MacCareApp {
                 ui.set_min_height(ui.available_height());
                 ui.vertical(|ui| {
                     ui.vertical_centered(|ui| {
-                        ui.add(
-                            egui::Image::from_texture(icons.brand())
-                                .fit_to_exact_size(egui::vec2(26.0, 26.0))
-                                .tint(theme::BLUE),
-                        );
+                        icons.brand_image(ui, 26.0, theme::accent());
                         ui.add_space(2.0);
                         ui.label(
                             RichText::new("MacCare")
                                 .size(13.0)
                                 .strong()
-                                .color(theme::BLUE),
+                                .color(theme::accent()),
                         );
                     });
                     ui.add_space(8.0);
@@ -192,25 +237,44 @@ impl MacCareApp {
     ) {
         let selected = self.selected == destination;
         let title = destination.title();
+        let index = destination as usize;
         ui.vertical_centered(|ui| {
             let (rect, response) =
                 ui.allocate_exact_size(egui::vec2(34.0, 26.0), egui::Sense::click());
-            if selected || response.hovered() {
+            let hovered = response.hovered();
+            // Animate the chip so selection and hover fade in instead of snapping.
+            let delta = ui.input(|input| input.stable_dt).min(0.1);
+            let target = if selected {
+                1.0
+            } else if hovered {
+                0.5
+            } else {
+                0.0
+            };
+            let progress = &mut self.chip_progress[index];
+            let animating = motion::approach(progress, target, delta, motion::DEFAULT_SMOOTHING);
+            let progress = *progress;
+            if progress > 0.01 {
                 let fill = if selected {
-                    theme::BLUE
+                    motion::lerp_color(theme::chip_hover(), theme::accent(), progress)
                 } else {
-                    theme::CHIP_HOVER
+                    motion::lerp_color(Color32::TRANSPARENT, theme::chip_hover(), progress)
                 };
                 ui.painter()
                     .rect_filled(rect, egui::CornerRadius::same(7), fill);
             }
-            let icon_rect = egui::Rect::from_center_size(rect.center(), egui::vec2(18.0, 18.0));
+            let scale = 1.0 + 0.08 * progress;
+            let icon_rect =
+                egui::Rect::from_center_size(rect.center(), egui::vec2(18.0 * scale, 18.0 * scale));
             let tint = if selected {
-                theme::WHITE_ON_BLUE
+                theme::on_accent()
             } else {
-                theme::TEXT
+                theme::text()
             };
             icons.paint(ui.painter(), destination, icon_rect, tint);
+            if animating {
+                ui.ctx().request_repaint();
+            }
             let response = response.on_hover_text(match destination.shortcut() {
                 Some(shortcut) => format!("{title} · {shortcut}"),
                 None => title.to_owned(),
@@ -231,12 +295,12 @@ impl MacCareApp {
                 .accesskit_node_builder(response.id, |node| node.set_selected(selected));
             ui.horizontal(|ui| {
                 if selected {
-                    ui.label(RichText::new("⏺").size(9.0).color(theme::BLUE));
+                    ui.label(RichText::new("⏺").size(9.0).color(theme::accent()));
                 } else {
                     ui.add_space(8.0);
                 }
                 if let Some(shortcut) = destination.shortcut() {
-                    ui.label(RichText::new(shortcut).size(9.0).color(theme::MUTED));
+                    ui.label(RichText::new(shortcut).size(9.0).color(theme::muted()));
                 }
             });
         });
@@ -244,16 +308,12 @@ impl MacCareApp {
 
     fn render_compact_header(&mut self, ui: &mut egui::Ui, icons: &icons::IconSet) {
         ui.horizontal(|ui| {
-            ui.add(
-                egui::Image::from_texture(icons.brand())
-                    .fit_to_exact_size(egui::vec2(22.0, 22.0))
-                    .tint(theme::BLUE),
-            );
+            icons.brand_image(ui, 22.0, theme::accent());
             ui.label(
                 RichText::new("MacCare")
                     .size(23.0)
                     .strong()
-                    .color(theme::BLUE),
+                    .color(theme::accent()),
             );
         });
         egui::ComboBox::from_label("Araçlar")
@@ -279,7 +339,7 @@ impl MacCareApp {
             ui.label(RichText::new(self.selected.introduction()).size(17.0));
             ui.add_space(16.0);
             theme::card().show(ui, |ui| {
-                ui.label(RichText::new("Güvenli işlem").strong().color(theme::AMBER));
+                ui.label(RichText::new("Güvenli işlem").strong().color(theme::warn()));
                 ui.add_space(6.0);
                 ui.label("Taramalar sizin başlatmanızla çalışır. Sonuçları inceleyip seçmeden hiçbir dosya taşınmaz.");
             });
@@ -292,7 +352,7 @@ impl MacCareApp {
         ui.label(RichText::new(self.selected.introduction()).size(17.0));
         ui.add_space(24.0);
         theme::card().show(ui, |ui| {
-            ui.label(RichText::new("Güvenli işlem").strong().color(theme::AMBER));
+            ui.label(RichText::new("Güvenli işlem").strong().color(theme::warn()));
             ui.add_space(6.0);
             ui.label("Taramalar sizin başlatmanızla çalışır. Sonuçları inceleyip seçmeden hiçbir dosya taşınmaz.");
         });
@@ -309,7 +369,7 @@ impl MacCareApp {
                 self.show_storage_issue(ui);
             }
             Destination::Settings => {
-                self.settings.show(ui, self.store.as_ref());
+                self.settings.show(ui, self.store.as_ref(), icons);
                 self.show_storage_issue(ui);
             }
             _ => {}

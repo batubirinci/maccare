@@ -1,0 +1,69 @@
+# MacCare oturum devri
+
+Tarih: 2026-10-08 (son güncelleme: vektör ikon + koyu tema + hareket turu tamamlandı)
+Proje kökü: `/Users/batuhan/Desktop/Projeler/ccleaner-pro-rebuild`
+(Eski yol `/Users/batuhan/Documents/Codex/2026-10-08/https-www-ccleaner-com-tr-tr/outputs/ccleaner-pro-rebuild` bu dizine symlink’tir.)
+
+## Amaç
+
+MacCare, macOS için Rust/egui ile yazılan açık kaynaklı yerel bakım uygulamasıdır. Bu iş CCleaner web sayfasının veya plan seçicisinin kopyası değildir. Referans, kullanıcının verdiği CCleaner macOS uygulaması ve ürün özellikleridir. Uygulama Türkçe çalışır. Ağ bağlantısı, telemetri, ücretli üyelik ve otomatik tarama yoktur.
+
+## Tamamlanan işler
+
+- **Task 1:** Rust/egui kabuğu, gezinme, Genel Bakış, AccessKit etiketleri ve dar ekran menüsü.
+- **Task 2:** Hızlı Temizlik; capability tabanlı Caches/Logs taraması, açık inceleme ve onay, aynı disk üzerindeki Çöp Sepeti’ne no-clobber taşıma, sanallaştırılmış sonuç listeleri.
+- **Task 3:** Seçilen klasörlerde yinelenen dosya, fotoğraf ve büyük/eski dosya taraması; onaylı arka plan taşıması, korunan yinelenen kopya, responsive sonuç listeleri.
+- **Task 4:** `.app` envanteri ve bütün paketi taşıma, LaunchAgent/Daemon envanteri, sistem metrikleri, yerel TOML ayarları/istatistikleri ve beş yeni ekran.
+- **Task 4 inceleme düzeltmeleri (commit `3e764fb`):** doğrulanmış dizin yeteneği altında `LocalStore` (`O_NOFOLLOW` + `flock`), yalnız başarılı öğeler için tek işlemde istatistik, onay planını dondurma ve seçim değişiminde temizleme, doğrulanmamış Çöp Sepeti olan diskler için analiz-only kapısı, desteklenmeyen metriklerde `None`, Apps/Startup/System Monitor için yeniden çizim uyandırma, paket başına sonuç metni ve iptal edilebilir boyut taraması.
+- **Task 5:** Aydınlık yüzey ve ikon rayı düzeltmeleri, erişilebilirlik/ölçek testleri ve dokümantasyon (aşağıda).
+- **İkon seti turu (Task 5 sonrası):** font glifleri yerine `agy` CLI (`gemini-3.8-flash`) ile üretilen 12 çizimden oluşan tek renkli SVG seti (11 ekran ikonu + kalkan marka işareti); `tools/build-icons.sh` ile 96 px PNG’ye rasterlenir, `src/icons.rs` ikiliye gömer ve çizim anında renklendirir.
+- **Vektör + koyu tema + hareket turu (bu oturum):** raster yol kaldırıldı. `src/vector.rs` kapalı bir SVG alt kümesini (`path`: `M L H V C S Q T A Z`, yay→kübik dönüşümü dahil; `circle/ellipse/rect/line`) viewBox birimlerinde geometriye çevirir ve istenen dikdörtgene ölçekleyip renklendirerek `PathShape`/kübik/kuadratik şekiller üretir. `src/icons.rs` artık `assets/icons/svg/*.svg` kaynaklarını `include_str!` ile gömer, süreç başına bir kez ayrıştırır ve çizer (doku yüklemesi yok). `src/theme.rs` tam `LIGHT_PALETTE`/`DARK_PALETTE` (koyu palet `agy`/`gemini-3.8-flash` önerisi), `Appearance::{System, Light, Dark}` tercihi (`preferences.toml` → `appearance`, `#[serde(default)]`), 0,28 s palet geçişi ve Ayarlar’da erişilebilir “Görünüm” seçicisi (güneş/ay/monitör vektör ikonları) sunar. `src/motion.rs` kare hızından bağımsız yardımcılar ekler: animasyonlu ray çipi, tarama halkası ve Sistem İzleme göstergeleri.
+
+Task 5 ve sonrasındaki turlardan sonra tüm kapılar temiz: `cargo test` 157 test (26 birim, 25 selected, 21 task4, 85 ui), `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `git diff --check`.
+
+## Task 5 özeti
+
+- Siyah içerik yüzeyi düzeltildi: egui 0.36 `ThemePreference` varsayılanı `System` olduğundan macOS koyu tema bildirdiğinde varsayılan koyu stile düşülüyordu; ayrıca eframe’in varsayılan `clear_color` değeri koyu. `theme::configure` artık `Theme::Light` sabitliyor, aynı aydınlık `Visuals`’ı iki tema yuvasına da yazıyor, `MacCareApp` `clear_color`’ı aydınlık yüzeye çeviriyor ve içerik `BACKGROUND` çerçevesiyle boyanıyor.
+- İçerik sütunu satır düzeninde kalıyordu (`ScrollArea` üst düzeni devralıyor); sütun artık açıkça dikey.
+- Kenar çubuğu ~88 px ikon rayına indirildi (kenar boşluklarıyla ~104 px), tam yükseklikte ve kısa pencerelerde kaydırılabilir.
+- `strong()` başlıklar beyaz kaldığı için görünmezdi; etkin widget metin rengi koyuya çekildi (WCAG AA kontrast testi eklendi).
+- Ray ikonları artık özel tek renkli SVG seti (`assets/icons/svg` → `assets/icons/png`, `src/icons.rs`); seçili çip üzerinde beyaz, diğer durumlarda metin rengiyle boyanır. Marka kalkanı ray başlığında, kompakt başlıkta ve Genel Bakış başlığında görünür.
+- Onay pencereleri Escape ile kapanıyor; 320/390/1280 genişlik, uzun Türkçe metin, AccessKit ad taraması ve yüzey boyama testleri eklendi.
+- Yeni dokümanlar: `README.md`, `docs/feature-map.md`, `docs/validation.md`.
+
+## Doğrulama ve kanıtlar
+
+- `.superpowers/sdd/2026-10-08-maccare-egui/task5-report.md` ve `task6-report.md` (vektör/koyu tema/hareket turu: kök nedenler, düzeltmeler, RED/GREEN, komutlar, sınırlar, kararlar).
+- `docs/validation.md` (komutlar, test envanteri, yerel doğrulama, erişilebilirlik notları, görsel fark notları).
+- Yerel çalıştırma: `./target/debug/maccare` ile 1060×792 pencere; `screencapture` ile aydınlık, koyu ve Ayarlar ekranı görüntüleri alındı. Koyu/aydınlık görünüm `target/verify-*` altındaki geçici HOME’larda `preferences.toml` ile sabitlendi (uygulamanın kendi verisine dokunulmadı); 390×700 dar pencere görüntüleri geçici `with_inner_size([390, 700])` ile alınıp geri alındı. Hiçbir tarama/taşıma/kaldırma çalıştırılmadı.
+- Not: macOS’ta `/tmp` bir symlink olduğu için `open_verified_home` geçici HOME olarak `/tmp/...` yollarını bilinçli olarak reddeder (aksi halde tercihler sessizce varsayılana düşer).
+
+## Kalan öneriler
+
+1. Elle VoiceOver/Accessibility Inspector turu (bu terminal oturumunda mümkün değildi; otomatik AccessKit taraması alt sınır).
+2. Kart aralıklarının referansa biraz daha yaklaştırılması; istenirse araç başına ikinci bir ikon varyantı (şu an tek çizim).
+3. Ayarlar ekranına “Kompakt yoğunluk” veya araç başına yoğunluk seçenekleri eklemek (şu an iki kırılım noktası: 650 px).
+4. `src/vector.rs` alt kümesini genişletmek: `<g>` ve `transform` desteği (yeni sanat eserleri için), `fill`/gradient yerine yalnız vuruş politikası korunarak.
+5. Farklı disklerde taşıma için güvenli birim başına Çöp Sepeti uyarlayıcısı.
+6. Modern macOS Giriş Öğeleri için Apple genel API’si çıkarsa envanter genişletmesi.
+
+## Güvenlik ve ürün sınırları
+
+- Tarama yalnızca kullanıcının başlattığı ve seçtiği kökte çalışır. Testler geçici klasör ve sahte backend kullanır.
+- Capability-relative erişim; symlink izlenmez, `.app` içinde yalnızca boyut tahmini için salt okunur gezinme yapılır, mount/device sınırı geçilmez.
+- Taşıma yalnızca açık seçim ve ayrı onaydan sonra, aynı disk üzerindeki doğrulanmış Çöp Sepeti’ne `RENAME_EXCL` ile yapılır; mevcut öğe ezilmez. Farklı diskler v1’de analiz-only.
+- Startup ekranı yalnızca LaunchAgents/LaunchDaemons plist envanterini gösterir; modern Login Items için tam liste iddiası yoktur.
+- Tercihler/istatistikler yalnızca `~/Library/Application Support/MacCare` altında tutulur; gizlilik tercihi kapatıldığında yeni kayıt yazılmaz.
+
+## Doğrulama komutları
+
+```sh
+rtk cargo test
+rtk cargo fmt --check
+rtk cargo clippy --all-targets -- -D warnings
+rtk git diff --check
+rtk cargo run
+```
+
+Rust crate/API araştırmasında kullanılan kaynaklar: [sysinfo 0.39.6](https://docs.rs/sysinfo/0.39.6/sysinfo/), [plist 1.10.1](https://docs.rs/plist/1.10.1/plist/), [egui 0.36.2 Context](https://docs.rs/egui/0.36.2/egui/struct.Context.html), [eframe 0.36.2 App](https://docs.rs/eframe/0.36.2/eframe/trait.App.html), [Apple SMAppService](https://developer.apple.com/documentation/servicemanagement/smappservice?language=objc%2Cobjc), [Apple Launch Daemons and Agents](https://developer.apple.com/library/archive/documentation/MacOSX/Conceptual/BPSystemStartup/Chapters/CreatingLaunchdJobs.html).
+
