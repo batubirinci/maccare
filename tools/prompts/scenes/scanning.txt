@@ -1,0 +1,13 @@
+Create a MacCare scanning illustration scene (viewBox="0 0 480 300").
+Scene description:
+The smiling disk character is actively scanning and investigating macOS system files. The character holds or is surrounded by an animated search cone / radar pulse, examining floating folders, caches, and memory chips.
+
+Top-level group layers:
+- <g id="background">: canvas backing and circular focal ground.
+- <g id="progress">: radar scan concentric rings and sweep pulse beam.
+- <g id="subject">: the curious disk cylinder character looking with magnifying lens.
+- <g id="actor">: scanning magnifying glass with glint.
+- <g id="particles">: floating data packets, memory byte blocks, and binary bubbles.
+- <g id="sparkles">: discovery glints.
+
+Follow all rules in tools/prompts/common_rules.txt.

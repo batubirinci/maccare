@@ -1,0 +1,12 @@
+Create a MacCare results illustration scene (viewBox="0 0 480 300").
+Scene description:
+The friendly disk character holds an organized review clipboard/tablet showing tidy category badges (system cache, browser junk, large files) with checklist checkmarks, ready for review.
+
+Top-level group layers:
+- <g id="background">: canvas backing and soft focus shadow.
+- <g id="subject">: the smiling disk cylinder character holding an inspection clipboard.
+- <g id="actor">: checkmark badges and category tag chips.
+- <g id="particles">: organized floating file cards and clean dots.
+- <g id="sparkles">: tidy polish sparkles.
+
+Follow all rules in tools/prompts/common_rules.txt.

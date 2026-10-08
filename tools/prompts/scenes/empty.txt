@@ -1,0 +1,12 @@
+Create a MacCare empty / spotless state illustration scene (viewBox="0 0 480 300").
+Scene description:
+A tranquil, peaceful state illustration where everything is completely tidy and spotless with nothing left to clean. The disk character is sleeping peacefully with a cozy nightcap or resting serenely on a soft pillow, with gentle floating zzz bubbles and calm twilight glints.
+
+Top-level group layers:
+- <g id="background">: calm serene background canvas.
+- <g id="subject">: resting peaceful disk character on a cloud cushion.
+- <g id="actor">: clean feather or resting sleeping broom.
+- <g id="particles">: floating soft dream bubbles / zzz shapes.
+- <g id="sparkles">: gentle calm glints.
+
+Follow all rules in tools/prompts/common_rules.txt.

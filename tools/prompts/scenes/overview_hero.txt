@@ -1,0 +1,13 @@
+Create a MacCare hero illustration scene (viewBox="0 0 480 300").
+Scene description:
+Overview Hero scene featuring a friendly smiling two-tiered disk cylinder character with cute anime-style eyes and blushing cheeks, swept and cared for by a playful smiling broom character. An orbiting status energy ring encircles the scene, with floating clean bubble particles and 4-point sparkle starbursts.
+
+Top-level group layers required:
+- <g id="background">: warm background ground rect and soft ellipse shadows.
+- <g id="progress">: circular dashed tracking orbits and gradient energy arc.
+- <g id="subject">: the smiling disk cylinder character with platter spindle, status LEDs, and specular highlights.
+- <g id="actor">: the cheerful broom character sweeping the disk with motion swooshes.
+- <g id="particles">: floating bubbles and geometric confetti dots.
+- <g id="sparkles">: radiant 4-point star sparkles.
+
+Follow all rules in tools/prompts/common_rules.txt.

@@ -1,0 +1,8 @@
+Create a MacCare color icon for 'duplicates' (viewBox="0 0 96 96").
+Icon description:
+Two stacked twin document cards with identical content badges and linked duplicate indicator loops.
+Layers:
+- <g id="background">: rounded icon squircle backdrop.
+- <g id="subject">: front and back overlapping document cards with fold corners and identical badges.
+
+Follow all rules in tools/prompts/common_rules.txt.

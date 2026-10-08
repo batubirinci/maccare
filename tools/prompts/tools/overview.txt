@@ -1,0 +1,9 @@
+Create a MacCare color icon for 'overview' (viewBox="0 0 96 96").
+Icon description:
+A cute mini disk cylinder character badge with protective shield emblem and gentle sparkle.
+Layers:
+- <g id="background">: rounded icon squircle backdrop (rx="22").
+- <g id="subject">: mini disk cylinder character with glossy platter and smiling face.
+- <g id="sparkles">: mini sparkle star.
+
+Follow all rules in tools/prompts/common_rules.txt.

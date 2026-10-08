@@ -1,0 +1,100 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 300" width="480" height="300">
+  <defs>
+    <linearGradient id="pillowGradLight" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="100%" stop-color="#EAF1F8" />
+    </linearGradient>
+    <linearGradient id="diskEmptyGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="100%" stop-color="#EAF1F8" />
+    </linearGradient>
+  </defs>
+
+  <g id="background">
+    <rect width="480" height="300" fill="#FFF8EC" />
+    <circle cx="215" cy="155" r="130" fill="#F4ECE1" opacity="0.6" />
+    <ellipse cx="215" cy="235" rx="105" ry="20" fill="#EAE0D2" />
+  </g>
+
+  <g id="subject">
+    <!-- Soft Pillow Cushion -->
+    <path d="M 115 190 C 115 175 160 170 215 170 C 270 170 315 175 315 190 C 315 210 270 215 215 215 C 160 215 115 210 115 190 Z" fill="url(#pillowGradLight)" stroke="#2C3442" stroke-width="2.8" />
+    <circle cx="120" cy="190" r="5" fill="#FFC338" stroke="#2C3442" stroke-width="1.8" />
+    <circle cx="310" cy="190" r="5" fill="#FFC338" stroke="#2C3442" stroke-width="1.8" />
+
+    <!-- Resting Sleeping Disk Character -->
+    <!-- Tier body -->
+    <path d="M 155 145 v 32 a 50 16 0 0 0 100 0 v -32 a 50 16 0 0 1 -100 0 Z" fill="#DEE7F0" stroke="#2C3442" stroke-width="3" stroke-linejoin="round" />
+    <path d="M 155 177 a 50 16 0 0 0 100 0" fill="none" stroke="#2C3442" stroke-width="3" stroke-linecap="round" />
+
+    <!-- LEDs (soft/sleepy) -->
+    <circle cx="190" cy="172" r="2.5" fill="#4ECDC4" opacity="0.6" />
+    <circle cx="205" cy="173" r="2.5" fill="#FFC338" opacity="0.6" />
+    <circle cx="220" cy="172" r="2.5" fill="#4ECDC4" opacity="0.6" />
+
+    <!-- Platter Top -->
+    <ellipse cx="205" cy="145" rx="50" ry="16" fill="url(#diskEmptyGrad)" stroke="#2C3442" stroke-width="3" />
+    <ellipse cx="205" cy="145" rx="35" ry="11" fill="#EAF1F8" stroke="#D1DEE9" stroke-width="1.8" />
+    <ellipse cx="205" cy="145" rx="14" ry="4.5" fill="#4ECDC4" stroke="#2C3442" stroke-width="2" />
+    <circle cx="205" cy="145" r="2.5" fill="#FFC338" />
+
+    <!-- Peaceful Sleeping Face -->
+    <g>
+      <ellipse cx="185" cy="160" rx="5" ry="3" fill="#FF8A80" opacity="0.5" />
+      <ellipse cx="225" cy="160" rx="5" ry="3" fill="#FF8A80" opacity="0.5" />
+      <!-- Sleeping curved shut eyes - - -->
+      <line x1="188" y1="156" x2="198" y2="156" stroke="#2C3442" stroke-width="2.5" stroke-linecap="round" />
+      <line x1="212" y1="156" x2="222" y2="156" stroke="#2C3442" stroke-width="2.5" stroke-linecap="round" />
+      <!-- Sweet smile -->
+      <path d="M 201 161 Q 205 165 209 161" fill="none" stroke="#2C3442" stroke-width="2" stroke-linecap="round" />
+    </g>
+
+    <!-- Nightcap on Disk -->
+    <path d="M 175 142 C 175 125 210 110 240 120 C 255 125 270 140 280 150 C 275 152 265 145 255 140 C 240 135 220 135 185 145 Z" fill="#FF6B6B" stroke="#2C3442" stroke-width="2.5" stroke-linejoin="round" />
+    <!-- White pom-pom ball -->
+    <circle cx="282" cy="152" r="6" fill="#FFFFFF" stroke="#2C3442" stroke-width="2" />
+    <!-- Nightcap rim band -->
+    <path d="M 174 142 C 190 138 215 138 235 143" stroke="#FFFFFF" stroke-width="5" stroke-linecap="round" />
+  </g>
+
+  <g id="actor">
+    <!-- Resting Broom leaning peacefully against cushion -->
+    <g transform="translate(325, 170) rotate(55)">
+      <line x1="0" y1="-10" x2="0" y2="-75" stroke="#2C3442" stroke-width="7" stroke-linecap="round" />
+      <line x1="0" y1="-10" x2="0" y2="-75" stroke="#FFA770" stroke-width="4" stroke-linecap="round" />
+      <circle cx="0" cy="-77" r="5" fill="#FF6B6B" stroke="#2C3442" stroke-width="2" />
+      <!-- Collar -->
+      <rect x="-10" y="-10" width="20" height="10" rx="3" fill="#FF6B6B" stroke="#2C3442" stroke-width="2" />
+      <!-- Bristles -->
+      <path d="M -8 0 L -18 32 C -18 36 -12 39 -8 36 L -4 32 L 0 36 L 4 32 L 8 36 C 12 39 18 36 18 32 L 8 0 Z" fill="#FFC338" stroke="#2C3442" stroke-width="2.5" stroke-linejoin="round" />
+    </g>
+  </g>
+
+  <g id="particles">
+    <!-- Drifting Z Z Z sleep shapes (drawn with paths/polylines) -->
+    <!-- Small z -->
+    <path d="M 235 110 L 245 110 L 235 120 L 245 120" fill="none" stroke="#4ECDC4" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+    <!-- Medium Z -->
+    <path d="M 250 85 L 264 85 L 250 100 L 264 100" fill="none" stroke="#FFC338" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+    <!-- Big Z -->
+    <path d="M 270 55 L 288 55 L 270 75 L 288 75" fill="none" stroke="#FF6B6B" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" />
+
+    <!-- Calm dream bubbles -->
+    <circle cx="120" cy="115" r="5" fill="#EAF1F8" stroke="#2C3442" stroke-width="1.8" />
+    <circle cx="100" cy="145" r="4" fill="#EAF1F8" stroke="#2C3442" stroke-width="1.5" />
+    <circle cx="365" cy="115" r="4.5" fill="#EAF1F8" stroke="#2C3442" stroke-width="1.5" />
+  </g>
+
+  <g id="sparkles">
+    <!-- Calm twilight glints -->
+    <g transform="translate(145, 80)">
+      <path d="M 0 -10 C 0 -2 2 0 10 0 C 2 0 0 2 0 10 C 0 2 -2 0 -10 0 C -2 0 0 -2 0 -10 Z" fill="#4ECDC4" stroke="#2C3442" stroke-width="1.8" stroke-linejoin="round" />
+    </g>
+    <g transform="translate(345, 65)">
+      <path d="M 0 -9 C 0 -2 2 0 9 0 C 2 0 0 2 0 9 C 0 2 -2 0 -9 0 C -2 0 0 -2 0 -9 Z" fill="#FFC338" stroke="#2C3442" stroke-width="1.8" stroke-linejoin="round" />
+    </g>
+    <g transform="translate(90, 85)">
+      <path d="M 0 -8 C 0 -1.5 1.5 0 8 0 C 1.5 0 0 1.5 0 8 C 0 1.5 -1.5 0 -8 0 C -1.5 0 0 -1.5 0 -8 Z" fill="#FF6B6B" stroke="#2C3442" stroke-width="1.5" stroke-linejoin="round" />
+    </g>
+  </g>
+</svg>

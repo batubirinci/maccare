@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" width="96" height="96">
+  <g id="background">
+    <rect x="8" y="8" width="80" height="80" rx="20" fill="#252B3C" stroke="#F4EFE6" stroke-width="2.5" />
+    <circle cx="48" cy="48" r="32" fill="#1E2230" />
+  </g>
+  <g id="subject">
+    <!-- Polaroid Frame tilted slightly -->
+    <g transform="translate(48, 48) rotate(-6)">
+      <rect x="-24" y="-28" width="48" height="56" rx="4" fill="#32394E" stroke="#F4EFE6" stroke-width="2.5" />
+      <rect x="-18" y="-22" width="36" height="34" rx="2" fill="#242B3C" stroke="#F4EFE6" stroke-width="1.8" />
+      <circle cx="6" cy="-10" r="5" fill="#FFCE54" />
+      <path d="M -18 12 L -6 -2 L 6 12 Z" fill="#4ECDC4" stroke="#F4EFE6" stroke-width="1.8" stroke-linejoin="round" />
+      <path d="M 0 12 L 8 4 L 18 12 Z" fill="#FFA770" stroke="#F4EFE6" stroke-width="1.8" stroke-linejoin="round" />
+      <circle cx="0" cy="20" r="2.5" fill="#FF7E7E" />
+    </g>
+  </g>
+  <g id="sparkles">
+    <path d="M 68 20 C 68 23 70 24 73 24 C 70 24 68 25 68 28 C 68 25 66 24 63 24 C 66 24 68 23 68 20 Z" fill="#FFCE54" stroke="#F4EFE6" stroke-width="1.5" stroke-linejoin="round" />
+  </g>
+</svg>

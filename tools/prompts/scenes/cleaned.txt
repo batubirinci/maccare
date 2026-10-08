@@ -1,0 +1,12 @@
+Create a MacCare cleaned illustration scene (viewBox="0 0 480 300").
+Scene description:
+Triumphant celebration scene after cleaning. The disk character is joyful with happy closed eyes (^ ^), holding up a shiny victory shield or medal, while the broom character leaps joyfully beside it with confetti and bright starbursts all around.
+
+Top-level group layers:
+- <g id="background">: celebratory warm background.
+- <g id="subject">: triumphant disk character with gleaming surface.
+- <g id="actor">: joyful cheering broom character.
+- <g id="particles">: celebratory confetti streamers, floating stars, bubbles.
+- <g id="sparkles">: brilliant starburst sparkles.
+
+Follow all rules in tools/prompts/common_rules.txt.

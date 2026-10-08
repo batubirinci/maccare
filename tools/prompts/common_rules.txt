@@ -1,0 +1,27 @@
+Strict SVG Generation Contract:
+1. Output valid standalone SVG only, starting with <svg> and ending with </svg>.
+2. Dimensions: viewBox="0 0 480 300" for scenes, viewBox="0 0 96 96" for tool icons.
+3. ALLOWED elements ONLY: svg, g, path, circle, ellipse, rect, line, polyline, polygon, defs, linearGradient, radialGradient, stop.
+4. STRICTLY FORBIDDEN: text, image, filter, style, script, foreignObject. Never include <style> tags or CSS classes.
+5. All styling must be via inline presentation attributes (fill, stroke, stroke-width, stroke-linecap, stroke-linejoin, opacity, etc.).
+6. Allowed top-level group IDs under <svg>: ONLY 'background', 'subject', 'actor', 'particles', 'sparkles', 'progress'.
+7. For scenes: Must contain at least top-level <g id="background"> and <g id="subject">.
+8. Palettes:
+   - Light theme:
+     * Background canvas/fill: #FFF8EC (accent tints: #F4ECE1, #EAF1F8)
+     * Ink/outlines: #2C3442 (stroke-width around 2.5px)
+     * Mint accent: #4ECDC4
+     * Coral accent: #FF6B6B
+     * Sunflower accent: #FFC338
+     * Peach accent: #FFA770
+     * Highlight: #FFFFFF
+   - Dark theme:
+     * Background canvas/fill: #1E2230 (accent tints: #282D3F, #32384E)
+     * Ink/outlines: #F4EFE6
+     * Mint accent: #4ECDC4
+     * Coral accent: #FF7E7E
+     * Sunflower accent: #FFCE54
+     * Dark surface: #161924
+     * Highlight: #FFFFFF
+9. Thick playful outlines (~2.5px), warm friendly character aesthetic (cute smiling disk cylinder, cheerful broom).
+10. File size strictly under 16KB.

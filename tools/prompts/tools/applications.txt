@@ -1,0 +1,8 @@
+Create a MacCare color icon for 'applications' (viewBox="0 0 96 96").
+Icon description:
+A classic macOS application grid or architectural blueprint 'A' ruler/pencil triangular compass.
+Layers:
+- <g id="background">: rounded icon squircle backdrop.
+- <g id="subject">: application drafting compass and ruler symbol with stationery badge.
+
+Follow all rules in tools/prompts/common_rules.txt.
