@@ -242,7 +242,7 @@ rtk git commit -m "feat: add SVG illustration asset suite and contract verificat
 - Create: `src/illustration/compile.rs`
 - Create: `tests/illustration_compile.rs`
 
-- [ ] **Step 1: Write failing test for compilation and tessellation**
+- [x] **Step 1: Write failing test for compilation and tessellation**
 
 Create `tests/illustration_compile.rs`:
 ```rust
@@ -278,12 +278,12 @@ fn compile_svg_into_named_mesh_layers() {
 }
 ```
 
-- [ ] **Step 2: Run test to verify failure**
+- [x] **Step 2: Run test to verify failure**
 
 Run: `rtk cargo test --test illustration_compile`
 Expected: FAIL (missing module `compile.rs`).
 
-- [ ] **Step 3: Implement SVG compilation with usvg and lyon_tessellation**
+- [x] **Step 3: Implement SVG compilation with usvg and lyon_tessellation**
 
 Create `src/illustration/compile.rs`:
 ```rust
@@ -467,12 +467,12 @@ fn append_buffers(
 }
 ```
 
-- [ ] **Step 4: Run test to verify it passes**
+- [x] **Step 4: Run test to verify it passes**
 
 Run: `rtk cargo test --test illustration_compile`
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 rtk git add src/illustration/compile.rs tests/illustration_compile.rs
