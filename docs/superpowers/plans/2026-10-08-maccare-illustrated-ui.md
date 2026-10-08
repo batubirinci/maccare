@@ -62,7 +62,7 @@ rtk git commit -m "feat: add usvg and lyon dependencies, configure warm flat the
 - Create: `assets/icons/color/light/` (11 SVGs)
 - Create: `assets/icons/color/dark/` (11 SVGs)
 
-- [ ] **Step 1: Write the failing contract test**
+- [x] **Step 1: Write the failing contract test**
 
 Create `tests/illustration_contract.rs`:
 ```rust
@@ -182,12 +182,12 @@ fn all_illustrations_meet_strict_contract() {
 }
 ```
 
-- [ ] **Step 2: Run test to verify it fails**
+- [x] **Step 2: Run test to verify it fails**
 
 Run: `rtk cargo test --test illustration_contract`
 Expected: FAIL (files missing).
 
-- [ ] **Step 3: Create generation script and populate valid SVG assets**
+- [x] **Step 3: Create generation script and populate valid SVG assets**
 
 Create `tools/gen-illustrations.sh` (with executable permissions `chmod +x`):
 ```bash
@@ -222,12 +222,12 @@ export -f generate_svg
 
 Generate the initial set of 10 scenes and 22 color icons conforming to the contract using `agy -p` (following the seed in `.superpowers/brainstorm/agy/hero-C.svg`), ensuring all have `<g id="background">`, `<g id="subject">`, `<g id="actor">`, `<g id="particles">`, `<g id="sparkles">`, `<g id="progress">` as applicable, with light colors (`#FFF8EC`, `#2C3442`, `#FF6B6B`, `#4ECDC4`, `#FFC338`) and dark colors (`#1E2230`, `#F4EFE6`, `#FF7E7E`, `#4ECDC4`, `#FFCE54`).
 
-- [ ] **Step 4: Run test to verify it passes**
+- [x] **Step 4: Run test to verify it passes**
 
 Run: `rtk cargo test --test illustration_contract`
 Expected: PASS (all 32 SVG assets meet XML validation, <=16KB limit, allowed tags, and layer contracts).
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 rtk git add tools/gen-illustrations.sh tests/illustration_contract.rs assets/illustrations/ assets/icons/color/
