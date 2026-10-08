@@ -20,24 +20,25 @@ static STATISTICS_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
 
 /// User-editable local thresholds, appearance and statistics privacy choice.
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(default)]
 pub struct Preferences {
     pub quick_clean_age_days: u32,
     pub clutter_minimum_bytes: u64,
     pub clutter_minimum_age_days: u32,
     pub keep_local_statistics: bool,
-    /// Missing in files written before the dark theme existed.
-    #[serde(default)]
+    pub reduce_motion: bool,
     pub appearance: Appearance,
 }
 
 impl Default for Preferences {
     fn default() -> Self {
         Self {
-            quick_clean_age_days: 30,
+            quick_clean_age_days: 7,
             clutter_minimum_bytes: 100 * 1024 * 1024,
-            clutter_minimum_age_days: 365,
+            clutter_minimum_age_days: 90,
             keep_local_statistics: true,
-            appearance: Appearance::default(),
+            reduce_motion: false,
+            appearance: Appearance::System,
         }
     }
 }

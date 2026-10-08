@@ -17,7 +17,10 @@ plist = "=1.10.1"
 serde = { version = "=1.0.229", features = ["derive"] }
 sysinfo = "=0.39.6"
 toml = "=1.1.6"
+usvg = { version = "=0.48.1", default-features = false }
+lyon_tessellation = "=1.0.22"
 
 [dev-dependencies]
 egui_kittest = { version = "=0.36.2", features = ["eframe"] }
+roxmltree = "=0.21.1"
 tempfile = "=3.27.0"

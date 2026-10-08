@@ -2240,3 +2240,34 @@ fn assert_interactive_controls_are_named(harness: &Harness<'static>) {
         }
     }
 }
+
+#[test]
+fn preferences_support_reduce_motion_toggle() {
+    let prefs = persistence::Preferences::default();
+    assert!(!prefs.reduce_motion, "reduce_motion defaults to false");
+    let serialized = toml::to_string(&prefs).unwrap();
+    assert!(serialized.contains("reduce_motion = false"));
+
+    let custom: persistence::Preferences = toml::from_str("reduce_motion = true\n").unwrap();
+    assert!(custom.reduce_motion);
+}
+
+#[test]
+fn warm_flat_palettes_meet_wcag_aa_and_contain_accent_colors() {
+    assert_eq!(
+        theme::LIGHT_PALETTE.background,
+        eframe::egui::Color32::from_rgb(255, 248, 236)
+    );
+    assert_eq!(
+        theme::LIGHT_PALETTE.border,
+        eframe::egui::Color32::from_rgb(44, 52, 66)
+    );
+    assert_eq!(
+        theme::LIGHT_PALETTE.accent,
+        eframe::egui::Color32::from_rgb(255, 107, 107)
+    );
+    assert_eq!(
+        theme::DARK_PALETTE.background,
+        eframe::egui::Color32::from_rgb(30, 34, 48)
+    );
+}

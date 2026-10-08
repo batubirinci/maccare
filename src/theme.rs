@@ -24,37 +24,36 @@ pub struct Palette {
     pub faint: Color32,
 }
 
-/// Light palette (the original MacCare visual system).
+/// Warm flat light palette.
 pub const LIGHT_PALETTE: Palette = Palette {
-    background: Color32::from_rgb(245, 248, 252),
-    sidebar: Color32::from_rgb(224, 239, 252),
-    card: Color32::WHITE,
-    border: Color32::from_rgb(224, 232, 242),
-    text: Color32::from_rgb(27, 46, 69),
-    muted: Color32::from_rgb(90, 107, 126),
-    accent: Color32::from_rgb(24, 91, 178),
-    on_accent: Color32::WHITE,
-    chip_hover: Color32::from_rgb(198, 222, 247),
-    selection: Color32::from_rgb(151, 197, 244),
+    background: Color32::from_rgb(255, 248, 236),
+    sidebar: Color32::from_rgb(255, 233, 199),
+    card: Color32::from_rgb(255, 255, 255),
+    border: Color32::from_rgb(44, 52, 66),
+    text: Color32::from_rgb(44, 52, 66),
+    muted: Color32::from_rgb(105, 117, 133),
+    accent: Color32::from_rgb(255, 107, 107),
+    on_accent: Color32::from_rgb(44, 52, 66),
+    chip_hover: Color32::from_rgb(255, 224, 178),
+    selection: Color32::from_rgb(255, 216, 168),
     warn: Color32::from_rgb(155, 99, 21),
-    faint: Color32::from_rgb(238, 243, 250),
+    faint: Color32::from_rgb(255, 243, 223),
 };
 
-/// Dark palette proposed with the `agy` CLI (gemini-3.8-flash) and validated by
-/// `theme_text_contrast_meets_wcag_aa` in both appearances.
+/// Warm flat dark palette.
 pub const DARK_PALETTE: Palette = Palette {
-    background: Color32::from_rgb(15, 20, 28),
-    sidebar: Color32::from_rgb(20, 27, 36),
-    card: Color32::from_rgb(25, 34, 48),
-    border: Color32::from_rgb(40, 53, 72),
-    text: Color32::from_rgb(230, 237, 245),
-    muted: Color32::from_rgb(148, 163, 184),
-    accent: Color32::from_rgb(74, 148, 248),
-    on_accent: Color32::from_rgb(10, 25, 47),
-    chip_hover: Color32::from_rgb(35, 50, 71),
-    selection: Color32::from_rgb(43, 66, 99),
-    warn: Color32::from_rgb(245, 158, 11),
-    faint: Color32::from_rgb(19, 26, 36),
+    background: Color32::from_rgb(30, 34, 48),
+    sidebar: Color32::from_rgb(23, 27, 38),
+    card: Color32::from_rgb(38, 43, 61),
+    border: Color32::from_rgb(72, 82, 110),
+    text: Color32::from_rgb(244, 239, 230),
+    muted: Color32::from_rgb(158, 171, 192),
+    accent: Color32::from_rgb(255, 126, 126),
+    on_accent: Color32::from_rgb(30, 34, 48),
+    chip_hover: Color32::from_rgb(47, 54, 76),
+    selection: Color32::from_rgb(59, 68, 96),
+    warn: Color32::from_rgb(255, 206, 84),
+    faint: Color32::from_rgb(26, 30, 43),
 };
 
 impl Palette {
@@ -165,6 +164,28 @@ pub fn chip_hover() -> Color32 {
 
 pub fn warn() -> Color32 {
     palette().warn
+}
+
+#[allow(dead_code)]
+pub const MINT: Color32 = Color32::from_rgb(78, 205, 196);
+#[allow(dead_code)]
+pub const SUNFLOWER: Color32 = Color32::from_rgb(255, 195, 56);
+#[allow(dead_code)]
+pub const PEACH: Color32 = Color32::from_rgb(255, 167, 112);
+
+#[allow(dead_code)]
+pub fn mint() -> Color32 {
+    MINT
+}
+
+#[allow(dead_code)]
+pub fn sunflower() -> Color32 {
+    SUNFLOWER
+}
+
+#[allow(dead_code)]
+pub fn peach() -> Color32 {
+    PEACH
 }
 
 /// Apply a palette to an egui context.
