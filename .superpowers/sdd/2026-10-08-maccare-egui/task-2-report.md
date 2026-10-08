@@ -38,6 +38,18 @@ Virtualized candidate and cleanup outcome rows with bounded-height egui `show_ro
 
 Checks: focused UI suite 28 passed; full `cargo test` 28 passed across 2 suites; `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings` passed. All data was synthetic; no user files were scanned or changed.
 
+## Immutable outcome paths and bounded row height
+
+`CleanupReport` now stores a root-qualified display path (`~/Library/Caches/...` or `~/Library/Logs/...`) when each cleanup outcome is recorded. Quick Clean renders that saved path directly, without deriving a root from the candidate selection vector. A mixed-root regression records a successful cache item and failed log item, changes both category selections afterward, and verifies the path and outcome pairs remain unchanged.
+
+Long candidate and outcome text is truncated to a single-line preview inside the fixed-height virtualized row. The complete path/error remains in the AccessKit label and hover text. At 360 px, a long failed-restore message remains discoverable, both row types stay within their declared heights, and the virtualized outcome list can scroll to its final row.
+
+### RED / GREEN
+
+- RED full-path test failed before the report change: it recorded only `cache.log`, without the root path.
+- RED long-row test failed before truncation: candidate checkbox height exceeded the virtual row's 30 px allocation.
+- GREEN focused and full test suites: 30 passed; formatting and clippy passed. Tests use synthetic or temporary data only.
+
 ## Exclusive Trash move review blockers
 
 Pinned `libc` 0.2.190 and replaced the overwrite-capable directory rename with macOS `renameatx_np(RENAME_EXCL)`. A collision retries with the next generated name; other errors fail closed, with no overwrite fallback. Candidate parent resolution now returns one verified capability handle and leaf name; identity is checked against that same handle before the move and at the destination afterward. A post-move identity mismatch triggers an exclusive restore attempt to the source name, and the returned error records whether restore succeeded.

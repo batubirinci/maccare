@@ -760,7 +760,7 @@ fn large_quick_clean_lists_virtualize_rows_but_keep_a_candidate_accessible() {
             .iter()
             .map(|candidate| {
                 (
-                    candidate.relative_path.clone(),
+                    PathBuf::from("~/Library/Caches").join(&candidate.relative_path),
                     Err("test failure".to_owned()),
                 )
             })
@@ -838,11 +838,140 @@ fn large_quick_clean_lists_virtualize_rows_but_keep_a_candidate_accessible() {
         })
         .collect::<Vec<_>>();
     assert!(visible_outcomes_after_scroll.iter().any(|index| *index > 0));
+    let final_outcome = "Taşınamadı: ~/Library/Caches/item-0999.log · test failure";
+    for _ in 0..400 {
+        if harness.query_all_by_label(final_outcome).next().is_some() {
+            break;
+        }
+        let visible_index = (0..1_000)
+            .find(|index| {
+                let label =
+                    format!("Taşınamadı: ~/Library/Caches/item-{index:04}.log · test failure");
+                harness.query_all_by_label(&label).next().is_some()
+            })
+            .expect("at least one outcome row remains visible");
+        let visible_label =
+            format!("Taşınamadı: ~/Library/Caches/item-{visible_index:04}.log · test failure");
+        harness.get_by_label(&visible_label).scroll_down();
+        harness.run();
+    }
+    harness.get_by_label(final_outcome);
+}
+
+#[test]
+fn cleanup_report_keeps_each_full_path_independent_of_later_selection_changes() {
+    use std::{
+        fs,
+        sync::atomic::AtomicBool,
+        time::{Duration, SystemTime},
+    };
+    let home = tempfile::tempdir().unwrap();
+    let caches = home.path().join("Library/Caches");
+    let logs = home.path().join("Library/Logs");
+    fs::create_dir_all(&caches).unwrap();
+    fs::create_dir_all(&logs).unwrap();
+    fs::write(caches.join("cache.log"), b"cache").unwrap();
+    fs::write(logs.join("app.log"), b"log").unwrap();
+    let config = scanner::ScanConfig::for_home(
+        home.path().canonicalize().unwrap(),
+        Duration::ZERO,
+        SystemTime::now(),
+    );
+    let mut scan = scanner::scan(&config, &AtomicBool::new(false), |_| {});
+    scan.review.confirmed = true;
+    let mut backend = FakeTrash {
+        fail_path: Some(std::path::PathBuf::from("app.log")),
+        ..Default::default()
+    };
+    let report =
+        cleanup::move_selected(scan.home.as_deref().unwrap(), &scan.review, &mut backend).unwrap();
+    assert_eq!(
+        report.outcomes[0].0,
+        std::path::PathBuf::from("~/Library/Caches/cache.log")
+    );
+    assert_eq!(
+        report.outcomes[1].0,
+        std::path::PathBuf::from("~/Library/Logs/app.log")
+    );
+    assert!(report.outcomes[0].1.is_ok());
+    assert!(
+        report.outcomes[1]
+            .1
+            .as_ref()
+            .unwrap_err()
+            .contains("fixture failure")
+    );
+    scan.review
+        .set_category_selected(model::CleanCategory::Caches, false);
+    scan.review
+        .set_category_selected(model::CleanCategory::Logs, false);
+    assert_eq!(
+        report.outcomes[0].0,
+        std::path::PathBuf::from("~/Library/Caches/cache.log")
+    );
+    assert_eq!(
+        report.outcomes[1].0,
+        std::path::PathBuf::from("~/Library/Logs/app.log")
+    );
+}
+
+#[test]
+fn long_virtualized_rows_keep_full_accessible_text_without_growing_row_height() {
+    use std::{path::PathBuf, time::SystemTime};
+    let long_name = format!("{}.log", "nested-component-".repeat(12));
+    let relative_path = PathBuf::from(&long_name);
+    let candidate = scanner::FileCandidate {
+        relative_path: relative_path.clone(),
+        root: scanner::roots::RootKind::Caches,
+        root_device: 1,
+        root_inode: 2,
+        category: model::CleanCategory::Caches,
+        identity: scanner::FileIdentity {
+            size: 42,
+            modified: SystemTime::now(),
+            device: 1,
+            inode: 3,
+        },
+    };
+    let full_path = format!("~/Library/Caches/{long_name}");
+    let long_error = format!(
+        "restore failed; item remains at .Trash/{}",
+        "unique-destination-".repeat(12)
+    );
+    let result = scanner::ScanResult {
+        candidates: vec![candidate.clone()],
+        review: model::ReviewState::new(vec![candidate]),
+        issues: vec![],
+        cancelled: false,
+        inspected: 1,
+        home: None,
+    };
+    let report = cleanup::CleanupReport {
+        failed: 1,
+        outcomes: vec![(PathBuf::from(full_path.clone()), Err(long_error.clone()))],
+        ..Default::default()
+    };
+    let view = views::quick_clean::QuickCleanView {
+        result: Some(result),
+        report: Some(report),
+        ..Default::default()
+    };
+    let mut harness = Harness::new_ui_state(|ui, view| view.show(ui), view);
+    harness.set_size(egui::vec2(360.0, 600.0));
+    harness.run();
+
+    let candidate_label = format!("{full_path} · 42 bayt");
+    let candidate_node = harness.get_by_role_and_label(Role::CheckBox, &candidate_label);
+    assert!(candidate_node.rect().height() <= 30.0);
+    let outcome_label = format!("Taşınamadı: {full_path} · {long_error}");
+    let outcome_node = harness.get_by_label(&outcome_label);
+    assert!(outcome_node.rect().height() <= 36.0);
 }
 
 #[derive(Default)]
 struct FakeTrash {
     paths: Vec<std::path::PathBuf>,
+    fail_path: Option<std::path::PathBuf>,
 }
 
 impl cleanup::TrashBackend for FakeTrash {
@@ -852,6 +981,10 @@ impl cleanup::TrashBackend for FakeTrash {
         candidate: &scanner::FileCandidate,
     ) -> std::io::Result<()> {
         self.paths.push(candidate.relative_path.clone());
-        Ok(())
+        if self.fail_path.as_ref() == Some(&candidate.relative_path) {
+            Err(std::io::Error::other("fixture failure"))
+        } else {
+            Ok(())
+        }
     }
 }

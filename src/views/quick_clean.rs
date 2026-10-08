@@ -115,26 +115,31 @@ impl QuickCleanView {
                     |ui, visible_rows| {
                         for index in visible_rows {
                             let candidate = &result.review.candidates[index];
-                            ui.checkbox(
-                                &mut result.review.selected[index],
-                                format!(
-                                    "{} · {} bayt",
-                                    Self::candidate_display_path(candidate).display(),
-                                    candidate.identity.size
-                                ),
+                            let full_label = format!(
+                                "{} · {} bayt",
+                                Self::candidate_display_path(candidate).display(),
+                                candidate.identity.size
                             );
+                            let response = ui
+                                .checkbox(
+                                    &mut result.review.selected[index],
+                                    Self::single_line_preview(&full_label, 38),
+                                )
+                                .on_hover_text(&full_label);
+                            let checked = result.review.selected[index];
+                            response.widget_info(|| {
+                                egui::WidgetInfo::selected(
+                                    egui::WidgetType::Checkbox,
+                                    ui.is_enabled(),
+                                    checked,
+                                    full_label.clone(),
+                                )
+                            });
                         }
                     },
                 );
             ui.label("Geçmiş ve çerezler seçili değildir.");
             if let Some(report) = &self.report {
-                let selected_roots = result
-                    .review
-                    .candidates
-                    .iter()
-                    .zip(&result.review.selected)
-                    .filter_map(|(candidate, selected)| selected.then_some(candidate.root))
-                    .collect::<Vec<_>>();
                 ui.label(format!(
                     "Çöp Sepeti: {} taşındı, {} başarısız.",
                     report.moved, report.failed
@@ -146,11 +151,16 @@ impl QuickCleanView {
                     .show_rows(ui, 36.0, report.outcomes.len(), |ui, visible_rows| {
                         for row in visible_rows {
                             let (path, outcome) = &report.outcomes[row];
-                            let display_path = selected_roots
-                                .get(row)
-                                .map(|root| Self::display_rooted_path(*root, path))
-                                .unwrap_or_else(|| path.clone());
-                            ui.label(Self::format_outcome(&display_path, outcome));
+                            let full_label = Self::format_outcome(path, outcome);
+                            ui.label(Self::single_line_preview(&full_label, 42))
+                                .on_hover_text(&full_label)
+                                .widget_info(|| {
+                                    egui::WidgetInfo::labeled(
+                                        egui::WidgetType::Label,
+                                        ui.is_enabled(),
+                                        full_label.clone(),
+                                    )
+                                });
                         }
                     });
             }
@@ -264,6 +274,21 @@ impl QuickCleanView {
 
     fn candidate_display_path(candidate: &scanner::FileCandidate) -> PathBuf {
         Self::display_rooted_path(candidate.root, &candidate.relative_path)
+    }
+
+    fn single_line_preview(text: &str, max_chars: usize) -> String {
+        let mut characters = text.chars();
+        let preview = characters.by_ref().take(max_chars).collect::<String>();
+        if characters.next().is_some() {
+            let mut truncated = preview
+                .chars()
+                .take(max_chars.saturating_sub(1))
+                .collect::<String>();
+            truncated.push('…');
+            truncated
+        } else {
+            preview
+        }
     }
 
     fn display_rooted_path(

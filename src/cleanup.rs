@@ -183,9 +183,17 @@ pub fn move_selected(
             Err(_) => report.failed += 1,
         }
         report.outcomes.push((
-            candidate.relative_path.clone(),
+            full_display_path(candidate),
             result.map_err(|error| error.to_string()),
         ));
     }
     Ok(report)
+}
+
+fn full_display_path(candidate: &FileCandidate) -> std::path::PathBuf {
+    let root = match candidate.root {
+        scanner::roots::RootKind::Caches => "~/Library/Caches",
+        scanner::roots::RootKind::Logs => "~/Library/Logs",
+    };
+    std::path::PathBuf::from(root).join(&candidate.relative_path)
 }
