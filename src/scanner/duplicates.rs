@@ -1,6 +1,6 @@
 use std::{
     collections::HashMap,
-    io,
+    io::{self, Read},
     sync::atomic::{AtomicBool, Ordering},
 };
 
@@ -80,8 +80,14 @@ pub fn scan(
             if inspected.is_multiple_of(64) {
                 progress(inspected);
             }
-            match hash_file(&root, &file) {
+            match hash_file(&root, &file, cancelled) {
                 Ok(hash) => by_hash.entry((size, hash)).or_default().push(file),
+                Err(error)
+                    if error.kind() == io::ErrorKind::Interrupted
+                        && cancelled.load(Ordering::Relaxed) =>
+                {
+                    break;
+                }
                 Err(error) => issues.push(format!("{}: {error}", file.relative_path.display())),
             }
         }
@@ -113,10 +119,13 @@ pub fn scan(
     }
 }
 
-fn hash_file(root: &SelectedRoot, file: &SelectedFile) -> io::Result<blake3::Hash> {
+fn hash_file(
+    root: &SelectedRoot,
+    file: &SelectedFile,
+    cancelled: &AtomicBool,
+) -> io::Result<blake3::Hash> {
     let mut opened = root.open_file(file)?;
-    let mut hasher = blake3::Hasher::new();
-    hasher.update_reader(&mut opened)?;
+    let hash = hash_stream(&mut opened, cancelled)?;
     let after = opened.metadata()?;
     if after.len() != file.identity.size || after.modified()?.into_std() != file.identity.modified {
         return Err(io::Error::new(
@@ -124,5 +133,64 @@ fn hash_file(root: &SelectedRoot, file: &SelectedFile) -> io::Result<blake3::Has
             "file changed while hashing",
         ));
     }
-    Ok(hasher.finalize())
+    Ok(hash)
+}
+
+fn hash_stream(reader: &mut impl Read, cancelled: &AtomicBool) -> io::Result<blake3::Hash> {
+    let mut hasher = blake3::Hasher::new();
+    let mut buffer = [0_u8; 64 * 1024];
+    loop {
+        if cancelled.load(Ordering::Relaxed) {
+            return Err(io::Error::new(
+                io::ErrorKind::Interrupted,
+                "duplicate scan cancelled",
+            ));
+        }
+        let count = reader.read(&mut buffer)?;
+        if count == 0 {
+            return Ok(hasher.finalize());
+        }
+        hasher.update(&buffer[..count]);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{
+        io::{self, Read},
+        sync::atomic::{AtomicBool, Ordering},
+    };
+
+    struct CancelAfterFirstChunk<'a> {
+        file: cap_std::fs::File,
+        cancelled: &'a AtomicBool,
+        read_once: bool,
+    }
+
+    impl Read for CancelAfterFirstChunk<'_> {
+        fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+            let count = self.file.read(buffer)?;
+            if count > 0 && !self.read_once {
+                self.read_once = true;
+                self.cancelled.store(true, Ordering::Relaxed);
+            }
+            Ok(count)
+        }
+    }
+
+    #[test]
+    fn hashing_stops_between_chunks_when_scan_is_cancelled() {
+        let folder = tempfile::tempdir().unwrap();
+        std::fs::write(folder.path().join("large"), vec![42_u8; 256 * 1024]).unwrap();
+        let root = super::SelectedRoot::open(&folder.path().canonicalize().unwrap()).unwrap();
+        let file = &super::walk(&root, &AtomicBool::new(false), |_| {}).files[0];
+        let cancelled = AtomicBool::new(false);
+        let mut reader = CancelAfterFirstChunk {
+            file: root.open_file(file).unwrap(),
+            cancelled: &cancelled,
+            read_once: false,
+        };
+        let error = super::hash_stream(&mut reader, &cancelled).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::Interrupted);
+    }
 }

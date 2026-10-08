@@ -15,6 +15,7 @@ The pre-existing edit to `docs/superpowers/plans/2026-10-08-maccare-egui.md` was
 - The native picker result is opened immediately by walking absolute path components without following symlinks. An `Arc<cap_std::fs::Dir>` and its device/inode are retained through scan, review, confirmation, and cleanup. Descendants are opened only relative to this capability; each parent and file identity is checked again before movement.
 - Recursive scans skip symlinks, package directories, non-regular entries, and device crossings. File-level read/decode failures are reported without aborting other results. Progress uses an atomic count and a one-result bounded channel.
 - Duplicate files are grouped by size, then streamed into BLAKE3; no file content is loaded whole. A group needs a designated keeper plus separate explicit selections for the other copies. Photos and clutter start with every move selection off.
+- BLAKE3 reads in 64 KiB chunks and checks the cancellation flag between reads, so a large same-size candidate can be interrupted within a file.
 - Photo input is capped at 128 MiB, dimensions are read first, a 256 MiB decoded-pixel estimate is enforced, and image decoder limits are also applied. Corrupt images stay visible with an error.
 - Selected roots on a different device from the verified home directory are visibly read-only. Cleanup rejects them before invoking a Trash backend. Same-device moves reuse Quick Clean's no-clobber `renameatx_np(RENAME_EXCL)` operation and verify the destination identity. No permanent-delete fallback exists.
 - Google Drive and OneDrive wording refers only to locally synced folders. No network or account integration was added.
@@ -26,10 +27,11 @@ The pre-existing edit to `docs/superpowers/plans/2026-10-08-maccare-egui.md` was
 - `rtk cargo test --test selected selected_cleanup_needs_confirmation_and_reports_each_result`: RED, missing selected-folder Trash API; after implementation: GREEN.
 - `rtk cargo test --test selected photo_decoder_rejects_oversized_dimensions_before_decoding`: RED, oversized image lacked the expected pixel-limit error; after header check: GREEN.
 - `rtk cargo test --test selected selected_cleanup_rejects_other_device_before_backend_runs`: RED, returned `InvalidData` instead of the required `Unsupported` device result; after changing the validation order: GREEN.
+- `rtk cargo test hashing_stops_between_chunks_when_scan_is_cancelled`: RED, missing in-stream hashing helper; GREEN after bounded chunk reads and per-chunk cancellation. The test uses a temporary 256 KiB file and deterministically cancels after its first read.
 
 ## Final commands and results
 
-- `rtk cargo test`: 42 passed across three suites.
+- `rtk cargo test`: 45 passed across three suites.
 - `rtk cargo fmt --check`: passed.
 - `rtk cargo clippy --all-targets -- -D warnings`: passed, no issues found.
 
