@@ -4,7 +4,7 @@
 
 1. Read `notes/session-logs/2026-10-08-maccare-handoff.md` before making changes.
 2. Run `git status --short` and inspect existing diffs. Preserve uncommitted work.
-3. Continue the next unfinished task in `docs/superpowers/plans/2026-10-08-maccare-egui.md`. Do not repeat completed tasks unless a review finds a defect.
+3. Verify test baseline with `rtk cargo test` (all 261 tests across 10 suites pass).
 
 ## Product scope
 
@@ -44,4 +44,19 @@ For native UI changes, also run `rtk cargo run`, inspect the macOS app with CUA,
 
 ## Current handoff
 
-Task 1–3 are reviewed and complete. Task 4 implementation is committed, but a review-fix diff is uncommitted and not yet verified; start there. Task 5 remains: fix the black native content surface, narrow the sidebar toward the reference icon rail, complete accessibility/responsive visual checks, and write README, feature-map, and validation docs. See the handoff file for exact commits, current diff paths, review findings, and verification status.
+- **Architecture & Status:**
+  - Tasks 1–5 (Foundation & Visual Polish) are reviewed and committed.
+  - Tasks 1–8 of `docs/superpowers/plans/2026-10-08-maccare-illustrated-ui.md` (Lyon SVG compilation, vector rigging, warm flat palettes, dynamic charts, hero illustrations) are complete and committed (`07b6567`).
+  - 10-Screen Redesign (Tasks 1–6 of `docs/superpowers/plans/2026-10-09-maccare-screen-redesign.md`) is complete and committed (`fedc063`):
+    - All 10 views feature custom warm flat hero headers (`views::common::hero_header`), tool character icons, and tailored guidance cards.
+    - `src/views/browser.rs`: Dedicated browser cleanup guidance view with Safari/Chrome/Firefox profile cards.
+    - `src/views/selected_folder.rs`: Hero headers + 1-click preset folder chips (`~/Downloads`, `~/Documents`, `~/Desktop`, `~/Pictures`).
+    - `src/views/apps.rs`: Hero header + 1-click `/Applications` and `~/Applications` quick presets.
+    - `src/views/startup.rs`: Hero header + status badges (`[RunAtLoad]`, `[KeepAlive]`).
+    - `src/views/system_monitor.rs`: 3-column live dashboard grid (CPU, RAM, Disk Ring).
+    - `src/views/statistics.rs`: 3 KPI cards (`KAZANILAN ALAN`, `BAŞARILI İŞLEM`, `GİZLİLİK DURUMU`).
+    - `src/views/settings.rs`: 4 thematic grouped cards (Görünüm, Hareket, Eşikler, Gizlilik).
+    - `src/views/quick_clean.rs`: Scope breakdown card + idle scene.
+    - `src/app.rs`: De-duplicated headers, centered layout, clean routing.
+  - Release bundle `target/MacCare.app` (v0.1.0) is built and verified via `tools/build-app.sh --release`.
+  - All gates are GREEN: `rtk cargo test` (261 passed, 10 suites), `rtk cargo fmt --check`, `rtk cargo clippy --all-targets -- -D warnings`.

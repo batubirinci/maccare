@@ -21,9 +21,21 @@ MacCare, macOS için Rust/egui ile yazılan açık kaynaklı yerel bakım uygula
 
 - **Sıcak düz illüstrasyonlar ve canlı ön yüz turu (2026-10-09):** `agy -p` ile üretilen çok katmanlı SVG varlık hattı (`tools/gen-illustrations.sh`, `tools/prompts/`), katman sözleşmesi (`tests/illustration_contract.rs`, 32 varlık: 10 sahne + 22 renkli araç karakter ikonu). `usvg` 0.48.1 + `lyon_tessellation` 1.0.22 ile katman bazlı mesh derleyicisi (`src/illustration/compile.rs`), saf matematik animasyon donatımı (`src/illustration/rig.rs`), genel çizim bileşeni ve süreç önbelleği (`src/illustration/mod.rs`), veriye dayalı dinamik Lyon vektör grafikler (`src/charts.rs`: `storage_ring`, `metric_gauge`, `cleanable_bar`). Genel Bakış kahraman sahnesi ve araç karakter kartları (`src/views/overview.rs`), Hızlı Temizlik durum sahneleri ve temizlenebilir alan çubuğu (`src/views/quick_clean.rs`), Sistem İzleme göstergeleri (`src/views/system_monitor.rs`), Ayarlar'da "Hareketi azalt" (`preferences.reduce_motion`) tercihi (`src/views/settings.rs`), ve uygulama render döngüsü entegrasyonu (`src/app.rs`).
 
+- **10 Ekran Kapsamlı Redesign Turu (2026-10-09, commit `fedc063`):** Kullanıcı ekran görüntülerindeki "boş çöl sendromu" ve tek başına duran butonlar giderildi.
+  - `src/views/common.rs`: Paylaşılan warm flat bileşenler (`hero_header`, `kpi_card`, `quick_chip`, `info_box`, `status_pill`).
+  - `src/views/browser.rs`: Sıfırdan eklenen Tarayıcı Temizliği görünümü, Safari/Chrome/Firefox profil kartları, oturum/gizlilik güvencesi.
+  - `src/views/selected_folder.rs`: Yinelenenler, Fotoğraflar ve Gereksiz Dosyalar için hero başlıklar ve 1 tıkla hazır klasör önayarları (`~/Downloads`, `~/Documents`, `~/Desktop`, `~/Pictures`).
+  - `src/views/apps.rs`: Hero başlık + tek tıkla doğrudan `/Applications` sistem uygulamaları ve `~/Applications` tarama butonları.
+  - `src/views/startup.rs`: Hero başlık + `[RunAtLoad]` ve `[KeepAlive]` renkli durum rozetleri.
+  - `src/views/system_monitor.rs`: 3 sütunlu canlı gösterge ızgarası (CPU, Bellek, Disk Ring).
+  - `src/views/statistics.rs`: 3 büyük KPI kartı (`KAZANILAN ALAN`, `BAŞARILI İŞLEM`, `GİZLİLİK DURUMU`) ve formatlı geçmiş.
+  - `src/views/settings.rs`: 4 tematik gruplanmış kart (Görünüm, Hareket, Eşikler, Gizlilik) ve yersiz uyarı kutularının temizlenmesi.
+  - `src/views/quick_clean.rs`: Taranacak kapsam kartı ve boş durum sahnesi.
+  - `src/app.rs`: Mükerrer başlıkların ve jenerik uyarı kutusunun temizlenmesi, geniş ekran ortalaması, tarayıcı yönlendirmesi.
+
 - **Çift tıklanabilir paket:** `tools/build-app.sh [--release]` derlemeyi yapıp `target/MacCare.app` paketini kurar. Dock ikonu `tools/appicon.swift` ile `assets/icons/svg/brand_maccare.svg`’den üretilir: macOS ikon ızgarasına göre ortalanmış vurgu renkli yuvarlatılmış plaka + beyaz kalkan işareti, `iconutil` ile `MacCare.icns`.
 
-Tüm kapılar temiz: `cargo test` 227 test (26 birim, 22 charts, 5 compile, 1 contract, 8 rig, 2 illustration_ui, 25 selected, 21 task4, 117 ui), `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `git diff --check`.
+Tüm kapılar temiz: `cargo test` 261 test (10 suite: 26 birim, 22 charts, 5 compile, 1 contract, 8 rig, 2 illustration_ui, 25 selected, 21 task4, 117 ui, 34 ui_redesign), `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `git diff --check`.
 
 ## Task 5 özeti
 
