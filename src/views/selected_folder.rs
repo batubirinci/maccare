@@ -494,7 +494,7 @@ impl FolderView {
                 let card_title_resp = ui.label(
                     egui::RichText::new("Taranacak Klasörü Seçin")
                         .strong()
-                        .size(15.0),
+                        .size(16.0),
                 );
                 card_title_resp.widget_info(|| {
                     egui::WidgetInfo::labeled(
@@ -503,50 +503,250 @@ impl FolderView {
                         "Taranacak Klasörü Seçin".to_string(),
                     )
                 });
-                ui.add_space(8.0);
+                ui.add_space(2.0);
+                ui.label(
+                    egui::RichText::new(
+                        "Hızlı konumlardan birini seçin veya Finder üzerinden özel bir dizin belirleyin.",
+                    )
+                    .size(12.0)
+                    .color(theme::muted()),
+                );
+            });
+            ui.add_space(10.0);
 
-                ui.horizontal_wrapped(|ui| {
-                    match self.mode {
-                        FolderMode::Duplicates => {
+            let is_compact = ui.available_width() < 560.0;
+            let cols = if is_compact { 1 } else { 2 };
+
+            match self.mode {
+                FolderMode::Duplicates => {
+                    ui.columns(cols, |col_uis| {
+                        theme::card().show(&mut col_uis[0], |ui| {
+                            ui.label(egui::RichText::new("📥").size(24.0));
+                            ui.label(
+                                egui::RichText::new("İndirilenler Klasörü")
+                                    .strong()
+                                    .size(14.0),
+                            );
+                            ui.label(
+                                egui::RichText::new(
+                                    "Genellikle en çok mükerrer dosya biriken konum (~/Downloads).",
+                                )
+                                .size(11.0)
+                                .color(theme::muted()),
+                            );
+                            ui.add_space(8.0);
                             if common::quick_chip(ui, "📥", "İndirilenler").clicked() {
                                 chosen_preset = Some("Downloads");
                             }
+                        });
+                        let target_col = if cols > 1 {
+                            &mut col_uis[1]
+                        } else {
+                            &mut col_uis[0]
+                        };
+                        theme::card().show(target_col, |ui| {
+                            ui.label(egui::RichText::new("📂").size(24.0));
+                            ui.label(egui::RichText::new("Belgeler Klasörü").strong().size(14.0));
+                            ui.label(
+                                egui::RichText::new(
+                                    "Çalışma arşivleri, yedekler ve raporlar (~/Documents).",
+                                )
+                                .size(11.0)
+                                .color(theme::muted()),
+                            );
+                            ui.add_space(8.0);
                             if common::quick_chip(ui, "📂", "Belgeler").clicked() {
                                 chosen_preset = Some("Documents");
                             }
+                        });
+                    });
+                    ui.add_space(10.0);
+                    ui.columns(cols, |col_uis| {
+                        theme::card().show(&mut col_uis[0], |ui| {
+                            ui.label(egui::RichText::new("🖥️").size(24.0));
+                            ui.label(egui::RichText::new("Masaüstü Klasörü").strong().size(14.0));
+                            ui.label(
+                                egui::RichText::new(
+                                    "Hızlı kaydedilen ekran görüntüleri (~/Desktop).",
+                                )
+                                .size(11.0)
+                                .color(theme::muted()),
+                            );
+                            ui.add_space(8.0);
                             if common::quick_chip(ui, "🖥️", "Masaüstü").clicked() {
                                 chosen_preset = Some("Desktop");
                             }
-                        }
-                        FolderMode::Photos => {
+                        });
+                        let target_col = if cols > 1 {
+                            &mut col_uis[1]
+                        } else {
+                            &mut col_uis[0]
+                        };
+                        theme::card().show(target_col, |ui| {
+                            ui.label(egui::RichText::new("🔍").size(24.0));
+                            ui.label(egui::RichText::new("Özel Klasör Seçin").strong().size(14.0));
+                            ui.label(
+                                egui::RichText::new(
+                                    "Finder penceresinden dilediğiniz herhangi bir klasörü seçin.",
+                                )
+                                .size(11.0)
+                                .color(theme::muted()),
+                            );
+                            ui.add_space(8.0);
+                            if ui
+                                .add_enabled(
+                                    !self.scan_active() && !self.cleanup_active(),
+                                    egui::Button::new("Klasör seç"),
+                                )
+                                .clicked()
+                            {
+                                pick_custom = true;
+                            }
+                        });
+                    });
+                }
+                FolderMode::Photos => {
+                    ui.columns(cols, |col_uis| {
+                        theme::card().show(&mut col_uis[0], |ui| {
+                            ui.label(egui::RichText::new("📸").size(24.0));
+                            ui.label(egui::RichText::new("Resimler Klasörü").strong().size(14.0));
+                            ui.label(
+                                egui::RichText::new(
+                                    "Kişisel fotoğraf arşivi ve albümler (~/Pictures).",
+                                )
+                                .size(11.0)
+                                .color(theme::muted()),
+                            );
+                            ui.add_space(8.0);
                             if common::quick_chip(ui, "📸", "Resimler").clicked() {
                                 chosen_preset = Some("Pictures");
                             }
+                        });
+                        let target_col = if cols > 1 {
+                            &mut col_uis[1]
+                        } else {
+                            &mut col_uis[0]
+                        };
+                        theme::card().show(target_col, |ui| {
+                            ui.label(egui::RichText::new("📥").size(24.0));
+                            ui.label(
+                                egui::RichText::new("İndirilen Görseller")
+                                    .strong()
+                                    .size(14.0),
+                            );
+                            ui.label(
+                                egui::RichText::new("Mesajlaşma ve web indirmeleri (~/Downloads).")
+                                    .size(11.0)
+                                    .color(theme::muted()),
+                            );
+                            ui.add_space(8.0);
                             if common::quick_chip(ui, "📥", "İndirilenler").clicked() {
                                 chosen_preset = Some("Downloads");
                             }
-                        }
-                        FolderMode::Clutter => {
+                        });
+                    });
+                    ui.add_space(10.0);
+                    theme::card().show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.vertical(|ui| {
+                                ui.label(
+                                    egui::RichText::new("🔍 Özel Fotoğraf Klasörü Seçin")
+                                        .strong()
+                                        .size(14.0),
+                                );
+                                ui.label(
+                                    egui::RichText::new(
+                                        "Harici disk veya özel albüm dizinlerini tarayın.",
+                                    )
+                                    .size(12.0)
+                                    .color(theme::muted()),
+                                );
+                            });
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    if ui
+                                        .add_enabled(
+                                            !self.scan_active() && !self.cleanup_active(),
+                                            egui::Button::new("Klasör seç"),
+                                        )
+                                        .clicked()
+                                    {
+                                        pick_custom = true;
+                                    }
+                                },
+                            );
+                        });
+                    });
+                }
+                FolderMode::Clutter => {
+                    ui.columns(cols, |col_uis| {
+                        theme::card().show(&mut col_uis[0], |ui| {
+                            ui.label(egui::RichText::new("📥").size(24.0));
+                            ui.label(
+                                egui::RichText::new("İndirilenler Klasörü")
+                                    .strong()
+                                    .size(14.0),
+                            );
+                            ui.label(
+                                egui::RichText::new(
+                                    "Eski veya büyük boyutlu dosyaları inceleyin (~/Downloads).",
+                                )
+                                .size(11.0)
+                                .color(theme::muted()),
+                            );
+                            ui.add_space(8.0);
                             if common::quick_chip(ui, "📥", "İndirilenler").clicked() {
                                 chosen_preset = Some("Downloads");
                             }
+                        });
+                        let target_col = if cols > 1 {
+                            &mut col_uis[1]
+                        } else {
+                            &mut col_uis[0]
+                        };
+                        theme::card().show(target_col, |ui| {
+                            ui.label(egui::RichText::new("📂").size(24.0));
+                            ui.label(egui::RichText::new("Belgeler Klasörü").strong().size(14.0));
+                            ui.label(
+                                egui::RichText::new(
+                                    "Kullanılmayan büyük arşiv dosyaları (~/Documents).",
+                                )
+                                .size(11.0)
+                                .color(theme::muted()),
+                            );
+                            ui.add_space(8.0);
                             if common::quick_chip(ui, "📂", "Belgeler").clicked() {
                                 chosen_preset = Some("Documents");
                             }
-                        }
-                    }
-
-                    if ui
-                        .add_enabled(
-                            !self.scan_active() && !self.cleanup_active(),
-                            egui::Button::new("Klasör seç"),
-                        )
-                        .clicked()
-                    {
-                        pick_custom = true;
-                    }
-                });
-            });
+                        });
+                    });
+                    ui.add_space(10.0);
+                    theme::card().show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.vertical(|ui| {
+                                ui.label(egui::RichText::new("🔍 Özel Klasör Seçin").strong().size(14.0));
+                                ui.label(
+                                    egui::RichText::new("Finder penceresinden dilediğiniz herhangi bir klasörü seçin.")
+                                        .size(12.0)
+                                        .color(theme::muted()),
+                                );
+                            });
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                if ui
+                                    .add_enabled(
+                                        !self.scan_active() && !self.cleanup_active(),
+                                        egui::Button::new("Klasör seç"),
+                                    )
+                                    .clicked()
+                                {
+                                    pick_custom = true;
+                                }
+                            });
+                        });
+                    });
+                }
+            }
 
             if let Some(folder_name) = chosen_preset
                 && let Some(home) = std::env::var_os("HOME")

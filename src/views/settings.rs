@@ -33,107 +33,136 @@ impl SettingsView {
         ui.add_space(14.0);
 
         let enabled = store.is_some();
+        let is_compact = ui.available_width() < 560.0;
+        let cols = if is_compact { 1 } else { 2 };
 
-        // Kart 1: Görünüm & Tema
-        theme::card().show(ui, |ui| {
-            ui.label(RichText::new("Görünüm & Tema").strong().size(15.0));
-            ui.add_space(8.0);
-            appearance_row(ui, icons, &mut self.preferences.appearance);
-        });
-        ui.add_space(10.0);
-
-        // Kart 2: Hareket & Görseller
-        theme::card().show(ui, |ui| {
-            ui.label(RichText::new("Hareket & Görseller").strong().size(15.0));
-            ui.add_space(8.0);
-            let motion_toggle = ui.add_enabled(
-                enabled,
-                egui::Checkbox::new(&mut self.preferences.reduce_motion, "Hareketi azalt"),
-            );
-            motion_toggle.widget_info(|| {
-                egui::WidgetInfo::selected(
-                    egui::WidgetType::Checkbox,
-                    ui.is_enabled() && enabled,
-                    self.preferences.reduce_motion,
-                    "Hareketi azalt".to_owned(),
-                )
+        ui.columns(cols, |col_uis| {
+            // Col 1: Görünüm & Tema + Hareket & Görseller
+            theme::card().show(&mut col_uis[0], |ui| {
+                ui.label(RichText::new("Görünüm & Tema").strong().size(15.0));
+                ui.add_space(8.0);
+                appearance_row(ui, icons, &mut self.preferences.appearance);
             });
-            ui.add_space(4.0);
-            ui.label(
-                RichText::new("Vektör animasyonlarını ve geçiş hareketlerini sınırlandırır.")
+            col_uis[0].add_space(10.0);
+            theme::card().show(&mut col_uis[0], |ui| {
+                ui.label(RichText::new("Hareket & Görseller").strong().size(15.0));
+                ui.add_space(8.0);
+                let motion_toggle = ui.add_enabled(
+                    enabled,
+                    egui::Checkbox::new(&mut self.preferences.reduce_motion, "Hareketi azalt"),
+                );
+                motion_toggle.widget_info(|| {
+                    egui::WidgetInfo::selected(
+                        egui::WidgetType::Checkbox,
+                        ui.is_enabled() && enabled,
+                        self.preferences.reduce_motion,
+                        "Hareketi azalt".to_owned(),
+                    )
+                });
+                ui.add_space(4.0);
+                ui.label(
+                    RichText::new("Vektör animasyonlarını ve geçiş hareketlerini sınırlandırır.")
+                        .size(12.0)
+                        .color(theme::muted()),
+                );
+            });
+
+            // Col 2: Temizlik Eşikleri + Gizlilik & Depolama
+            let target_col = if cols > 1 { &mut col_uis[1] } else { &mut col_uis[0] };
+            theme::card().show(target_col, |ui| {
+                ui.label(RichText::new("Temizlik Eşikleri").strong().size(15.0));
+                ui.add_space(8.0);
+                numeric_row(
+                    ui,
+                    enabled,
+                    "Hızlı Temizlik yaşı (gün)",
+                    &mut self.preferences.quick_clean_age_days,
+                    1..=3650,
+                );
+                ui.add_space(6.0);
+                numeric_row(
+                    ui,
+                    enabled,
+                    "Büyük dosya eşiği (bayt)",
+                    &mut self.preferences.clutter_minimum_bytes,
+                    1..=10 * 1024 * 1024 * 1024,
+                );
+                ui.add_space(6.0);
+                numeric_row(
+                    ui,
+                    enabled,
+                    "Eski dosya eşiği (gün)",
+                    &mut self.preferences.clutter_minimum_age_days,
+                    1..=3650,
+                );
+            });
+            target_col.add_space(10.0);
+            theme::card().show(target_col, |ui| {
+                ui.label(RichText::new("Gizlilik & Depolama").strong().size(15.0));
+                ui.add_space(8.0);
+                ui.add_enabled(
+                    enabled,
+                    egui::Checkbox::new(
+                        &mut self.preferences.keep_local_statistics,
+                        "Yerel istatistikleri sakla",
+                    ),
+                );
+                ui.add_space(4.0);
+                ui.label(
+                    RichText::new(
+                        "İstatistikler ve tercihler yalnızca ~/Library/Application Support/MacCare altında saklanır. Cihaz dışına veri aktarılmaz.",
+                    )
                     .size(12.0)
                     .color(theme::muted()),
-            );
-        });
-        ui.add_space(10.0);
-
-        // Kart 3: Temizlik Eşikleri
-        theme::card().show(ui, |ui| {
-            ui.label(RichText::new("Temizlik Eşikleri").strong().size(15.0));
-            ui.add_space(8.0);
-            numeric_row(
-                ui,
-                enabled,
-                "Hızlı Temizlik yaşı (gün)",
-                &mut self.preferences.quick_clean_age_days,
-                1..=3650,
-            );
-            ui.add_space(6.0);
-            numeric_row(
-                ui,
-                enabled,
-                "Büyük dosya eşiği (bayt)",
-                &mut self.preferences.clutter_minimum_bytes,
-                1..=10 * 1024 * 1024 * 1024,
-            );
-            ui.add_space(6.0);
-            numeric_row(
-                ui,
-                enabled,
-                "Eski dosya eşiği (gün)",
-                &mut self.preferences.clutter_minimum_age_days,
-                1..=3650,
-            );
-        });
-        ui.add_space(10.0);
-
-        // Kart 4: Gizlilik & Depolama
-        theme::card().show(ui, |ui| {
-            ui.label(RichText::new("Gizlilik & Yerel Depolama").strong().size(15.0));
-            ui.add_space(8.0);
-            ui.add_enabled(
-                enabled,
-                egui::Checkbox::new(
-                    &mut self.preferences.keep_local_statistics,
-                    "Yerel istatistikleri sakla",
-                ),
-            );
-            ui.add_space(4.0);
-            ui.label(
-                RichText::new("İstatistikler ve tercihler yalnızca ~/Library/Application Support/MacCare altında saklanır. Cihaz dışına veri aktarılmaz.")
-                    .size(12.0)
-                    .color(theme::muted()),
-            );
+                );
+            });
         });
 
         // Action row
         ui.add_space(14.0);
         theme::card().show(ui, |ui| {
             ui.horizontal(|ui| {
-                let save_clicked = ui
-                    .add_enabled(enabled, egui::Button::new("Ayarları kaydet"))
-                    .clicked();
-                if save_clicked && let Some(store) = store {
-                    self.issue = store
-                        .save_preferences(&self.preferences)
-                        .err()
-                        .map(|error| error.to_string());
-                }
-                if let Some(issue) = &self.issue {
-                    ui.add_space(8.0);
-                    ui.label(RichText::new(issue).color(theme::warn()));
-                }
+                ui.vertical(|ui| {
+                    ui.label(RichText::new("Tercihleri Uygula").strong().size(14.0));
+                    ui.label(
+                        RichText::new("Değişiklikler anında yerel tercihlere kaydedilir.")
+                            .size(12.0)
+                            .color(theme::muted()),
+                    );
+                });
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let save_btn = egui::Button::new(
+                        RichText::new("Ayarları kaydet")
+                            .size(13.0)
+                            .strong()
+                            .color(egui::Color32::WHITE),
+                    )
+                    .corner_radius(egui::CornerRadius::same(16))
+                    .fill(theme::accent())
+                    .stroke(egui::Stroke::new(1.5, theme::palette().border))
+                    .min_size(egui::vec2(130.0, 36.0));
+                    let resp = ui.add_enabled(enabled, save_btn);
+                    resp.widget_info(|| {
+                        egui::WidgetInfo::labeled(
+                            egui::WidgetType::Button,
+                            ui.is_enabled() && enabled,
+                            "Ayarları kaydet".to_string(),
+                        )
+                    });
+                    if resp.clicked()
+                        && let Some(store) = store
+                    {
+                        self.issue = store
+                            .save_preferences(&self.preferences)
+                            .err()
+                            .map(|error| error.to_string());
+                    }
+                });
             });
+            if let Some(issue) = &self.issue {
+                ui.add_space(8.0);
+                ui.label(RichText::new(issue).color(theme::warn()));
+            }
         });
     }
 }

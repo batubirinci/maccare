@@ -289,7 +289,7 @@ impl AppsView {
                 let card_title_resp = ui.label(
                     egui::RichText::new("Uygulama Taraması Başlatın")
                         .strong()
-                        .size(15.0),
+                        .size(16.0),
                 );
                 card_title_resp.widget_info(|| {
                     egui::WidgetInfo::labeled(
@@ -298,13 +298,52 @@ impl AppsView {
                         "Uygulama Taraması Başlatın".to_string(),
                     )
                 });
-                ui.add_space(8.0);
+                ui.add_space(2.0);
+                ui.label(
+                    egui::RichText::new(
+                        "Yüklü uygulamaları, paket boyutlarını ve gereksiz bileşenleri tespit edin.",
+                    )
+                    .size(12.0)
+                    .color(theme::muted()),
+                );
+            });
+            ui.add_space(10.0);
 
-                ui.horizontal_wrapped(|ui| {
+            let is_compact = ui.available_width() < 560.0;
+            let cols = if is_compact { 1 } else { 2 };
+            ui.columns(cols, |col_uis| {
+                theme::card().show(&mut col_uis[0], |ui| {
+                    ui.label(egui::RichText::new("🚀").size(24.0));
+                    ui.label(egui::RichText::new("Sistem Uygulamaları").strong().size(14.0));
+                    ui.label(
+                        egui::RichText::new(
+                            "Tüm kullanıcılar için yüklü olan ana uygulamalar (/Applications).",
+                        )
+                        .size(11.0)
+                        .color(theme::muted()),
+                    );
+                    ui.add_space(8.0);
                     if common::quick_chip(ui, "🚀", "Sistem Uygulamaları (/Applications)").clicked()
                     {
                         let _ = self.start_scan_path(Path::new("/Applications"));
                     }
+                });
+                let target_col = if cols > 1 { &mut col_uis[1] } else { &mut col_uis[0] };
+                theme::card().show(target_col, |ui| {
+                    ui.label(egui::RichText::new("📁").size(24.0));
+                    ui.label(
+                        egui::RichText::new("Kullanıcı Uygulamaları")
+                            .strong()
+                            .size(14.0),
+                    );
+                    ui.label(
+                        egui::RichText::new(
+                            "Yalnızca bu kullanıcı hesabına özel kurulu uygulamalar (~/Applications).",
+                        )
+                        .size(11.0)
+                        .color(theme::muted()),
+                    );
+                    ui.add_space(8.0);
                     if common::quick_chip(ui, "📁", "Kullanıcı Uygulamaları (~/Applications)")
                         .clicked()
                         && let Some(home) = std::env::var_os("HOME")
@@ -314,17 +353,38 @@ impl AppsView {
                             let _ = self.start_scan_path(&user_apps);
                         }
                     }
-                    if ui
-                        .add_enabled(
-                            self.scan_receiver.is_none() && self.cleanup_receiver.is_none(),
-                            egui::Button::new("Uygulamalar klasörünü seç"),
-                        )
-                        .clicked()
-                        && let Some(path) = rfd::FileDialog::new().pick_folder()
-                        && let Err(error) = self.start_scan_path(&path)
-                    {
-                        self.error = Some(error.to_string());
-                    }
+                });
+            });
+            ui.add_space(10.0);
+            theme::card().show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.vertical(|ui| {
+                        ui.label(
+                            egui::RichText::new("🔍 Özel Uygulama Klasörü Seçin")
+                                .strong()
+                                .size(14.0),
+                        );
+                        ui.label(
+                            egui::RichText::new(
+                                "Harici disk veya özel bir dizindeki .app paketlerini inceleyin.",
+                            )
+                            .size(12.0)
+                            .color(theme::muted()),
+                        );
+                    });
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui
+                            .add_enabled(
+                                self.scan_receiver.is_none() && self.cleanup_receiver.is_none(),
+                                egui::Button::new("Uygulamalar klasörünü seç"),
+                            )
+                            .clicked()
+                            && let Some(path) = rfd::FileDialog::new().pick_folder()
+                            && let Err(error) = self.start_scan_path(&path)
+                        {
+                            self.error = Some(error.to_string());
+                        }
+                    });
                 });
             });
 

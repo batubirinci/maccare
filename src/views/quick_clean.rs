@@ -82,13 +82,6 @@ impl QuickCleanView {
             is_dark,
         );
         ui.add_space(14.0);
-        crate::views::common::info_box(
-            ui,
-            "Güvenli işlem",
-            "Taramalar sizin başlatmanızla çalışır. Sonuçları inceleyip seçmeden hiçbir dosya taşınmaz.",
-            true,
-        );
-        ui.add_space(14.0);
         self.poll_scan_result();
         self.poll_cleanup_result();
         if self.cleanup_receiver.is_some() {
@@ -98,32 +91,114 @@ impl QuickCleanView {
         if let Some(error) = &self.cleanup_error {
             ui.label(error);
         }
-        ui.label("Tarayıcı geçmişi ve çerezler taranmaz; oturumları etkileyebilir.");
         if self.receiver.is_none() && self.result.is_none() {
-            theme::card().show(ui, |ui| {
-                ui.label(egui::RichText::new("Taranacak Kapsam").strong().size(15.0));
-                ui.add_space(6.0);
-                ui.horizontal_wrapped(|ui| {
+            let is_compact = ui.available_width() < 560.0;
+            let cols = if is_compact { 1 } else { 3 };
+            ui.columns(cols, |col_uis| {
+                theme::card().show(&mut col_uis[0], |ui| {
+                    ui.label(egui::RichText::new("🧹").size(22.0));
+                    ui.add_space(2.0);
+                    ui.label(
+                        egui::RichText::new("Sistem Önbellekleri")
+                            .strong()
+                            .size(14.0),
+                    );
+                    ui.label(
+                        egui::RichText::new("~/Library/Caches altındaki geçici dosyalar.")
+                            .size(12.0)
+                            .color(theme::muted()),
+                    );
+                    ui.add_space(6.0);
                     crate::views::common::status_pill(
                         ui,
-                        "🧹 Sistem Önbellekleri (~/Library/Caches)",
+                        "SEÇİLİ",
                         egui::Color32::from_rgb(78, 205, 196),
                         egui::Color32::from_rgb(20, 50, 45),
                     );
+                });
+                if cols > 1 {
+                    theme::card().show(&mut col_uis[1], |ui| {
+                        ui.label(egui::RichText::new("📄").size(22.0));
+                        ui.add_space(2.0);
+                        ui.label(
+                            egui::RichText::new("Uygulama Günlükleri")
+                                .strong()
+                                .size(14.0),
+                        );
+                        ui.label(
+                            egui::RichText::new("~/Library/Logs hata ve çalışma raporları.")
+                                .size(12.0)
+                                .color(theme::muted()),
+                        );
+                        ui.add_space(6.0);
+                        crate::views::common::status_pill(
+                            ui,
+                            "SEÇİLİ",
+                            egui::Color32::from_rgb(255, 195, 56),
+                            egui::Color32::from_rgb(60, 45, 15),
+                        );
+                    });
+                    theme::card().show(&mut col_uis[2], |ui| {
+                        ui.label(egui::RichText::new("🌐").size(22.0));
+                        ui.add_space(2.0);
+                        ui.label(egui::RichText::new("Tarayıcı Verileri").strong().size(14.0));
+                        ui.label(
+                            egui::RichText::new("Gizlilik korumalı. Oturumlar taranmaz.")
+                                .size(12.0)
+                                .color(theme::muted()),
+                        );
+                        ui.add_space(6.0);
+                        crate::views::common::status_pill(
+                            ui,
+                            "İSTEĞE BAĞLI",
+                            egui::Color32::from_rgb(255, 107, 107),
+                            egui::Color32::from_rgb(60, 20, 20),
+                        );
+                    });
+                }
+            });
+            if is_compact {
+                ui.add_space(8.0);
+                theme::card().show(ui, |ui| {
+                    ui.label(egui::RichText::new("📄").size(22.0));
+                    ui.add_space(2.0);
+                    ui.label(
+                        egui::RichText::new("Uygulama Günlükleri")
+                            .strong()
+                            .size(14.0),
+                    );
+                    ui.label(
+                        egui::RichText::new("~/Library/Logs hata ve çalışma raporları.")
+                            .size(12.0)
+                            .color(theme::muted()),
+                    );
+                    ui.add_space(6.0);
                     crate::views::common::status_pill(
                         ui,
-                        "📄 Uygulama Günlükleri (~/Library/Logs)",
+                        "SEÇİLİ",
                         egui::Color32::from_rgb(255, 195, 56),
                         egui::Color32::from_rgb(60, 45, 15),
                     );
+                });
+                ui.add_space(8.0);
+                theme::card().show(ui, |ui| {
+                    ui.label(egui::RichText::new("🌐").size(22.0));
+                    ui.add_space(2.0);
+                    ui.label(egui::RichText::new("Tarayıcı Verileri").strong().size(14.0));
+                    ui.label(
+                        egui::RichText::new("Gizlilik korumalı. Oturumlar taranmaz.")
+                            .size(12.0)
+                            .color(theme::muted()),
+                    );
+                    ui.add_space(6.0);
                     crate::views::common::status_pill(
                         ui,
-                        "🌐 Tarayıcı Verileri (Gizlilik korumalı)",
+                        "İSTEĞE BAĞLI",
                         egui::Color32::from_rgb(255, 107, 107),
                         egui::Color32::from_rgb(60, 20, 20),
                     );
                 });
-            });
+            }
             ui.add_space(14.0);
             Self::draw_scene(
                 ui,
@@ -133,10 +208,34 @@ impl QuickCleanView {
                 reduce_motion,
                 is_dark,
             );
-            ui.add_space(8.0);
-            if ui.button("Taramayı başlat").clicked() {
-                self.start_scan();
-            }
+            ui.add_space(14.0);
+            theme::card().show(ui, |ui| {
+                ui.vertical(|ui| {
+                    ui.horizontal(|ui| {
+                        ui.vertical(|ui| {
+                            ui.label(egui::RichText::new("🛡️ Güvenli İşlem Garantisi").strong().size(14.0));
+                            ui.label(
+                                egui::RichText::new(
+                                    "Taramalar sizin başlatmanızla çalışır. Sonuçları inceleyip seçmeden hiçbir dosya taşınmaz.",
+                                )
+                                .size(12.0)
+                                .color(theme::muted()),
+                            );
+                        });
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if crate::views::common::primary_button(ui, "Taramayı başlat").clicked() {
+                                self.start_scan();
+                            }
+                        });
+                    });
+                    ui.add_space(6.0);
+                    ui.label(
+                        egui::RichText::new("Tarayıcı geçmişi ve çerezler taranmaz; oturumları etkileyebilir.")
+                            .size(11.0)
+                            .color(theme::muted()),
+                    );
+                });
+            });
             return;
         }
         if self.receiver.is_some() {

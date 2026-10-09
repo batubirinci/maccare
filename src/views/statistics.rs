@@ -24,25 +24,46 @@ impl StatisticsView {
         ui.add_space(14.0);
 
         theme::card().show(ui, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                ui.label(
-                    RichText::new("Yerel Bakım Geçmişi & Veriler")
-                        .strong()
-                        .size(15.0),
-                );
-                ui.add_space(12.0);
-                if ui
-                    .add_enabled(
-                        store.is_some(),
-                        egui::Button::new("Yerel istatistikleri yenile"),
+            ui.horizontal(|ui| {
+                ui.vertical(|ui| {
+                    ui.label(
+                        RichText::new("Yerel Bakım Geçmişi & Veriler")
+                            .strong()
+                            .size(15.0),
+                    );
+                    ui.label(
+                        RichText::new("Cihazınızda onayınızla tamamlanan bakım döngüleri.")
+                            .size(12.0)
+                            .color(theme::muted()),
+                    );
+                });
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let refresh_btn = egui::Button::new(
+                        RichText::new("Yerel istatistikleri yenile")
+                            .size(13.0)
+                            .strong()
+                            .color(egui::Color32::WHITE),
                     )
-                    .clicked()
-                    && let Some(store) = store
-                {
-                    let loaded = store.load_statistics();
-                    self.statistics = loaded.value;
-                    self.issue = loaded.issue;
-                }
+                    .corner_radius(egui::CornerRadius::same(16))
+                    .fill(theme::accent())
+                    .stroke(egui::Stroke::new(1.5, theme::palette().border))
+                    .min_size(egui::vec2(0.0, 34.0));
+                    let resp = ui.add_enabled(store.is_some(), refresh_btn);
+                    resp.widget_info(|| {
+                        egui::WidgetInfo::labeled(
+                            egui::WidgetType::Button,
+                            ui.is_enabled() && store.is_some(),
+                            "Yerel istatistikleri yenile".to_string(),
+                        )
+                    });
+                    if resp.clicked()
+                        && let Some(store) = store
+                    {
+                        let loaded = store.load_statistics();
+                        self.statistics = loaded.value;
+                        self.issue = loaded.issue;
+                    }
+                });
             });
         });
 

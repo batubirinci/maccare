@@ -60,42 +60,44 @@ impl StartupView {
             is_dark,
         );
         ui.add_space(14.0);
-        common::info_box(
-            ui,
-            "Güvenli işlem",
-            "Taramalar sizin başlatmanızla çalışır. Sonuçları inceleyip seçmeden hiçbir dosya taşınmaz.",
-            true,
-        );
-        ui.add_space(14.0);
 
         if self.result.is_none() && self.receiver.is_none() {
-            theme::card().show(ui, |ui| {
-                let card_title_resp = ui.label(
-                    RichText::new("Başlangıç Servislerini İnceleyin")
-                        .strong()
-                        .size(15.0),
-                );
-                card_title_resp.widget_info(|| {
-                    egui::WidgetInfo::labeled(
-                        egui::WidgetType::Label,
-                        ui.is_enabled(),
-                        "Başlangıç Servislerini İnceleyin".to_string(),
-                    )
+            let is_compact = ui.available_width() < 560.0;
+            let cols = if is_compact { 1 } else { 2 };
+            ui.columns(cols, |col_uis| {
+                theme::card().show(&mut col_uis[0], |ui| {
+                    ui.label(RichText::new("⚡").size(24.0));
+                    ui.label(RichText::new("Launchd Arka Plan Servisleri").strong().size(14.0));
+                    ui.label(
+                        RichText::new("Kullanıcı ve sistem seviyesinde başlayan servisleri tarayın.")
+                            .size(11.0)
+                            .color(theme::muted()),
+                    );
+                    ui.add_space(8.0);
+                    let scan_resp = common::primary_button(ui, "Başlangıç öğelerini tara");
+                    if scan_resp.clicked()
+                        && let Some(home) = std::env::var_os("HOME")
+                    {
+                        self.start_scan_with(Path::new(&home), startup::scan_standard);
+                    }
                 });
-                ui.add_space(8.0);
-                let scan_resp = ui.button("Başlangıç öğelerini tara");
-                scan_resp.widget_info(|| {
-                    egui::WidgetInfo::labeled(
-                        egui::WidgetType::Button,
-                        ui.is_enabled(),
-                        "Başlangıç öğelerini tara".to_string(),
-                    )
+                let target_col = if cols > 1 { &mut col_uis[1] } else { &mut col_uis[0] };
+                theme::card().show(target_col, |ui| {
+                    ui.label(RichText::new("⚙️").size(24.0));
+                    ui.label(RichText::new("macOS Giriş Öğeleri Rehberi").strong().size(14.0));
+                    ui.label(
+                        RichText::new("Pencereli uygulamalar için Sistem Ayarları > Giriş Öğeleri bölümünü açın.")
+                            .size(11.0)
+                            .color(theme::muted()),
+                    );
+                    ui.add_space(8.0);
+                    common::status_pill(
+                        ui,
+                        "Sistem Ayarları",
+                        egui::Color32::from_rgb(78, 205, 196),
+                        egui::Color32::from_rgb(20, 50, 45),
+                    );
                 });
-                if scan_resp.clicked()
-                    && let Some(home) = std::env::var_os("HOME")
-                {
-                    self.start_scan_with(Path::new(&home), startup::scan_standard);
-                }
             });
 
             ui.add_space(14.0);
@@ -105,6 +107,15 @@ impl StartupView {
                 "macOS Başlangıç Servisleri (Launchd)",
                 "Bu araç kullanıcı ve sistem LaunchAgent/Daemon servislerini listeler. Standart kullanıcı giriş öğeleri için Sistem Ayarları > Genel > Giriş Öğeleri bölümünü inceleyebilirsiniz.",
                 false,
+            );
+
+            ui.add_space(10.0);
+
+            common::info_box(
+                ui,
+                "Güvenli işlem",
+                "Taramalar sizin başlatmanızla çalışır. Sonuçları inceleyip seçmeden hiçbir dosya taşınmaz.",
+                true,
             );
         }
 

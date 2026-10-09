@@ -155,6 +155,41 @@ pub fn quick_chip(ui: &mut egui::Ui, icon_str: &str, label: &str) -> Response {
     response
 }
 
+/// Prominent primary action button with warm flat styling (accent fill, ink outline, bold text).
+pub fn primary_button(ui: &mut egui::Ui, text: &str) -> Response {
+    let button = egui::Button::new(
+        RichText::new(text)
+            .size(13.0)
+            .strong()
+            .color(Color32::WHITE),
+    )
+    .corner_radius(CornerRadius::same(16))
+    .fill(theme::accent())
+    .stroke(Stroke::new(1.5, theme::palette().border))
+    .min_size(egui::vec2(0.0, 34.0));
+
+    let response = ui.add(button);
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), text.to_string())
+    });
+    response
+}
+
+/// Secondary action button with card fill and ink outline.
+pub fn secondary_button(ui: &mut egui::Ui, text: &str) -> Response {
+    let button = egui::Button::new(RichText::new(text).size(13.0).strong().color(theme::text()))
+        .corner_radius(CornerRadius::same(16))
+        .fill(theme::palette().card)
+        .stroke(Stroke::new(1.5, theme::palette().border))
+        .min_size(egui::vec2(0.0, 34.0));
+
+    let response = ui.add(button);
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), text.to_string())
+    });
+    response
+}
+
 /// Warm flat notification or guidance card.
 pub fn info_box(ui: &mut egui::Ui, title: &str, message: &str, is_warn: bool) {
     let title_color = if is_warn {

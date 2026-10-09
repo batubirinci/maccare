@@ -1059,209 +1059,340 @@
 
         case 'quick_clean':
           return `
-            <div class="card hero-banner">
+            <div class="card hero-banner" style="${isWarm ? 'background:#FFF8EC; border-color:#2C3442;' : ''}">
               <img class="mascot" src="assets/icons/color/light/quick_clean.svg" alt="Quick Clean">
               <div>
-                <h3 style="font-size:18px; font-weight:800; margin-bottom:4px;">Tek Tıkla Güvenli Temizlik</h3>
-                <p style="font-size:12px; opacity:0.8;">Sistem önbelleklerini ve uygulama günlüklerini onayınızla temizler.</p>
+                <h3 style="font-size:18px; font-weight:800; margin-bottom:4px;">Hızlı Temizlik ve Sistem Bakımı</h3>
+                <p style="font-size:12px; opacity:0.8;">Geçici sistem önbelleklerini ve uygulama günlüklerini tek tıkla inceleyin.</p>
               </div>
             </div>
-            <div class="card">
-              <div style="font-size:13px; font-weight:700; margin-bottom:8px;">Taranacak Alanlar</div>
-              <div style="display:flex; flex-direction:column; gap:8px;">
-                <label style="display:flex; align-items:center; gap:8px; font-size:12px;">
-                  <input type="checkbox" checked> <strong>Sistem Önbellekleri</strong> (~/Library/Caches)
-                </label>
-                <label style="display:flex; align-items:center; gap:8px; font-size:12px;">
-                  <input type="checkbox" checked> <strong>Uygulama Günlükleri</strong> (~/Library/Logs)
-                </label>
-                <label style="display:flex; align-items:center; gap:8px; font-size:12px; opacity:0.7;">
-                  <input type="checkbox"> <strong>Tarayıcı Verileri</strong> (Gizlilik korumalı - İsteğe bağlı)
-                </label>
+            <div class="grid-3">
+              <div class="card">
+                <div style="font-size:22px; margin-bottom:4px;">🧹</div>
+                <div style="font-size:13px; font-weight:700;">Sistem Önbellekleri</div>
+                <p style="font-size:11px; opacity:0.7; margin:4px 0;">~/Library/Caches altındaki geçici dosyalar.</p>
+                <span class="chip" style="background:#E6FFFA; color:#047857; font-size:10px; font-weight:700;">1.2 GB SEÇİLİ</span>
+              </div>
+              <div class="card">
+                <div style="font-size:22px; margin-bottom:4px;">📄</div>
+                <div style="font-size:13px; font-weight:700;">Uygulama Günlükleri</div>
+                <p style="font-size:11px; opacity:0.7; margin:4px 0;">~/Library/Logs hata ve çalışma raporları.</p>
+                <span class="chip" style="background:#FEF3C7; color:#B45309; font-size:10px; font-weight:700;">240 MB SEÇİLİ</span>
+              </div>
+              <div class="card">
+                <div style="font-size:22px; margin-bottom:4px;">🌐</div>
+                <div style="font-size:13px; font-weight:700;">Tarayıcı Verileri</div>
+                <p style="font-size:11px; opacity:0.7; margin:4px 0;">Gizlilik korumalı çerezler ve geçmiş.</p>
+                <span class="chip" style="background:#FEE2E2; color:#B91C1C; font-size:10px; font-weight:700;">İSTEĞE BAĞLI</span>
               </div>
             </div>
-            <button class="btn-primary" style="align-self:flex-start; font-size:14px; padding:12px 24px;">🚀 Hızlı Taramayı Başlat</button>
+            <div class="card" style="display:flex; justify-content:space-between; align-items:center;">
+              <div>
+                <div style="font-weight:700; font-size:13px;">🛡️ Güvenli İşlem Garantisi</div>
+                <div style="font-size:11px; opacity:0.7;">Taramalar sizin başlatmanızla çalışır. Hiçbir dosya onayınız olmadan silinmez.</div>
+              </div>
+              <button class="btn-primary" style="font-size:13px; padding:10px 22px;">🚀 Hızlı Taramayı Başlat</button>
+            </div>
           `;
 
         case 'browser':
           return `
-            <div class="card hero-banner">
+            <div class="card hero-banner" style="${isWarm ? 'background:#FFF8EC; border-color:#2C3442;' : ''}">
               <img class="mascot" src="assets/icons/color/light/browser.svg" alt="Browser">
               <div>
-                <h3 style="font-size:18px; font-weight:800; margin-bottom:4px;">Tarayıcı Gizliliği & Çerez Yönetimi</h3>
-                <p style="font-size:12px; opacity:0.8;">Çerezler silindiğinde web sitelerindeki oturumlar kapanabilir.</p>
+                <h3 style="font-size:18px; font-weight:800; margin-bottom:4px;">Tarayıcı Gizliliği & Çerez Temizliği</h3>
+                <p style="font-size:12px; opacity:0.8;">Tarayıcı önbelleklerini temizleyin, açık web oturumlarınızı koruyun.</p>
               </div>
+            </div>
+            <div class="card" style="border-left:4px solid #F59E0B; background:#FFFBEB;">
+              <div style="font-weight:700; font-size:13px; color:#92400E;">⚠️ Önemli Gizlilik & Oturum Uyarısı</div>
+              <p style="font-size:12px; color:#B45309; margin-top:2px;">
+                Tarayıcı çerezleri silindiğinde sitelerdeki aktif oturumlarınız sonlanır. MacCare'de bu veriler varsayılan olarak korunur.
+              </p>
             </div>
             <div class="grid-3">
               <div class="card" style="text-align:center;">
-                <div style="font-size:24px;">🧭</div>
-                <div style="font-weight:700; margin-top:4px;">Safari</div>
-                <div style="font-size:11px; opacity:0.6;">Profil: Varsayılan</div>
+                <div style="font-size:32px;">🧭</div>
+                <div style="font-weight:800; font-size:14px; margin-top:4px;">Apple Safari</div>
+                <p style="font-size:11px; opacity:0.7; margin:4px 0;">Önbellek: 450 MB</p>
+                <span class="chip" style="font-size:10px;">Çerezler Korunuyor</span>
               </div>
               <div class="card" style="text-align:center;">
-                <div style="font-size:24px;">🌐</div>
-                <div style="font-weight:700; margin-top:4px;">Chrome</div>
-                <div style="font-size:11px; opacity:0.6;">Profil: Default</div>
+                <div style="font-size:32px;">🌐</div>
+                <div style="font-weight:800; font-size:14px; margin-top:4px;">Google Chrome</div>
+                <p style="font-size:11px; opacity:0.7; margin:4px 0;">Önbellek: 820 MB</p>
+                <span class="chip" style="font-size:10px;">Çerezler Korunuyor</span>
               </div>
               <div class="card" style="text-align:center;">
-                <div style="font-size:24px;">🦊</div>
-                <div style="font-weight:700; margin-top:4px;">Firefox</div>
-                <div style="font-size:11px; opacity:0.6;">Profil: dev-edition</div>
+                <div style="font-size:32px;">🦊</div>
+                <div style="font-weight:800; font-size:14px; margin-top:4px;">Mozilla Firefox</div>
+                <p style="font-size:11px; opacity:0.7; margin:4px 0;">Önbellek: 180 MB</p>
+                <span class="chip" style="font-size:10px;">Çerezler Korunuyor</span>
               </div>
             </div>
-            <button class="btn-primary" style="font-size:12px;">Hızlı Temizlikte Tarayıcı Filtrelerini Aç</button>
+            <button class="btn-primary" style="align-self:flex-start; font-size:13px;">🧹 Hızlı Temizlikte Tarayıcı Filtrelerini İncele</button>
           `;
 
         case 'duplicates':
           return `
-            <div class="card hero-banner">
+            <div class="card hero-banner" style="${isWarm ? 'background:#FFF8EC; border-color:#2C3442;' : ''}">
               <img class="mascot" src="assets/icons/color/light/duplicates.svg" alt="Duplicates">
               <div>
                 <h3 style="font-size:18px; font-weight:800; margin-bottom:4px;">Yinelenen Dosyaları Bulun</h3>
-                <p style="font-size:12px; opacity:0.8;">Her grupta en az 1 orijinal dosya otomatik olarak korunur.</p>
+                <p style="font-size:12px; opacity:0.8;">Kopya dosyaları tespit edin, sabit diskinizde yer açın.</p>
+              </div>
+            </div>
+            <div class="grid-2">
+              <div class="card">
+                <div style="font-size:18px; margin-bottom:4px;">📥</div>
+                <div style="font-weight:700; font-size:14px;">İndirilenler Klasörü</div>
+                <p style="font-size:11px; opacity:0.7; margin:4px 0;">Genellikle en çok mükerrer dosya biriken konum (~/Downloads).</p>
+                <button class="btn-primary" style="margin-top:8px; font-size:12px; padding:6px 14px;">İndirilenleri Tara</button>
+              </div>
+              <div class="card">
+                <div style="font-size:18px; margin-bottom:4px;">📂</div>
+                <div style="font-weight:700; font-size:14px;">Belgeler Klasörü</div>
+                <p style="font-size:11px; opacity:0.7; margin:4px 0;">Çalışma arşivleri, yedekler ve raporlar (~/Documents).</p>
+                <button class="btn-primary" style="margin-top:8px; font-size:12px; padding:6px 14px;">Belgeleri Tara</button>
+              </div>
+              <div class="card">
+                <div style="font-size:18px; margin-bottom:4px;">🖥️</div>
+                <div style="font-weight:700; font-size:14px;">Masaüstü Klasörü</div>
+                <p style="font-size:11px; opacity:0.7; margin:4px 0;">Hızlı kaydedilen ekran görüntüleri ve dosyalar (~/Desktop).</p>
+                <button class="btn-primary" style="margin-top:8px; font-size:12px; padding:6px 14px;">Masaüstünü Tara</button>
+              </div>
+              <div class="card">
+                <div style="font-size:18px; margin-bottom:4px;">🔍</div>
+                <div style="font-weight:700; font-size:14px;">Özel Klasör Seçin</div>
+                <p style="font-size:11px; opacity:0.7; margin:4px 0;">Finder penceresinden dilediğiniz herhangi bir klasörü seçin.</p>
+                <button class="chip" style="margin-top:8px; font-size:12px; font-weight:700; background:#3B82F6; color:#FFF;">Finder'dan Klasör Seç...</button>
               </div>
             </div>
             <div class="card">
-              <div style="font-size:12px; font-weight:700; margin-bottom:10px;">Hızlı Klasör Seçimi</div>
-              <div style="display:flex; gap:8px; flex-wrap:wrap;">
-                <button class="chip">📥 İndirilenler (~/Downloads)</button>
-                <button class="chip">📂 Belgeler (~/Documents)</button>
-                <button class="chip">🖥️ Masaüstü (~/Desktop)</button>
-                <button class="chip" style="background:#3B82F6; color:#FFF;">🔍 Özel Klasör Seç...</button>
-              </div>
+              <div style="font-weight:700; font-size:12px;">🛡️ Akıllı Kopya Koruması</div>
+              <p style="font-size:11px; opacity:0.7;">Her kopya grubunda en az 1 orijinal dosya otomatik olarak korunur. Yalnızca onayladığınız kopyalar Çöp Sepeti'ne taşınır.</p>
             </div>
           `;
 
         case 'photos':
           return `
-            <div class="card hero-banner">
+            <div class="card hero-banner" style="${isWarm ? 'background:#FFF8EC; border-color:#2C3442;' : ''}">
               <img class="mascot" src="assets/icons/color/light/photos.svg" alt="Photos">
               <div>
                 <h3 style="font-size:18px; font-weight:800; margin-bottom:4px;">Fotoğraf Kütüphanesini Analiz Edin</h3>
-                <p style="font-size:12px; opacity:0.8;">Benzer ekran görüntüleri ve kopyaları güvenle ayıklayın.</p>
+                <p style="font-size:12px; opacity:0.8;">Benzer fotoğrafları, yinelenen albüm karelerini güvenle ayıklayın.</p>
               </div>
             </div>
-            <div class="card">
-              <div style="display:flex; gap:8px;">
-                <button class="chip">📸 Resimler Klasörü (~/Pictures)</button>
-                <button class="chip">📥 İndirilenler</button>
-                <button class="chip">🔍 Özel Klasör...</button>
+            <div class="grid-2">
+              <div class="card">
+                <div style="font-size:24px; margin-bottom:4px;">📸</div>
+                <div style="font-weight:800; font-size:14px;">Resimler Klasörü (~/Pictures)</div>
+                <p style="font-size:11px; opacity:0.7; margin:4px 0;">Kişisel fotoğraf arşivi ve albümleriniz.</p>
+                <button class="btn-primary" style="margin-top:8px; font-size:12px;">Resimleri Tara</button>
               </div>
+              <div class="card">
+                <div style="font-size:24px; margin-bottom:4px;">📥</div>
+                <div style="font-weight:800; font-size:14px;">İndirilen Görseller (~/Downloads)</div>
+                <p style="font-size:11px; opacity:0.7; margin:4px 0;">Web'den veya mesajlaşma uygulamalarından indirilen benzer fotoğraflar.</p>
+                <button class="btn-primary" style="margin-top:8px; font-size:12px;">İndirilenleri Tara</button>
+              </div>
+            </div>
+            <div class="card" style="display:flex; justify-content:space-between; align-items:center;">
+              <div>
+                <div style="font-weight:700; font-size:13px;">🔍 Finder'dan Özel Fotoğraf Klasörü Seçin</div>
+                <div style="font-size:11px; opacity:0.7;">Harici disk veya özel albüm dizinlerini tarayın.</div>
+              </div>
+              <button class="chip" style="font-weight:700; background:#3B82F6; color:#FFF;">Fotoğraf Klasörü Seç...</button>
             </div>
           `;
 
         case 'applications':
           return `
-            <div class="card hero-banner">
+            <div class="card hero-banner" style="${isWarm ? 'background:#FFF8EC; border-color:#2C3442;' : ''}">
               <img class="mascot" src="assets/icons/color/light/applications.svg" alt="Apps">
               <div>
                 <h3 style="font-size:18px; font-weight:800; margin-bottom:4px;">Uygulamaları Kaldırın</h3>
-                <p style="font-size:12px; opacity:0.8;">Yalnızca seçilen .app paketleri Mac Çöp Sepeti'ne taşınır.</p>
+                <p style="font-size:12px; opacity:0.8;">Kullanılmayan uygulamaları ve diskte kapladıkları alanı güvenle inceleyin.</p>
               </div>
             </div>
-            <div class="card" style="display:flex; gap:12px; align-items:center;">
-              <button class="btn-primary" style="font-size:13px;">🚀 Sistem Uygulamalarını Tara (/Applications)</button>
-              <button class="chip">📁 Kullanıcı Uygulamaları</button>
+            <div class="grid-2">
+              <div class="card">
+                <div style="font-size:24px; margin-bottom:4px;">🚀</div>
+                <div style="font-weight:800; font-size:14px;">Sistem Uygulamaları (/Applications)</div>
+                <p style="font-size:11px; opacity:0.7; margin:4px 0;">Tüm kullanıcılar için yüklü olan ana uygulamalar.</p>
+                <button class="btn-primary" style="margin-top:8px; font-size:12px;">🚀 Sistem Uygulamalarını Tara</button>
+              </div>
+              <div class="card">
+                <div style="font-size:24px; margin-bottom:4px;">📁</div>
+                <div style="font-weight:800; font-size:14px;">Kullanıcı Uygulamaları (~/Applications)</div>
+                <p style="font-size:11px; opacity:0.7; margin:4px 0;">Yalnızca bu kullanıcı hesabına özel kurulu uygulamalar.</p>
+                <button class="chip" style="margin-top:8px; font-size:12px; font-weight:700;">Kullanıcı Uygulamalarını Tara</button>
+              </div>
+            </div>
+            <div class="card">
+              <div style="font-weight:700; font-size:12px;">📦 Güvenli Çöp Sepeti Koruması</div>
+              <p style="font-size:11px; opacity:0.7;">Yalnızca seçtiğiniz .app paketleri Mac Çöp Sepeti'ne taşınır. Kalıcı silme yapılmaz, dilediğiniz zaman Çöp Sepeti'nden geri yükleyebilirsiniz.</p>
             </div>
           `;
 
         case 'startup':
           return `
-            <div class="card hero-banner">
+            <div class="card hero-banner" style="${isWarm ? 'background:#FFF8EC; border-color:#2C3442;' : ''}">
               <img class="mascot" src="assets/icons/color/light/startup.svg" alt="Startup">
               <div>
-                <h3 style="font-size:18px; font-weight:800; margin-bottom:4px;">Başlangıç Servislerini Yönetin</h3>
-                <p style="font-size:12px; opacity:0.8;">LaunchAgents ve LaunchDaemons servislerini inceleyin.</p>
+                <h3 style="font-size:18px; font-weight:800; margin-bottom:4px;">Başlangıç Uygulamalarını Yönetin</h3>
+                <p style="font-size:12px; opacity:0.8;">LaunchAgents ve LaunchDaemons servislerini inceleyin, açılış hızını artırın.</p>
               </div>
             </div>
-            <div class="card" style="display:flex; justify-content:space-between; align-items:center;">
-              <span>Arka planda çalışan servisleri tarayın:</span>
-              <button class="btn-primary" style="font-size:12px;">⚡ Başlangıç Öğelerini Tara</button>
+            <div class="grid-2">
+              <div class="card">
+                <div style="font-size:22px; margin-bottom:4px;">⚡</div>
+                <div style="font-weight:800; font-size:14px;">Launchd Arka Plan Servisleri</div>
+                <p style="font-size:11px; opacity:0.7; margin:4px 0;">Kullanıcı ve sistem seviyesinde başlayan servisler.</p>
+                <button class="btn-primary" style="margin-top:8px; font-size:12px;">⚡ Başlangıç Öğelerini Tara</button>
+              </div>
+              <div class="card">
+                <div style="font-size:22px; margin-bottom:4px;">⚙️</div>
+                <div style="font-weight:800; font-size:14px;">macOS Giriş Öğeleri Rehberi</div>
+                <p style="font-size:11px; opacity:0.7; margin:4px 0;">Pencereli standart uygulamalar için Sistem Ayarları > Giriş Öğeleri bölümünü açın.</p>
+                <span class="chip" style="font-size:11px;">Sistem Ayarları Kısayolu</span>
+              </div>
+            </div>
+            <div class="card">
+              <div style="font-weight:700; font-size:13px; margin-bottom:8px;">Örnek Servis Durum Görünümü</div>
+              <div style="display:flex; justify-content:space-between; align-items:center; padding:6px 0; border-bottom:1px solid rgba(0,0,0,0.06);">
+                <div>
+                  <div style="font-weight:700; font-size:12px;">com.google.keystone.agent</div>
+                  <div style="font-size:11px; opacity:0.6;">Kullanıcı LaunchAgent · Google Updater</div>
+                </div>
+                <span class="chip" style="background:#E6FFFA; color:#047857; font-weight:700; font-size:10px;">[AÇILIŞTA ÇALIŞIR]</span>
+              </div>
+              <div style="display:flex; justify-content:space-between; align-items:center; padding:6px 0;">
+                <div>
+                  <div style="font-weight:700; font-size:12px;">com.adobe.ARMDC.Communicator</div>
+                  <div style="font-size:11px; opacity:0.6;">Sistem LaunchDaemon · Adobe Acrobat</div>
+                </div>
+                <span class="chip" style="background:#FEE2E2; color:#B91C1C; font-weight:700; font-size:10px;">[SÜREKLİ AKTİF]</span>
+              </div>
             </div>
           `;
 
         case 'system_monitor':
           return `
-            <div class="card hero-banner">
+            <div class="card hero-banner" style="${isWarm ? 'background:#FFF8EC; border-color:#2C3442;' : ''}">
               <img class="mascot" src="assets/icons/color/light/system_monitor.svg" alt="System">
               <div>
                 <h3 style="font-size:18px; font-weight:800; margin-bottom:4px;">Sistem Donanım Kaynakları</h3>
-                <p style="font-size:12px; opacity:0.8;">Apple Silicon M-Series · macOS Sequoia</p>
+                <p style="font-size:12px; opacity:0.8;">Apple Silicon M-Series · macOS Sequoia · Gerçek zamanlı izleme.</p>
               </div>
             </div>
             <div class="grid-3">
               <div class="card" style="text-align:center;">
-                <div style="font-size:11px; font-weight:700;">İŞLEMCİ (CPU)</div>
+                <div style="font-size:11px; font-weight:700; opacity:0.7;">İŞLEMCİ (CPU)</div>
                 <div class="kpi-number" style="color:#10B981;">%12</div>
+                <p style="font-size:11px; opacity:0.7;">8 Çekirdek Aktif</p>
                 <div class="progress-bar-wrap"><div class="progress-bar-fill" style="width:12%; background:#10B981;"></div></div>
               </div>
               <div class="card" style="text-align:center;">
-                <div style="font-size:11px; font-weight:700;">BELLEK (RAM)</div>
+                <div style="font-size:11px; font-weight:700; opacity:0.7;">BELLEK (RAM)</div>
                 <div class="kpi-number" style="color:#3B82F6;">9.4 GB</div>
+                <p style="font-size:11px; opacity:0.7;">16.0 GB Toplam</p>
                 <div class="progress-bar-wrap"><div class="progress-bar-fill" style="width:58%; background:#3B82F6;"></div></div>
               </div>
               <div class="card" style="text-align:center;">
-                <div style="font-size:11px; font-weight:700;">DİSK (SSD)</div>
+                <div style="font-size:11px; font-weight:700; opacity:0.7;">DİSK (SSD)</div>
                 <div class="kpi-number" style="color:#F59E0B;">240 GB</div>
+                <p style="font-size:11px; opacity:0.7;">500 GB Toplam</p>
                 <div class="progress-bar-wrap"><div class="progress-bar-fill" style="width:48%; background:#F59E0B;"></div></div>
               </div>
+            </div>
+            <div class="card" style="display:flex; justify-content:space-between; align-items:center;">
+              <div>
+                <div style="font-weight:700; font-size:13px;">Donanım Durumu: Mükemmel</div>
+                <div style="font-size:11px; opacity:0.7;">Termal baskı yok · Bellek basıncı yeşil.</div>
+              </div>
+              <button class="btn-primary" style="font-size:12px;">Sistem Bilgilerini Yenile</button>
             </div>
           `;
 
         case 'statistics':
           return `
-            <div class="card hero-banner">
+            <div class="card hero-banner" style="${isWarm ? 'background:#FFF8EC; border-color:#2C3442;' : ''}">
               <img class="mascot" src="assets/icons/color/light/statistics.svg" alt="Statistics">
               <div>
-                <h3 style="font-size:18px; font-weight:800; margin-bottom:4px;">Bakım İstatistikleri</h3>
-                <p style="font-size:12px; opacity:0.8;">Verileriniz hiçbir zaman Mac'inizden ayrılmaz.</p>
+                <h3 style="font-size:18px; font-weight:800; margin-bottom:4px;">Cihaz Bakım İstatistikleri</h3>
+                <p style="font-size:12px; opacity:0.8;">Bu Mac'te gerçekleştirilen bakım ve geri kazanılan disk alanı verileri.</p>
               </div>
             </div>
             <div class="grid-3">
               <div class="card">
-                <div style="font-size:11px; font-weight:700;">KAZANILAN ALAN</div>
+                <div style="font-size:11px; font-weight:700; opacity:0.7;">KAZANILAN ALAN</div>
                 <div class="kpi-number" style="color:#FF6B6B;">4.8 GB</div>
-                <div style="font-size:11px; opacity:0.6;">Toplam silinen veri</div>
+                <div style="font-size:11px; opacity:0.6;">Toplam temizlenen veri</div>
               </div>
               <div class="card">
-                <div style="font-size:11px; font-weight:700;">BAŞARILI İŞLEM</div>
+                <div style="font-size:11px; font-weight:700; opacity:0.7;">BAŞARILI İŞLEM</div>
                 <div class="kpi-number" style="color:#F59E0B;">14</div>
-                <div style="font-size:11px; opacity:0.6;">Tamamlanan bakım</div>
+                <div style="font-size:11px; opacity:0.6;">Tamamlanan temizlik döngüsü</div>
               </div>
               <div class="card">
-                <div style="font-size:11px; font-weight:700;">GİZLİLİK</div>
+                <div style="font-size:11px; font-weight:700; opacity:0.7;">GİZLİLİK DURUMU</div>
                 <div class="kpi-number" style="color:#10B981;">%100</div>
-                <div style="font-size:11px; opacity:0.6;">Yerel depolama</div>
+                <div style="font-size:11px; opacity:0.6;">Yalnızca yerel saklanır</div>
+              </div>
+            </div>
+            <div class="card">
+              <div style="font-weight:700; font-size:13px; margin-bottom:8px;">Son Temizlik İşlemleri</div>
+              <div style="display:flex; justify-content:space-between; font-size:12px; padding:6px 0; border-bottom:1px solid rgba(0,0,0,0.06);">
+                <span>Hızlı Temizlik · 1.4 GB</span>
+                <span style="opacity:0.6;">Bugün 10:45</span>
+              </div>
+              <div style="display:flex; justify-content:space-between; font-size:12px; padding:6px 0;">
+                <span>Yinelenen Dosyalar · 3.4 GB</span>
+                <span style="opacity:0.6;">Dün 18:20</span>
               </div>
             </div>
           `;
 
         case 'settings':
           return `
-            <div class="card hero-banner">
+            <div class="card hero-banner" style="${isWarm ? 'background:#FFF8EC; border-color:#2C3442;' : ''}">
               <img class="mascot" src="assets/icons/color/light/settings.svg" alt="Settings">
               <div>
-                <h3 style="font-size:18px; font-weight:800; margin-bottom:4px;">Uygulama Ayarları</h3>
-                <p style="font-size:12px; opacity:0.8;">Tarama ve arayüz tercihlerini düzenleyin.</p>
+                <h3 style="font-size:18px; font-weight:800; margin-bottom:4px;">Uygulama Ayarları & Tercihler</h3>
+                <p style="font-size:12px; opacity:0.8;">Görünüm, hareket ve temizlik eşiklerini düzenleyin.</p>
               </div>
             </div>
             <div class="grid-2">
               <div class="card">
-                <div style="font-weight:700; margin-bottom:8px;">Görünüm & Tema</div>
+                <div style="font-weight:800; font-size:13px; margin-bottom:8px;">🎨 Görünüm & Tema</div>
                 <div style="display:flex; gap:6px;">
-                  <button class="chip active">☀️ Açık</button>
+                  <button class="chip" style="background:#FFE8D6; border-color:#2C3442; font-weight:700;">☀️ Açık</button>
                   <button class="chip">🌙 Koyu</button>
                   <button class="chip">💻 Sistem</button>
                 </div>
               </div>
               <div class="card">
-                <div style="font-weight:700; margin-bottom:8px;">Hareket & Efektler</div>
+                <div style="font-weight:800; font-size:13px; margin-bottom:8px;">🎬 Hareket & Görseller</div>
                 <label style="display:flex; align-items:center; gap:8px; font-size:12px;">
                   <input type="checkbox"> Animasyonları ve hareketi azalt
                 </label>
+                <p style="font-size:11px; opacity:0.6; margin-top:4px;">Vektör animasyonlarını sınırlandırır.</p>
+              </div>
+              <div class="card">
+                <div style="font-weight:800; font-size:13px; margin-bottom:8px;">⏱️ Temizlik Eşikleri</div>
+                <div style="font-size:12px; margin-bottom:4px;">Hızlı Temizlik yaşı: <strong>30 gün</strong></div>
+                <div style="font-size:12px;">Büyük dosya eşiği: <strong>100 MB</strong></div>
+              </div>
+              <div class="card">
+                <div style="font-weight:800; font-size:13px; margin-bottom:8px;">🔒 Gizlilik & Depolama</div>
+                <label style="display:flex; align-items:center; gap:8px; font-size:12px;">
+                  <input type="checkbox" checked> Yerel istatistikleri sakla
+                </label>
+                <p style="font-size:11px; opacity:0.6; margin-top:4px;">Yalnızca ~/Library/Application Support/MacCare altında saklanır.</p>
               </div>
             </div>
-            <button class="btn-primary" style="align-self:flex-end;">Ayarları Kaydet</button>
+            <button class="btn-primary" style="align-self:flex-end; font-size:13px; padding:10px 24px;">Ayarları Kaydet</button>
           `;
 
         default:

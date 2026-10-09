@@ -3,7 +3,7 @@ use std::{
     time::Duration,
 };
 
-use eframe::egui::{self, RichText};
+use eframe::egui::{self, Color32, RichText};
 
 use crate::model::Destination;
 use crate::system_metrics::{self, Metrics, MetricsProvider, SystemMetricsProvider};
@@ -54,22 +54,26 @@ impl SystemMonitorView {
         ui.add_space(14.0);
 
         theme::card().show(ui, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                ui.label(
-                    RichText::new("Mac Donanım & Kaynak Durumu")
-                        .strong()
-                        .size(15.0),
-                );
-                ui.add_space(12.0);
-                if ui.button("Sistem bilgilerini yenile").clicked() {
-                    self.refresh_with(SystemMetricsProvider::default());
-                }
-                if self.receiver.is_some() {
-                    ui.add_space(8.0);
-                    motion::spinner(ui, 16.0, theme::accent());
-                    ui.label("Örnek alınıyor...");
-                    ui.ctx().request_repaint_after(Duration::from_millis(100));
-                }
+            ui.horizontal(|ui| {
+                ui.vertical(|ui| {
+                    ui.label(RichText::new("Donanım & Kaynak Durumu").strong().size(15.0));
+                    ui.label(
+                        RichText::new("Apple Silicon · macOS · Gerçek zamanlı sistem analizi")
+                            .size(12.0)
+                            .color(theme::muted()),
+                    );
+                });
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if common::primary_button(ui, "Sistem bilgilerini yenile").clicked() {
+                        self.refresh_with(SystemMetricsProvider::default());
+                    }
+                    if self.receiver.is_some() {
+                        ui.add_space(8.0);
+                        motion::spinner(ui, 16.0, theme::accent());
+                        ui.label("Örnek alınıyor...");
+                        ui.ctx().request_repaint_after(Duration::from_millis(100));
+                    }
+                });
             });
         });
 
@@ -81,6 +85,54 @@ impl SystemMonitorView {
                 "İşlemci yükü, bellek kullanımı ve disk kapasitenizi anlık olarak izlemek için 'Sistem bilgilerini yenile' butonuna tıklayın.",
                 false,
             );
+            ui.add_space(12.0);
+            let is_compact = ui.available_width() < 560.0;
+            let cols = if is_compact { 1 } else { 3 };
+            ui.columns(cols, |col_uis| {
+                theme::card().show(&mut col_uis[0], |ui| {
+                    ui.label(RichText::new("💻").size(24.0));
+                    ui.label(RichText::new("İŞLEMCİ (CPU)").strong().size(14.0));
+                    ui.label(
+                        RichText::new("Çekirdek yükü ve etkinlik")
+                            .size(11.0)
+                            .color(theme::muted()),
+                    );
+                    ui.add_space(6.0);
+                    common::status_pill(ui, "HAZIR", theme::MINT, Color32::from_rgb(20, 50, 45));
+                });
+                let target_col2 = if cols > 1 {
+                    &mut col_uis[1]
+                } else {
+                    &mut col_uis[0]
+                };
+                theme::card().show(target_col2, |ui| {
+                    ui.label(RichText::new("🧠").size(24.0));
+                    ui.label(RichText::new("BELLEK (RAM)").strong().size(14.0));
+                    ui.label(
+                        RichText::new("Birleşik bellek baskısı")
+                            .size(11.0)
+                            .color(theme::muted()),
+                    );
+                    ui.add_space(6.0);
+                    common::status_pill(ui, "HAZIR", theme::MINT, Color32::from_rgb(20, 50, 45));
+                });
+                let target_col3 = if cols > 1 {
+                    &mut col_uis[2]
+                } else {
+                    &mut col_uis[0]
+                };
+                theme::card().show(target_col3, |ui| {
+                    ui.label(RichText::new("💾").size(24.0));
+                    ui.label(RichText::new("DİSK (SSD)").strong().size(14.0));
+                    ui.label(
+                        RichText::new("APFS depolama kapasitesi")
+                            .size(11.0)
+                            .color(theme::muted()),
+                    );
+                    ui.add_space(6.0);
+                    common::status_pill(ui, "HAZIR", theme::MINT, Color32::from_rgb(20, 50, 45));
+                });
+            });
         }
 
         if let Some(metrics) = &self.metrics {
