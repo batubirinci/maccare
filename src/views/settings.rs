@@ -51,11 +51,14 @@ impl SettingsView {
                 "Yerel istatistikleri sakla",
             ),
         );
-        let motion_toggle = ui.checkbox(&mut self.preferences.reduce_motion, "Hareketi azalt");
+        let motion_toggle = ui.add_enabled(
+            enabled,
+            egui::Checkbox::new(&mut self.preferences.reduce_motion, "Hareketi azalt"),
+        );
         motion_toggle.widget_info(|| {
             egui::WidgetInfo::selected(
                 egui::WidgetType::Checkbox,
-                ui.is_enabled(),
+                ui.is_enabled() && enabled,
                 self.preferences.reduce_motion,
                 "Hareketi azalt".to_owned(),
             )

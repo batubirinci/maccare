@@ -100,8 +100,13 @@ impl SystemMonitorView {
                 } else {
                     150.0
                 };
-                let (ring_rect, _) =
+                let (ring_rect, ring_resp) =
                     ui.allocate_exact_size(egui::vec2(ring_size, ring_size), egui::Sense::hover());
+                ring_resp.on_hover_text(format!(
+                    "Kullanılan disk alanı: {} / {}",
+                    crate::charts::format_bytes(used),
+                    crate::charts::format_bytes(total)
+                ));
                 charts::storage_ring(ui, ring_rect, used, total, 0);
             }
         }

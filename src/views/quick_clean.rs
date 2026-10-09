@@ -139,6 +139,16 @@ impl QuickCleanView {
                 return;
             }
 
+            let mut category_sums = [0u64; CleanCategory::ALL.len()];
+            let mut category_counts = [0usize; CleanCategory::ALL.len()];
+            for candidate in &result.review.candidates {
+                let idx = candidate.category as usize;
+                if idx < category_sums.len() {
+                    category_sums[idx] += candidate.identity.size;
+                    category_counts[idx] += 1;
+                }
+            }
+
             if self.report.is_some() {
                 Self::draw_scene(
                     ui,
@@ -168,32 +178,21 @@ impl QuickCleanView {
                 );
                 let categories: Vec<(CleanCategory, u64)> = CleanCategory::ALL
                     .into_iter()
-                    .map(|cat| {
-                        let sum: u64 = result
-                            .review
-                            .candidates
-                            .iter()
-                            .filter(|c| c.category == cat)
-                            .map(|c| c.identity.size)
-                            .sum();
-                        (cat, sum)
-                    })
+                    .enumerate()
+                    .map(|(i, cat)| (cat, category_sums[i]))
                     .collect();
-                let total_bytes: u64 = categories.iter().map(|(_, b)| *b).sum();
+                let total_bytes: u64 = category_sums.iter().sum();
                 let bar_width = (ui.available_width() - 8.0).max(100.0);
-                let (bar_rect, _) =
+                let (bar_rect, bar_resp) =
                     ui.allocate_exact_size(egui::vec2(bar_width, 16.0), egui::Sense::hover());
+                bar_resp.on_hover_text("Temizlenebilir alan kategori dağılımı");
                 charts::cleanable_bar(ui, bar_rect, &categories, total_bytes);
                 ui.add_space(8.0);
             }
-            for category in CleanCategory::ALL {
-                let count = result
-                    .review
-                    .candidates
-                    .iter()
-                    .filter(|candidate| candidate.category == category)
-                    .count();
-                let mut selected = result.review.category_selected(category);
+
+            for (idx, category) in CleanCategory::ALL.iter().enumerate() {
+                let count = category_counts[idx];
+                let mut selected = result.review.category_selected(*category);
                 let selectable = matches!(category, CleanCategory::Caches | CleanCategory::Logs);
                 if ui
                     .add_enabled(
@@ -205,7 +204,7 @@ impl QuickCleanView {
                     )
                     .changed()
                 {
-                    result.review.set_category_selected(category, selected);
+                    result.review.set_category_selected(*category, selected);
                 }
             }
             ui.label(format!("{} öğe incelendi", result.inspected));
