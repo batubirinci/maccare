@@ -59,4 +59,5 @@ For native UI changes, also run `rtk cargo run`, inspect the macOS app with CUA,
     - `src/views/quick_clean.rs`: Scope breakdown card + idle scene.
     - `src/app.rs`: De-duplicated headers, centered layout, clean routing.
   - Release bundle `target/MacCare.app` (v0.1.0) is built and verified via `tools/build-app.sh --release`.
+  - User Decision: Variation 1 ("Warm Flat & Karakterli / Maskotlu") was reviewed on `localhost:3333` (`docs/mocks/index.html`) and approved as the standard design language for all 10 views.
   - All gates are GREEN: `rtk cargo test` (261 passed, 10 suites), `rtk cargo fmt --check`, `rtk cargo clippy --all-targets -- -D warnings`.
