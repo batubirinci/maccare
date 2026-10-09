@@ -3,9 +3,11 @@ use std::{
     time::Duration,
 };
 
-use eframe::egui;
+use eframe::egui::{self, RichText};
 
+use crate::model::Destination;
 use crate::system_metrics::{self, Metrics, MetricsProvider, SystemMetricsProvider};
+use crate::views::common;
 use crate::{charts, motion, theme};
 
 #[derive(Default)]
@@ -40,17 +42,50 @@ impl SystemMonitorView {
 
     pub fn show(&mut self, ui: &mut egui::Ui) {
         self.poll();
-        if ui.button("Sistem bilgilerini yenile").clicked() {
-            self.refresh_with(SystemMetricsProvider::default());
-        }
-        if self.receiver.is_some() {
-            ui.horizontal(|ui| {
-                motion::spinner(ui, 16.0, theme::accent());
-                ui.label("İkinci CPU örneği alınıyor…");
+
+        let is_dark = ui.visuals().dark_mode;
+        common::hero_header(
+            ui,
+            Destination::System,
+            Destination::System.title(),
+            Destination::System.introduction(),
+            is_dark,
+        );
+        ui.add_space(14.0);
+
+        theme::card().show(ui, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(
+                    RichText::new("Mac Donanım & Kaynak Durumu")
+                        .strong()
+                        .size(15.0),
+                );
+                ui.add_space(12.0);
+                if ui.button("Sistem bilgilerini yenile").clicked() {
+                    self.refresh_with(SystemMetricsProvider::default());
+                }
+                if self.receiver.is_some() {
+                    ui.add_space(8.0);
+                    motion::spinner(ui, 16.0, theme::accent());
+                    ui.label("Örnek alınıyor...");
+                    ui.ctx().request_repaint_after(Duration::from_millis(100));
+                }
             });
-            ui.ctx().request_repaint_after(Duration::from_millis(100));
+        });
+
+        if self.metrics.is_none() && self.receiver.is_none() {
+            ui.add_space(14.0);
+            common::info_box(
+                ui,
+                "Gerçek Zamanlı Sistem Kaynakları",
+                "İşlemci yükü, bellek kullanımı ve disk kapasitenizi anlık olarak izlemek için 'Sistem bilgilerini yenile' butonuna tıklayın.",
+                false,
+            );
         }
+
         if let Some(metrics) = &self.metrics {
+            ui.add_space(14.0);
+
             let memory_fraction = fraction(metrics.memory_available, metrics.memory_total);
             let disk_fraction = fraction(metrics.disk_available, metrics.disk_total);
 
@@ -58,59 +93,150 @@ impl SystemMonitorView {
             let memory_val = memory_fraction.map_or(f32::NAN, |f| f * 100.0);
             let disk_val = disk_fraction.map_or(f32::NAN, |f| f * 100.0);
 
-            ui.horizontal(|ui| {
-                let (rect, _) =
-                    ui.allocate_exact_size(egui::vec2(80.0, 60.0), egui::Sense::hover());
-                charts::metric_gauge(ui, rect, "CPU", cpu_val, theme::accent());
-                ui.label(format!(
-                    "CPU: {}",
-                    metrics
-                        .cpu_percent
-                        .map_or("Desteklenmiyor".to_owned(), |value| format!("{value:.1}%"))
-                ));
-            });
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                let (rect, _) =
-                    ui.allocate_exact_size(egui::vec2(80.0, 60.0), egui::Sense::hover());
-                charts::metric_gauge(ui, rect, "Bellek", memory_val, theme::accent());
-                ui.label(format!(
-                    "Bellek: {}",
-                    format_space(metrics.memory_available, metrics.memory_total)
-                ));
-            });
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                let (rect, _) =
-                    ui.allocate_exact_size(egui::vec2(80.0, 60.0), egui::Sense::hover());
-                charts::metric_gauge(ui, rect, "Disk", disk_val, theme::accent());
-                ui.label(format!(
-                    "Disk: {}",
-                    format_space(metrics.disk_available, metrics.disk_total)
-                ));
-            });
+            let cpu_text = metrics
+                .cpu_percent
+                .map_or("Desteklenmiyor".to_owned(), |value| format!("{value:.1}%"));
+            let mem_text = format_space(metrics.memory_available, metrics.memory_total);
+            let disk_text = format_space(metrics.disk_available, metrics.disk_total);
+
+            let is_compact = ui.available_width() < 560.0;
+            if is_compact {
+                ui.vertical(|ui| {
+                    render_gauge_card(
+                        ui,
+                        "CPU",
+                        cpu_val,
+                        &format!("CPU: {cpu_text}"),
+                        theme::accent(),
+                        0.0,
+                    );
+                    ui.add_space(8.0);
+                    render_gauge_card(
+                        ui,
+                        "Bellek",
+                        memory_val,
+                        &format!("Bellek: {mem_text}"),
+                        theme::MINT,
+                        0.0,
+                    );
+                    ui.add_space(8.0);
+                    render_gauge_card(
+                        ui,
+                        "Disk",
+                        disk_val,
+                        &format!("Disk: {disk_text}"),
+                        theme::PEACH,
+                        0.0,
+                    );
+                });
+            } else {
+                let card_w = (ui.available_width() - 24.0) / 3.0;
+                ui.horizontal(|ui| {
+                    render_gauge_card(
+                        ui,
+                        "CPU",
+                        cpu_val,
+                        &format!("CPU: {cpu_text}"),
+                        theme::accent(),
+                        card_w,
+                    );
+                    ui.add_space(8.0);
+                    render_gauge_card(
+                        ui,
+                        "Bellek",
+                        memory_val,
+                        &format!("Bellek: {mem_text}"),
+                        theme::MINT,
+                        card_w,
+                    );
+                    ui.add_space(8.0);
+                    render_gauge_card(
+                        ui,
+                        "Disk",
+                        disk_val,
+                        &format!("Disk: {disk_text}"),
+                        theme::PEACH,
+                        card_w,
+                    );
+                });
+            }
 
             if let (Some(available), Some(total)) = (metrics.disk_available, metrics.disk_total)
                 && total > 0
             {
-                ui.add_space(16.0);
-                let used = total.saturating_sub(available);
-                let ring_size = if ui.available_width() < 560.0 {
-                    120.0
-                } else {
-                    150.0
-                };
-                let (ring_rect, ring_resp) =
-                    ui.allocate_exact_size(egui::vec2(ring_size, ring_size), egui::Sense::hover());
-                ring_resp.on_hover_text(format!(
-                    "Kullanılan disk alanı: {} / {}",
-                    crate::charts::format_bytes(used),
-                    crate::charts::format_bytes(total)
-                ));
-                charts::storage_ring(ui, ring_rect, used, total, 0);
+                ui.add_space(14.0);
+                theme::card().show(ui, |ui| {
+                    ui.label(RichText::new("Disk Depolama Dağılımı").strong().size(15.0));
+                    ui.add_space(8.0);
+                    ui.horizontal(|ui| {
+                        let used = total.saturating_sub(available);
+                        let ring_size = if ui.available_width() < 560.0 {
+                            110.0
+                        } else {
+                            140.0
+                        };
+                        let (ring_rect, ring_resp) = ui.allocate_exact_size(
+                            egui::vec2(ring_size, ring_size),
+                            egui::Sense::hover(),
+                        );
+                        ring_resp.on_hover_text(format!(
+                            "Kullanılan disk alanı: {} / {}",
+                            crate::charts::format_bytes(used),
+                            crate::charts::format_bytes(total)
+                        ));
+                        charts::storage_ring(ui, ring_rect, used, total, 0);
+                        ui.add_space(16.0);
+                        ui.vertical(|ui| {
+                            ui.label(
+                                RichText::new(format!(
+                                    "Kullanılan: {}",
+                                    crate::charts::format_bytes(used)
+                                ))
+                                .strong(),
+                            );
+                            ui.add_space(4.0);
+                            ui.label(
+                                RichText::new(format!(
+                                    "Boş Alan: {}",
+                                    crate::charts::format_bytes(available)
+                                ))
+                                .color(theme::muted()),
+                            );
+                            ui.add_space(4.0);
+                            ui.label(
+                                RichText::new(format!(
+                                    "Toplam Kapasite: {}",
+                                    crate::charts::format_bytes(total)
+                                ))
+                                .color(theme::muted()),
+                            );
+                        });
+                    });
+                });
             }
         }
     }
+}
+
+fn render_gauge_card(
+    ui: &mut egui::Ui,
+    gauge_label: &str,
+    percent: f32,
+    info_text: &str,
+    color: egui::Color32,
+    min_width: f32,
+) {
+    theme::card().show(ui, |ui| {
+        if min_width > 0.0 {
+            ui.set_min_width(min_width);
+        }
+        ui.vertical_centered(|ui| {
+            let (rect, _) = ui.allocate_exact_size(egui::vec2(100.0, 65.0), egui::Sense::hover());
+            charts::metric_gauge(ui, rect, gauge_label, percent, color);
+            ui.add_space(6.0);
+            ui.label(RichText::new(info_text).strong());
+        });
+    });
 }
 
 /// Used fraction of a total, or `None` when the machine does not report values.

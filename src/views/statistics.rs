@@ -1,6 +1,9 @@
-use eframe::egui;
+use eframe::egui::{self, RichText};
 
+use crate::model::Destination;
 use crate::persistence::{LocalStore, Statistics};
+use crate::theme;
+use crate::views::common;
 
 #[derive(Default)]
 pub struct StatisticsView {
@@ -10,36 +13,169 @@ pub struct StatisticsView {
 
 impl StatisticsView {
     pub fn show(&mut self, ui: &mut egui::Ui, store: Option<&LocalStore>) {
-        if ui
-            .add_enabled(
-                store.is_some(),
-                egui::Button::new("Yerel istatistikleri yenile"),
-            )
-            .clicked()
-            && let Some(store) = store
-        {
-            let loaded = store.load_statistics();
-            self.statistics = loaded.value;
-            self.issue = loaded.issue;
-        }
+        let is_dark = ui.visuals().dark_mode;
+        common::hero_header(
+            ui,
+            Destination::Statistics,
+            Destination::Statistics.title(),
+            Destination::Statistics.introduction(),
+            is_dark,
+        );
+        ui.add_space(14.0);
+
+        theme::card().show(ui, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(
+                    RichText::new("Yerel Bakım Geçmişi & Veriler")
+                        .strong()
+                        .size(15.0),
+                );
+                ui.add_space(12.0);
+                if ui
+                    .add_enabled(
+                        store.is_some(),
+                        egui::Button::new("Yerel istatistikleri yenile"),
+                    )
+                    .clicked()
+                    && let Some(store) = store
+                {
+                    let loaded = store.load_statistics();
+                    self.statistics = loaded.value;
+                    self.issue = loaded.issue;
+                }
+            });
+        });
+
         if store.is_none() {
-            ui.label("Yerel kayıt kapalı; istatistikler kullanılamıyor.");
+            ui.add_space(12.0);
+            common::info_box(
+                ui,
+                "Yerel Kayıt Devre Dışı",
+                "Yerel kayıt kapalı; istatistikler kullanılamıyor.",
+                false,
+            );
         }
-        ui.label(format!("Başarılı işlem: {}", self.statistics.operations));
-        ui.label(format!(
-            "Yaklaşık taşınan veri: {} bayt",
-            self.statistics.logical_bytes
-        ));
+
+        ui.add_space(14.0);
+        let is_compact = ui.available_width() < 560.0;
+        if is_compact {
+            ui.vertical(|ui| {
+                common::kpi_card(
+                    ui,
+                    0.0,
+                    "KAZANILAN ALAN",
+                    &crate::charts::format_bytes(self.statistics.logical_bytes),
+                    "Geri kazanılan disk alanı",
+                    egui::Color32::from_rgb(255, 107, 107),
+                );
+                ui.add_space(8.0);
+                common::kpi_card(
+                    ui,
+                    0.0,
+                    "BAŞARILI İŞLEM",
+                    &format!("{}", self.statistics.operations),
+                    "Tamamlanan bakım işlemi",
+                    egui::Color32::from_rgb(255, 195, 56),
+                );
+                ui.add_space(8.0);
+                common::kpi_card(
+                    ui,
+                    0.0,
+                    "GİZLİLİK DURUMU",
+                    if store.is_some() {
+                        "%100 YEREL"
+                    } else {
+                        "KAPALI"
+                    },
+                    "Cihaz dışına veri aktarılmaz",
+                    egui::Color32::from_rgb(78, 205, 196),
+                );
+            });
+        } else {
+            let card_w = (ui.available_width() - 24.0) / 3.0;
+            ui.horizontal(|ui| {
+                common::kpi_card(
+                    ui,
+                    card_w,
+                    "KAZANILAN ALAN",
+                    &crate::charts::format_bytes(self.statistics.logical_bytes),
+                    "Geri kazanılan disk alanı",
+                    egui::Color32::from_rgb(255, 107, 107),
+                );
+                ui.add_space(8.0);
+                common::kpi_card(
+                    ui,
+                    card_w,
+                    "BAŞARILI İŞLEM",
+                    &format!("{}", self.statistics.operations),
+                    "Tamamlanan bakım işlemi",
+                    egui::Color32::from_rgb(255, 195, 56),
+                );
+                ui.add_space(8.0);
+                common::kpi_card(
+                    ui,
+                    card_w,
+                    "GİZLİLİK DURUMU",
+                    if store.is_some() {
+                        "%100 YEREL"
+                    } else {
+                        "KAPALI"
+                    },
+                    "Cihaz dışına veri aktarılmaz",
+                    egui::Color32::from_rgb(78, 205, 196),
+                );
+            });
+        }
+
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            ui.label(
+                RichText::new(format!("Başarılı işlem: {}", self.statistics.operations))
+                    .size(11.0)
+                    .color(theme::muted()),
+            );
+            ui.add_space(12.0);
+            ui.label(
+                RichText::new(format!(
+                    "Yaklaşık taşınan veri: {} bayt",
+                    self.statistics.logical_bytes
+                ))
+                .size(11.0)
+                .color(theme::muted()),
+            );
+        });
+
         if let Some(issue) = &self.issue {
-            ui.label(issue);
+            ui.add_space(8.0);
+            ui.label(RichText::new(issue).color(theme::warn()));
         }
-        for entry in self.statistics.history.iter().rev().take(20) {
-            ui.label(format!(
-                "{} · {} bayt · {}",
-                entry.kind.title(),
-                entry.logical_bytes,
-                format_local_timestamp(entry.at_unix_seconds)
-            ));
+
+        ui.add_space(16.0);
+        ui.label(RichText::new("Son Temizlik İşlemleri").strong().size(16.0));
+        ui.add_space(8.0);
+        if self.statistics.history.is_empty() {
+            theme::card().show(ui, |ui| {
+                ui.label(
+                    RichText::new("Henüz bu cihazda kayıtlı bir temizlik işlemi bulunmuyor.")
+                        .color(theme::muted()),
+                );
+            });
+        } else {
+            egui::ScrollArea::vertical()
+                .max_height(280.0)
+                .show(ui, |ui| {
+                    theme::card().show(ui, |ui| {
+                        for entry in self.statistics.history.iter().rev().take(20) {
+                            ui.label(format!(
+                                "{} · {} bayt · {}",
+                                entry.kind.title(),
+                                entry.logical_bytes,
+                                format_local_timestamp(entry.at_unix_seconds)
+                            ));
+                            ui.add_space(4.0);
+                        }
+                    });
+                });
         }
     }
 }

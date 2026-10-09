@@ -495,3 +495,114 @@ fn apps_and_startup_render_redesigned_cards_and_badges() {
         assert!(keep_alive_pill.rect().is_positive());
     }
 }
+
+#[test]
+fn dashboard_kpis_and_grouped_settings_render_properly() {
+    // 1. SystemMonitorView idle screen
+    {
+        let view = views::system_monitor::SystemMonitorView::default();
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(1024.0, 768.0))
+            .build_ui_state(
+                |ui, view| {
+                    theme::set_palette(theme::LIGHT_PALETTE);
+                    view.show(ui);
+                },
+                view,
+            );
+        harness.run();
+
+        // Hero header
+        let hero_card = harness.get_by_label("Sistem İzleme başlık kartı");
+        assert!(hero_card.rect().is_positive());
+        let hero_title = harness.get_by_label("Sistem İzleme");
+        assert!(hero_title.rect().is_positive());
+
+        // Refresh button
+        let refresh_btn = harness.get_by_role_and_label(Role::Button, "Sistem bilgilerini yenile");
+        assert!(refresh_btn.rect().is_positive());
+
+        // Idle guidance info box
+        let info_title = harness.get_by_label("Gerçek Zamanlı Sistem Kaynakları");
+        assert!(info_title.rect().is_positive());
+    }
+
+    // 2. StatisticsView with KPI cards
+    {
+        let stats_view = views::statistics::StatisticsView {
+            statistics: persistence::Statistics {
+                operations: 5,
+                logical_bytes: 1024 * 1024 * 50,
+                history: Vec::new(),
+            },
+            ..Default::default()
+        };
+        let temp = tempfile::tempdir().unwrap();
+        let store = persistence::LocalStore::new(temp.path().canonicalize().unwrap()).unwrap();
+
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(1024.0, 768.0))
+            .build_ui_state(
+                |ui, view| {
+                    let _keep = &temp;
+                    theme::set_palette(theme::LIGHT_PALETTE);
+                    view.show(ui, Some(&store));
+                },
+                stats_view,
+            );
+        harness.run();
+
+        // Hero header
+        let hero_card = harness.get_by_label("İstatistikler başlık kartı");
+        assert!(hero_card.rect().is_positive());
+
+        // Refresh button
+        let refresh_btn =
+            harness.get_by_role_and_label(Role::Button, "Yerel istatistikleri yenile");
+        assert!(refresh_btn.rect().is_positive());
+
+        // KPI cards
+        let kpi1 = harness.get_by_label("KAZANILAN ALAN");
+        assert!(kpi1.rect().is_positive());
+        let kpi2 = harness.get_by_label("BAŞARILI İŞLEM");
+        assert!(kpi2.rect().is_positive());
+        let kpi3 = harness.get_by_label("GİZLİLİK DURUMU");
+        assert!(kpi3.rect().is_positive());
+    }
+
+    // 3. SettingsView grouped cards and controls
+    {
+        let settings_view = views::settings::SettingsView::default();
+        let temp = tempfile::tempdir().unwrap();
+        let store = persistence::LocalStore::new(temp.path().canonicalize().unwrap()).unwrap();
+
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(1024.0, 768.0))
+            .build_ui_state(
+                |ui, view| {
+                    let _keep = &temp;
+                    theme::set_palette(theme::LIGHT_PALETTE);
+                    view.show(ui, Some(&store), icons::set());
+                },
+                settings_view,
+            );
+        harness.run();
+
+        // Hero header
+        let hero_card = harness.get_by_label("Ayarlar başlık kartı");
+        assert!(hero_card.rect().is_positive());
+
+        // Grouped cards
+        let theme_group = harness.get_by_label("Görünüm & Tema");
+        assert!(theme_group.rect().is_positive());
+
+        let motion_group = harness.get_by_label("Hareket & Görseller");
+        assert!(motion_group.rect().is_positive());
+
+        let motion_toggle = harness.get_by_role_and_label(Role::CheckBox, "Hareketi azalt");
+        assert!(motion_toggle.rect().is_positive());
+
+        let save_btn = harness.get_by_role_and_label(Role::Button, "Ayarları kaydet");
+        assert!(save_btn.rect().is_positive());
+    }
+}
