@@ -363,29 +363,9 @@ impl MacCareApp {
             return;
         }
         if self.selected == Destination::QuickClean {
-            ui.heading(RichText::new(self.selected.title()).size(30.0).strong());
-            ui.add_space(12.0);
-            ui.label(RichText::new(self.selected.introduction()).size(17.0));
-            ui.add_space(16.0);
-            theme::card().show(ui, |ui| {
-                ui.label(RichText::new("Güvenli işlem").strong().color(theme::warn()));
-                ui.add_space(6.0);
-                ui.label("Taramalar sizin başlatmanızla çalışır. Sonuçları inceleyip seçmeden hiçbir dosya taşınmaz.");
-            });
-            ui.add_space(16.0);
             self.quick_clean.show(ui, time_seconds, reduce_motion);
             return;
         }
-        ui.heading(RichText::new(self.selected.title()).size(30.0).strong());
-        ui.add_space(12.0);
-        ui.label(RichText::new(self.selected.introduction()).size(17.0));
-        ui.add_space(24.0);
-        theme::card().show(ui, |ui| {
-            ui.label(RichText::new("Güvenli işlem").strong().color(theme::warn()));
-            ui.add_space(6.0);
-            ui.label("Taramalar sizin başlatmanızla çalışır. Sonuçları inceleyip seçmeden hiçbir dosya taşınmaz.");
-        });
-        ui.add_space(16.0);
         match self.selected {
             Destination::Duplicates => self.duplicates.show(ui),
             Destination::Photos => self.photos.show(ui),

@@ -74,6 +74,21 @@ impl Default for QuickCleanView {
 impl QuickCleanView {
     pub fn show(&mut self, ui: &mut egui::Ui, time_seconds: f32, reduce_motion: bool) {
         let is_dark = ui.visuals().dark_mode;
+        crate::views::common::hero_header(
+            ui,
+            crate::model::Destination::QuickClean,
+            crate::model::Destination::QuickClean.title(),
+            crate::model::Destination::QuickClean.introduction(),
+            is_dark,
+        );
+        ui.add_space(14.0);
+        crate::views::common::info_box(
+            ui,
+            "Güvenli işlem",
+            "Taramalar sizin başlatmanızla çalışır. Sonuçları inceleyip seçmeden hiçbir dosya taşınmaz.",
+            true,
+        );
+        ui.add_space(14.0);
         self.poll_scan_result();
         self.poll_cleanup_result();
         if self.cleanup_receiver.is_some() {
@@ -85,6 +100,31 @@ impl QuickCleanView {
         }
         ui.label("Tarayıcı geçmişi ve çerezler taranmaz; oturumları etkileyebilir.");
         if self.receiver.is_none() && self.result.is_none() {
+            theme::card().show(ui, |ui| {
+                ui.label(egui::RichText::new("Taranacak Kapsam").strong().size(15.0));
+                ui.add_space(6.0);
+                ui.horizontal_wrapped(|ui| {
+                    crate::views::common::status_pill(
+                        ui,
+                        "🧹 Sistem Önbellekleri (~/Library/Caches)",
+                        egui::Color32::from_rgb(78, 205, 196),
+                        egui::Color32::from_rgb(20, 50, 45),
+                    );
+                    crate::views::common::status_pill(
+                        ui,
+                        "📄 Uygulama Günlükleri (~/Library/Logs)",
+                        egui::Color32::from_rgb(255, 195, 56),
+                        egui::Color32::from_rgb(60, 45, 15),
+                    );
+                    crate::views::common::status_pill(
+                        ui,
+                        "🌐 Tarayıcı Verileri (Gizlilik korumalı)",
+                        egui::Color32::from_rgb(255, 107, 107),
+                        egui::Color32::from_rgb(60, 20, 20),
+                    );
+                });
+            });
+            ui.add_space(14.0);
             Self::draw_scene(
                 ui,
                 illustration::SceneId::Empty,
@@ -93,6 +133,7 @@ impl QuickCleanView {
                 reduce_motion,
                 is_dark,
             );
+            ui.add_space(8.0);
             if ui.button("Taramayı başlat").clicked() {
                 self.start_scan();
             }

@@ -60,6 +60,13 @@ impl StartupView {
             is_dark,
         );
         ui.add_space(14.0);
+        common::info_box(
+            ui,
+            "Güvenli işlem",
+            "Taramalar sizin başlatmanızla çalışır. Sonuçları inceleyip seçmeden hiçbir dosya taşınmaz.",
+            true,
+        );
+        ui.add_space(14.0);
 
         if self.result.is_none() && self.receiver.is_none() {
             theme::card().show(ui, |ui| {
