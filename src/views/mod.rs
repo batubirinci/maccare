@@ -1,4 +1,5 @@
 pub mod apps;
+pub mod browser;
 pub mod clutter;
 pub mod common;
 pub mod duplicates;

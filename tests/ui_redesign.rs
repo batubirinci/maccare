@@ -163,3 +163,61 @@ fn status_pill_renders_custom_colors_and_label() {
     let pill2 = harness.get_by_label("KeepAlive");
     assert!(pill2.rect().is_positive());
 }
+
+#[test]
+fn browser_view_renders_guidance_and_navigates_to_quick_clean() {
+    let app = std::rc::Rc::new(std::cell::RefCell::new(app::MacCareApp::default()));
+    let app_clone = app.clone();
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(1024.0, 768.0))
+        .with_max_steps(600)
+        .build_ui(move |ui| {
+            app_clone.borrow_mut().render(ui);
+        });
+
+    // Navigate to Browser screen
+    harness
+        .get_by_role_and_label(Role::Button, Destination::Browser.title())
+        .click();
+    harness.run();
+
+    assert_eq!(app.borrow().selected(), Destination::Browser);
+
+    // Verify hero header card and icon
+    let hero_card = harness.get_by_label("Tarayıcıyı Temizleyin başlık kartı");
+    assert!(hero_card.rect().is_positive());
+
+    let hero_icon = harness.get_by_label("Tarayıcıyı Temizleyin ikonu");
+    assert!(hero_icon.rect().is_positive());
+
+    // Verify privacy & session safety info box
+    let privacy_title = harness.get_by_label("Gizlilik ve Oturum Güvenliği");
+    assert!(privacy_title.rect().is_positive());
+
+    let privacy_msg = harness.get_by_label(
+        "Tarayıcı çerezleri silindiğinde web sitelerindeki aktif oturumlarınız kapanabilir. Bu nedenle çerez ve geçmiş temizliği MacCare'de her zaman isteğe bağlıdır ve varsayılan olarak seçilmez.",
+    );
+    assert!(privacy_msg.rect().is_positive());
+
+    // Verify browser support card
+    let browsers_title = harness.get_by_label("Desteklenen Tarayıcılar");
+    assert!(browsers_title.rect().is_positive());
+
+    let safari_label = harness.get_by_label("Safari");
+    assert!(safari_label.rect().is_positive());
+
+    let chrome_label = harness.get_by_label("Google Chrome");
+    assert!(chrome_label.rect().is_positive());
+
+    let firefox_label = harness.get_by_label("Mozilla Firefox");
+    assert!(firefox_label.rect().is_positive());
+
+    // Action button to navigate to Quick Clean
+    let action_button =
+        harness.get_by_role_and_label(Role::Button, "Hızlı Temizlikte Tarayıcı Verilerini İncele");
+    assert!(action_button.rect().is_positive());
+    action_button.click();
+    harness.run();
+
+    assert_eq!(app.borrow().selected(), Destination::QuickClean);
+}

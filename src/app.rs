@@ -18,6 +18,7 @@ pub struct MacCareApp {
     system: views::system_monitor::SystemMonitorView,
     statistics: views::statistics::StatisticsView,
     settings: views::settings::SettingsView,
+    browser: views::browser::BrowserView,
     store: Option<LocalStore>,
     storage_issue: Option<String>,
     appearance: theme::Appearance,
@@ -41,6 +42,7 @@ impl Default for MacCareApp {
             system: views::system_monitor::SystemMonitorView::default(),
             statistics: views::statistics::StatisticsView::default(),
             settings: views::settings::SettingsView::default(),
+            browser: views::browser::BrowserView,
             store: None,
             storage_issue: None,
             appearance: theme::Appearance::default(),
@@ -95,6 +97,12 @@ impl MacCareApp {
     #[allow(dead_code)] // Read by the integration tests in tests/ui.rs.
     pub fn preferences(&self) -> &crate::persistence::Preferences {
         &self.settings.preferences
+    }
+
+    /// Currently selected navigation destination.
+    #[allow(dead_code)]
+    pub fn selected(&self) -> Destination {
+        self.selected
     }
 
     /// Editable preferences, shared with the settings screen.
@@ -392,6 +400,11 @@ impl MacCareApp {
             Destination::Settings => {
                 self.settings.show(ui, self.store.as_ref(), icons);
                 self.show_storage_issue(ui);
+            }
+            Destination::Browser => {
+                if let Some(dest) = self.browser.show(ui) {
+                    self.selected = dest;
+                }
             }
             _ => {}
         }
