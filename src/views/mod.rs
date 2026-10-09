@@ -1,5 +1,6 @@
 pub mod apps;
 pub mod clutter;
+pub mod common;
 pub mod duplicates;
 pub mod overview;
 pub mod photos;
