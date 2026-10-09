@@ -4,14 +4,16 @@ use std::{
     time::Duration,
 };
 
-use eframe::egui;
+use eframe::egui::{self, RichText};
 
+use crate::model::Destination;
 use crate::startup::{self, StartupInventory};
+use crate::views::common;
 use crate::{motion, theme};
 
 #[derive(Default)]
 pub struct StartupView {
-    result: Option<StartupInventory>,
+    pub result: Option<StartupInventory>,
     receiver: Option<Receiver<StartupInventory>>,
 }
 
@@ -48,16 +50,57 @@ impl StartupView {
     }
 
     pub fn show(&mut self, ui: &mut egui::Ui) {
-        ui.heading("LaunchAgents ve LaunchDaemons");
-        ui.label(
-            "Tüm Login Items öğeleri için Sistem Ayarları > Genel > Giriş Öğeleri bölümünü açın.",
-        );
-        if ui.button("Başlangıç öğelerini tara").clicked()
-            && let Some(home) = std::env::var_os("HOME")
-        {
-            self.start_scan_with(Path::new(&home), startup::scan_standard);
-        }
         self.poll();
+        let is_dark = ui.visuals().dark_mode;
+        common::hero_header(
+            ui,
+            Destination::Startup,
+            Destination::Startup.title(),
+            Destination::Startup.introduction(),
+            is_dark,
+        );
+        ui.add_space(14.0);
+
+        if self.result.is_none() && self.receiver.is_none() {
+            theme::card().show(ui, |ui| {
+                let card_title_resp = ui.label(
+                    RichText::new("Başlangıç Servislerini İnceleyin")
+                        .strong()
+                        .size(15.0),
+                );
+                card_title_resp.widget_info(|| {
+                    egui::WidgetInfo::labeled(
+                        egui::WidgetType::Label,
+                        ui.is_enabled(),
+                        "Başlangıç Servislerini İnceleyin".to_string(),
+                    )
+                });
+                ui.add_space(8.0);
+                let scan_resp = ui.button("Başlangıç öğelerini tara");
+                scan_resp.widget_info(|| {
+                    egui::WidgetInfo::labeled(
+                        egui::WidgetType::Button,
+                        ui.is_enabled(),
+                        "Başlangıç öğelerini tara".to_string(),
+                    )
+                });
+                if scan_resp.clicked()
+                    && let Some(home) = std::env::var_os("HOME")
+                {
+                    self.start_scan_with(Path::new(&home), startup::scan_standard);
+                }
+            });
+
+            ui.add_space(14.0);
+
+            common::info_box(
+                ui,
+                "macOS Başlangıç Servisleri (Launchd)",
+                "Bu araç kullanıcı ve sistem LaunchAgent/Daemon servislerini listeler. Standart kullanıcı giriş öğeleri için Sistem Ayarları > Genel > Giriş Öğeleri bölümünü inceleyebilirsiniz.",
+                false,
+            );
+        }
+
         if self.receiver.is_some() {
             ui.horizontal(|ui| {
                 motion::spinner(ui, 16.0, theme::accent());
@@ -65,26 +108,102 @@ impl StartupView {
             });
             ui.ctx().request_repaint_after(Duration::from_millis(100));
         }
+
+        let mut rescan = false;
         if let Some(result) = &self.result {
-            ui.label(format!("{} launchd öğesi", result.entries.len()));
+            ui.horizontal(|ui| {
+                let heading_resp = ui.label(
+                    RichText::new(format!("{} launchd öğesi", result.entries.len()))
+                        .strong()
+                        .size(16.0),
+                );
+                heading_resp.widget_info(|| {
+                    egui::WidgetInfo::labeled(
+                        egui::WidgetType::Label,
+                        ui.is_enabled(),
+                        format!("{} launchd öğesi", result.entries.len()),
+                    )
+                });
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.button("Yeniden tara").clicked() {
+                        rescan = true;
+                    }
+                });
+            });
+            ui.add_space(8.0);
+
             egui::ScrollArea::vertical()
+                .id_salt("startup-entries")
                 .max_height(360.0)
                 .show(ui, |ui| {
                     for entry in &result.entries {
-                        ui.label(format!(
-                            "{} · {} · {} · {} · RunAtLoad: {} · KeepAlive: {}",
-                            entry.category,
-                            entry.label,
-                            entry.program.as_deref().unwrap_or("Desteklenmiyor"),
-                            entry.source.display(),
-                            entry.run_at_load,
-                            entry.keep_alive
-                        ));
+                        theme::card().show(ui, |ui| {
+                            let label_resp = ui.label(RichText::new(&entry.label).strong());
+                            label_resp.widget_info(|| {
+                                egui::WidgetInfo::labeled(
+                                    egui::WidgetType::Label,
+                                    ui.is_enabled(),
+                                    entry.label.clone(),
+                                )
+                            });
+                            ui.add_space(2.0);
+                            let sub_text =
+                                format!("{} · {}", entry.category, entry.source.display());
+                            let sub_resp =
+                                ui.label(RichText::new(&sub_text).size(12.0).color(theme::muted()));
+                            sub_resp.widget_info(|| {
+                                egui::WidgetInfo::labeled(
+                                    egui::WidgetType::Label,
+                                    ui.is_enabled(),
+                                    sub_text.clone(),
+                                )
+                            });
+                            if let Some(program) = &entry.program {
+                                let prog_text = format!("Program: {program}");
+                                let prog_resp = ui.label(
+                                    RichText::new(&prog_text).size(11.0).color(theme::muted()),
+                                );
+                                prog_resp.widget_info(|| {
+                                    egui::WidgetInfo::labeled(
+                                        egui::WidgetType::Label,
+                                        ui.is_enabled(),
+                                        prog_text.clone(),
+                                    )
+                                });
+                            }
+                            if entry.run_at_load || entry.keep_alive {
+                                ui.add_space(4.0);
+                                ui.horizontal(|ui| {
+                                    if entry.run_at_load {
+                                        common::status_pill(
+                                            ui,
+                                            "Açılışta Çalışır",
+                                            egui::Color32::from_rgb(78, 205, 196),
+                                            egui::Color32::from_rgb(20, 50, 45),
+                                        );
+                                    }
+                                    if entry.keep_alive {
+                                        common::status_pill(
+                                            ui,
+                                            "Sürekli Aktif",
+                                            egui::Color32::from_rgb(255, 107, 107),
+                                            egui::Color32::from_rgb(60, 20, 20),
+                                        );
+                                    }
+                                });
+                            }
+                        });
+                        ui.add_space(6.0);
                     }
                 });
+
             for issue in &result.issues {
                 ui.label(issue);
             }
+        }
+
+        if rescan && let Some(home) = std::env::var_os("HOME") {
+            self.start_scan_with(Path::new(&home), startup::scan_standard);
         }
     }
 }

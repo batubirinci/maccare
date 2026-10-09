@@ -607,7 +607,9 @@ fn narrow_window_exposes_labeled_navigation_menu() {
     assert!(harness.get_by_label("Araçlar").rect().max.x <= 360.0);
     assert!(
         harness
-            .get_by_label("Başlangıç öğelerini macOS ayarlarında yönetin.")
+            .get_all_by_label("Başlangıç öğelerini macOS ayarlarında yönetin.")
+            .next()
+            .unwrap()
             .rect()
             .max
             .x
@@ -2085,7 +2087,10 @@ fn key_screens_fit_320_390_and_1280_widths() {
                 .click();
         }
         harness.run();
-        let introduction = harness.get_by_label("Başlangıç öğelerini macOS ayarlarında yönetin.");
+        let introduction = harness
+            .get_all_by_label("Başlangıç öğelerini macOS ayarlarında yönetin.")
+            .next()
+            .unwrap();
         assert!(
             introduction.rect().max.x <= width,
             "{width}px intro overflow: {:?}",

@@ -14,8 +14,12 @@ use eframe::egui;
 
 use crate::{
     cleanup::{self, AppCleanupPlan, CleanupReport, SystemTrash},
+    model::Destination,
+    motion,
     persistence::{LocalStore, OperationKind},
     scanner::{self, apps::AppScanResult, selected::SelectedRoot},
+    theme,
+    views::common,
 };
 
 #[derive(Default)]
@@ -265,17 +269,83 @@ impl AppsView {
 
     pub fn show(&mut self, ui: &mut egui::Ui) {
         self.poll();
-        if ui.button("Uygulamalar klasörünü seç").clicked()
-            && let Some(path) = rfd::FileDialog::new().pick_folder()
-            && let Err(error) = self.start_scan_path(&path)
+        let is_dark = ui.visuals().dark_mode;
+        common::hero_header(
+            ui,
+            Destination::Applications,
+            Destination::Applications.title(),
+            Destination::Applications.introduction(),
+            is_dark,
+        );
+        ui.add_space(14.0);
+
+        if self.result.is_none()
+            && self.report.is_none()
+            && self.scan_receiver.is_none()
+            && self.cleanup_receiver.is_none()
+            && self.pending_plan.is_none()
         {
-            self.error = Some(error.to_string());
+            theme::card().show(ui, |ui| {
+                let card_title_resp = ui.label(
+                    egui::RichText::new("Uygulama Taraması Başlatın")
+                        .strong()
+                        .size(15.0),
+                );
+                card_title_resp.widget_info(|| {
+                    egui::WidgetInfo::labeled(
+                        egui::WidgetType::Label,
+                        ui.is_enabled(),
+                        "Uygulama Taraması Başlatın".to_string(),
+                    )
+                });
+                ui.add_space(8.0);
+
+                ui.horizontal_wrapped(|ui| {
+                    if common::quick_chip(ui, "🚀", "Sistem Uygulamaları (/Applications)").clicked()
+                    {
+                        let _ = self.start_scan_path(Path::new("/Applications"));
+                    }
+                    if common::quick_chip(ui, "📁", "Kullanıcı Uygulamaları (~/Applications)")
+                        .clicked()
+                        && let Some(home) = std::env::var_os("HOME")
+                    {
+                        let user_apps = PathBuf::from(home).join("Applications");
+                        if user_apps.exists() {
+                            let _ = self.start_scan_path(&user_apps);
+                        }
+                    }
+                    if ui
+                        .add_enabled(
+                            self.scan_receiver.is_none() && self.cleanup_receiver.is_none(),
+                            egui::Button::new("Uygulamalar klasörünü seç"),
+                        )
+                        .clicked()
+                        && let Some(path) = rfd::FileDialog::new().pick_folder()
+                        && let Err(error) = self.start_scan_path(&path)
+                    {
+                        self.error = Some(error.to_string());
+                    }
+                });
+            });
+
+            ui.add_space(14.0);
+
+            common::info_box(
+                ui,
+                "Güvenli Uygulama Kaldırma",
+                "Yalnızca seçtiğiniz .app paketleri Mac Çöp Sepeti'ne taşınır. Kalıcı silme yapılmaz; dilediğiniz zaman Çöp Sepeti'nden geri yükleyebilirsiniz.",
+                false,
+            );
         }
+
         if self.scan_receiver.is_some() || self.cleanup_receiver.is_some() {
-            ui.label(format!(
-                "İşleniyor: {} öğe",
-                self.progress.load(Ordering::Relaxed)
-            ));
+            ui.horizontal(|ui| {
+                motion::spinner(ui, 16.0, theme::accent());
+                ui.label(format!(
+                    "İşleniyor: {} öğe",
+                    self.progress.load(Ordering::Relaxed)
+                ));
+            });
             if ui.button("İptal et").clicked() {
                 self.cancel();
             }

@@ -352,3 +352,146 @@ fn folder_views_render_hero_header_preset_chips_and_guidance() {
         assert!(info_msg.rect().is_positive());
     }
 }
+
+#[test]
+fn apps_and_startup_render_redesigned_cards_and_badges() {
+    // 1. AppsView idle screen
+    {
+        let view = views::apps::AppsView::default();
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(1024.0, 768.0))
+            .build_ui_state(
+                |ui, view| {
+                    theme::set_palette(theme::LIGHT_PALETTE);
+                    view.show(ui);
+                },
+                view,
+            );
+        harness.run();
+
+        // Hero header
+        let hero_card = harness.get_by_label("Uygulamaları Kaldırın başlık kartı");
+        assert!(hero_card.rect().is_positive());
+        let hero_title = harness.get_by_label("Uygulamaları Kaldırın");
+        assert!(hero_title.rect().is_positive());
+        let hero_sub = harness.get_by_label("Uygulamaları ve kapladıkları alanı inceleyin.");
+        assert!(hero_sub.rect().is_positive());
+
+        // Card & Quick chips
+        let card_title = harness.get_by_label("Uygulama Taraması Başlatın");
+        assert!(card_title.rect().is_positive());
+
+        let sys_chip =
+            harness.get_by_role_and_label(Role::Button, "Sistem Uygulamaları (/Applications)");
+        assert!(sys_chip.rect().is_positive());
+
+        let user_chip =
+            harness.get_by_role_and_label(Role::Button, "Kullanıcı Uygulamaları (~/Applications)");
+        assert!(user_chip.rect().is_positive());
+
+        let picker_btn = harness.get_by_role_and_label(Role::Button, "Uygulamalar klasörünü seç");
+        assert!(picker_btn.rect().is_positive());
+
+        // Info box
+        let info_title = harness.get_by_label("Güvenli Uygulama Kaldırma");
+        assert!(info_title.rect().is_positive());
+        let info_msg = harness.get_by_label(
+            "Yalnızca seçtiğiniz .app paketleri Mac Çöp Sepeti'ne taşınır. Kalıcı silme yapılmaz; dilediğiniz zaman Çöp Sepeti'nden geri yükleyebilirsiniz.",
+        );
+        assert!(info_msg.rect().is_positive());
+    }
+
+    // 2. StartupView idle screen
+    {
+        let view = views::startup::StartupView::default();
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(1024.0, 768.0))
+            .build_ui_state(
+                |ui, view| {
+                    theme::set_palette(theme::LIGHT_PALETTE);
+                    view.show(ui);
+                },
+                view,
+            );
+        harness.run();
+
+        // Hero header
+        let hero_card = harness.get_by_label("Başlangıç Uygulamalarını Yönetin başlık kartı");
+        assert!(hero_card.rect().is_positive());
+        let hero_title = harness.get_by_label("Başlangıç Uygulamalarını Yönetin");
+        assert!(hero_title.rect().is_positive());
+        let hero_sub = harness.get_by_label("Başlangıç öğelerini macOS ayarlarında yönetin.");
+        assert!(hero_sub.rect().is_positive());
+
+        // Scan button
+        let scan_btn = harness.get_by_role_and_label(Role::Button, "Başlangıç öğelerini tara");
+        assert!(scan_btn.rect().is_positive());
+
+        // Info box
+        let info_title = harness.get_by_label("macOS Başlangıç Servisleri (Launchd)");
+        assert!(info_title.rect().is_positive());
+        let info_msg = harness.get_by_label(
+            "Bu araç kullanıcı ve sistem LaunchAgent/Daemon servislerini listeler. Standart kullanıcı giriş öğeleri için Sistem Ayarları > Genel > Giriş Öğeleri bölümünü inceleyebilirsiniz.",
+        );
+        assert!(info_msg.rect().is_positive());
+    }
+
+    // 3. StartupView with results and status badges
+    {
+        let mut view = views::startup::StartupView::default();
+        view.result = Some(startup::StartupInventory {
+            entries: vec![
+                startup::StartupEntry {
+                    source: std::path::PathBuf::from(
+                        "/Library/LaunchAgents/com.example.agent.plist",
+                    ),
+                    category: "Sistem LaunchAgents".to_string(),
+                    label: "com.example.agent".to_string(),
+                    program: Some("/usr/local/bin/agent".to_string()),
+                    run_at_load: true,
+                    keep_alive: false,
+                },
+                startup::StartupEntry {
+                    source: std::path::PathBuf::from(
+                        "/Library/LaunchDaemons/com.example.daemon.plist",
+                    ),
+                    category: "Sistem LaunchDaemons".to_string(),
+                    label: "com.example.daemon".to_string(),
+                    program: None,
+                    run_at_load: false,
+                    keep_alive: true,
+                },
+            ],
+            issues: Vec::new(),
+        });
+
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(1024.0, 768.0))
+            .build_ui_state(
+                |ui, view| {
+                    theme::set_palette(theme::LIGHT_PALETTE);
+                    view.show(ui);
+                },
+                view,
+            );
+        harness.run();
+
+        // Result count heading
+        let count_heading = harness.get_by_label("2 launchd öğesi");
+        assert!(count_heading.rect().is_positive());
+
+        // Entry labels
+        let agent_label = harness.get_by_label("com.example.agent");
+        assert!(agent_label.rect().is_positive());
+
+        let daemon_label = harness.get_by_label("com.example.daemon");
+        assert!(daemon_label.rect().is_positive());
+
+        // Badges: "Açılışta Çalışır" and "Sürekli Aktif"
+        let run_at_load_pill = harness.get_by_label("Açılışta Çalışır");
+        assert!(run_at_load_pill.rect().is_positive());
+
+        let keep_alive_pill = harness.get_by_label("Sürekli Aktif");
+        assert!(keep_alive_pill.rect().is_positive());
+    }
+}
