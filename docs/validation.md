@@ -13,10 +13,9 @@ cargo clippy --all-targets -- -D warnings
 git diff --check
 ```
 
-Latest full verification on this workstation (after the vector/dark-theme round):
+Latest full verification on this workstation (after the warm-flat illustrated UI round):
 
-- `cargo test` — 157 passed: 26 unit tests (`src/main.rs` target), 25
-  (`tests/selected.rs`), 21 (`tests/task4.rs`), 85 (`tests/ui.rs`).
+- `cargo test` — 227 passed (9 suites): 26 unit tests (`src/main.rs` target), 22 (`tests/charts.rs`), 5 (`tests/illustration_compile.rs`), 1 (`tests/illustration_contract.rs`), 8 (`tests/illustration_rig.rs`), 2 (`tests/illustration_ui.rs`), 25 (`tests/selected.rs`), 21 (`tests/task4.rs`), 117 (`tests/ui.rs`).
 - `cargo fmt --check` — pass.
 - `cargo clippy --all-targets -- -D warnings` — pass, no warnings.
 - `git diff --check` — pass.
@@ -151,15 +150,36 @@ Environment caveats observed:
 ## Accessibility review
 
 - The AccessKit sweep found no unlabeled interactive controls on any screen, and the
-  Settings numeric controls expose accessible names with min/max ranges. The new
-  "Görünüm" selector exposes `Görünüm: Sistem/Açık/Koyu` buttons.
+  Settings numeric controls expose accessible names with min/max ranges. The "Görünüm"
+  selector exposes `Görünüm: Sistem/Açık/Koyu` buttons, and the new motion toggle exposes
+  `Hareketi azalt` as an accessible CheckBox.
+- All 5 quick tool buttons on Overview expose explicit accessible names:
+  `format!("{} aracını aç", tool.title())`.
 - Manual VoiceOver/Accessibility Inspector passes were not possible from this terminal
   session and remain recommended before release; the sweep is a deterministic floor,
   not a full substitute.
-- Reduced motion: egui 0.36 exposes no reduced-motion API. Animations are limited to
-  0.1–0.3 s fades, tint/scale transitions on the rail chips, a scanning ring, and
-  gauges that follow real readings; none of them move or hide content, and none start
-  background work. Documented as a v1 exclusion.
+- Reduced motion: Fully implemented via `preferences.reduce_motion` and togglable in
+  Settings ("Hareketi azalt"). When enabled, `rig::layer_transform` returns static
+  identity transforms (only progress updates smoothly), and the 33ms animation repaint
+  loop in `app.rs` is deactivated, reverting to passive event-driven rendering.
+
+## Warm-flat illustrated UI round additions
+
+- `tests/illustration_contract.rs` (1): XML structural validation, strict element allowlist,
+  top-level layer group ID constraints (`background`, `subject`, `actor`, `particles`, `sparkles`, `progress`),
+  and <= 16KB file size cap across all 32 light and dark SVG assets.
+- `tests/illustration_compile.rs` (5): usvg Tree parsing and Lyon fill/stroke tessellation into
+  `CompiledLayer` meshes with bounding boxes, group opacity propagation, and `WHITE_UV` coordinates.
+- `tests/illustration_rig.rs` (8): mathematical rigging transforms for particle drift, sparkle twinkling,
+  actor sweeps/bobs, progress clamping (handling NaN and extremes), and static identity transforms under `reduce_motion`.
+- `tests/charts.rs` (22): Lyon-tessellated data-driven vector charts: `storage_ring` (used, total, cleanable slices),
+  `metric_gauge` (180-degree semicircular gauge arc with safe percentage formatting), `cleanable_bar` (segmented category
+  breakdown), plus byte formatting and contrast border helpers.
+- `tests/illustration_ui.rs` (2): process-wide cache and multi-scene/character drawing into egui rects without panics.
+- Visual inspection via `screencapture` and `view_file`: verified Light Overview (cream `#FFF8EC` background, hero disk/broom
+  illustration, color character badges), Dark Overview (deep navy `#1E2230`, high-contrast borders), Compact layout
+  (390x700 responsive single-column wrap and scaled hero), Quick Clean idle scene (`SceneId::Empty` sleeping character),
+  and Settings ("Hareketi azalt" toggle).
 
 ## Visual differential notes
 

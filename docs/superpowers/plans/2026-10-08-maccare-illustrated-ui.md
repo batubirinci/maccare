@@ -1054,7 +1054,7 @@ rtk git commit -m "feat: implement warm flat vector charts with lyon tessellatio
 - Modify: `docs/validation.md`
 - Modify: `notes/session-logs/2026-10-08-maccare-handoff.md`
 
-- [ ] **Step 1: Run all quality gates**
+- [x] **Step 1: Run all quality gates**
 
 Run:
 ```bash
@@ -1065,7 +1065,7 @@ rtk git diff --check
 ```
 Expected: All tests PASS, no formatting or clippy warnings.
 
-- [ ] **Step 2: Visual capture verification**
+- [x] **Step 2: Visual capture verification**
 
 Launch `./target/debug/maccare` with a temporary `HOME`, take screencaptures at:
 - Light appearance (1060x760) Overview
@@ -1074,11 +1074,11 @@ Launch `./target/debug/maccare` with a temporary `HOME`, take screencaptures at:
 - Quick Clean Scanning & Results screens
 Verify crispness, lack of visual glitches, WCAG AA legibility, and zero background scan operations.
 
-- [ ] **Step 3: Document validation evidence and update handoff**
+- [x] **Step 3: Document validation evidence and update handoff**
 
 Add visual verification logs, test counts, and benchmark findings to `docs/validation.md` and `notes/session-logs/2026-10-08-maccare-handoff.md`.
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
 rtk git add docs/validation.md notes/session-logs/2026-10-08-maccare-handoff.md
