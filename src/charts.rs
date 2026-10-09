@@ -45,6 +45,15 @@ fn track_bg(ui: &egui::Ui) -> Color32 {
     }
 }
 
+/// Dynamic chart border color ensuring high contrast in both light and dark modes.
+fn chart_border(ui: &egui::Ui) -> Color32 {
+    if ui.visuals().dark_mode {
+        crate::theme::DARK_PALETTE.border
+    } else {
+        BORDER_DARK
+    }
+}
+
 /// Format bytes as human-readable unit (B, KB, MB, GB, TB).
 pub fn format_bytes(bytes: u64) -> String {
     const KB: f64 = 1024.0;
@@ -282,6 +291,9 @@ pub fn storage_ring(
     total_bytes: u64,
     cleanable_bytes: u64,
 ) {
+    if !rect.is_finite() {
+        return;
+    }
     let max_radius = rect.width().min(rect.height()) / 2.0;
     if max_radius <= 4.0 {
         return;
@@ -297,7 +309,7 @@ pub fn storage_ring(
     }
 
     let track_color = track_bg(ui);
-    let border_color = BORDER_DARK;
+    let border_color = chart_border(ui);
 
     // 1. Track background donut ring with bold outer and inner borders
     paint_donut_track(
@@ -421,7 +433,7 @@ pub fn metric_gauge(
     percent: f32,
     stroke_color: Color32,
 ) {
-    if rect.width() <= 8.0 || rect.height() <= 8.0 {
+    if !rect.is_finite() || rect.width() <= 8.0 || rect.height() <= 8.0 {
         return;
     }
 
@@ -444,7 +456,7 @@ pub fn metric_gauge(
     }
 
     let track_color = track_bg(ui);
-    let border_color = BORDER_DARK;
+    let border_color = chart_border(ui);
     let pi = std::f32::consts::PI;
     let start_angle = pi; // 9 o'clock (left)
     let total_sweep = pi; // 180 degrees clockwise to 3 o'clock (right)
@@ -595,13 +607,13 @@ pub fn cleanable_bar(
     categories: &[(CleanCategory, u64)],
     total_cleanable: u64,
 ) {
-    if rect.width() <= 4.0 || rect.height() <= 4.0 {
+    if !rect.is_finite() || rect.width() <= 4.0 || rect.height() <= 4.0 {
         return;
     }
 
     let corner_radius = 6.0_f32.min(rect.height() / 2.0).min(rect.width() / 2.0);
     let track_color = track_bg(ui);
-    let border_color = BORDER_DARK;
+    let border_color = chart_border(ui);
     let stroke_width = 2.0;
 
     // 1. Background track rounded rectangle
@@ -625,8 +637,9 @@ pub fn cleanable_bar(
         for (index, (category, bytes)) in valid_segments.into_iter().enumerate() {
             let fraction = (bytes as f64 / total_f) as f32;
             let mut seg_width = fraction * rect.width();
-            if current_x + seg_width > rect.right() || index == num_valid - 1 {
-                seg_width = rect.right() - current_x;
+            let is_near_end = (current_x + seg_width) >= rect.right() - 2.0;
+            if current_x + seg_width > rect.right() || (index == num_valid - 1 && is_near_end) {
+                seg_width = (rect.right() - current_x).max(0.0);
             }
             if seg_width <= 0.1 {
                 continue;
