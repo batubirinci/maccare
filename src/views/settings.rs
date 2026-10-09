@@ -38,13 +38,13 @@ impl SettingsView {
 
         ui.columns(cols, |col_uis| {
             // Col 1: Görünüm & Tema + Hareket & Görseller
-            theme::card().show(&mut col_uis[0], |ui| {
+            theme::card_show(&mut col_uis[0], |ui| {
                 ui.label(RichText::new("Görünüm & Tema").strong().size(15.0));
                 ui.add_space(8.0);
                 appearance_row(ui, icons, &mut self.preferences.appearance);
             });
             col_uis[0].add_space(10.0);
-            theme::card().show(&mut col_uis[0], |ui| {
+            theme::card_show(&mut col_uis[0], |ui| {
                 ui.label(RichText::new("Hareket & Görseller").strong().size(15.0));
                 ui.add_space(8.0);
                 let motion_toggle = ui.add_enabled(
@@ -69,7 +69,7 @@ impl SettingsView {
 
             // Col 2: Temizlik Eşikleri + Gizlilik & Depolama
             let target_col = if cols > 1 { &mut col_uis[1] } else { &mut col_uis[0] };
-            theme::card().show(target_col, |ui| {
+            theme::card_show(target_col, |ui| {
                 ui.label(RichText::new("Temizlik Eşikleri").strong().size(15.0));
                 ui.add_space(8.0);
                 numeric_row(
@@ -97,7 +97,7 @@ impl SettingsView {
                 );
             });
             target_col.add_space(10.0);
-            theme::card().show(target_col, |ui| {
+            theme::card_show(target_col, |ui| {
                 ui.label(RichText::new("Gizlilik & Depolama").strong().size(15.0));
                 ui.add_space(8.0);
                 ui.add_enabled(
@@ -120,7 +120,7 @@ impl SettingsView {
 
         // Action row
         ui.add_space(14.0);
-        theme::card().show(ui, |ui| {
+        theme::card_show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.vertical(|ui| {
                     ui.label(RichText::new("Tercihleri Uygula").strong().size(14.0));

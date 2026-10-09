@@ -258,6 +258,18 @@ pub fn card() -> egui::Frame {
         .inner_margin(egui::Margin::same(20))
 }
 
+/// Shows a [`card`] that always spans the full width offered by its parent, so
+/// stacked cards share one width instead of shrinking to their content.
+pub fn card_show<R>(
+    ui: &mut egui::Ui,
+    add_contents: impl FnOnce(&mut egui::Ui) -> R,
+) -> egui::InnerResponse<R> {
+    card().show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        add_contents(ui)
+    })
+}
+
 /// Animates between palettes so an appearance change fades instead of snapping.
 #[derive(Clone, Copy, Debug)]
 pub struct PaletteTransition {

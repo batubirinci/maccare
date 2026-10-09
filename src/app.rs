@@ -168,12 +168,14 @@ impl MacCareApp {
         egui::Frame::new().fill(theme::background()).show(ui, |ui| {
             let compact = ui.available_width() < COMPACT_WIDTH;
             if compact {
-                self.render_compact_header(ui, icons);
+                with_content_margins(ui, true, |ui| self.render_compact_header(ui, icons));
                 ui.separator();
                 egui::ScrollArea::vertical()
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
-                        self.render_content(ui, icons, time_seconds, reduce_motion)
+                        with_content_margins(ui, true, |ui| {
+                            self.render_content(ui, icons, time_seconds, reduce_motion)
+                        })
                     });
             } else {
                 ui.horizontal_top(|ui| {
@@ -182,11 +184,12 @@ impl MacCareApp {
                     egui::ScrollArea::vertical()
                         .auto_shrink([false, false])
                         .show(ui, |ui| {
-                            ui.set_min_width((ui.available_width() - 16.0).max(320.0));
                             // A ScrollArea child inherits this row layout, so the
                             // content column needs an explicit vertical layout.
                             ui.vertical(|ui| {
-                                self.render_content(ui, icons, time_seconds, reduce_motion)
+                                with_content_margins(ui, false, |ui| {
+                                    self.render_content(ui, icons, time_seconds, reduce_motion)
+                                })
                             });
                         });
                 });
@@ -395,6 +398,35 @@ impl MacCareApp {
             ui.label(issue);
         }
     }
+}
+
+/// Widest the content column grows; wider windows center it instead.
+const MAX_CONTENT_WIDTH: f32 = 1040.0;
+
+/// Wraps a screen in side margins so cards never touch (or spill past) the
+/// window edge, and centers the column on very wide windows.
+fn with_content_margins<R>(
+    ui: &mut egui::Ui,
+    compact: bool,
+    add_contents: impl FnOnce(&mut egui::Ui) -> R,
+) -> R {
+    let side: i8 = if compact { 12 } else { 24 };
+    let available = ui.available_width();
+    let widest = MAX_CONTENT_WIDTH + f32::from(side) * 2.0;
+    let centering = ((available - widest) * 0.5).clamp(0.0, 90.0) as i8;
+    let horizontal = side + centering;
+    egui::Frame::new()
+        .inner_margin(egui::Margin {
+            left: horizontal,
+            right: horizontal,
+            top: 0,
+            bottom: 16,
+        })
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            add_contents(ui)
+        })
+        .inner
 }
 
 impl eframe::App for MacCareApp {

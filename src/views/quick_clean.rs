@@ -95,7 +95,7 @@ impl QuickCleanView {
             let is_compact = ui.available_width() < 560.0;
             let cols = if is_compact { 1 } else { 3 };
             ui.columns(cols, |col_uis| {
-                theme::card().show(&mut col_uis[0], |ui| {
+                theme::card_show(&mut col_uis[0], |ui| {
                     ui.label(egui::RichText::new("🧹").size(22.0));
                     ui.add_space(2.0);
                     ui.label(
@@ -117,7 +117,7 @@ impl QuickCleanView {
                     );
                 });
                 if cols > 1 {
-                    theme::card().show(&mut col_uis[1], |ui| {
+                    theme::card_show(&mut col_uis[1], |ui| {
                         ui.label(egui::RichText::new("📄").size(22.0));
                         ui.add_space(2.0);
                         ui.label(
@@ -138,7 +138,7 @@ impl QuickCleanView {
                             egui::Color32::from_rgb(60, 45, 15),
                         );
                     });
-                    theme::card().show(&mut col_uis[2], |ui| {
+                    theme::card_show(&mut col_uis[2], |ui| {
                         ui.label(egui::RichText::new("🌐").size(22.0));
                         ui.add_space(2.0);
                         ui.label(egui::RichText::new("Tarayıcı Verileri").strong().size(14.0));
@@ -159,7 +159,7 @@ impl QuickCleanView {
             });
             if is_compact {
                 ui.add_space(8.0);
-                theme::card().show(ui, |ui| {
+                theme::card_show(ui, |ui| {
                     ui.label(egui::RichText::new("📄").size(22.0));
                     ui.add_space(2.0);
                     ui.label(
@@ -181,7 +181,7 @@ impl QuickCleanView {
                     );
                 });
                 ui.add_space(8.0);
-                theme::card().show(ui, |ui| {
+                theme::card_show(ui, |ui| {
                     ui.label(egui::RichText::new("🌐").size(22.0));
                     ui.add_space(2.0);
                     ui.label(egui::RichText::new("Tarayıcı Verileri").strong().size(14.0));
@@ -209,7 +209,7 @@ impl QuickCleanView {
                 is_dark,
             );
             ui.add_space(14.0);
-            theme::card().show(ui, |ui| {
+            theme::card_show(ui, |ui| {
                 ui.vertical(|ui| {
                     ui.horizontal(|ui| {
                         ui.vertical(|ui| {

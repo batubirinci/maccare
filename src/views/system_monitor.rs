@@ -53,7 +53,7 @@ impl SystemMonitorView {
         );
         ui.add_space(14.0);
 
-        theme::card().show(ui, |ui| {
+        theme::card_show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.vertical(|ui| {
                     ui.label(RichText::new("Donanım & Kaynak Durumu").strong().size(15.0));
@@ -89,7 +89,7 @@ impl SystemMonitorView {
             let is_compact = ui.available_width() < 560.0;
             let cols = if is_compact { 1 } else { 3 };
             ui.columns(cols, |col_uis| {
-                theme::card().show(&mut col_uis[0], |ui| {
+                theme::card_show(&mut col_uis[0], |ui| {
                     ui.label(RichText::new("💻").size(24.0));
                     ui.label(RichText::new("İŞLEMCİ (CPU)").strong().size(14.0));
                     ui.label(
@@ -105,7 +105,7 @@ impl SystemMonitorView {
                 } else {
                     &mut col_uis[0]
                 };
-                theme::card().show(target_col2, |ui| {
+                theme::card_show(target_col2, |ui| {
                     ui.label(RichText::new("🧠").size(24.0));
                     ui.label(RichText::new("BELLEK (RAM)").strong().size(14.0));
                     ui.label(
@@ -121,7 +121,7 @@ impl SystemMonitorView {
                 } else {
                     &mut col_uis[0]
                 };
-                theme::card().show(target_col3, |ui| {
+                theme::card_show(target_col3, |ui| {
                     ui.label(RichText::new("💾").size(24.0));
                     ui.label(RichText::new("DİSK (SSD)").strong().size(14.0));
                     ui.label(
@@ -217,7 +217,7 @@ impl SystemMonitorView {
                 && total > 0
             {
                 ui.add_space(14.0);
-                theme::card().show(ui, |ui| {
+                theme::card_show(ui, |ui| {
                     ui.label(RichText::new("Disk Depolama Dağılımı").strong().size(15.0));
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
@@ -278,7 +278,7 @@ fn render_gauge_card(
     color: egui::Color32,
     min_width: f32,
 ) {
-    theme::card().show(ui, |ui| {
+    theme::card_show(ui, |ui| {
         if min_width > 0.0 {
             ui.set_min_width(min_width);
         }

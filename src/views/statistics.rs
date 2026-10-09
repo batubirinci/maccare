@@ -23,7 +23,7 @@ impl StatisticsView {
         );
         ui.add_space(14.0);
 
-        theme::card().show(ui, |ui| {
+        theme::card_show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.vertical(|ui| {
                     ui.label(
@@ -175,7 +175,7 @@ impl StatisticsView {
         ui.label(RichText::new("Son Temizlik İşlemleri").strong().size(16.0));
         ui.add_space(8.0);
         if self.statistics.history.is_empty() {
-            theme::card().show(ui, |ui| {
+            theme::card_show(ui, |ui| {
                 ui.label(
                     RichText::new("Henüz bu cihazda kayıtlı bir temizlik işlemi bulunmuyor.")
                         .color(theme::muted()),
@@ -185,7 +185,7 @@ impl StatisticsView {
             egui::ScrollArea::vertical()
                 .max_height(280.0)
                 .show(ui, |ui| {
-                    theme::card().show(ui, |ui| {
+                    theme::card_show(ui, |ui| {
                         for entry in self.statistics.history.iter().rev().take(20) {
                             ui.label(format!(
                                 "{} · {} bayt · {}",

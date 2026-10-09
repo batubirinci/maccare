@@ -606,3 +606,68 @@ fn dashboard_kpis_and_grouped_settings_render_properly() {
         assert!(save_btn.rect().is_positive());
     }
 }
+
+/// Opens the Browser screen at the requested window width (sidebar rail when
+/// wide, tool picker when compact).
+fn browser_harness_at(
+    width: f32,
+) -> (
+    Harness<'static>,
+    std::rc::Rc<std::cell::RefCell<app::MacCareApp>>,
+) {
+    let app = std::rc::Rc::new(std::cell::RefCell::new(app::MacCareApp::default()));
+    let app_clone = app.clone();
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(width, 800.0))
+        .with_max_steps(600)
+        .build_ui(move |ui| {
+            app_clone.borrow_mut().render(ui);
+        });
+    harness.run();
+    if width >= 650.0 {
+        harness
+            .get_by_role_and_label(Role::Button, Destination::Browser.title())
+            .click();
+    } else {
+        harness.get_by_label("Araçlar").click();
+        harness.run();
+        harness
+            .get_by_role_and_label(Role::Button, Destination::Browser.title())
+            .click();
+    }
+    harness.run();
+    assert_eq!(app.borrow().selected(), Destination::Browser);
+    (harness, app)
+}
+
+#[test]
+fn content_cards_keep_margins_and_share_one_width() {
+    for width in [390.0_f32, 1024.0, 1280.0] {
+        let (harness, _app) = browser_harness_at(width);
+        let hero = harness
+            .get_by_label("Tarayıcıyı Temizleyin başlık kartı")
+            .rect();
+        let info = harness
+            .get_by_label_contains("Gizlilik ve Oturum Güvenliği: ")
+            .rect();
+        let margin = if width < 650.0 { 8.0 } else { 16.0 };
+        assert!(
+            (hero.width() - info.width()).abs() <= 1.0,
+            "{width}px: hero ({}) and info box ({}) must share one width",
+            hero.width(),
+            info.width()
+        );
+        assert!(
+            width - hero.max.x >= margin,
+            "{width}px: right margin {} < {margin}",
+            width - hero.max.x
+        );
+        if width < 650.0 {
+            assert!(
+                hero.min.x >= margin,
+                "{width}px: left margin {} < {margin}",
+                hero.min.x
+            );
+        }
+    }
+}

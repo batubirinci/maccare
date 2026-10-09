@@ -490,7 +490,7 @@ impl FolderView {
             let mut chosen_preset: Option<&'static str> = None;
             let mut pick_custom = false;
 
-            theme::card().show(ui, |ui| {
+            theme::card_show(ui, |ui| {
                 let card_title_resp = ui.label(
                     egui::RichText::new("Taranacak Klasörü Seçin")
                         .strong()
@@ -520,7 +520,7 @@ impl FolderView {
             match self.mode {
                 FolderMode::Duplicates => {
                     ui.columns(cols, |col_uis| {
-                        theme::card().show(&mut col_uis[0], |ui| {
+                        theme::card_show(&mut col_uis[0], |ui| {
                             ui.label(egui::RichText::new("📥").size(24.0));
                             ui.label(
                                 egui::RichText::new("İndirilenler Klasörü")
@@ -544,7 +544,7 @@ impl FolderView {
                         } else {
                             &mut col_uis[0]
                         };
-                        theme::card().show(target_col, |ui| {
+                        theme::card_show(target_col, |ui| {
                             ui.label(egui::RichText::new("📂").size(24.0));
                             ui.label(egui::RichText::new("Belgeler Klasörü").strong().size(14.0));
                             ui.label(
@@ -562,7 +562,7 @@ impl FolderView {
                     });
                     ui.add_space(10.0);
                     ui.columns(cols, |col_uis| {
-                        theme::card().show(&mut col_uis[0], |ui| {
+                        theme::card_show(&mut col_uis[0], |ui| {
                             ui.label(egui::RichText::new("🖥️").size(24.0));
                             ui.label(egui::RichText::new("Masaüstü Klasörü").strong().size(14.0));
                             ui.label(
@@ -582,7 +582,7 @@ impl FolderView {
                         } else {
                             &mut col_uis[0]
                         };
-                        theme::card().show(target_col, |ui| {
+                        theme::card_show(target_col, |ui| {
                             ui.label(egui::RichText::new("🔍").size(24.0));
                             ui.label(egui::RichText::new("Özel Klasör Seçin").strong().size(14.0));
                             ui.label(
@@ -607,7 +607,7 @@ impl FolderView {
                 }
                 FolderMode::Photos => {
                     ui.columns(cols, |col_uis| {
-                        theme::card().show(&mut col_uis[0], |ui| {
+                        theme::card_show(&mut col_uis[0], |ui| {
                             ui.label(egui::RichText::new("📸").size(24.0));
                             ui.label(egui::RichText::new("Resimler Klasörü").strong().size(14.0));
                             ui.label(
@@ -627,7 +627,7 @@ impl FolderView {
                         } else {
                             &mut col_uis[0]
                         };
-                        theme::card().show(target_col, |ui| {
+                        theme::card_show(target_col, |ui| {
                             ui.label(egui::RichText::new("📥").size(24.0));
                             ui.label(
                                 egui::RichText::new("İndirilen Görseller")
@@ -646,7 +646,7 @@ impl FolderView {
                         });
                     });
                     ui.add_space(10.0);
-                    theme::card().show(ui, |ui| {
+                    theme::card_show(ui, |ui| {
                         ui.horizontal(|ui| {
                             ui.vertical(|ui| {
                                 ui.label(
@@ -681,7 +681,7 @@ impl FolderView {
                 }
                 FolderMode::Clutter => {
                     ui.columns(cols, |col_uis| {
-                        theme::card().show(&mut col_uis[0], |ui| {
+                        theme::card_show(&mut col_uis[0], |ui| {
                             ui.label(egui::RichText::new("📥").size(24.0));
                             ui.label(
                                 egui::RichText::new("İndirilenler Klasörü")
@@ -705,7 +705,7 @@ impl FolderView {
                         } else {
                             &mut col_uis[0]
                         };
-                        theme::card().show(target_col, |ui| {
+                        theme::card_show(target_col, |ui| {
                             ui.label(egui::RichText::new("📂").size(24.0));
                             ui.label(egui::RichText::new("Belgeler Klasörü").strong().size(14.0));
                             ui.label(
@@ -722,7 +722,7 @@ impl FolderView {
                         });
                     });
                     ui.add_space(10.0);
-                    theme::card().show(ui, |ui| {
+                    theme::card_show(ui, |ui| {
                         ui.horizontal(|ui| {
                             ui.vertical(|ui| {
                                 ui.label(egui::RichText::new("🔍 Özel Klasör Seçin").strong().size(14.0));

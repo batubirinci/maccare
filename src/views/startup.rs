@@ -65,7 +65,7 @@ impl StartupView {
             let is_compact = ui.available_width() < 560.0;
             let cols = if is_compact { 1 } else { 2 };
             ui.columns(cols, |col_uis| {
-                theme::card().show(&mut col_uis[0], |ui| {
+                theme::card_show(&mut col_uis[0], |ui| {
                     ui.label(RichText::new("⚡").size(24.0));
                     ui.label(RichText::new("Launchd Arka Plan Servisleri").strong().size(14.0));
                     ui.label(
@@ -82,7 +82,7 @@ impl StartupView {
                     }
                 });
                 let target_col = if cols > 1 { &mut col_uis[1] } else { &mut col_uis[0] };
-                theme::card().show(target_col, |ui| {
+                theme::card_show(target_col, |ui| {
                     ui.label(RichText::new("⚙️").size(24.0));
                     ui.label(RichText::new("macOS Giriş Öğeleri Rehberi").strong().size(14.0));
                     ui.label(
@@ -155,7 +155,7 @@ impl StartupView {
                 .max_height(360.0)
                 .show(ui, |ui| {
                     for entry in &result.entries {
-                        theme::card().show(ui, |ui| {
+                        theme::card_show(ui, |ui| {
                             let label_resp = ui.label(RichText::new(&entry.label).strong());
                             label_resp.widget_info(|| {
                                 egui::WidgetInfo::labeled(

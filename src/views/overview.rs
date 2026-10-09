@@ -46,7 +46,7 @@ pub fn show(
     );
     ui.add_space(16.0);
 
-    theme::card().show(ui, |ui| {
+    theme::card_show(ui, |ui| {
         ui.horizontal(|ui| {
             let (rect, _) = ui.allocate_exact_size(egui::Vec2::splat(18.0), egui::Sense::hover());
             icons.spark().paint(ui.painter(), rect, theme::warn());
@@ -63,7 +63,7 @@ pub fn show(
     for row in QUICK_TOOLS.chunks(columns) {
         ui.columns(columns, |column_uis| {
             for (column, tool) in row.iter().enumerate() {
-                theme::card().show(&mut column_uis[column], |ui| {
+                theme::card_show(&mut column_uis[column], |ui| {
                     let (char_rect, _) =
                         ui.allocate_exact_size(egui::Vec2::splat(36.0), egui::Sense::hover());
                     illustration::draw_character(ui, char_rect, *tool, is_dark);

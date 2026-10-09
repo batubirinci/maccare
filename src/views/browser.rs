@@ -34,7 +34,7 @@ impl BrowserView {
 
         ui.add_space(14.0);
 
-        theme::card().show(ui, |ui| {
+        theme::card_show(ui, |ui| {
             let title_resp = ui.label(RichText::new("Desteklenen Tarayıcılar").strong().size(16.0));
             title_resp.widget_info(|| {
                 egui::WidgetInfo::labeled(
@@ -86,7 +86,7 @@ impl BrowserView {
                 } else {
                     &mut col_uis[idx]
                 };
-                theme::card().show(target_ui, |ui| {
+                theme::card_show(target_ui, |ui| {
                     ui.label(RichText::new(*icon).size(28.0));
                     ui.add_space(4.0);
                     let name_resp = ui.label(RichText::new(*name).strong().size(15.0));
@@ -120,7 +120,7 @@ impl BrowserView {
         ui.add_space(16.0);
 
         let mut navigate_quick_clean = false;
-        theme::card().show(ui, |ui| {
+        theme::card_show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.vertical(|ui| {
                     ui.label(RichText::new("Hızlı Temizlik Entegrasyonu").strong().size(14.0));

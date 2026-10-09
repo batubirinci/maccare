@@ -17,7 +17,7 @@ pub fn hero_header(
     subtitle: &str,
     is_dark: bool,
 ) {
-    let card_response = theme::card().show(ui, |ui| {
+    let card_response = theme::card_show(ui, |ui| {
         ui.horizontal(|ui| {
             let (icon_rect, icon_resp) =
                 ui.allocate_exact_size(Vec2::splat(44.0), egui::Sense::hover());
@@ -79,7 +79,7 @@ pub fn kpi_card(
             if width > 0.0 {
                 ui.set_min_width(width);
             }
-            let card_resp = theme::card().show(ui, |ui| {
+            let card_resp = theme::card_show(ui, |ui| {
                 if width > 0.0 {
                     ui.set_min_width((width - 40.0).max(0.0));
                 }
@@ -197,7 +197,7 @@ pub fn info_box(ui: &mut egui::Ui, title: &str, message: &str, is_warn: bool) {
     } else {
         theme::accent()
     };
-    let card_resp = theme::card().show(ui, |ui| {
+    let card_resp = theme::card_show(ui, |ui| {
         let title_resp = ui.label(RichText::new(title).strong().color(title_color));
         title_resp.widget_info(|| {
             egui::WidgetInfo::labeled(egui::WidgetType::Label, ui.is_enabled(), title.to_string())

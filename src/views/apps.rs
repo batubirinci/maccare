@@ -285,7 +285,7 @@ impl AppsView {
             && self.cleanup_receiver.is_none()
             && self.pending_plan.is_none()
         {
-            theme::card().show(ui, |ui| {
+            theme::card_show(ui, |ui| {
                 let card_title_resp = ui.label(
                     egui::RichText::new("Uygulama Taraması Başlatın")
                         .strong()
@@ -312,7 +312,7 @@ impl AppsView {
             let is_compact = ui.available_width() < 560.0;
             let cols = if is_compact { 1 } else { 2 };
             ui.columns(cols, |col_uis| {
-                theme::card().show(&mut col_uis[0], |ui| {
+                theme::card_show(&mut col_uis[0], |ui| {
                     ui.label(egui::RichText::new("🚀").size(24.0));
                     ui.label(egui::RichText::new("Sistem Uygulamaları").strong().size(14.0));
                     ui.label(
@@ -329,7 +329,7 @@ impl AppsView {
                     }
                 });
                 let target_col = if cols > 1 { &mut col_uis[1] } else { &mut col_uis[0] };
-                theme::card().show(target_col, |ui| {
+                theme::card_show(target_col, |ui| {
                     ui.label(egui::RichText::new("📁").size(24.0));
                     ui.label(
                         egui::RichText::new("Kullanıcı Uygulamaları")
@@ -356,7 +356,7 @@ impl AppsView {
                 });
             });
             ui.add_space(10.0);
-            theme::card().show(ui, |ui| {
+            theme::card_show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.vertical(|ui| {
                         ui.label(
