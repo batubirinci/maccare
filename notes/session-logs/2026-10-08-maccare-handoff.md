@@ -21,16 +21,16 @@ MacCare, macOS için Rust/egui ile yazılan açık kaynaklı yerel bakım uygula
 
 - **Sıcak düz illüstrasyonlar ve canlı ön yüz turu (2026-10-09):** `agy -p` ile üretilen çok katmanlı SVG varlık hattı (`tools/gen-illustrations.sh`, `tools/prompts/`), katman sözleşmesi (`tests/illustration_contract.rs`, 32 varlık: 10 sahne + 22 renkli araç karakter ikonu). `usvg` 0.48.1 + `lyon_tessellation` 1.0.22 ile katman bazlı mesh derleyicisi (`src/illustration/compile.rs`), saf matematik animasyon donatımı (`src/illustration/rig.rs`), genel çizim bileşeni ve süreç önbelleği (`src/illustration/mod.rs`), veriye dayalı dinamik Lyon vektör grafikler (`src/charts.rs`: `storage_ring`, `metric_gauge`, `cleanable_bar`). Genel Bakış kahraman sahnesi ve araç karakter kartları (`src/views/overview.rs`), Hızlı Temizlik durum sahneleri ve temizlenebilir alan çubuğu (`src/views/quick_clean.rs`), Sistem İzleme göstergeleri (`src/views/system_monitor.rs`), Ayarlar'da "Hareketi azalt" (`preferences.reduce_motion`) tercihi (`src/views/settings.rs`), ve uygulama render döngüsü entegrasyonu (`src/app.rs`).
 
-- **10 Ekran Kapsamlı Redesign Turu (2026-10-09, commit `fedc063`):** Kullanıcı ekran görüntülerindeki "boş çöl sendromu" ve tek başına duran butonlar giderildi.
-  - `src/views/common.rs`: Paylaşılan warm flat bileşenler (`hero_header`, `kpi_card`, `quick_chip`, `info_box`, `status_pill`).
-  - `src/views/browser.rs`: Sıfırdan eklenen Tarayıcı Temizliği görünümü, Safari/Chrome/Firefox profil kartları, oturum/gizlilik güvencesi.
-  - `src/views/selected_folder.rs`: Yinelenenler, Fotoğraflar ve Gereksiz Dosyalar için hero başlıklar ve 1 tıkla hazır klasör önayarları (`~/Downloads`, `~/Documents`, `~/Desktop`, `~/Pictures`).
-  - `src/views/apps.rs`: Hero başlık + tek tıkla doğrudan `/Applications` sistem uygulamaları ve `~/Applications` tarama butonları.
-  - `src/views/startup.rs`: Hero başlık + `[RunAtLoad]` ve `[KeepAlive]` renkli durum rozetleri.
-  - `src/views/system_monitor.rs`: 3 sütunlu canlı gösterge ızgarası (CPU, Bellek, Disk Ring).
-  - `src/views/statistics.rs`: 3 büyük KPI kartı (`KAZANILAN ALAN`, `BAŞARILI İŞLEM`, `GİZLİLİK DURUMU`) ve formatlı geçmiş.
-  - `src/views/settings.rs`: 4 tematik gruplanmış kart (Görünüm, Hareket, Eşikler, Gizlilik) ve yersiz uyarı kutularının temizlenmesi.
-  - `src/views/quick_clean.rs`: Taranacak kapsam kartı ve boş durum sahnesi.
+- **10 Ekran Kapsamlı Redesign Turu (2026-10-09, commit `fedc063` ve `9a6fc21`):** Kullanıcı ekran görüntülerindeki "boş çöl sendromu" ve tek başına duran butonlar giderildi. Kullanıcının `docs/mocks/index.html` üzerinde onayladığı **Varyasyon 1 ("Warm Flat & Karakterli / Maskotlu")** tasarım dili tüm 10 görünüme eksiksiz uygulandı:
+  - `src/views/common.rs`: Paylaşılan warm flat bileşenler (`hero_header`, `kpi_card`, `quick_chip`, `info_box`, `status_pill`), mercan (`#FF6B6B`) dolgulu, koyu mürekkep kenarlıklı ve yuvarlatılmış `primary_button` ve `secondary_button` yardımcıları.
+  - `src/views/browser.rs`: 3 sütunlu tarayıcı kartları (Safari, Google Chrome, Mozilla Firefox), profil yolları, `[Çerezler Korunuyor]` rozetleri ve mercan renkli eylem butonu.
+  - `src/views/selected_folder.rs`: Yinelenenler, Fotoğraflar ve Gereksiz Dosyalar için 2 sütunlu zengin konum kartları (`~/Downloads`, `~/Documents`, `~/Desktop`, `~/Pictures`), Finder klasör seçicisi ve güvenlik rehberliği kutuları.
+  - `src/views/apps.rs`: Hero başlık + 2 sütunlu `/Applications` ve `~/Applications` önayar kartları, Finder seçici kartı ve güvenli kaldırma rehberi.
+  - `src/views/startup.rs`: Hero başlık + 2 sütunlu `Launchd Arka Plan Servisleri` ve `macOS Giriş Öğeleri Rehberi` kartları, `[Açılışta Çalışır]` ve `[Sürekli Aktif]` rozetleri.
+  - `src/views/system_monitor.rs`: Canlı mercan yenileme butonu, boş durumda 3 sütunlu donanım önizleme kartları (CPU, RAM, SSD), aktif durumda Lyon tessellated dinamik göstergeler (`metric_gauge`, `storage_ring`).
+  - `src/views/statistics.rs`: Yenileme butonu, 3 büyük KPI kartı (`KAZANILAN ALAN`, `BAŞARILI İŞLEM`, `GİZLİLİK DURUMU`) ve formatlı işlem geçmişi kartı.
+  - `src/views/settings.rs`: 2x2 ızgarada 4 tematik kart (Görünüm & Tema, Hareket & Görseller, Temizlik Eşikleri, Gizlilik & Depolama) ve alt eylem çubuğunda mercan renkli "Ayarları kaydet" butonu.
+  - `src/views/quick_clean.rs`: 3 belirgin kapsam kartı (Sistem Önbellekleri, Uygulama Günlükleri, Tarayıcı Verileri), durum hapları (`[SEÇİLİ]`, `[İSTEĞE BAĞLI]`), uyuyan disk maskotu (`SceneId::Empty`) ve mercan renkli "Taramayı başlat" butonu.
   - `src/app.rs`: Mükerrer başlıkların ve jenerik uyarı kutusunun temizlenmesi, geniş ekran ortalaması, tarayıcı yönlendirmesi.
 
 - **Çift tıklanabilir paket:** `tools/build-app.sh [--release]` derlemeyi yapıp `target/MacCare.app` paketini kurar. Dock ikonu `tools/appicon.swift` ile `assets/icons/svg/brand_maccare.svg`’den üretilir: macOS ikon ızgarasına göre ortalanmış vurgu renkli yuvarlatılmış plaka + beyaz kalkan işareti, `iconutil` ile `MacCare.icns`.

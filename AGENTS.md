@@ -47,17 +47,19 @@ For native UI changes, also run `rtk cargo run`, inspect the macOS app with CUA,
 - **Architecture & Status:**
   - Tasks 1–5 (Foundation & Visual Polish) are reviewed and committed.
   - Tasks 1–8 of `docs/superpowers/plans/2026-10-08-maccare-illustrated-ui.md` (Lyon SVG compilation, vector rigging, warm flat palettes, dynamic charts, hero illustrations) are complete and committed (`07b6567`).
-  - 10-Screen Redesign (Tasks 1–6 of `docs/superpowers/plans/2026-10-09-maccare-screen-redesign.md`) is complete and committed (`fedc063`):
-    - All 10 views feature custom warm flat hero headers (`views::common::hero_header`), tool character icons, and tailored guidance cards.
-    - `src/views/browser.rs`: Dedicated browser cleanup guidance view with Safari/Chrome/Firefox profile cards.
-    - `src/views/selected_folder.rs`: Hero headers + 1-click preset folder chips (`~/Downloads`, `~/Documents`, `~/Desktop`, `~/Pictures`).
-    - `src/views/apps.rs`: Hero header + 1-click `/Applications` and `~/Applications` quick presets.
-    - `src/views/startup.rs`: Hero header + status badges (`[RunAtLoad]`, `[KeepAlive]`).
-    - `src/views/system_monitor.rs`: 3-column live dashboard grid (CPU, RAM, Disk Ring).
-    - `src/views/statistics.rs`: 3 KPI cards (`KAZANILAN ALAN`, `BAŞARILI İŞLEM`, `GİZLİLİK DURUMU`).
-    - `src/views/settings.rs`: 4 thematic grouped cards (Görünüm, Hareket, Eşikler, Gizlilik).
-    - `src/views/quick_clean.rs`: Scope breakdown card + idle scene.
-    - `src/app.rs`: De-duplicated headers, centered layout, clean routing.
+  - 10-Screen Redesign (Tasks 1–6 of `docs/superpowers/plans/2026-10-09-maccare-screen-redesign.md` & Variation 1 Rollout) is complete and committed (`fedc063`, `9a6fc21`):
+    - All 10 views fully embody Variation 1 ("Warm Flat & Karakterli / Maskotlu") approved by user:
+      - Custom warm flat hero headers (`views::common::hero_header`) with mascot character icons on every screen.
+      - Styled Coral (`#FF6B6B`) primary buttons (`views::common::primary_button`) with dark ink outlines and rounded corners.
+      - Rich multi-column card grids replacing lonely buttons and empty spaces.
+      - `src/views/browser.rs`: 3-column browser cards (Safari, Chrome, Firefox) + cookie protection status pills.
+      - `src/views/selected_folder.rs`: 2-column location cards (`~/Downloads`, `~/Documents`, `~/Desktop`, `~/Pictures`) + Finder picker card + guidance boxes.
+      - `src/views/apps.rs`: 2-column system & user applications quick preset cards + Finder picker + safe uninstall guide.
+      - `src/views/startup.rs`: 2-column Launchd background services & Login items guidance cards + status pills (`[Açılışta Çalışır]`, `[Sürekli Aktif]`).
+      - `src/views/system_monitor.rs`: Control bar with Coral refresh button, 3-column preview cards in idle (CPU, RAM, SSD), and dynamic vector gauges in active mode.
+      - `src/views/statistics.rs`: Header bar with Coral refresh button, 3 KPI cards (`KAZANILAN ALAN`, `BAŞARILI İŞLEM`, `GİZLİLİK DURUMU`), and formatted history.
+      - `src/views/settings.rs`: 2x2 grid of 4 thematic cards (Görünüm & Tema, Hareket & Görseller, Temizlik Eşikleri, Gizlilik & Depolama) + Coral save button.
+      - `src/views/quick_clean.rs`: 3 scope cards with status pills, sleeping disk mascot idle scene, and Coral scan button.
+      - `src/app.rs`: De-duplicated headers, centered responsive layout, clean routing.
   - Release bundle `target/MacCare.app` (v0.1.0) is built and verified via `tools/build-app.sh --release`.
-  - User Decision: Variation 1 ("Warm Flat & Karakterli / Maskotlu") was reviewed on `localhost:3333` (`docs/mocks/index.html`) and approved as the standard design language for all 10 views.
-  - All gates are GREEN: `rtk cargo test` (261 passed, 10 suites), `rtk cargo fmt --check`, `rtk cargo clippy --all-targets -- -D warnings`.
+  - All gates are GREEN: `rtk cargo test` (261 passed, 10 suites), `rtk cargo fmt --check`, `rtk cargo clippy --all-targets -- -D warnings`, `rtk git diff --check`.
