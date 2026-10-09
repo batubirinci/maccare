@@ -221,3 +221,134 @@ fn browser_view_renders_guidance_and_navigates_to_quick_clean() {
 
     assert_eq!(app.borrow().selected(), Destination::QuickClean);
 }
+
+#[test]
+fn folder_views_render_hero_header_preset_chips_and_guidance() {
+    // 1. Duplicates mode
+    {
+        let view =
+            views::selected_folder::FolderView::new(views::selected_folder::FolderMode::Duplicates);
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(1024.0, 768.0))
+            .build_ui_state(
+                |ui, view| {
+                    theme::set_palette(theme::LIGHT_PALETTE);
+                    view.show(ui);
+                },
+                view,
+            );
+        harness.run();
+
+        // Hero header
+        let hero_card = harness.get_by_label("Yinelenen Dosyaları Bulun başlık kartı");
+        assert!(hero_card.rect().is_positive());
+        let hero_title = harness.get_by_label("Yinelenen Dosyaları Bulun");
+        assert!(hero_title.rect().is_positive());
+        let hero_sub = harness.get_by_label("Bir klasör seçerek yinelenen dosyaları bulun.");
+        assert!(hero_sub.rect().is_positive());
+
+        // Preset card & chips
+        let card_title = harness.get_by_label("Taranacak Klasörü Seçin");
+        assert!(card_title.rect().is_positive());
+        let chip_dl = harness.get_by_role_and_label(Role::Button, "İndirilenler");
+        assert!(chip_dl.rect().is_positive());
+        let chip_doc = harness.get_by_role_and_label(Role::Button, "Belgeler");
+        assert!(chip_doc.rect().is_positive());
+        let chip_desk = harness.get_by_role_and_label(Role::Button, "Masaüstü");
+        assert!(chip_desk.rect().is_positive());
+        let picker_btn = harness.get_by_role_and_label(Role::Button, "Klasör seç");
+        assert!(picker_btn.rect().is_positive());
+
+        // Guidance info box
+        let info_title = harness.get_by_label("Akıllı Kopya Koruması");
+        assert!(info_title.rect().is_positive());
+        let info_msg = harness.get_by_label(
+            "Her kopya grubunda en az bir orijinal dosya korunur. Yalnızca seçtiğiniz kopyalar güvenli şekilde Çöp Sepeti'ne taşınır.",
+        );
+        assert!(info_msg.rect().is_positive());
+    }
+
+    // 2. Photos mode
+    {
+        let view =
+            views::selected_folder::FolderView::new(views::selected_folder::FolderMode::Photos);
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(1024.0, 768.0))
+            .build_ui_state(
+                |ui, view| {
+                    theme::set_palette(theme::LIGHT_PALETTE);
+                    view.show(ui);
+                },
+                view,
+            );
+        harness.run();
+
+        // Hero header
+        let hero_card = harness.get_by_label("Fotoğrafları Analiz Edin başlık kartı");
+        assert!(hero_card.rect().is_positive());
+        let hero_title = harness.get_by_label("Fotoğrafları Analiz Edin");
+        assert!(hero_title.rect().is_positive());
+        let hero_sub = harness.get_by_label("Bir klasör seçerek fotoğraflarınızı analiz edin.");
+        assert!(hero_sub.rect().is_positive());
+
+        // Preset card & chips
+        let card_title = harness.get_by_label("Taranacak Klasörü Seçin");
+        assert!(card_title.rect().is_positive());
+        let chip_pics = harness.get_by_role_and_label(Role::Button, "Resimler");
+        assert!(chip_pics.rect().is_positive());
+        let chip_dl = harness.get_by_role_and_label(Role::Button, "İndirilenler");
+        assert!(chip_dl.rect().is_positive());
+        let picker_btn = harness.get_by_role_and_label(Role::Button, "Klasör seç");
+        assert!(picker_btn.rect().is_positive());
+
+        // Guidance info box
+        let info_title = harness.get_by_label("Fotoğraf Kütüphanesi Analizi");
+        assert!(info_title.rect().is_positive());
+        let info_msg = harness.get_by_label(
+            "Aynı çözünürlük ve boyuttaki görsel kopyaları incelenir. Orijinal fotoğraflarınız güvenle korunur.",
+        );
+        assert!(info_msg.rect().is_positive());
+    }
+
+    // 3. Clutter (JunkFiles) mode
+    {
+        let view =
+            views::selected_folder::FolderView::new(views::selected_folder::FolderMode::Clutter);
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(1024.0, 768.0))
+            .build_ui_state(
+                |ui, view| {
+                    theme::set_palette(theme::LIGHT_PALETTE);
+                    view.show(ui);
+                },
+                view,
+            );
+        harness.run();
+
+        // Hero header
+        let hero_card = harness.get_by_label("Gereksiz Dosyaları Temizleyin başlık kartı");
+        assert!(hero_card.rect().is_positive());
+        let hero_title = harness.get_by_label("Gereksiz Dosyaları Temizleyin");
+        assert!(hero_title.rect().is_positive());
+        let hero_sub = harness.get_by_label("Gereksiz dosyaları kategori kategori inceleyin.");
+        assert!(hero_sub.rect().is_positive());
+
+        // Preset card & chips
+        let card_title = harness.get_by_label("Taranacak Klasörü Seçin");
+        assert!(card_title.rect().is_positive());
+        let chip_dl = harness.get_by_role_and_label(Role::Button, "İndirilenler");
+        assert!(chip_dl.rect().is_positive());
+        let chip_doc = harness.get_by_role_and_label(Role::Button, "Belgeler");
+        assert!(chip_doc.rect().is_positive());
+        let picker_btn = harness.get_by_role_and_label(Role::Button, "Klasör seç");
+        assert!(picker_btn.rect().is_positive());
+
+        // Guidance info box
+        let info_title = harness.get_by_label("Güvenli Temizlik & Bulut Senkronizasyonu");
+        assert!(info_title.rect().is_positive());
+        let info_msg = harness.get_by_label(
+            "Yalnızca yerel olarak eşitlenen dosyalar incelenir. Google Drive ve OneDrive gibi çevrimiçi hesaplara bağlanılmaz.",
+        );
+        assert!(info_msg.rect().is_positive());
+    }
+}

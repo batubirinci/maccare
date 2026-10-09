@@ -16,6 +16,7 @@ use crate::{
         self, CleanupReport, SelectedCleanupGroup, SelectedCleanupPlan, SelectedTrashBackend,
         SystemTrash,
     },
+    model::Destination,
     motion,
     persistence::{LocalStore, OperationKind},
     scanner::{
@@ -25,6 +26,7 @@ use crate::{
         selected::{ClutterResult, SelectedRoot},
     },
     theme,
+    views::common,
 };
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -430,20 +432,23 @@ impl FolderView {
         if self.duplicate_rows.is_empty() {
             self.build_duplicate_rows();
         }
-        if matches!(self.mode, FolderMode::Clutter) {
-            ui.label("Google Drive ve OneDrive: yalnızca yerel olarak eşitlenen klasörler incelenir. Çevrimiçi hesaba bağlanılmaz.");
-        }
-        if ui
-            .add_enabled(
-                !self.scan_active() && !self.cleanup_active(),
-                egui::Button::new("Klasör seç"),
-            )
-            .clicked()
-            && let Some(path) = rfd::FileDialog::new().pick_folder()
-            && let Err(error) = self.start_scan_path(&path)
-        {
-            self.error = Some(format!("Klasör açılamadı: {error}"));
-        }
+
+        let destination = match self.mode {
+            FolderMode::Duplicates => Destination::Duplicates,
+            FolderMode::Photos => Destination::Photos,
+            FolderMode::Clutter => Destination::JunkFiles,
+        };
+        let is_dark = ui.visuals().dark_mode;
+
+        common::hero_header(
+            ui,
+            destination,
+            destination.title(),
+            destination.introduction(),
+            is_dark,
+        );
+        ui.add_space(14.0);
+
         if let Some(error) = &self.error {
             ui.label(format!("Hata: {error}"));
         }
@@ -479,6 +484,114 @@ impl FolderView {
         }
         if let Some(report) = &self.report {
             show_report(ui, report);
+        }
+
+        if self.result.is_none() && !self.scan_active() && !self.cleanup_active() {
+            let mut chosen_preset: Option<&'static str> = None;
+            let mut pick_custom = false;
+
+            theme::card().show(ui, |ui| {
+                let card_title_resp = ui.label(
+                    egui::RichText::new("Taranacak Klasörü Seçin")
+                        .strong()
+                        .size(15.0),
+                );
+                card_title_resp.widget_info(|| {
+                    egui::WidgetInfo::labeled(
+                        egui::WidgetType::Label,
+                        ui.is_enabled(),
+                        "Taranacak Klasörü Seçin".to_string(),
+                    )
+                });
+                ui.add_space(8.0);
+
+                ui.horizontal_wrapped(|ui| {
+                    match self.mode {
+                        FolderMode::Duplicates => {
+                            if common::quick_chip(ui, "📥", "İndirilenler").clicked() {
+                                chosen_preset = Some("Downloads");
+                            }
+                            if common::quick_chip(ui, "📂", "Belgeler").clicked() {
+                                chosen_preset = Some("Documents");
+                            }
+                            if common::quick_chip(ui, "🖥️", "Masaüstü").clicked() {
+                                chosen_preset = Some("Desktop");
+                            }
+                        }
+                        FolderMode::Photos => {
+                            if common::quick_chip(ui, "📸", "Resimler").clicked() {
+                                chosen_preset = Some("Pictures");
+                            }
+                            if common::quick_chip(ui, "📥", "İndirilenler").clicked() {
+                                chosen_preset = Some("Downloads");
+                            }
+                        }
+                        FolderMode::Clutter => {
+                            if common::quick_chip(ui, "📥", "İndirilenler").clicked() {
+                                chosen_preset = Some("Downloads");
+                            }
+                            if common::quick_chip(ui, "📂", "Belgeler").clicked() {
+                                chosen_preset = Some("Documents");
+                            }
+                        }
+                    }
+
+                    if ui
+                        .add_enabled(
+                            !self.scan_active() && !self.cleanup_active(),
+                            egui::Button::new("Klasör seç"),
+                        )
+                        .clicked()
+                    {
+                        pick_custom = true;
+                    }
+                });
+            });
+
+            if let Some(folder_name) = chosen_preset
+                && let Some(home) = std::env::var_os("HOME")
+            {
+                let path = std::path::PathBuf::from(home).join(folder_name);
+                if path.exists() {
+                    let _ = self.start_scan_path(&path);
+                }
+            }
+
+            if pick_custom
+                && let Some(path) = rfd::FileDialog::new().pick_folder()
+                && let Err(error) = self.start_scan_path(&path)
+            {
+                self.error = Some(format!("Klasör açılamadı: {error}"));
+            }
+
+            ui.add_space(14.0);
+
+            match self.mode {
+                FolderMode::Duplicates => {
+                    common::info_box(
+                        ui,
+                        "Akıllı Kopya Koruması",
+                        "Her kopya grubunda en az bir orijinal dosya korunur. Yalnızca seçtiğiniz kopyalar güvenli şekilde Çöp Sepeti'ne taşınır.",
+                        false,
+                    );
+                }
+                FolderMode::Photos => {
+                    common::info_box(
+                        ui,
+                        "Fotoğraf Kütüphanesi Analizi",
+                        "Aynı çözünürlük ve boyuttaki görsel kopyaları incelenir. Orijinal fotoğraflarınız güvenle korunur.",
+                        false,
+                    );
+                }
+                FolderMode::Clutter => {
+                    common::info_box(
+                        ui,
+                        "Güvenli Temizlik & Bulut Senkronizasyonu",
+                        "Yalnızca yerel olarak eşitlenen dosyalar incelenir. Google Drive ve OneDrive gibi çevrimiçi hesaplara bağlanılmaz.",
+                        false,
+                    );
+                }
+            }
         }
         let Some(result) = &mut self.result else {
             return;
