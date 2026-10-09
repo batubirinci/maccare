@@ -1,0 +1,119 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 300" width="480" height="300">
+  <defs>
+    <linearGradient id="scanBeamGradDark" x1="0%" y1="0%" x2="100%" y2="80%">
+      <stop offset="0%" stop-color="#4ECDC4" stop-opacity="0.45" />
+      <stop offset="100%" stop-color="#4ECDC4" stop-opacity="0.05" />
+    </linearGradient>
+    <linearGradient id="lensGradDark" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#3A435C" stop-opacity="0.8" />
+      <stop offset="100%" stop-color="#1E2434" stop-opacity="0.4" />
+    </linearGradient>
+    <linearGradient id="diskPlatterGradDark" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#3A435C" />
+      <stop offset="100%" stop-color="#242B3C" />
+    </linearGradient>
+  </defs>
+
+  <g id="background">
+    <rect width="480" height="300" fill="#1E2230" />
+    <circle cx="210" cy="155" r="130" fill="#282D3F" opacity="0.6" />
+    <ellipse cx="200" cy="235" rx="105" ry="20" fill="#161924" />
+  </g>
+
+  <g id="progress">
+    <!-- Radar / Scanning Cone & Pulse Arcs -->
+    <path d="M 270 140 L 400 70 L 415 210 Z" fill="url(#scanBeamGradDark)" />
+    <circle cx="270" cy="140" r="45" fill="none" stroke="#4ECDC4" stroke-width="2.5" stroke-dasharray="6 6" opacity="0.8" />
+    <circle cx="270" cy="140" r="85" fill="none" stroke="#4ECDC4" stroke-width="2" stroke-dasharray="4 8" opacity="0.5" />
+    <circle cx="270" cy="140" r="125" fill="none" stroke="#4ECDC4" stroke-width="1.5" stroke-dasharray="3 6" opacity="0.3" />
+    <line x1="270" y1="140" x2="385" y2="85" stroke="#4ECDC4" stroke-width="2.5" stroke-linecap="round" />
+  </g>
+
+  <g id="subject">
+    <!-- Disk Cylinder Body (Bottom Tier) -->
+    <path d="M 120 150 v 38 a 60 18 0 0 0 120 0 v -38 a 60 18 0 0 1 -120 0 Z" fill="#252B3C" stroke="#F4EFE6" stroke-width="3" stroke-linejoin="round" />
+    <path d="M 120 188 a 60 18 0 0 0 120 0" fill="none" stroke="#F4EFE6" stroke-width="3" stroke-linecap="round" />
+
+    <!-- LEDs -->
+    <circle cx="160" cy="182" r="3" fill="#4ECDC4" stroke="#F4EFE6" stroke-width="1.5" />
+    <circle cx="175" cy="183" r="3" fill="#FFCE54" stroke="#F4EFE6" stroke-width="1.5" />
+    <circle cx="190" cy="182" r="3" fill="#FF7E7E" stroke="#F4EFE6" stroke-width="1.5" />
+
+    <!-- Disk Cylinder Body (Top Tier) -->
+    <path d="M 120 114 v 38 a 60 18 0 0 0 120 0 v -38 a 60 18 0 0 1 -120 0 Z" fill="#32394E" stroke="#F4EFE6" stroke-width="3" stroke-linejoin="round" />
+
+    <!-- Curious Face -->
+    <g>
+      <ellipse cx="162" cy="140" rx="5.5" ry="3.5" fill="#FF7E7E" opacity="0.5" />
+      <ellipse cx="206" cy="140" rx="5.5" ry="3.5" fill="#FF7E7E" opacity="0.5" />
+      <circle cx="174" cy="133" r="4.5" fill="#F4EFE6" />
+      <circle cx="176" cy="131" r="1.5" fill="#1E2230" />
+      <circle cx="198" cy="133" r="4.5" fill="#F4EFE6" />
+      <circle cx="200" cy="131" r="1.5" fill="#1E2230" />
+      <ellipse cx="186" cy="141" rx="3.5" ry="4.5" fill="#FF7E7E" stroke="#F4EFE6" stroke-width="1.8" />
+    </g>
+
+    <!-- Platter Top -->
+    <ellipse cx="180" cy="114" rx="60" ry="18" fill="url(#diskPlatterGradDark)" stroke="#F4EFE6" stroke-width="3" />
+    <ellipse cx="180" cy="114" rx="42" ry="13" fill="#242B3C" stroke="#3A445C" stroke-width="1.8" />
+    <ellipse cx="180" cy="114" rx="18" ry="5.5" fill="#4ECDC4" stroke="#F4EFE6" stroke-width="2" />
+    <circle cx="180" cy="114" r="3.5" fill="#FFCE54" />
+  </g>
+
+  <g id="actor">
+    <!-- Magnifying Glass / Radar Scanner Wand -->
+    <g transform="translate(270, 140) rotate(-20)">
+      <!-- Handle -->
+      <line x1="0" y1="42" x2="0" y2="92" stroke="#F4EFE6" stroke-width="8" stroke-linecap="round" />
+      <line x1="0" y1="42" x2="0" y2="92" stroke="#FFA770" stroke-width="4.5" stroke-linecap="round" />
+      <circle cx="0" cy="94" r="5" fill="#FF7E7E" stroke="#F4EFE6" stroke-width="2" />
+
+      <!-- Glass Rim & Lens -->
+      <circle cx="0" cy="0" r="42" fill="url(#lensGradDark)" stroke="#F4EFE6" stroke-width="4" />
+      <circle cx="0" cy="0" r="36" fill="none" stroke="#FFFFFF" stroke-width="2.5" opacity="0.3" />
+      <!-- Specular Arc -->
+      <path d="M -24 -24 A 34 34 0 0 1 24 -24" fill="none" stroke="#FFFFFF" stroke-width="3.5" stroke-linecap="round" opacity="0.5" />
+      <!-- Mini crosshair inside lens -->
+      <line x1="-12" y1="0" x2="12" y2="0" stroke="#4ECDC4" stroke-width="2" stroke-linecap="round" />
+      <line x1="0" y1="-12" x2="0" y2="12" stroke="#4ECDC4" stroke-width="2" stroke-linecap="round" />
+      <circle cx="0" cy="0" r="5" fill="none" stroke="#FF7E7E" stroke-width="1.8" />
+    </g>
+  </g>
+
+  <g id="particles">
+    <!-- Scanned Cache Files & Memory Bits -->
+    <g transform="translate(345, 95)">
+      <path d="M 0 0 L 10 0 L 14 4 L 28 4 A 2 2 0 0 1 30 6 L 30 22 A 2 2 0 0 1 28 24 L 0 24 A 2 2 0 0 1 -2 22 L -2 2 A 2 2 0 0 1 0 0 Z" fill="#FFCE54" stroke="#F4EFE6" stroke-width="2" />
+      <circle cx="14" cy="14" r="3" fill="#1E2230" />
+    </g>
+    <g transform="translate(370, 165)">
+      <rect x="0" y="0" width="22" height="22" rx="3" fill="#4ECDC4" stroke="#F4EFE6" stroke-width="2" />
+      <circle cx="11" cy="11" r="4" fill="#1E2230" stroke="#F4EFE6" stroke-width="1.5" />
+    </g>
+    <g transform="translate(330, 195)">
+      <circle cx="9" cy="9" r="8" fill="#FF7E7E" stroke="#F4EFE6" stroke-width="1.8" />
+      <circle cx="9" cy="9" r="3" fill="#FFFFFF" />
+    </g>
+    <!-- Floating dots / byte particles -->
+    <circle cx="105" cy="95" r="4" fill="#4ECDC4" stroke="#F4EFE6" stroke-width="1.5" />
+    <circle cx="90" cy="150" r="5" fill="#FFCE54" stroke="#F4EFE6" stroke-width="1.5" />
+    <circle cx="110" cy="205" r="3.5" fill="#FF7E7E" />
+    <circle cx="245" cy="80" r="4" fill="#4ECDC4" />
+    <circle cx="395" cy="130" r="4.5" fill="#FFA770" stroke="#F4EFE6" stroke-width="1.5" />
+  </g>
+
+  <g id="sparkles">
+    <g transform="translate(300, 75)">
+      <path d="M 0 -11 C 0 -2.5 2.5 0 11 0 C 2.5 0 0 2.5 0 11 C 0 2.5 -2.5 0 -11 0 C -2.5 0 0 -2.5 0 -11 Z" fill="#4ECDC4" stroke="#F4EFE6" stroke-width="1.8" stroke-linejoin="round" />
+    </g>
+    <g transform="translate(425, 95)">
+      <path d="M 0 -10 C 0 -2 2 0 10 0 C 2 0 0 2 0 10 C 0 2 -2 0 -10 0 C -2 0 0 -2 0 -10 Z" fill="#FFCE54" stroke="#F4EFE6" stroke-width="1.8" stroke-linejoin="round" />
+    </g>
+    <g transform="translate(355, 225)">
+      <path d="M 0 -9 C 0 -2 2 0 9 0 C 2 0 0 2 0 9 C 0 2 -2 0 -9 0 C -2 0 0 -2 0 -9 Z" fill="#FF7E7E" stroke="#F4EFE6" stroke-width="1.5" stroke-linejoin="round" />
+    </g>
+    <g transform="translate(135, 75) scale(0.7)">
+      <path d="M 0 -10 C 0 -2 2 0 10 0 C 2 0 0 2 0 10 C 0 2 -2 0 -10 0 C -2 0 0 -2 0 -10 Z" fill="#FFCE54" stroke="#F4EFE6" stroke-width="1.8" stroke-linejoin="round" />
+    </g>
+  </g>
+</svg>

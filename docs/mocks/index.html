@@ -1,0 +1,1365 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>MacCare UI Redesign Studio · 3 Tasarım Alternatifi & Brainstorming</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --font-main: -apple-system, BlinkMacSystemFont, "Plus Jakarta Sans", "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+      --font-mono: "JetBrains Mono", SFMono-Regular, Menlo, monospace;
+      
+      /* Studio Controls */
+      --studio-bg: #0F1117;
+      --studio-sidebar: #171922;
+      --studio-border: rgba(255, 255, 255, 0.08);
+      --studio-text: #E5E7EB;
+      --studio-text-muted: #9CA3AF;
+      --studio-accent: #3B82F6;
+      --studio-coral: #FF6B6B;
+      --studio-mint: #10B981;
+      --studio-sunflower: #F59E0B;
+      
+      /* Variation 1: Warm Flat */
+      --v1-light-bg: #FFF8EC;
+      --v1-light-card: #FFFFFF;
+      --v1-light-ink: #2C3442;
+      --v1-light-border: #2C3442;
+      --v1-light-coral: #FF6B6B;
+      --v1-light-mint: #4ECDC4;
+      --v1-light-sunflower: #FFC338;
+      --v1-light-peach: #FFA770;
+      
+      --v1-dark-bg: #1A1D27;
+      --v1-dark-card: #222634;
+      --v1-dark-ink: #F3F4F6;
+      --v1-dark-border: #3E4759;
+      --v1-dark-coral: #FF7E7E;
+      --v1-dark-mint: #4ECDC4;
+      --v1-dark-sunflower: #FFCE54;
+
+      /* Variation 2: macOS Tahoe Glassmorphic */
+      --v2-light-bg: linear-gradient(135deg, #F3F4F6 0%, #E5E7EB 100%);
+      --v2-light-card: rgba(255, 255, 255, 0.75);
+      --v2-light-card-border: rgba(255, 255, 255, 0.9);
+      --v2-light-text: #1F2937;
+      --v2-light-accent: #007AFF;
+      
+      --v2-dark-bg: linear-gradient(135deg, #111827 0%, #0F172A 100%);
+      --v2-dark-card: rgba(30, 41, 59, 0.65);
+      --v2-dark-card-border: rgba(255, 255, 255, 0.12);
+      --v2-dark-text: #F9FAFB;
+      --v2-dark-accent: #0A84FF;
+
+      /* Variation 3: Analytics Pro */
+      --v3-light-bg: #F8FAFC;
+      --v3-light-card: #FFFFFF;
+      --v3-light-card-border: #E2E8F0;
+      --v3-light-text: #0F172A;
+      --v3-light-accent: #6366F1;
+      
+      --v3-dark-bg: #0B0F19;
+      --v3-dark-card: #131B2E;
+      --v3-dark-card-border: #1E293B;
+      --v3-dark-text: #F8FAFC;
+      --v3-dark-accent: #818CF8;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: var(--font-main);
+      background-color: var(--studio-bg);
+      color: var(--studio-text);
+      display: flex;
+      height: 100vh;
+      overflow: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Left Control Sidebar */
+    aside.studio-sidebar {
+      width: 320px;
+      min-width: 320px;
+      background: var(--studio-sidebar);
+      border-right: 1px solid var(--studio-border);
+      display: flex;
+      flex-direction: column;
+      overflow-y: auto;
+      z-index: 20;
+    }
+
+    .studio-brand {
+      padding: 20px;
+      border-bottom: 1px solid var(--studio-border);
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .studio-brand .logo-icon {
+      width: 36px;
+      height: 36px;
+      background: linear-gradient(135deg, #FF6B6B, #FFC338);
+      border-radius: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 20px;
+      box-shadow: 0 4px 12px rgba(255, 107, 107, 0.3);
+    }
+
+    .studio-brand h1 {
+      font-size: 16px;
+      font-weight: 700;
+      color: #FFF;
+      letter-spacing: -0.3px;
+    }
+
+    .studio-brand p {
+      font-size: 11px;
+      color: var(--studio-text-muted);
+    }
+
+    .sidebar-section {
+      padding: 16px 20px;
+      border-bottom: 1px solid var(--studio-border);
+    }
+
+    .sidebar-section h2 {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      color: var(--studio-text-muted);
+      margin-bottom: 12px;
+      font-weight: 700;
+    }
+
+    .variant-pills {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .variant-btn {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 14px;
+      border-radius: 8px;
+      border: 1px solid transparent;
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--studio-text);
+      cursor: pointer;
+      font-size: 13px;
+      font-weight: 600;
+      text-align: left;
+      transition: all 0.2s ease;
+    }
+
+    .variant-btn:hover {
+      background: rgba(255, 255, 255, 0.08);
+    }
+
+    .variant-btn.active {
+      background: rgba(59, 130, 246, 0.15);
+      border-color: #3B82F6;
+      color: #60A5FA;
+    }
+
+    .variant-btn .badge {
+      font-size: 10px;
+      padding: 2px 6px;
+      border-radius: 4px;
+      margin-left: auto;
+      font-weight: 700;
+      text-transform: uppercase;
+    }
+
+    .screen-list {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .screen-btn {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 12px;
+      border-radius: 6px;
+      border: none;
+      background: transparent;
+      color: var(--studio-text-muted);
+      cursor: pointer;
+      font-size: 13px;
+      font-weight: 500;
+      text-align: left;
+      transition: all 0.15s ease;
+    }
+
+    .screen-btn:hover {
+      background: rgba(255, 255, 255, 0.05);
+      color: #FFF;
+    }
+
+    .screen-btn.active {
+      background: rgba(255, 255, 255, 0.1);
+      color: #FFF;
+      font-weight: 600;
+    }
+
+    .screen-btn .num {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      opacity: 0.5;
+      width: 18px;
+    }
+
+    /* Main Preview Canvas */
+    main.studio-canvas {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      overflow: hidden;
+      background: #0B0D13;
+    }
+
+    .top-toolbar {
+      height: 56px;
+      padding: 0 24px;
+      border-bottom: 1px solid var(--studio-border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: rgba(23, 25, 34, 0.7);
+      backdrop-filter: blur(12px);
+    }
+
+    .toolbar-title {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .toolbar-title h2 {
+      font-size: 16px;
+      font-weight: 700;
+      color: #FFF;
+    }
+
+    .toolbar-title .screen-tag {
+      font-size: 11px;
+      background: rgba(255, 255, 255, 0.08);
+      padding: 3px 8px;
+      border-radius: 6px;
+      color: var(--studio-text-muted);
+    }
+
+    .toolbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .mode-switch-group {
+      display: flex;
+      background: rgba(255, 255, 255, 0.06);
+      padding: 3px;
+      border-radius: 8px;
+      gap: 2px;
+    }
+
+    .mode-switch-btn {
+      padding: 5px 12px;
+      border-radius: 6px;
+      border: none;
+      background: transparent;
+      color: var(--studio-text-muted);
+      cursor: pointer;
+      font-size: 12px;
+      font-weight: 600;
+      transition: all 0.15s ease;
+    }
+
+    .mode-switch-btn.active {
+      background: rgba(255, 255, 255, 0.15);
+      color: #FFF;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.2);
+    }
+
+    .theme-toggle-btn {
+      padding: 6px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--studio-border);
+      background: rgba(255, 255, 255, 0.05);
+      color: #FFF;
+      cursor: pointer;
+      font-size: 12px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    /* Preview Viewport */
+    .viewport-area {
+      flex: 1;
+      overflow-y: auto;
+      padding: 30px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      background: radial-gradient(circle at 50% 20%, rgba(30, 41, 59, 0.3) 0%, transparent 60%);
+    }
+
+    /* Comparison Split View Container */
+    .comparison-container {
+      width: 100%;
+      max-width: 1440px;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 24px;
+      transition: all 0.3s ease;
+    }
+
+    .single-view-container {
+      width: 100%;
+      max-width: 960px;
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+    }
+
+    /* macOS Window Shell */
+    .mock-mac-window {
+      border-radius: 14px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      box-shadow: 0 25px 60px -15px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.08);
+      transition: transform 0.2s ease, box-shadow 0.2s ease;
+      min-height: 640px;
+    }
+
+    .mock-mac-window:hover {
+      box-shadow: 0 30px 70px -12px rgba(0, 0, 0, 0.8), 0 0 0 1px rgba(255, 255, 255, 0.15);
+    }
+
+    .window-header {
+      height: 38px;
+      padding: 0 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid rgba(0, 0, 0, 0.08);
+      user-select: none;
+    }
+
+    .window-dots {
+      display: flex;
+      gap: 8px;
+    }
+
+    .window-dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+    }
+
+    .dot-close { background: #FF5F56; border: 1px solid #E0443E; }
+    .dot-min { background: #FFBD2E; border: 1px solid #DEA123; }
+    .dot-max { background: #27C93F; border: 1px solid #1AAB29; }
+
+    .window-title {
+      font-size: 12px;
+      font-weight: 600;
+      opacity: 0.7;
+      letter-spacing: -0.2px;
+    }
+
+    .window-badge-tag {
+      font-size: 10px;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 4px;
+      text-transform: uppercase;
+    }
+
+    /* Window Body Layout */
+    .window-body {
+      flex: 1;
+      display: flex;
+      overflow: hidden;
+    }
+
+    /* Mini Mock Sidebar */
+    .window-sidebar {
+      width: 180px;
+      padding: 16px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      border-right: 1px solid rgba(0, 0, 0, 0.08);
+    }
+
+    .window-sidebar-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 10px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 500;
+      opacity: 0.75;
+    }
+
+    .window-sidebar-item.active {
+      opacity: 1;
+      font-weight: 700;
+    }
+
+    /* Window Main Content Viewport */
+    .window-content {
+      flex: 1;
+      padding: 24px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    /* Brainstorming Insight Footer Box */
+    .brainstorm-notes-card {
+      margin-top: 12px;
+      padding: 16px;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      font-size: 12px;
+      line-height: 1.5;
+    }
+
+    .brainstorm-notes-card h4 {
+      font-size: 13px;
+      font-weight: 700;
+      margin-bottom: 6px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .vote-action-btn {
+      margin-top: 10px;
+      width: 100%;
+      padding: 8px;
+      border-radius: 6px;
+      border: none;
+      background: rgba(59, 130, 246, 0.2);
+      color: #93C5FD;
+      font-weight: 600;
+      font-size: 12px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      transition: all 0.2s;
+    }
+
+    .vote-action-btn:hover {
+      background: #3B82F6;
+      color: #FFF;
+    }
+
+    .vote-action-btn.voted {
+      background: #10B981;
+      color: #FFF;
+    }
+
+    /* ========================================================
+       STYLE VARIATION 1: WARM FLAT & KARAKTERLİ (LIGHT & DARK)
+       ======================================================== */
+    .variant-1-light {
+      background: var(--v1-light-bg);
+      color: var(--v1-light-ink);
+    }
+    .variant-1-light .window-header {
+      background: #F7EFE0;
+      border-color: #E5D9C4;
+    }
+    .variant-1-light .window-sidebar {
+      background: #F8F1E4;
+      border-color: #E2D6C0;
+    }
+    .variant-1-light .window-sidebar-item.active {
+      background: #FFE8D6;
+      color: #2C3442;
+      border: 2px solid #2C3442;
+    }
+    .variant-1-light .card {
+      background: var(--v1-light-card);
+      border: 2.5px solid var(--v1-light-border);
+      border-radius: 12px;
+      padding: 18px;
+      box-shadow: 3px 3px 0px rgba(44, 52, 66, 0.9);
+    }
+    .variant-1-light .btn-primary {
+      background: var(--v1-light-coral);
+      color: #FFF;
+      border: 2.5px solid var(--v1-light-border);
+      border-radius: 24px;
+      padding: 10px 20px;
+      font-weight: 700;
+      cursor: pointer;
+      box-shadow: 2px 2px 0px #2C3442;
+    }
+    .variant-1-light .chip {
+      background: #FFF;
+      border: 2px solid var(--v1-light-border);
+      border-radius: 20px;
+      padding: 6px 14px;
+      font-weight: 600;
+      font-size: 12px;
+      box-shadow: 2px 2px 0px #2C3442;
+    }
+
+    .variant-1-dark {
+      background: var(--v1-dark-bg);
+      color: var(--v1-dark-ink);
+    }
+    .variant-1-dark .window-header {
+      background: #151822;
+      border-color: #2A3040;
+    }
+    .variant-1-dark .window-sidebar {
+      background: #161A26;
+      border-color: #2D3445;
+    }
+    .variant-1-dark .window-sidebar-item.active {
+      background: #2D3748;
+      color: #FFF;
+      border: 2px solid #4A5568;
+    }
+    .variant-1-dark .card {
+      background: var(--v1-dark-card);
+      border: 2px solid var(--v1-dark-border);
+      border-radius: 12px;
+      padding: 18px;
+      box-shadow: 3px 3px 0px rgba(0, 0, 0, 0.4);
+    }
+    .variant-1-dark .btn-primary {
+      background: var(--v1-dark-coral);
+      color: #FFF;
+      border: 2px solid #FFF;
+      border-radius: 24px;
+      padding: 10px 20px;
+      font-weight: 700;
+      box-shadow: 2px 2px 0px #000;
+    }
+    .variant-1-dark .chip {
+      background: #2A3040;
+      border: 1.5px solid var(--v1-dark-border);
+      border-radius: 20px;
+      padding: 6px 14px;
+      font-weight: 600;
+      font-size: 12px;
+    }
+
+    /* ========================================================
+       STYLE VARIATION 2: MACOS TAHOE GLASSMORPHIC (LIGHT & DARK)
+       ======================================================== */
+    .variant-2-light {
+      background: var(--v2-light-bg);
+      color: var(--v2-light-text);
+    }
+    .variant-2-light .window-header {
+      background: rgba(255, 255, 255, 0.8);
+      backdrop-filter: blur(20px);
+      border-color: rgba(0, 0, 0, 0.06);
+    }
+    .variant-2-light .window-sidebar {
+      background: rgba(255, 255, 255, 0.45);
+      backdrop-filter: blur(20px);
+      border-color: rgba(0, 0, 0, 0.06);
+    }
+    .variant-2-light .window-sidebar-item.active {
+      background: #007AFF;
+      color: #FFF;
+    }
+    .variant-2-light .card {
+      background: var(--v2-light-card);
+      backdrop-filter: blur(20px);
+      border: 1px solid var(--v2-light-card-border);
+      border-radius: 14px;
+      padding: 20px;
+      box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.05);
+    }
+    .variant-2-light .btn-primary {
+      background: #007AFF;
+      color: #FFF;
+      border: none;
+      border-radius: 8px;
+      padding: 9px 18px;
+      font-weight: 600;
+      box-shadow: 0 2px 8px rgba(0, 122, 255, 0.3);
+    }
+    .variant-2-light .chip {
+      background: rgba(0, 0, 0, 0.04);
+      border: 1px solid rgba(0, 0, 0, 0.08);
+      border-radius: 8px;
+      padding: 6px 12px;
+      font-size: 12px;
+    }
+
+    .variant-2-dark {
+      background: var(--v2-dark-bg);
+      color: var(--v2-dark-text);
+    }
+    .variant-2-dark .window-header {
+      background: rgba(17, 24, 39, 0.7);
+      backdrop-filter: blur(20px);
+      border-color: rgba(255, 255, 255, 0.08);
+    }
+    .variant-2-dark .window-sidebar {
+      background: rgba(15, 23, 42, 0.5);
+      backdrop-filter: blur(20px);
+      border-color: rgba(255, 255, 255, 0.08);
+    }
+    .variant-2-dark .window-sidebar-item.active {
+      background: #0A84FF;
+      color: #FFF;
+    }
+    .variant-2-dark .card {
+      background: var(--v2-dark-card);
+      backdrop-filter: blur(20px);
+      border: 1px solid var(--v2-dark-card-border);
+      border-radius: 14px;
+      padding: 20px;
+      box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.4);
+    }
+    .variant-2-dark .btn-primary {
+      background: #0A84FF;
+      color: #FFF;
+      border: none;
+      border-radius: 8px;
+      padding: 9px 18px;
+      font-weight: 600;
+      box-shadow: 0 4px 12px rgba(10, 132, 255, 0.4);
+    }
+    .variant-2-dark .chip {
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 8px;
+      padding: 6px 12px;
+      font-size: 12px;
+    }
+
+    /* ========================================================
+       STYLE VARIATION 3: ANALYTICS PRO / CLEANMYMAC (LIGHT & DARK)
+       ======================================================== */
+    .variant-3-light {
+      background: var(--v3-light-bg);
+      color: var(--v3-light-text);
+    }
+    .variant-3-light .window-header {
+      background: #FFF;
+      border-color: #E2E8F0;
+    }
+    .variant-3-light .window-sidebar {
+      background: #F1F5F9;
+      border-color: #E2E8F0;
+    }
+    .variant-3-light .window-sidebar-item.active {
+      background: #4F46E5;
+      color: #FFF;
+    }
+    .variant-3-light .card {
+      background: var(--v3-light-card);
+      border: 1px solid var(--v3-light-card-border);
+      border-radius: 10px;
+      padding: 16px;
+      box-shadow: 0 2px 4px rgba(0, 0, 0, 0.02);
+    }
+    .variant-3-light .btn-primary {
+      background: #4F46E5;
+      color: #FFF;
+      border: none;
+      border-radius: 6px;
+      padding: 8px 16px;
+      font-weight: 600;
+      box-shadow: 0 2px 6px rgba(79, 70, 229, 0.3);
+    }
+    .variant-3-light .chip {
+      background: #F8FAFC;
+      border: 1px solid #CBD5E1;
+      border-radius: 6px;
+      padding: 5px 10px;
+      font-size: 11px;
+    }
+
+    .variant-3-dark {
+      background: var(--v3-dark-bg);
+      color: var(--v3-dark-text);
+    }
+    .variant-3-dark .window-header {
+      background: #0E1424;
+      border-color: #1E293B;
+    }
+    .variant-3-dark .window-sidebar {
+      background: #0D1322;
+      border-color: #1E293B;
+    }
+    .variant-3-dark .window-sidebar-item.active {
+      background: #6366F1;
+      color: #FFF;
+    }
+    .variant-3-dark .card {
+      background: var(--v3-dark-card);
+      border: 1px solid var(--v3-dark-card-border);
+      border-radius: 10px;
+      padding: 16px;
+    }
+    .variant-3-dark .btn-primary {
+      background: #6366F1;
+      color: #FFF;
+      border: none;
+      border-radius: 6px;
+      padding: 8px 16px;
+      font-weight: 600;
+      box-shadow: 0 2px 10px rgba(99, 102, 241, 0.4);
+    }
+    .variant-3-dark .chip {
+      background: #1A2338;
+      border: 1px solid #2D3A58;
+      border-radius: 6px;
+      padding: 5px 10px;
+      font-size: 11px;
+    }
+
+    /* Common Components inside Mocks */
+    .hero-banner {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+    }
+
+    .hero-banner img.mascot {
+      width: 52px;
+      height: 52px;
+      object-fit: contain;
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+    }
+
+    .kpi-number {
+      font-size: 24px;
+      font-weight: 800;
+      letter-spacing: -0.5px;
+      margin: 4px 0;
+    }
+
+    .progress-bar-wrap {
+      width: 100%;
+      height: 8px;
+      background: rgba(0, 0, 0, 0.08);
+      border-radius: 4px;
+      overflow: hidden;
+      margin-top: 8px;
+    }
+
+    .progress-bar-fill {
+      height: 100%;
+      border-radius: 4px;
+    }
+
+    /* Summary Votes Modal / Toast */
+    .vote-summary-bar {
+      position: fixed;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: #1E2230;
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      padding: 12px 24px;
+      border-radius: 30px;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+      display: flex;
+      align-items: center;
+      gap: 20px;
+      z-index: 100;
+    }
+
+    .vote-summary-bar span {
+      font-size: 13px;
+      font-weight: 600;
+    }
+
+    .vote-summary-bar button {
+      background: #3B82F6;
+      color: #FFF;
+      border: none;
+      padding: 6px 14px;
+      border-radius: 16px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- LEFT CONTROL SIDEBAR -->
+  <aside class="studio-sidebar">
+    <div class="studio-brand">
+      <div class="logo-icon">🛡️</div>
+      <div>
+        <h1>MacCare Design Studio</h1>
+        <p>10 Ekran · 3 Tasarım Alternatifi</p>
+      </div>
+    </div>
+
+    <div class="sidebar-section">
+      <h2>Tasarım Konseptleri (3 Seçenek)</h2>
+      <div class="variant-pills">
+        <button class="variant-btn active" data-variant="1" onclick="switchVariant('1')">
+          <span>🎨</span>
+          <div>
+            <div>Varyasyon 1</div>
+            <div style="font-size: 11px; font-weight: normal; opacity: 0.7;">Warm Flat & Maskotlu</div>
+          </div>
+          <span class="badge" style="background: rgba(255,107,107,0.2); color: #FF7E7E;">Mevcut</span>
+        </button>
+
+        <button class="variant-btn" data-variant="2" onclick="switchVariant('2')">
+          <span>🍎</span>
+          <div>
+            <div>Varyasyon 2</div>
+            <div style="font-size: 11px; font-weight: normal; opacity: 0.7;">macOS Sequoia Glass</div>
+          </div>
+          <span class="badge" style="background: rgba(59,130,246,0.2); color: #60A5FA;">Native</span>
+        </button>
+
+        <button class="variant-btn" data-variant="3" onclick="switchVariant('3')">
+          <span>📊</span>
+          <div>
+            <div>Varyasyon 3</div>
+            <div style="font-size: 11px; font-weight: normal; opacity: 0.7;">Analytics Pro Dashboard</div>
+          </div>
+          <span class="badge" style="background: rgba(16,185,129,0.2); color: #34D399;">Pro</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="sidebar-section" style="flex: 1;">
+      <h2>Sayfalar (10 Ekran)</h2>
+      <div class="screen-list" id="screenListContainer">
+        <!-- Injected via JS -->
+      </div>
+    </div>
+
+    <div class="sidebar-section">
+      <div style="font-size: 11px; opacity: 0.6; line-height: 1.4;">
+        💡 <strong>İpucu:</strong> Yukarıdaki "Yan Yana Karşılaştır" modunu seçerek 3 alternatifi aynı anda yan yana görebilirsiniz.
+      </div>
+    </div>
+  </aside>
+
+  <!-- MAIN CANVAS -->
+  <main class="studio-canvas">
+    <div class="top-toolbar">
+      <div class="toolbar-title">
+        <h2 id="currentScreenTitle">Genel Bakış</h2>
+        <span class="screen-tag" id="currentScreenId">overview</span>
+      </div>
+
+      <div class="toolbar-actions">
+        <div class="mode-switch-group">
+          <button class="mode-switch-btn active" id="btnSingleView" onclick="setViewMode('single')">Tekli Görünüm</button>
+          <button class="mode-switch-btn" id="btnCompareView" onclick="setViewMode('compare')">Yan Yana Karşılaştır (1 · 2 · 3)</button>
+        </div>
+
+        <button class="theme-toggle-btn" onclick="toggleTheme()">
+          <span id="themeIcon">☀️</span>
+          <span id="themeLabel">Açık Tema</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="viewport-area" id="viewportArea">
+      <!-- Container dynamically updated -->
+      <div class="single-view-container" id="mockContainer">
+        <!-- Active mock rendered here -->
+      </div>
+    </div>
+  </main>
+
+  <!-- Summary Toast -->
+  <div class="vote-summary-bar" id="voteSummaryBar">
+    <span id="voteSummaryText">Seçilen Tasarımlar: Henüz seçim yapılmadı</span>
+    <button onclick="exportDecisions()">Kararları Kopyala</button>
+  </div>
+
+  <script>
+    const SCREENS = [
+      { id: 'overview', num: '01', title: 'Genel Bakış', icon: 'overview.svg' },
+      { id: 'quick_clean', num: '02', title: 'Hızlı Temizlik', icon: 'quick_clean.svg' },
+      { id: 'browser', num: '03', title: 'Tarayıcıyı Temizleyin', icon: 'browser.svg' },
+      { id: 'duplicates', num: '04', title: 'Yinelenen Dosyalar', icon: 'duplicates.svg' },
+      { id: 'photos', num: '05', title: 'Fotoğrafları Analiz Edin', icon: 'photos.svg' },
+      { id: 'applications', num: '06', title: 'Uygulamaları Kaldırın', icon: 'applications.svg' },
+      { id: 'startup', num: '07', title: 'Başlangıç Uygulamaları', icon: 'startup.svg' },
+      { id: 'system_monitor', num: '08', title: 'Sistem İzleme', icon: 'system_monitor.svg' },
+      { id: 'statistics', num: '09', title: 'İstatistikler', icon: 'statistics.svg' },
+      { id: 'settings', num: '10', title: 'Ayarlar', icon: 'settings.svg' },
+    ];
+
+    let currentScreen = 'overview';
+    let currentVariant = '1';
+    let currentTheme = 'light'; // 'light' | 'dark'
+    let viewMode = 'single'; // 'single' | 'compare'
+    let userVotes = JSON.parse(localStorage.getItem('maccare_votes') || '{}');
+
+    // Init Sidebar List
+    function renderScreenList() {
+      const container = document.getElementById('screenListContainer');
+      container.innerHTML = SCREENS.map(s => `
+        <button class="screen-btn ${s.id === currentScreen ? 'active' : ''}" onclick="selectScreen('${s.id}')">
+          <span class="num">${s.num}</span>
+          <span>${s.title}</span>
+        </button>
+      `).join('');
+    }
+
+    function selectScreen(id) {
+      currentScreen = id;
+      const screenObj = SCREENS.find(s => s.id === id);
+      document.getElementById('currentScreenTitle').innerText = screenObj.title;
+      document.getElementById('currentScreenId').innerText = screenObj.id;
+      renderScreenList();
+      renderContent();
+    }
+
+    function switchVariant(v) {
+      currentVariant = v;
+      document.querySelectorAll('.variant-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.variant === v);
+      });
+      if (viewMode === 'compare') {
+        setViewMode('single');
+      } else {
+        renderContent();
+      }
+    }
+
+    function setViewMode(mode) {
+      viewMode = mode;
+      document.getElementById('btnSingleView').classList.toggle('active', mode === 'single');
+      document.getElementById('btnCompareView').classList.toggle('active', mode === 'compare');
+      renderContent();
+    }
+
+    function toggleTheme() {
+      currentTheme = currentTheme === 'light' ? 'dark' : 'light';
+      document.getElementById('themeIcon').innerText = currentTheme === 'light' ? '☀️' : '🌙';
+      document.getElementById('themeLabel').innerText = currentTheme === 'light' ? 'Açık Tema' : 'Koyu Tema';
+      renderContent();
+    }
+
+    function voteForVariant(screenId, variantId) {
+      userVotes[screenId] = variantId;
+      localStorage.setItem('maccare_votes', JSON.stringify(userVotes));
+      updateVoteBar();
+      renderContent();
+    }
+
+    function updateVoteBar() {
+      const total = Object.keys(userVotes).length;
+      document.getElementById('voteSummaryText').innerText = 
+        total > 0 ? `Seçimleriniz: ${total}/10 Ekran Tamamlandı` : 'Seçilen Tasarımlar: Henüz seçim yapılmadı';
+    }
+
+    function exportDecisions() {
+      const summary = SCREENS.map(s => {
+        const v = userVotes[s.id] || 'Seçilmedi (Varsayılan: 1)';
+        return `- ${s.title}: Varyasyon ${v}`;
+      }).join('\n');
+      navigator.clipboard.writeText(summary);
+      alert('Seçimleriniz panoya kopyalandı!\n\n' + summary);
+    }
+
+    // Render Content Logic
+    function renderContent() {
+      const container = document.getElementById('mockContainer');
+      const screenObj = SCREENS.find(s => s.id === currentScreen);
+
+      if (viewMode === 'single') {
+        container.className = 'single-view-container';
+        container.innerHTML = renderMockWindow(screenObj, currentVariant, currentTheme);
+      } else {
+        container.className = 'comparison-container';
+        container.innerHTML = `
+          ${renderMockWindow(screenObj, '1', currentTheme)}
+          ${renderMockWindow(screenObj, '2', currentTheme)}
+          ${renderMockWindow(screenObj, '3', currentTheme)}
+        `;
+      }
+      updateVoteBar();
+    }
+
+    // Screen-Specific Content Mock Generators
+    function getScreenBodyContent(screenId, variant) {
+      const isWarm = variant === '1';
+      const isGlass = variant === '2';
+      const isPro = variant === '3';
+
+      switch(screenId) {
+        case 'overview':
+          return `
+            <div class="card hero-banner" style="${isWarm ? 'background:#FFF8EC; border-color:#2C3442;' : ''}">
+              <img class="mascot" src="assets/icons/color/light/overview.svg" alt="Overview">
+              <div>
+                <h3 style="font-size:18px; font-weight:800; margin-bottom:4px;">Mac'iniz Tertemiz ve Güvende</h3>
+                <p style="font-size:12px; opacity:0.8;">Tüm bakım araçları tek tık uzağınızda. 0 KB gereksiz dosya.</p>
+              </div>
+            </div>
+            <div class="grid-2">
+              <div class="card">
+                <div style="font-size:11px; font-weight:700; opacity:0.7;">HIZLI TEMİZLİK</div>
+                <div class="kpi-number" style="color:#FF6B6B;">1.4 GB</div>
+                <p style="font-size:11px; opacity:0.7;">Önbellek & Günlükler</p>
+                <button class="btn-primary" style="margin-top:10px; font-size:12px;">Şimdi Tara</button>
+              </div>
+              <div class="card">
+                <div style="font-size:11px; font-weight:700; opacity:0.7;">SİSTEM DURUMU</div>
+                <div class="kpi-number" style="color:#10B981;">Harika</div>
+                <p style="font-size:11px; opacity:0.7;">CPU %8 · RAM 9.2 GB</p>
+                <button class="chip" style="margin-top:10px;">İncele</button>
+              </div>
+            </div>
+          `;
+
+        case 'quick_clean':
+          return `
+            <div class="card hero-banner">
+              <img class="mascot" src="assets/icons/color/light/quick_clean.svg" alt="Quick Clean">
+              <div>
+                <h3 style="font-size:18px; font-weight:800; margin-bottom:4px;">Tek Tıkla Güvenli Temizlik</h3>
+                <p style="font-size:12px; opacity:0.8;">Sistem önbelleklerini ve uygulama günlüklerini onayınızla temizler.</p>
+              </div>
+            </div>
+            <div class="card">
+              <div style="font-size:13px; font-weight:700; margin-bottom:8px;">Taranacak Alanlar</div>
+              <div style="display:flex; flex-direction:column; gap:8px;">
+                <label style="display:flex; align-items:center; gap:8px; font-size:12px;">
+                  <input type="checkbox" checked> <strong>Sistem Önbellekleri</strong> (~/Library/Caches)
+                </label>
+                <label style="display:flex; align-items:center; gap:8px; font-size:12px;">
+                  <input type="checkbox" checked> <strong>Uygulama Günlükleri</strong> (~/Library/Logs)
+                </label>
+                <label style="display:flex; align-items:center; gap:8px; font-size:12px; opacity:0.7;">
+                  <input type="checkbox"> <strong>Tarayıcı Verileri</strong> (Gizlilik korumalı - İsteğe bağlı)
+                </label>
+              </div>
+            </div>
+            <button class="btn-primary" style="align-self:flex-start; font-size:14px; padding:12px 24px;">🚀 Hızlı Taramayı Başlat</button>
+          `;
+
+        case 'browser':
+          return `
+            <div class="card hero-banner">
+              <img class="mascot" src="assets/icons/color/light/browser.svg" alt="Browser">
+              <div>
+                <h3 style="font-size:18px; font-weight:800; margin-bottom:4px;">Tarayıcı Gizliliği & Çerez Yönetimi</h3>
+                <p style="font-size:12px; opacity:0.8;">Çerezler silindiğinde web sitelerindeki oturumlar kapanabilir.</p>
+              </div>
+            </div>
+            <div class="grid-3">
+              <div class="card" style="text-align:center;">
+                <div style="font-size:24px;">🧭</div>
+                <div style="font-weight:700; margin-top:4px;">Safari</div>
+                <div style="font-size:11px; opacity:0.6;">Profil: Varsayılan</div>
+              </div>
+              <div class="card" style="text-align:center;">
+                <div style="font-size:24px;">🌐</div>
+                <div style="font-weight:700; margin-top:4px;">Chrome</div>
+                <div style="font-size:11px; opacity:0.6;">Profil: Default</div>
+              </div>
+              <div class="card" style="text-align:center;">
+                <div style="font-size:24px;">🦊</div>
+                <div style="font-weight:700; margin-top:4px;">Firefox</div>
+                <div style="font-size:11px; opacity:0.6;">Profil: dev-edition</div>
+              </div>
+            </div>
+            <button class="btn-primary" style="font-size:12px;">Hızlı Temizlikte Tarayıcı Filtrelerini Aç</button>
+          `;
+
+        case 'duplicates':
+          return `
+            <div class="card hero-banner">
+              <img class="mascot" src="assets/icons/color/light/duplicates.svg" alt="Duplicates">
+              <div>
+                <h3 style="font-size:18px; font-weight:800; margin-bottom:4px;">Yinelenen Dosyaları Bulun</h3>
+                <p style="font-size:12px; opacity:0.8;">Her grupta en az 1 orijinal dosya otomatik olarak korunur.</p>
+              </div>
+            </div>
+            <div class="card">
+              <div style="font-size:12px; font-weight:700; margin-bottom:10px;">Hızlı Klasör Seçimi</div>
+              <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                <button class="chip">📥 İndirilenler (~/Downloads)</button>
+                <button class="chip">📂 Belgeler (~/Documents)</button>
+                <button class="chip">🖥️ Masaüstü (~/Desktop)</button>
+                <button class="chip" style="background:#3B82F6; color:#FFF;">🔍 Özel Klasör Seç...</button>
+              </div>
+            </div>
+          `;
+
+        case 'photos':
+          return `
+            <div class="card hero-banner">
+              <img class="mascot" src="assets/icons/color/light/photos.svg" alt="Photos">
+              <div>
+                <h3 style="font-size:18px; font-weight:800; margin-bottom:4px;">Fotoğraf Kütüphanesini Analiz Edin</h3>
+                <p style="font-size:12px; opacity:0.8;">Benzer ekran görüntüleri ve kopyaları güvenle ayıklayın.</p>
+              </div>
+            </div>
+            <div class="card">
+              <div style="display:flex; gap:8px;">
+                <button class="chip">📸 Resimler Klasörü (~/Pictures)</button>
+                <button class="chip">📥 İndirilenler</button>
+                <button class="chip">🔍 Özel Klasör...</button>
+              </div>
+            </div>
+          `;
+
+        case 'applications':
+          return `
+            <div class="card hero-banner">
+              <img class="mascot" src="assets/icons/color/light/applications.svg" alt="Apps">
+              <div>
+                <h3 style="font-size:18px; font-weight:800; margin-bottom:4px;">Uygulamaları Kaldırın</h3>
+                <p style="font-size:12px; opacity:0.8;">Yalnızca seçilen .app paketleri Mac Çöp Sepeti'ne taşınır.</p>
+              </div>
+            </div>
+            <div class="card" style="display:flex; gap:12px; align-items:center;">
+              <button class="btn-primary" style="font-size:13px;">🚀 Sistem Uygulamalarını Tara (/Applications)</button>
+              <button class="chip">📁 Kullanıcı Uygulamaları</button>
+            </div>
+          `;
+
+        case 'startup':
+          return `
+            <div class="card hero-banner">
+              <img class="mascot" src="assets/icons/color/light/startup.svg" alt="Startup">
+              <div>
+                <h3 style="font-size:18px; font-weight:800; margin-bottom:4px;">Başlangıç Servislerini Yönetin</h3>
+                <p style="font-size:12px; opacity:0.8;">LaunchAgents ve LaunchDaemons servislerini inceleyin.</p>
+              </div>
+            </div>
+            <div class="card" style="display:flex; justify-content:space-between; align-items:center;">
+              <span>Arka planda çalışan servisleri tarayın:</span>
+              <button class="btn-primary" style="font-size:12px;">⚡ Başlangıç Öğelerini Tara</button>
+            </div>
+          `;
+
+        case 'system_monitor':
+          return `
+            <div class="card hero-banner">
+              <img class="mascot" src="assets/icons/color/light/system_monitor.svg" alt="System">
+              <div>
+                <h3 style="font-size:18px; font-weight:800; margin-bottom:4px;">Sistem Donanım Kaynakları</h3>
+                <p style="font-size:12px; opacity:0.8;">Apple Silicon M-Series · macOS Sequoia</p>
+              </div>
+            </div>
+            <div class="grid-3">
+              <div class="card" style="text-align:center;">
+                <div style="font-size:11px; font-weight:700;">İŞLEMCİ (CPU)</div>
+                <div class="kpi-number" style="color:#10B981;">%12</div>
+                <div class="progress-bar-wrap"><div class="progress-bar-fill" style="width:12%; background:#10B981;"></div></div>
+              </div>
+              <div class="card" style="text-align:center;">
+                <div style="font-size:11px; font-weight:700;">BELLEK (RAM)</div>
+                <div class="kpi-number" style="color:#3B82F6;">9.4 GB</div>
+                <div class="progress-bar-wrap"><div class="progress-bar-fill" style="width:58%; background:#3B82F6;"></div></div>
+              </div>
+              <div class="card" style="text-align:center;">
+                <div style="font-size:11px; font-weight:700;">DİSK (SSD)</div>
+                <div class="kpi-number" style="color:#F59E0B;">240 GB</div>
+                <div class="progress-bar-wrap"><div class="progress-bar-fill" style="width:48%; background:#F59E0B;"></div></div>
+              </div>
+            </div>
+          `;
+
+        case 'statistics':
+          return `
+            <div class="card hero-banner">
+              <img class="mascot" src="assets/icons/color/light/statistics.svg" alt="Statistics">
+              <div>
+                <h3 style="font-size:18px; font-weight:800; margin-bottom:4px;">Bakım İstatistikleri</h3>
+                <p style="font-size:12px; opacity:0.8;">Verileriniz hiçbir zaman Mac'inizden ayrılmaz.</p>
+              </div>
+            </div>
+            <div class="grid-3">
+              <div class="card">
+                <div style="font-size:11px; font-weight:700;">KAZANILAN ALAN</div>
+                <div class="kpi-number" style="color:#FF6B6B;">4.8 GB</div>
+                <div style="font-size:11px; opacity:0.6;">Toplam silinen veri</div>
+              </div>
+              <div class="card">
+                <div style="font-size:11px; font-weight:700;">BAŞARILI İŞLEM</div>
+                <div class="kpi-number" style="color:#F59E0B;">14</div>
+                <div style="font-size:11px; opacity:0.6;">Tamamlanan bakım</div>
+              </div>
+              <div class="card">
+                <div style="font-size:11px; font-weight:700;">GİZLİLİK</div>
+                <div class="kpi-number" style="color:#10B981;">%100</div>
+                <div style="font-size:11px; opacity:0.6;">Yerel depolama</div>
+              </div>
+            </div>
+          `;
+
+        case 'settings':
+          return `
+            <div class="card hero-banner">
+              <img class="mascot" src="assets/icons/color/light/settings.svg" alt="Settings">
+              <div>
+                <h3 style="font-size:18px; font-weight:800; margin-bottom:4px;">Uygulama Ayarları</h3>
+                <p style="font-size:12px; opacity:0.8;">Tarama ve arayüz tercihlerini düzenleyin.</p>
+              </div>
+            </div>
+            <div class="grid-2">
+              <div class="card">
+                <div style="font-weight:700; margin-bottom:8px;">Görünüm & Tema</div>
+                <div style="display:flex; gap:6px;">
+                  <button class="chip active">☀️ Açık</button>
+                  <button class="chip">🌙 Koyu</button>
+                  <button class="chip">💻 Sistem</button>
+                </div>
+              </div>
+              <div class="card">
+                <div style="font-weight:700; margin-bottom:8px;">Hareket & Efektler</div>
+                <label style="display:flex; align-items:center; gap:8px; font-size:12px;">
+                  <input type="checkbox"> Animasyonları ve hareketi azalt
+                </label>
+              </div>
+            </div>
+            <button class="btn-primary" style="align-self:flex-end;">Ayarları Kaydet</button>
+          `;
+
+        default:
+          return `<div class="card">Mock content</div>`;
+      }
+    }
+
+    // Brainstorm Notes Generator per Variant
+    function getBrainstormNotes(screenId, variant) {
+      const vNames = {
+        '1': 'Warm Flat & Karakterli (CCleaner Modernize)',
+        '2': 'macOS Sequoia Native Glass (Apple Standart)',
+        '3': 'Analytics Pro Dashboard (Power User)'
+      };
+
+      const prosCons = {
+        '1': {
+          felsefe: 'Sıcak krem arka plan, 2.5px siyah mürekkep çizgileri ve neşeli maskotlar. Kullanıcıya korkutucu gelmeyen, sevimli ve sıcak bir Mac deneyimi sunar.',
+          artilar: 'Eğlenceli, samimi, kullanıcıyı güvende hissettirir, CCleaner/Doodle tarzını en iyi yansıtan stil.',
+          eksiler: 'Bazı kurumsal kullanıcılar için fazla oyuncu (playful) görünebilir.'
+        },
+        '2': {
+          felsefe: 'Yarı saydam buzlu cam (Glassmorphic), SF Pro tipografisi ve Apple sistem uygulamalarına %100 uyum.',
+          artilar: 'Son derece rafine, macOS Sonoma/Sequoia ile yerli gibi görünür, şık ve profesyonel.',
+          eksiler: 'Karakter ve maskot eğlencesi azalır; daha resmi ve sade bir havaya bürünür.'
+        },
+        '3': {
+          felsefe: 'Yüksek bilgi yoğunluğu, kompakt KPI kartları ve analitik metrik barları. CleanMyMac ve DaisyDisk çizgisinde.',
+          artilar: 'Power-user için maksimum bilgi, hızlı karar alma, zengin göstergeler.',
+          eksiler: 'Sade/yeni başlayan kullanıcılar için bilgi kalabalığı yaratabilir.'
+        }
+      };
+
+      const info = prosCons[variant];
+      const isVoted = userVotes[screenId] === variant;
+
+      return `
+        <div class="brainstorm-notes-card">
+          <h4>💡 ${vNames[variant]}</h4>
+          <p style="margin-bottom:6px;"><strong>Tasarım Felsefesi:</strong> ${info.felsefe}</p>
+          <p style="margin-bottom:4px; color:#34D399;"><strong>+ Artıları:</strong> ${info.artilar}</p>
+          <p style="margin-bottom:8px; color:#F87171;"><strong>- Eksileri:</strong> ${info.eksiler}</p>
+          
+          <button class="vote-action-btn ${isVoted ? 'voted' : ''}" onclick="voteForVariant('${screenId}', '${variant}')">
+            ${isVoted ? '✓ Bu Tasarımı Tercih Ettiniz' : '👍 Bu Tasarımı Tercih Et'}
+          </button>
+        </div>
+      `;
+    }
+
+    function renderMockWindow(screenObj, variant, theme) {
+      const variantClass = `variant-${variant}-${theme}`;
+      const vBadgeColors = {
+        '1': { bg: 'rgba(255,107,107,0.2)', text: '#FF7E7E', label: 'Varyasyon 1 · Warm Flat' },
+        '2': { bg: 'rgba(59,130,246,0.2)', text: '#60A5FA', label: 'Varyasyon 2 · macOS Glass' },
+        '3': { bg: 'rgba(16,185,129,0.2)', text: '#34D399', label: 'Varyasyon 3 · Analytics Pro' },
+      };
+      const badge = vBadgeColors[variant];
+
+      return `
+        <div>
+          <div class="mock-mac-window ${variantClass}">
+            <div class="window-header">
+              <div class="window-dots">
+                <div class="window-dot dot-close"></div>
+                <div class="window-dot dot-min"></div>
+                <div class="window-dot dot-max"></div>
+              </div>
+              <div class="window-title">MacCare — ${screenObj.title}</div>
+              <div class="window-badge-tag" style="background:${badge.bg}; color:${badge.text};">
+                ${badge.label}
+              </div>
+            </div>
+
+            <div class="window-body">
+              <div class="window-sidebar">
+                <div style="font-weight:800; font-size:13px; margin-bottom:8px; padding-left:10px;">MacCare</div>
+                ${SCREENS.map(s => `
+                  <div class="window-sidebar-item ${s.id === screenObj.id ? 'active' : ''}">
+                    <span>•</span> ${s.title}
+                  </div>
+                `).join('')}
+              </div>
+
+              <div class="window-content">
+                ${getScreenBodyContent(screenObj.id, variant)}
+              </div>
+            </div>
+          </div>
+
+          ${getBrainstormNotes(screenObj.id, variant)}
+        </div>
+      `;
+    }
+
+    // Initialize
+    renderScreenList();
+    renderContent();
+  </script>
+</body>
+</html>

@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" width="96" height="96">
+  <g id="background">
+    <rect x="8" y="8" width="80" height="80" rx="20" fill="#F4ECE1" stroke="#2C3442" stroke-width="2.5" />
+    <circle cx="48" cy="48" r="32" fill="#FFF8EC" />
+  </g>
+  <g id="subject">
+    <!-- Rocket pointing diagonally up-right -->
+    <g transform="translate(48, 48) rotate(45)">
+      <!-- Left Fin -->
+      <path d="M -12 12 L -22 24 L -10 24 Z" fill="#FF6B6B" stroke="#2C3442" stroke-width="2" stroke-linejoin="round" />
+      <!-- Right Fin -->
+      <path d="M 12 12 L 22 24 L 10 24 Z" fill="#FF6B6B" stroke="#2C3442" stroke-width="2" stroke-linejoin="round" />
+
+      <!-- Fuselage -->
+      <path d="M 0 -30 C 14 -12 14 16 10 22 L -10 22 C -14 16 -14 -12 0 -30 Z" fill="#FFFFFF" stroke="#2C3442" stroke-width="2.5" stroke-linejoin="round" />
+
+      <!-- Nose Cone -->
+      <path d="M 0 -30 C 7 -20 9 -12 9 -8 L -9 -8 C -9 -12 -7 -20 0 -30 Z" fill="#FF6B6B" stroke="#2C3442" stroke-width="2" stroke-linejoin="round" />
+
+      <!-- Cockpit Porthole -->
+      <circle cx="0" cy="2" r="6" fill="#4ECDC4" stroke="#2C3442" stroke-width="2" />
+      <circle cx="-1.5" cy="0.5" r="1.5" fill="#FFFFFF" />
+
+      <!-- Jet Nozzle Exhaust -->
+      <path d="M -6 22 L -10 34 L 0 30 L 10 34 L 6 22 Z" fill="#FFC338" stroke="#2C3442" stroke-width="1.8" stroke-linejoin="round" />
+      <path d="M -3 22 L -5 29 L 0 26 L 5 29 L 3 22 Z" fill="#FF6B6B" />
+    </g>
+  </g>
+  <g id="particles">
+    <!-- Starbursts and Smoke Trails -->
+    <circle cx="28" cy="70" r="3" fill="#EAE0D2" stroke="#2C3442" stroke-width="1.5" />
+    <circle cx="20" cy="62" r="2" fill="#EAE0D2" />
+    <path d="M 72 24 C 72 26 73 27 75 27 C 73 27 72 28 72 30 C 72 28 71 27 69 27 C 71 27 72 26 72 24 Z" fill="#FFC338" stroke="#2C3442" stroke-width="1.5" stroke-linejoin="round" />
+  </g>
+</svg>

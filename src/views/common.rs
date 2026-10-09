@@ -143,10 +143,10 @@ pub fn quick_chip(ui: &mut egui::Ui, icon_str: &str, label: &str) -> Response {
             .strong()
             .color(theme::text()),
     )
-    .corner_radius(CornerRadius::same(8))
+    .corner_radius(CornerRadius::same(16))
     .fill(theme::palette().card)
     .stroke(Stroke::new(1.0, theme::palette().border))
-    .min_size(egui::vec2(0.0, 28.0));
+    .min_size(egui::vec2(0.0, 30.0));
 
     let response = ui.add(button);
     response.widget_info(|| {
