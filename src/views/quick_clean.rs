@@ -12,7 +12,9 @@ use std::{
 use eframe::egui;
 
 use crate::{
+    charts,
     cleanup::{self, SystemTrash},
+    illustration,
     model::CleanCategory,
     motion,
     persistence::{LocalStore, OperationKind},
@@ -70,7 +72,8 @@ impl Default for QuickCleanView {
 }
 
 impl QuickCleanView {
-    pub fn show(&mut self, ui: &mut egui::Ui) {
+    pub fn show(&mut self, ui: &mut egui::Ui, time_seconds: f32, reduce_motion: bool) {
+        let is_dark = ui.visuals().dark_mode;
         self.poll_scan_result();
         self.poll_cleanup_result();
         if self.cleanup_receiver.is_some() {
@@ -82,6 +85,14 @@ impl QuickCleanView {
         }
         ui.label("Tarayıcı geçmişi ve çerezler taranmaz; oturumları etkileyebilir.");
         if self.receiver.is_none() && self.result.is_none() {
+            Self::draw_scene(
+                ui,
+                illustration::SceneId::Empty,
+                0.0,
+                time_seconds,
+                reduce_motion,
+                is_dark,
+            );
             if ui.button("Taramayı başlat").clicked() {
                 self.start_scan();
             }
@@ -89,6 +100,15 @@ impl QuickCleanView {
         }
         if self.receiver.is_some() {
             self.inspected = self.progress.current();
+            let progress_val = (self.inspected as f32 / 1000.0).clamp(0.0, 1.0);
+            Self::draw_scene(
+                ui,
+                illustration::SceneId::Scanning,
+                progress_val,
+                time_seconds,
+                reduce_motion,
+                is_dark,
+            );
             ui.horizontal(|ui| {
                 motion::spinner(ui, 16.0, theme::accent());
                 ui.label(format!("Taranan öğe: {}", self.inspected));
@@ -103,12 +123,68 @@ impl QuickCleanView {
         }
         if let Some(result) = &mut self.result {
             if result.cancelled {
+                Self::draw_scene(
+                    ui,
+                    illustration::SceneId::Empty,
+                    0.0,
+                    time_seconds,
+                    reduce_motion,
+                    is_dark,
+                );
                 ui.label("Tarama iptal edildi.");
                 if ui.button("Yeniden tara").clicked() {
                     self.reset_for_new_scan();
                     self.start_scan();
                 }
                 return;
+            }
+
+            if self.report.is_some() {
+                Self::draw_scene(
+                    ui,
+                    illustration::SceneId::Cleaned,
+                    1.0,
+                    time_seconds,
+                    reduce_motion,
+                    is_dark,
+                );
+            } else if result.candidates.is_empty() {
+                Self::draw_scene(
+                    ui,
+                    illustration::SceneId::Empty,
+                    0.0,
+                    time_seconds,
+                    reduce_motion,
+                    is_dark,
+                );
+            } else {
+                Self::draw_scene(
+                    ui,
+                    illustration::SceneId::Results,
+                    1.0,
+                    time_seconds,
+                    reduce_motion,
+                    is_dark,
+                );
+                let categories: Vec<(CleanCategory, u64)> = CleanCategory::ALL
+                    .into_iter()
+                    .map(|cat| {
+                        let sum: u64 = result
+                            .review
+                            .candidates
+                            .iter()
+                            .filter(|c| c.category == cat)
+                            .map(|c| c.identity.size)
+                            .sum();
+                        (cat, sum)
+                    })
+                    .collect();
+                let total_bytes: u64 = categories.iter().map(|(_, b)| *b).sum();
+                let bar_width = (ui.available_width() - 8.0).max(100.0);
+                let (bar_rect, _) =
+                    ui.allocate_exact_size(egui::vec2(bar_width, 16.0), egui::Sense::hover());
+                charts::cleanable_bar(ui, bar_rect, &categories, total_bytes);
+                ui.add_space(8.0);
             }
             for category in CleanCategory::ALL {
                 let count = result
@@ -413,5 +489,33 @@ impl QuickCleanView {
             scanner::roots::RootKind::Logs => "~/Library/Logs",
         };
         PathBuf::from(root).join(relative_path)
+    }
+
+    fn draw_scene(
+        ui: &mut egui::Ui,
+        scene: illustration::SceneId,
+        progress: f32,
+        time_seconds: f32,
+        reduce_motion: bool,
+        is_dark: bool,
+    ) {
+        let ill_height = if ui.available_width() < 560.0 {
+            130.0
+        } else {
+            160.0
+        };
+        let ill_width = ui.available_width().min(380.0);
+        let (rect, _) =
+            ui.allocate_exact_size(egui::vec2(ill_width, ill_height), egui::Sense::hover());
+        illustration::draw(
+            ui,
+            rect,
+            illustration::Illustration::Scene(scene),
+            progress,
+            time_seconds,
+            reduce_motion,
+            is_dark,
+        );
+        ui.add_space(8.0);
     }
 }

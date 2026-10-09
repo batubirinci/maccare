@@ -1,11 +1,17 @@
 #[allow(dead_code)]
 #[path = "../src/app.rs"]
 mod app;
+#[allow(dead_code)]
+#[path = "../src/charts.rs"]
+mod charts;
 #[path = "../src/cleanup.rs"]
 mod cleanup;
 #[allow(dead_code)]
 #[path = "../src/icons.rs"]
 mod icons;
+#[allow(dead_code)]
+#[path = "../src/illustration/mod.rs"]
+mod illustration;
 #[allow(dead_code)]
 #[path = "../src/model.rs"]
 mod model;
@@ -1270,7 +1276,7 @@ fn large_quick_clean_lists_virtualize_rows_but_keep_a_candidate_accessible() {
     };
     let mut harness = Harness::builder()
         .with_max_steps(600)
-        .build_ui_state(|ui, view| view.show(ui), view);
+        .build_ui_state(|ui, view| view.show(ui, 0.0, true), view);
     harness.set_size(egui::vec2(360.0, 600.0));
     harness.run();
 
@@ -1448,7 +1454,7 @@ fn long_virtualized_rows_keep_full_accessible_text_without_growing_row_height() 
     };
     let mut harness = Harness::builder()
         .with_max_steps(600)
-        .build_ui_state(|ui, view| view.show(ui), view);
+        .build_ui_state(|ui, view| view.show(ui, 0.0, true), view);
     harness.set_size(egui::vec2(360.0, 600.0));
     harness.run();
 
@@ -1515,7 +1521,7 @@ fn virtual_rows_clip_newlines_and_wide_unicode_without_losing_accessibility() {
     };
     let mut harness = Harness::builder()
         .with_max_steps(600)
-        .build_ui_state(|ui, view| view.show(ui), view);
+        .build_ui_state(|ui, view| view.show(ui, 0.0, true), view);
     harness.set_size(egui::vec2(360.0, 600.0));
     harness.run();
 
@@ -2126,7 +2132,7 @@ fn quick_clean_confirmation_dialog_cancels_on_escape() {
     };
     let mut harness = Harness::builder()
         .with_max_steps(600)
-        .build_ui_state(|ui, view| view.show(ui), view);
+        .build_ui_state(|ui, view| view.show(ui, 0.0, true), view);
     harness.run();
     harness
         .get_by_role_and_label(Role::Button, "Seçilenleri temizle")
@@ -2279,4 +2285,117 @@ fn warm_flat_palettes_meet_wcag_aa_and_contain_accent_colors() {
         theme::peach(),
         eframe::egui::Color32::from_rgb(255, 167, 112)
     );
+}
+
+#[test]
+fn settings_toggles_reduce_motion_preference() {
+    let temp = tempfile::tempdir().unwrap();
+    let store = persistence::LocalStore::new(temp.path().canonicalize().unwrap()).unwrap();
+    let mut app = MacCareApp::default();
+    app.attach_store(store);
+    let mut harness = Harness::builder()
+        .with_max_steps(600)
+        .build_ui_state(|ui, app: &mut MacCareApp| app.render(ui), app);
+    harness.set_size(egui::vec2(900.0, 700.0));
+    harness.run();
+
+    harness.get_by_label("Ayarlar").click();
+    harness.run();
+
+    let motion_checkbox = harness.get_by_label("Hareketi azalt");
+    assert!(!harness.state().preferences().reduce_motion);
+    motion_checkbox.click();
+    harness.run();
+    assert!(harness.state().preferences().reduce_motion);
+}
+
+#[test]
+fn overview_renders_hero_scene_and_character_cards() {
+    let mut harness = harness();
+    harness.run();
+    harness.get_by_label("MacCare");
+    harness.get_by_role_and_label(Role::Button, "Genel Bakış");
+    harness.get_by_label("Hızlı araçlar");
+    for tool_action in [
+        "Hızlı Temizlik aracını aç",
+        "Yinelenen Dosyaları Bulun aracını aç",
+        "Fotoğrafları Analiz Edin aracını aç",
+        "Uygulamaları Kaldırın aracını aç",
+        "Başlangıç Uygulamalarını Yönetin aracını aç",
+    ] {
+        harness.get_by_label(tool_action);
+    }
+}
+
+#[test]
+fn system_monitor_renders_metric_gauges() {
+    let mut view = views::system_monitor::SystemMonitorView::default();
+    view.metrics = Some(system_metrics::Metrics {
+        cpu_percent: Some(42.0),
+        memory_available: Some(4 * 1024 * 1024 * 1024),
+        memory_total: Some(16 * 1024 * 1024 * 1024),
+        disk_available: Some(100 * 1024 * 1024 * 1024),
+        disk_total: Some(500 * 1024 * 1024 * 1024),
+    });
+    let mut harness = Harness::builder()
+        .with_max_steps(600)
+        .build_ui_state(|ui, view| view.show(ui), view);
+    harness.set_size(egui::vec2(600.0, 600.0));
+    harness.run();
+    harness.get_by_label_contains("CPU: 42.0%");
+    harness.get_by_label_contains("Bellek:");
+    harness.get_by_label_contains("Disk:");
+}
+
+#[test]
+fn quick_clean_renders_cleanable_bar_and_illustrations() {
+    use std::path::PathBuf;
+    let candidates = vec![
+        scanner::FileCandidate {
+            category: model::CleanCategory::Caches,
+            root: scanner::roots::RootKind::Caches,
+            root_device: 1,
+            root_inode: 2,
+            relative_path: PathBuf::from("cache1"),
+            identity: scanner::FileIdentity {
+                size: 1024 * 1024,
+                modified: std::time::SystemTime::UNIX_EPOCH,
+                device: 1,
+                inode: 10,
+            },
+        },
+        scanner::FileCandidate {
+            category: model::CleanCategory::Logs,
+            root: scanner::roots::RootKind::Logs,
+            root_device: 1,
+            root_inode: 2,
+            relative_path: PathBuf::from("log1"),
+            identity: scanner::FileIdentity {
+                size: 512 * 1024,
+                modified: std::time::SystemTime::UNIX_EPOCH,
+                device: 1,
+                inode: 11,
+            },
+        },
+    ];
+    let review = model::ReviewState::new(candidates.clone());
+    let result = scanner::ScanResult {
+        candidates,
+        review,
+        issues: vec![],
+        cancelled: false,
+        inspected: 10,
+        home: None,
+    };
+    let view = views::quick_clean::QuickCleanView {
+        result: Some(result),
+        ..Default::default()
+    };
+    let mut harness = Harness::builder()
+        .with_max_steps(600)
+        .build_ui_state(|ui, view| view.show(ui, 0.0, true), view);
+    harness.set_size(egui::vec2(600.0, 600.0));
+    harness.run();
+    harness.get_by_label_contains("Seçilenleri temizle");
+    harness.get_by_label_contains("10 öğe incelendi");
 }

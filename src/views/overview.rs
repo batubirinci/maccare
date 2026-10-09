@@ -1,6 +1,6 @@
 use eframe::egui::{self, RichText};
 
-use crate::{icons, model::Destination, theme};
+use crate::{icons, illustration, model::Destination, theme};
 
 const QUICK_TOOLS: [Destination; 5] = [
     Destination::QuickClean,
@@ -11,7 +11,13 @@ const QUICK_TOOLS: [Destination; 5] = [
 ];
 
 /// Draw the opening screen and return a selected quick tool, if any.
-pub fn show(ui: &mut egui::Ui, icons: &icons::IconSet) -> Option<Destination> {
+pub fn show(
+    ui: &mut egui::Ui,
+    icons: &icons::IconSet,
+    time_seconds: f32,
+    reduce_motion: bool,
+) -> Option<Destination> {
+    let is_dark = ui.visuals().dark_mode;
     let mut selected = None;
     ui.horizontal(|ui| {
         icons.brand_image(ui, 30.0, theme::accent());
@@ -19,7 +25,26 @@ pub fn show(ui: &mut egui::Ui, icons: &icons::IconSet) -> Option<Destination> {
     });
     ui.add_space(10.0);
     ui.label(RichText::new("Mac'iniz için yerel ve açık kaynaklı bakım.").size(17.0));
-    ui.add_space(24.0);
+    ui.add_space(16.0);
+
+    let hero_height = if ui.available_width() < 560.0 {
+        160.0
+    } else {
+        220.0
+    };
+    let hero_width = ui.available_width().min(480.0);
+    let (hero_rect, _) =
+        ui.allocate_exact_size(egui::vec2(hero_width, hero_height), egui::Sense::hover());
+    illustration::draw(
+        ui,
+        hero_rect,
+        illustration::Illustration::Scene(illustration::SceneId::OverviewHero),
+        1.0,
+        time_seconds,
+        reduce_motion,
+        is_dark,
+    );
+    ui.add_space(16.0);
 
     theme::card().show(ui, |ui| {
         ui.horizontal(|ui| {
@@ -39,7 +64,10 @@ pub fn show(ui: &mut egui::Ui, icons: &icons::IconSet) -> Option<Destination> {
         ui.columns(columns, |column_uis| {
             for (column, tool) in row.iter().enumerate() {
                 theme::card().show(&mut column_uis[column], |ui| {
-                    icons.image(ui, *tool, 24.0, theme::accent());
+                    let (char_rect, _) =
+                        ui.allocate_exact_size(egui::Vec2::splat(36.0), egui::Sense::hover());
+                    illustration::draw_character(ui, char_rect, *tool, is_dark);
+                    ui.add_space(4.0);
                     ui.label(RichText::new(tool.title()).strong().size(17.0));
                     ui.label(RichText::new(tool.introduction()).color(theme::muted()));
                     ui.add_space(8.0);

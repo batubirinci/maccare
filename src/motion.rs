@@ -87,6 +87,7 @@ pub fn paint_spinner(
 }
 
 /// Paint a determinate gauge arc: a 270° track filled from the lower left.
+#[allow(dead_code)]
 pub fn paint_gauge(
     painter: &egui::Painter,
     rect: Rect,
@@ -134,10 +135,12 @@ pub fn spinner(ui: &mut egui::Ui, diameter: f32, color: Color32) -> egui::Respon
 
 /// Animated gauge for a percentage reading; remembers its own animated value.
 #[derive(Default)]
+#[allow(dead_code)]
 pub struct Gauge {
     displayed: f32,
 }
 
+#[allow(dead_code)]
 impl Gauge {
     /// Draw the gauge and return the response; repaints while it animates.
     pub fn show(

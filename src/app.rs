@@ -146,6 +146,16 @@ impl MacCareApp {
         self.apply_preferences();
         self.apply_appearance(ui.ctx());
         self.handle_shortcuts(ui.ctx());
+        let time_seconds = ui.input(|i| i.time) as f32;
+        let reduce_motion = self.preferences().reduce_motion;
+        let _is_dark = ui.visuals().dark_mode;
+        if !cfg!(test)
+            && !reduce_motion
+            && (self.selected == Destination::Overview || self.selected == Destination::QuickClean)
+        {
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(33));
+        }
         let icons = icons::set();
         egui::Frame::new().fill(theme::background()).show(ui, |ui| {
             let compact = ui.available_width() < COMPACT_WIDTH;
@@ -154,7 +164,9 @@ impl MacCareApp {
                 ui.separator();
                 egui::ScrollArea::vertical()
                     .auto_shrink([false, false])
-                    .show(ui, |ui| self.render_content(ui, icons));
+                    .show(ui, |ui| {
+                        self.render_content(ui, icons, time_seconds, reduce_motion)
+                    });
             } else {
                 ui.horizontal_top(|ui| {
                     self.render_sidebar(ui, icons);
@@ -165,7 +177,9 @@ impl MacCareApp {
                             ui.set_min_width((ui.available_width() - 16.0).max(320.0));
                             // A ScrollArea child inherits this row layout, so the
                             // content column needs an explicit vertical layout.
-                            ui.vertical(|ui| self.render_content(ui, icons));
+                            ui.vertical(|ui| {
+                                self.render_content(ui, icons, time_seconds, reduce_motion)
+                            });
                         });
                 });
             }
@@ -325,10 +339,17 @@ impl MacCareApp {
             });
     }
 
-    fn render_content(&mut self, ui: &mut egui::Ui, icons: &icons::IconSet) {
+    fn render_content(
+        &mut self,
+        ui: &mut egui::Ui,
+        icons: &icons::IconSet,
+        time_seconds: f32,
+        reduce_motion: bool,
+    ) {
         ui.add_space(20.0);
         if self.selected == Destination::Overview {
-            if let Some(destination) = views::overview::show(ui, icons) {
+            if let Some(destination) = views::overview::show(ui, icons, time_seconds, reduce_motion)
+            {
                 self.selected = destination;
             }
             return;
@@ -344,7 +365,7 @@ impl MacCareApp {
                 ui.label("Taramalar sizin başlatmanızla çalışır. Sonuçları inceleyip seçmeden hiçbir dosya taşınmaz.");
             });
             ui.add_space(16.0);
-            self.quick_clean.show(ui);
+            self.quick_clean.show(ui, time_seconds, reduce_motion);
             return;
         }
         ui.heading(RichText::new(self.selected.title()).size(30.0).strong());

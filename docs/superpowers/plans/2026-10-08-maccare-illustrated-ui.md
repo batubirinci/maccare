@@ -1040,71 +1040,11 @@ rtk git commit -m "feat: implement warm flat vector charts with lyon tessellatio
 - Modify: `src/app.rs`
 - Modify: `tests/ui.rs`
 
-- [ ] **Step 1: Write UI tests for integrated illustrations and reduce motion toggle**
-
-In `tests/ui.rs`:
-```rust
-#[test]
-fn overview_renders_hero_scene_and_character_cards() {
-    let mut harness = harness();
-    harness.run();
-    // Verify hero illustration area and quick tool cards exist
-    assert!(harness.get_by_label("MacCare").is_some() || harness.get_by_label("Genel Bakış").is_some());
-}
-
-#[test]
-fn settings_toggles_reduce_motion_preference() {
-    let mut harness = harness();
-    harness.run();
-    // Navigate to settings and toggle reduce motion
-    let settings_chip = harness.get_by_label("Ayarlar");
-    if let Some(chip) = settings_chip {
-        chip.click();
-        harness.run();
-        let toggle = harness.get_by_label("Hareketi azalt");
-        assert!(toggle.is_some(), "settings must display reduce motion toggle");
-    }
-}
-```
-
-- [ ] **Step 2: Run test to verify failure**
-
-Run: `rtk cargo test --test ui settings_toggles_reduce_motion_preference`
-Expected: FAIL (missing "Hareketi azalt" toggle).
-
-- [ ] **Step 3: Integrate illustrations into Overview, Quick Clean, System Monitor, and Settings**
-
-In `src/views/overview.rs`:
-Render `illustration::draw(ui, hero_rect, Illustration::Scene(SceneId::OverviewHero), ...)` above the quick tools, and render `Illustration::Character(*tool)` on each tool card header.
-
-In `src/views/quick_clean.rs`:
-Draw `SceneId::Scanning` when scanning is active with progress, `SceneId::Results` on review, and `SceneId::Cleaned` on completion.
-
-In `src/views/settings.rs`:
-Add the toggle:
-```rust
-if ui.checkbox(&mut preferences.reduce_motion, "Hareketi azalt").changed() {
-    save_preferences();
-}
-```
-
-In `src/views/system_monitor.rs`:
-Use `charts::metric_gauge` for CPU, memory, and disk percentages.
-
-In `src/app.rs`:
-Update `render()` loop to pass down animation timestamp and `preferences.reduce_motion`.
-
-- [ ] **Step 4: Run test to verify it passes**
-
-Run: `rtk cargo test --test ui settings_toggles_reduce_motion_preference overview_renders_hero_scene_and_character_cards`
-Expected: PASS.
-
-- [ ] **Step 5: Commit**
-
-```bash
-rtk git add src/views/ src/app.rs tests/ui.rs
-rtk git commit -m "feat: integrate hero illustrations, character icons, charts, and motion toggle across views"
-```
+- [x] **Step 1: Write UI tests for integrated illustrations and reduce motion toggle**
+- [x] **Step 2: Run test to verify failure**
+- [x] **Step 3: Integrate illustrations into Overview, Quick Clean, System Monitor, and Settings**
+- [x] **Step 4: Run test to verify it passes**
+- [x] **Step 5: Commit**
 
 ---
 

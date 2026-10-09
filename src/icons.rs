@@ -120,6 +120,7 @@ impl IconSet {
     }
 
     /// Allocate a square and paint one icon into it, returning the response.
+    #[allow(dead_code)]
     pub fn image(
         &self,
         ui: &mut egui::Ui,

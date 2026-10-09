@@ -51,6 +51,15 @@ impl SettingsView {
                 "Yerel istatistikleri sakla",
             ),
         );
+        let motion_toggle = ui.checkbox(&mut self.preferences.reduce_motion, "Hareketi azalt");
+        motion_toggle.widget_info(|| {
+            egui::WidgetInfo::selected(
+                egui::WidgetType::Checkbox,
+                ui.is_enabled(),
+                self.preferences.reduce_motion,
+                "Hareketi azalt".to_owned(),
+            )
+        });
         if ui
             .add_enabled(enabled, egui::Button::new("Ayarları kaydet"))
             .clicked()

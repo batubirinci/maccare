@@ -6,15 +6,12 @@ use std::{
 use eframe::egui;
 
 use crate::system_metrics::{self, Metrics, MetricsProvider, SystemMetricsProvider};
-use crate::{motion, theme};
+use crate::{charts, motion, theme};
 
 #[derive(Default)]
 pub struct SystemMonitorView {
     pub metrics: Option<Metrics>,
     receiver: Option<Receiver<Metrics>>,
-    cpu_gauge: motion::Gauge,
-    memory_gauge: motion::Gauge,
-    disk_gauge: motion::Gauge,
 }
 
 impl SystemMonitorView {
@@ -56,14 +53,15 @@ impl SystemMonitorView {
         if let Some(metrics) = &self.metrics {
             let memory_fraction = fraction(metrics.memory_available, metrics.memory_total);
             let disk_fraction = fraction(metrics.disk_available, metrics.disk_total);
+
+            let cpu_val = metrics.cpu_percent.unwrap_or(f32::NAN);
+            let memory_val = memory_fraction.map_or(f32::NAN, |f| f * 100.0);
+            let disk_val = disk_fraction.map_or(f32::NAN, |f| f * 100.0);
+
             ui.horizontal(|ui| {
-                motion::Gauge::show(
-                    ui,
-                    &mut self.cpu_gauge,
-                    58.0,
-                    metrics.cpu_percent.map(|value| value / 100.0),
-                    theme::accent(),
-                );
+                let (rect, _) =
+                    ui.allocate_exact_size(egui::vec2(80.0, 60.0), egui::Sense::hover());
+                charts::metric_gauge(ui, rect, "CPU", cpu_val, theme::accent());
                 ui.label(format!(
                     "CPU: {}",
                     metrics
@@ -71,32 +69,41 @@ impl SystemMonitorView {
                         .map_or("Desteklenmiyor".to_owned(), |value| format!("{value:.1}%"))
                 ));
             });
+            ui.add_space(8.0);
             ui.horizontal(|ui| {
-                motion::Gauge::show(
-                    ui,
-                    &mut self.memory_gauge,
-                    58.0,
-                    memory_fraction,
-                    theme::accent(),
-                );
+                let (rect, _) =
+                    ui.allocate_exact_size(egui::vec2(80.0, 60.0), egui::Sense::hover());
+                charts::metric_gauge(ui, rect, "Bellek", memory_val, theme::accent());
                 ui.label(format!(
                     "Bellek: {}",
                     format_space(metrics.memory_available, metrics.memory_total)
                 ));
             });
+            ui.add_space(8.0);
             ui.horizontal(|ui| {
-                motion::Gauge::show(
-                    ui,
-                    &mut self.disk_gauge,
-                    58.0,
-                    disk_fraction,
-                    theme::accent(),
-                );
+                let (rect, _) =
+                    ui.allocate_exact_size(egui::vec2(80.0, 60.0), egui::Sense::hover());
+                charts::metric_gauge(ui, rect, "Disk", disk_val, theme::accent());
                 ui.label(format!(
                     "Disk: {}",
                     format_space(metrics.disk_available, metrics.disk_total)
                 ));
             });
+
+            if let (Some(available), Some(total)) = (metrics.disk_available, metrics.disk_total)
+                && total > 0
+            {
+                ui.add_space(16.0);
+                let used = total.saturating_sub(available);
+                let ring_size = if ui.available_width() < 560.0 {
+                    120.0
+                } else {
+                    150.0
+                };
+                let (ring_rect, _) =
+                    ui.allocate_exact_size(egui::vec2(ring_size, ring_size), egui::Sense::hover());
+                charts::storage_ring(ui, ring_rect, used, total, 0);
+            }
         }
     }
 }

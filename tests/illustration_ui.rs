@@ -1,6 +1,9 @@
 #[allow(dead_code)]
 #[path = "../src/app.rs"]
 mod app;
+#[allow(dead_code)]
+#[path = "../src/charts.rs"]
+mod charts;
 #[path = "../src/cleanup.rs"]
 mod cleanup;
 #[allow(dead_code)]
