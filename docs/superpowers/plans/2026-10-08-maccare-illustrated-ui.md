@@ -833,7 +833,7 @@ rtk git commit -m "feat: add illustration caching and drawing component with sce
 - Create: `tests/charts.rs`
 - Modify: `src/main.rs`
 
-- [ ] **Step 1: Write failing test for charts**
+- [x] **Step 1: Write failing test for charts**
 
 Create `tests/charts.rs`:
 ```rust
@@ -864,12 +864,12 @@ fn metric_gauge_renders_smoothly() {
 }
 ```
 
-- [ ] **Step 2: Run test to verify failure**
+- [x] **Step 2: Run test to verify failure**
 
 Run: `rtk cargo test --test charts`
 Expected: FAIL (missing `src/charts.rs`).
 
-- [ ] **Step 3: Implement src/charts.rs and register module**
+- [x] **Step 3: Implement src/charts.rs and register module**
 
 Create `src/charts.rs`:
 ```rust
@@ -1015,12 +1015,12 @@ In `src/main.rs`:
 mod charts;
 ```
 
-- [ ] **Step 4: Run test to verify it passes**
+- [x] **Step 4: Run test to verify it passes**
 
 Run: `rtk cargo test --test charts`
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 rtk git add src/charts.rs src/main.rs tests/charts.rs
