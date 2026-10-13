@@ -1,0 +1,444 @@
+//! Read-only discovery of browser data (Safari, Chrome, Firefox) under the
+//! user's home. The scan only inventories files; removal always goes through
+//! the reviewed, separately confirmed Trash-move pipeline via synthetic
+//! `FileCandidate` values that reuse the verified move machinery.
+#![allow(dead_code)]
+
+use std::{
+    io,
+    path::{Path, PathBuf},
+    time::SystemTime,
+};
+
+use cap_std::fs::{Dir, MetadataExt};
+
+use super::{FileCandidate, FileIdentity, open_verified_home, roots::RootKind};
+use crate::model::CleanCategory;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum BrowserKind {
+    Safari,
+    Chrome,
+    Firefox,
+}
+
+impl BrowserKind {
+    pub const fn title(self) -> &'static str {
+        match self {
+            Self::Safari => "Safari",
+            Self::Chrome => "Google Chrome",
+            Self::Firefox => "Mozilla Firefox",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum BrowserCategory {
+    Cache,
+    History,
+    Cookies,
+    Autofill,
+}
+
+impl BrowserCategory {
+    pub const ALL: [Self; 4] = [Self::Cache, Self::History, Self::Cookies, Self::Autofill];
+    pub const fn title(self) -> &'static str {
+        match self {
+            Self::Cache => "Önbellek",
+            Self::History => "Geçmiş",
+            Self::Cookies => "Çerezler",
+            Self::Autofill => "Otomatik Doldurma",
+        }
+    }
+    const fn clean_category(self) -> CleanCategory {
+        match self {
+            Self::Cache => CleanCategory::Caches,
+            Self::History => CleanCategory::BrowserHistory,
+            Self::Cookies => CleanCategory::BrowserCookies,
+            Self::Autofill => CleanCategory::BrowserCookies,
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct BrowserEntry {
+    pub browser: BrowserKind,
+    pub profile: String,
+    pub category: BrowserCategory,
+    /// Which fixed scan root this entry lives under.
+    pub root: RootKind,
+    pub root_device: u64,
+    pub root_inode: u64,
+    /// Path relative to the scan root.
+    pub relative_path: PathBuf,
+    pub size: u64,
+    pub modified: SystemTime,
+    pub device: u64,
+    pub inode: u64,
+    /// True when the file exists but could not be opened for reading
+    /// (permission denied or held by a running browser).
+    pub locked_hint: bool,
+}
+
+impl BrowserEntry {
+    /// Build a synthetic candidate that carries this entry through the same
+    /// verified revalidation and no-clobber Trash move used by Quick Clean.
+    pub fn to_candidate(&self) -> FileCandidate {
+        FileCandidate {
+            relative_path: self.relative_path.clone(),
+            root: self.root,
+            root_device: self.root_device,
+            root_inode: self.root_inode,
+            identity: FileIdentity {
+                size: self.size,
+                modified: self.modified,
+                device: self.device,
+                inode: self.inode,
+            },
+            category: self.category.clean_category(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct BrowserScanResult {
+    pub entries: Vec<BrowserEntry>,
+    pub issues: Vec<String>,
+    pub inspected: usize,
+}
+
+/// Inventory browser data files. Purely read-only: nothing is opened for
+/// writing, moved, or deleted.
+pub fn scan(home: &Path, _now: SystemTime) -> BrowserScanResult {
+    let mut result = BrowserScanResult::default();
+    let opened = match open_verified_home(home) {
+        Ok(dir) => dir,
+        Err(error) => {
+            result
+                .issues
+                .push(format!("Kullanıcı klasörü açılamadı: {error}"));
+            return result;
+        }
+    };
+    scan_safari(&opened, &mut result);
+    scan_chrome(&opened, &mut result);
+    scan_firefox(&opened, &mut result);
+    result
+}
+
+/// Re-check an entry right before the confirmed move: same file, unchanged.
+pub fn revalidate(home: &Path, entry: &BrowserEntry) -> io::Result<()> {
+    let root = open_verified_home(home)?;
+    super::revalidate(&root, &entry.to_candidate())
+}
+
+/// Cookie protection matching: exact or dot-suffix match, case-insensitive.
+pub fn domain_is_protected(domain: &str, protected: &[String]) -> bool {
+    let domain = domain.to_ascii_lowercase();
+    protected.iter().any(|entry| {
+        let entry = entry.trim().to_ascii_lowercase();
+        !entry.is_empty() && (domain == entry || domain.ends_with(&format!(".{entry}")))
+    })
+}
+
+struct RootCtx {
+    kind: RootKind,
+    device: u64,
+    inode: u64,
+}
+
+fn open_root_ctx(home: &Dir, kind: RootKind) -> Option<RootCtx> {
+    let home_device = home.metadata(".").ok()?.dev();
+    let mut current = home.try_clone().ok()?;
+    for component in kind.components() {
+        let before = match current.symlink_metadata(component) {
+            Ok(metadata) => metadata,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return None,
+            Err(_) => return None,
+        };
+        if before.file_type().is_symlink() || !before.is_dir() || before.dev() != home_device {
+            return None;
+        }
+        let opened = current.open_dir(component).ok()?;
+        let after = opened.metadata(".").ok()?;
+        if before.dev() != after.dev() || before.ino() != after.ino() || after.dev() != home_device
+        {
+            return None;
+        }
+        current = opened;
+    }
+    let meta = current.metadata(".").ok()?;
+    Some(RootCtx {
+        kind,
+        device: meta.dev(),
+        inode: meta.ino(),
+    })
+}
+
+fn scan_safari(home: &Dir, result: &mut BrowserScanResult) {
+    if let Some(ctx) = open_root_ctx(home, RootKind::SafariData) {
+        for (leaf, category) in [
+            ("History.db", BrowserCategory::History),
+            ("Cookies.binarycookies", BrowserCategory::Cookies),
+            ("Form Values", BrowserCategory::Autofill),
+        ] {
+            add_leaf(
+                home,
+                &ctx,
+                BrowserKind::Safari,
+                "Safari",
+                category,
+                Path::new(leaf),
+                result,
+            );
+        }
+    }
+    if let Some(ctx) = open_root_ctx(home, RootKind::SafariCache) {
+        walk_cache(
+            home,
+            &ctx,
+            BrowserKind::Safari,
+            "Safari",
+            Path::new(""),
+            result,
+        );
+    }
+}
+
+fn scan_chrome(home: &Dir, result: &mut BrowserScanResult) {
+    let Some(ctx) = open_root_ctx(home, RootKind::ChromeProfiles) else {
+        return;
+    };
+    for profile in profile_dirs(home, &ctx, is_chrome_profile) {
+        for (leaf, category) in [
+            ("History", BrowserCategory::History),
+            ("Cookies", BrowserCategory::Cookies),
+            ("Login Data", BrowserCategory::Autofill),
+            ("Web Data", BrowserCategory::Autofill),
+        ] {
+            add_leaf(
+                home,
+                &ctx,
+                BrowserKind::Chrome,
+                &profile,
+                category,
+                &Path::new(&profile).join(leaf),
+                result,
+            );
+        }
+        for cache_dir in ["Cache/Cache_Data", "Code Cache"] {
+            walk_cache(
+                home,
+                &ctx,
+                BrowserKind::Chrome,
+                &profile,
+                &Path::new(&profile).join(cache_dir),
+                result,
+            );
+        }
+    }
+}
+
+fn scan_firefox(home: &Dir, result: &mut BrowserScanResult) {
+    if let Some(ctx) = open_root_ctx(home, RootKind::FirefoxProfiles) {
+        for profile in profile_dirs(home, &ctx, |_| true) {
+            for (leaf, category) in [
+                ("places.sqlite", BrowserCategory::History),
+                ("cookies.sqlite", BrowserCategory::Cookies),
+                ("logins.json", BrowserCategory::Autofill),
+                ("key4.db", BrowserCategory::Autofill),
+            ] {
+                add_leaf(
+                    home,
+                    &ctx,
+                    BrowserKind::Firefox,
+                    &profile,
+                    category,
+                    &Path::new(&profile).join(leaf),
+                    result,
+                );
+            }
+        }
+    }
+    if let Some(ctx) = open_root_ctx(home, RootKind::FirefoxCacheProfiles) {
+        for profile in profile_dirs(home, &ctx, |_| true) {
+            walk_cache(
+                home,
+                &ctx,
+                BrowserKind::Firefox,
+                &profile,
+                &Path::new(&profile).join("cache2"),
+                result,
+            );
+        }
+    }
+}
+
+fn is_chrome_profile(name: &str) -> bool {
+    name == "Default" || name.starts_with("Profile ")
+}
+
+/// List profile directories directly inside a root, rejecting hidden and
+/// symlinked entries and anything on a different device.
+fn profile_dirs(home: &Dir, ctx: &RootCtx, accept: impl Fn(&str) -> bool) -> Vec<String> {
+    let mut names = Vec::new();
+    let Ok(root_dir) = open_root_dir(home, ctx.kind) else {
+        return names;
+    };
+    let Ok(entries) = root_dir.read_dir(".") else {
+        return names;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else { continue };
+        if !accept(name) || name.starts_with('.') {
+            continue;
+        }
+        if let Ok(metadata) = root_dir.symlink_metadata(name)
+            && metadata.is_dir()
+            && !metadata.file_type().is_symlink()
+            && metadata.dev() == ctx.device
+        {
+            names.push(name.to_string());
+        }
+    }
+    names.sort();
+    names
+}
+
+fn open_root_dir(home: &Dir, kind: RootKind) -> io::Result<Dir> {
+    let mut current = home.try_clone()?;
+    for component in kind.components() {
+        current = current.open_dir(component)?;
+    }
+    Ok(current)
+}
+
+fn add_leaf(
+    home: &Dir,
+    ctx: &RootCtx,
+    browser: BrowserKind,
+    profile: &str,
+    category: BrowserCategory,
+    relative: &Path,
+    result: &mut BrowserScanResult,
+) {
+    let Some((directory, name)) = open_parent(home, ctx.kind, relative) else {
+        return;
+    };
+    result.inspected += 1;
+    let Ok(metadata) = directory.symlink_metadata(name.as_os_str()) else {
+        return;
+    };
+    if metadata.file_type().is_symlink() || !metadata.is_file() {
+        return;
+    }
+    let locked_hint = directory.open(name.as_os_str()).is_err();
+    result.entries.push(BrowserEntry {
+        browser,
+        profile: profile.to_string(),
+        category,
+        root: ctx.kind,
+        root_device: ctx.device,
+        root_inode: ctx.inode,
+        relative_path: relative.to_path_buf(),
+        size: metadata.len(),
+        modified: modified_of(&metadata),
+        device: metadata.dev(),
+        inode: metadata.ino(),
+        locked_hint,
+    });
+}
+
+fn walk_cache(
+    home: &Dir,
+    ctx: &RootCtx,
+    browser: BrowserKind,
+    profile: &str,
+    relative_root: &Path,
+    result: &mut BrowserScanResult,
+) {
+    let Some(start) = open_rel_from_root(home, ctx, relative_root) else {
+        return;
+    };
+    let Ok(root_meta) = start.metadata(".") else {
+        return;
+    };
+    let mut pending = vec![(start, relative_root.to_path_buf())];
+    while let Some((directory, relative_dir)) = pending.pop() {
+        let Ok(entries) = directory.read_dir(".") else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            result.inspected += 1;
+            let name = entry.file_name();
+            let Some(name) = name.to_str() else { continue };
+            let Ok(metadata) = directory.symlink_metadata(name) else {
+                continue;
+            };
+            if metadata.file_type().is_symlink() || metadata.dev() != root_meta.dev() {
+                continue;
+            }
+            let relative = relative_dir.join(name);
+            if metadata.is_dir() {
+                if let Ok(child) = directory.open_dir(name) {
+                    pending.push((child, relative));
+                }
+                continue;
+            }
+            if !metadata.is_file() {
+                continue;
+            }
+            let locked_hint = directory.open(name).is_err();
+            result.entries.push(BrowserEntry {
+                browser,
+                profile: profile.to_string(),
+                category: BrowserCategory::Cache,
+                root: ctx.kind,
+                root_device: ctx.device,
+                root_inode: ctx.inode,
+                relative_path: relative,
+                size: metadata.len(),
+                modified: modified_of(&metadata),
+                device: metadata.dev(),
+                inode: metadata.ino(),
+                locked_hint,
+            });
+        }
+    }
+}
+
+fn open_parent(home: &Dir, kind: RootKind, relative: &Path) -> Option<(Dir, PathBuf)> {
+    let mut current = open_root_dir(home, kind).ok()?;
+    let mut components: Vec<_> = relative.iter().collect();
+    let leaf = components.pop()?;
+    for component in &components {
+        let before = current.symlink_metadata(component).ok()?;
+        if before.file_type().is_symlink() || !before.is_dir() {
+            return None;
+        }
+        current = current.open_dir(component).ok()?;
+    }
+    Some((current, PathBuf::from(leaf)))
+}
+
+fn open_rel_from_root(home: &Dir, ctx: &RootCtx, relative: &Path) -> Option<Dir> {
+    let mut current = open_root_dir(home, ctx.kind).ok()?;
+    for component in relative.components() {
+        let name = component.as_os_str();
+        let before = current.symlink_metadata(name).ok()?;
+        if before.file_type().is_symlink() || !before.is_dir() || before.dev() != ctx.device {
+            return None;
+        }
+        current = current.open_dir(name).ok()?;
+    }
+    Some(current)
+}
+
+fn modified_of(metadata: &cap_std::fs::Metadata) -> SystemTime {
+    let modified: SystemTime = match metadata.modified() {
+        Ok(value) => value.into_std(),
+        Err(_) => return SystemTime::UNIX_EPOCH,
+    };
+    modified
+}

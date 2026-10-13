@@ -28,6 +28,11 @@ pub struct Preferences {
     pub keep_local_statistics: bool,
     pub reduce_motion: bool,
     pub appearance: Appearance,
+    pub ignore_hidden_files: bool,
+    pub duplicate_minimum_bytes: u64,
+    pub large_app_bytes: u64,
+    pub disk_warning_percent: u8,
+    pub protected_cookie_domains: Vec<String>,
 }
 
 impl Default for Preferences {
@@ -38,7 +43,12 @@ impl Default for Preferences {
             clutter_minimum_age_days: 90,
             keep_local_statistics: true,
             reduce_motion: false,
-            appearance: Appearance::System,
+            appearance: Appearance::Light,
+            ignore_hidden_files: false,
+            duplicate_minimum_bytes: 1024 * 1024,
+            large_app_bytes: 1024 * 1024 * 1024,
+            disk_warning_percent: 85,
+            protected_cookie_domains: Vec::new(),
         }
     }
 }
@@ -49,6 +59,9 @@ impl Preferences {
         if !(1..=3650).contains(&self.quick_clean_age_days)
             || !(1..=10 * 1024 * 1024 * 1024).contains(&self.clutter_minimum_bytes)
             || !(1..=3650).contains(&self.clutter_minimum_age_days)
+            || self.duplicate_minimum_bytes > 1024 * 1024 * 1024
+            || self.large_app_bytes > 512 * 1024 * 1024 * 1024
+            || !(50..=99).contains(&self.disk_warning_percent)
         {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -65,7 +78,7 @@ pub struct Loaded<T> {
     pub issue: Option<String>,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub enum OperationKind {
     QuickClean,
     SelectedFolder,
@@ -83,11 +96,45 @@ impl OperationKind {
     }
 }
 
+/// Cleaning category recorded per history entry so the statistics screen can
+/// show a breakdown. Older files lack the key and decode as `Other`.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+pub enum StatsCategory {
+    Cache,
+    Log,
+    Browser,
+    Duplicate,
+    Photo,
+    Application,
+    Development,
+    #[default]
+    Other,
+}
+
+impl StatsCategory {
+    /// Turkish display name used by the statistics breakdown.
+    #[allow(dead_code)]
+    pub const fn title(self) -> &'static str {
+        match self {
+            Self::Cache => "Önbellek",
+            Self::Log => "Günlük",
+            Self::Browser => "Tarayıcı",
+            Self::Duplicate => "Yinelenen",
+            Self::Photo => "Fotoğraf",
+            Self::Application => "Uygulama",
+            Self::Development => "Geliştirme",
+            Self::Other => "Diğer",
+        }
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct HistoryEntry {
     pub kind: OperationKind,
     pub logical_bytes: u64,
     pub at_unix_seconds: u64,
+    #[serde(default)]
+    pub category: StatsCategory,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
@@ -186,8 +233,40 @@ impl LocalStore {
         self.record_success_batch(kind, &[logical_bytes])
     }
 
+    /// Record one successful item with a cleaning category for the breakdown.
+    #[allow(dead_code)]
+    pub fn record_success_with_category(
+        &self,
+        kind: OperationKind,
+        category: StatsCategory,
+        logical_bytes: u64,
+    ) -> io::Result<()> {
+        self.record_success_batch_with_category(kind, category, &[logical_bytes])
+    }
+
+    /// Record successful items with a cleaning category in one transaction.
+    #[allow(dead_code)]
+    pub fn record_success_batch_with_category(
+        &self,
+        kind: OperationKind,
+        category: StatsCategory,
+        sizes: &[u64],
+    ) -> io::Result<()> {
+        self.record_batch(kind, Some(category), sizes)
+    }
+
     /// Persist successful items in one transaction and honor the current opt-out.
+    #[allow(dead_code)]
     pub fn record_success_batch(&self, kind: OperationKind, sizes: &[u64]) -> io::Result<()> {
+        self.record_batch(kind, None, sizes)
+    }
+
+    fn record_batch(
+        &self,
+        kind: OperationKind,
+        category: Option<StatsCategory>,
+        sizes: &[u64],
+    ) -> io::Result<()> {
         if sizes.is_empty() {
             return Ok(());
         }
@@ -215,6 +294,7 @@ impl LocalStore {
                     kind,
                     logical_bytes,
                     at_unix_seconds: timestamp,
+                    category: category.unwrap_or_default(),
                 });
             }
             let text = toml::to_string(&statistics).map_err(io::Error::other)?;

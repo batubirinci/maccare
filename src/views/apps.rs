@@ -14,6 +14,7 @@ use eframe::egui;
 
 use crate::{
     cleanup::{self, AppCleanupPlan, CleanupReport, SystemTrash},
+    icons::Glyph,
     model::Destination,
     motion,
     persistence::{LocalStore, OperationKind},
@@ -22,6 +23,51 @@ use crate::{
     views::common,
 };
 
+/// CCleaner-style app listing filters. "Unused apps" is deliberately absent:
+/// macOS offers no reliable public last-use API (diagnosed in the parity spec).
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum AppFilter {
+    #[default]
+    All,
+    Large,
+}
+
+impl AppFilter {
+    pub const fn title(self) -> &'static str {
+        match self {
+            Self::All => "Tümü",
+            Self::Large => "Büyük uygulamalar",
+        }
+    }
+}
+
+/// Order app bundles for display under the current filter and sort.
+pub fn app_order(
+    bundles: &[scanner::apps::AppBundle],
+    filter: AppFilter,
+    large_threshold_bytes: u64,
+    sort: crate::views::common::SortKey,
+) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..bundles.len())
+        .filter(|index| match filter {
+            AppFilter::All => true,
+            AppFilter::Large => bundles[*index].logical_bytes >= large_threshold_bytes,
+        })
+        .collect();
+    match sort {
+        crate::views::common::SortKey::Name => {
+            order.sort_by(|a, b| bundles[*a].relative_path.cmp(&bundles[*b].relative_path))
+        }
+        crate::views::common::SortKey::Size => {
+            order.sort_by(|a, b| bundles[*b].logical_bytes.cmp(&bundles[*a].logical_bytes))
+        }
+        crate::views::common::SortKey::Modified => {
+            order.sort_by(|a, b| bundles[*b].modified.cmp(&bundles[*a].modified))
+        }
+    }
+    order
+}
+
 #[derive(Default)]
 pub struct AppsView {
     pub result: Option<AppScanResult>,
@@ -29,6 +75,9 @@ pub struct AppsView {
     pub error: Option<String>,
     pub confirm: bool,
     pub cleanup_available: bool,
+    pub large_app_bytes: u64,
+    app_filter: AppFilter,
+    app_sort: crate::views::common::SortKey,
     home_path: Option<PathBuf>,
     statistics_store: Option<LocalStore>,
     pending_plan: Option<AppCleanupPlan>,
@@ -248,7 +297,11 @@ impl AppsView {
                         outcome.1.is_ok().then_some(bundle.logical_bytes)
                     })
                     .collect::<Vec<_>>();
-                let _ = store.record_success_batch(OperationKind::Application, &sizes);
+                let _ = store.record_success_batch_with_category(
+                    OperationKind::Application,
+                    crate::persistence::StatsCategory::Application,
+                    &sizes,
+                );
             }
             let _ = sender.send(report);
         });
@@ -312,81 +365,49 @@ impl AppsView {
             let is_compact = ui.available_width() < 560.0;
             let cols = if is_compact { 1 } else { 2 };
             ui.columns(cols, |col_uis| {
-                theme::card_show(&mut col_uis[0], |ui| {
-                    ui.label(egui::RichText::new("🚀").size(24.0));
-                    ui.label(egui::RichText::new("Sistem Uygulamaları").strong().size(14.0));
-                    ui.label(
-                        egui::RichText::new(
-                            "Tüm kullanıcılar için yüklü olan ana uygulamalar (/Applications).",
-                        )
-                        .size(11.0)
-                        .color(theme::muted()),
-                    );
-                    ui.add_space(8.0);
-                    if common::quick_chip(ui, "🚀", "Sistem Uygulamaları (/Applications)").clicked()
-                    {
-                        let _ = self.start_scan_path(Path::new("/Applications"));
+                if common::location_card(
+                    &mut col_uis[0],
+                    Glyph::Rocket,
+                    theme::coral(),
+                    "Sistem Uygulamaları",
+                    "Tüm kullanıcılar için yüklü olan ana uygulamalar (/Applications).",
+                    "Sistem Uygulamaları (/Applications)",
+                ) {
+                    let _ = self.start_scan_path(Path::new("/Applications"));
+                }
+                let target_col = if cols > 1 {
+                    &mut col_uis[1]
+                } else {
+                    &mut col_uis[0]
+                };
+                if common::location_card(
+                    target_col,
+                    Glyph::Folder,
+                    theme::mint(),
+                    "Kullanıcı Uygulamaları",
+                    "Yalnızca bu kullanıcı hesabına özel kurulu uygulamalar (~/Applications).",
+                    "Kullanıcı Uygulamaları (~/Applications)",
+                ) && let Some(home) = std::env::var_os("HOME")
+                {
+                    let user_apps = PathBuf::from(home).join("Applications");
+                    if user_apps.exists() {
+                        let _ = self.start_scan_path(&user_apps);
                     }
-                });
-                let target_col = if cols > 1 { &mut col_uis[1] } else { &mut col_uis[0] };
-                theme::card_show(target_col, |ui| {
-                    ui.label(egui::RichText::new("📁").size(24.0));
-                    ui.label(
-                        egui::RichText::new("Kullanıcı Uygulamaları")
-                            .strong()
-                            .size(14.0),
-                    );
-                    ui.label(
-                        egui::RichText::new(
-                            "Yalnızca bu kullanıcı hesabına özel kurulu uygulamalar (~/Applications).",
-                        )
-                        .size(11.0)
-                        .color(theme::muted()),
-                    );
-                    ui.add_space(8.0);
-                    if common::quick_chip(ui, "📁", "Kullanıcı Uygulamaları (~/Applications)")
-                        .clicked()
-                        && let Some(home) = std::env::var_os("HOME")
-                    {
-                        let user_apps = PathBuf::from(home).join("Applications");
-                        if user_apps.exists() {
-                            let _ = self.start_scan_path(&user_apps);
-                        }
-                    }
-                });
+                }
             });
             ui.add_space(10.0);
-            theme::card_show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.vertical(|ui| {
-                        ui.label(
-                            egui::RichText::new("🔍 Özel Uygulama Klasörü Seçin")
-                                .strong()
-                                .size(14.0),
-                        );
-                        ui.label(
-                            egui::RichText::new(
-                                "Harici disk veya özel bir dizindeki .app paketlerini inceleyin.",
-                            )
-                            .size(12.0)
-                            .color(theme::muted()),
-                        );
-                    });
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui
-                            .add_enabled(
-                                self.scan_receiver.is_none() && self.cleanup_receiver.is_none(),
-                                egui::Button::new("Uygulamalar klasörünü seç"),
-                            )
-                            .clicked()
-                            && let Some(path) = rfd::FileDialog::new().pick_folder()
-                            && let Err(error) = self.start_scan_path(&path)
-                        {
-                            self.error = Some(error.to_string());
-                        }
-                    });
-                });
-            });
+            let picker_enabled = self.scan_receiver.is_none() && self.cleanup_receiver.is_none();
+            if common::custom_folder_card(
+                ui,
+                "Özel Uygulama Klasörü Seçin",
+                "Harici disk veya özel bir dizindeki .app paketlerini inceleyin.",
+                "Uygulamalar klasörünü seç",
+                picker_enabled,
+            ) && let Some(path) = rfd::FileDialog::new().pick_folder()
+                && let Err(error) = self.start_scan_path(&path)
+            {
+                self.error = Some(error.to_string());
+            }
 
             ui.add_space(14.0);
 
@@ -487,13 +508,47 @@ impl AppsView {
         for issue in &result.issues {
             ui.label(issue);
         }
+        theme::card_show(ui, |ui| {
+            ui.label(egui::RichText::new("Uygulama Filtreleri").strong().size(14.0));
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                for filter in [AppFilter::All, AppFilter::Large] {
+                    let active = self.app_filter == filter;
+                    if ui
+                        .add(egui::Button::new(
+                            egui::RichText::new(filter.title())
+                                .size(12.0)
+                                .strong()
+                                .color(if active {
+                                    egui::Color32::WHITE
+                                } else {
+                                    theme::text()
+                                }),
+                        ))
+                        .clicked()
+                    {
+                        self.app_filter = filter;
+                    }
+                }
+            });
+            ui.add_space(4.0);
+            common::sort_selector(ui, &mut self.app_sort);
+        });
+        ui.add_space(10.0);
+        let order = app_order(&result.bundles, self.app_filter, self.large_app_bytes, self.app_sort);
+        if order.is_empty() {
+            ui.label("Bu filtrede uygulama yok.");
+        }
         let mut changed = Vec::new();
+        let bundles = &result.bundles;
+        let selected = &mut result.selected;
         egui::ScrollArea::vertical()
             .id_salt("app-bundles")
             .max_height(300.0)
-            .show_rows(ui, 30.0, result.bundles.len(), |ui, rows| {
-                for index in rows {
-                    let bundle = &result.bundles[index];
+            .show_rows(ui, 30.0, order.len(), |ui, rows| {
+                for row in rows {
+                    let index = order[row];
+                    let bundle = &bundles[index];
                     let completeness = if bundle.complete {
                         ""
                     } else {
@@ -504,7 +559,7 @@ impl AppsView {
                         bundle.relative_path.display(),
                         bundle.logical_bytes
                     );
-                    let mut selected = result.selected[index];
+                    let mut row_selected = selected[index];
                     let response = ui
                         .add_enabled(
                             self.cleanup_available
@@ -512,7 +567,7 @@ impl AppsView {
                                 && !result.cancelled
                                 && self.cleanup_receiver.is_none(),
                             egui::Checkbox::new(
-                                &mut selected,
+                                &mut row_selected,
                                 super::quick_clean::QuickCleanView::single_line_preview(&full, 48),
                             ),
                         )
@@ -521,12 +576,12 @@ impl AppsView {
                         egui::WidgetInfo::selected(
                             egui::WidgetType::Checkbox,
                             ui.is_enabled(),
-                            selected,
+                            row_selected,
                             full.clone(),
                         )
                     });
                     if response.changed() {
-                        changed.push((index, selected));
+                        changed.push((index, row_selected));
                     }
                 }
             });

@@ -14,16 +14,28 @@ use eframe::egui;
 use crate::{
     charts,
     cleanup::{self, SystemTrash},
+    icons::Glyph,
     illustration,
     model::CleanCategory,
     motion,
-    persistence::{LocalStore, OperationKind},
+    persistence::{LocalStore, OperationKind, StatsCategory},
     scanner::{self, ScanConfig, ScanEvent, ScanResult},
     theme,
+    views::common,
 };
 
 #[derive(Clone, Default)]
 pub struct ScanProgress(Arc<AtomicUsize>);
+
+/// Map a quick-clean category to its statistics breakdown category.
+fn stats_category(category: CleanCategory) -> StatsCategory {
+    match category {
+        CleanCategory::Caches => StatsCategory::Cache,
+        CleanCategory::Logs => StatsCategory::Log,
+        CleanCategory::Development => StatsCategory::Development,
+        CleanCategory::BrowserCookies | CleanCategory::BrowserHistory => StatsCategory::Browser,
+    }
+}
 
 impl ScanProgress {
     pub fn publish(&self, inspected: usize) {
@@ -50,6 +62,46 @@ pub struct QuickCleanView {
     pub(crate) cleanup_error: Option<String>,
     pub age_days: u32,
     pub statistics_store: Option<LocalStore>,
+    pub(crate) trash_state: TrashState,
+    pub(crate) trash_receiver: Option<Receiver<std::io::Result<u64>>>,
+}
+
+/// User-initiated read-only size probe of the local Trash folder.
+#[derive(Default)]
+pub enum TrashState {
+    #[default]
+    Idle,
+    Measuring,
+    Measured(u64),
+    Failed(String),
+}
+
+impl QuickCleanView {
+    /// Probe `~/.Trash` size off the UI thread. Never deletes or moves anything.
+    fn start_trash_probe(&mut self) {
+        let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else {
+            self.trash_state = TrashState::Failed("Kullanıcı klasörü bulunamadı".to_string());
+            return;
+        };
+        self.trash_state = TrashState::Measuring;
+        let (sender, receiver) = mpsc::sync_channel(1);
+        std::thread::spawn(move || {
+            let _ = sender.send(scanner::trash_probe::trash_bytes(&home));
+        });
+        self.trash_receiver = Some(receiver);
+    }
+
+    fn poll_trash_probe(&mut self) {
+        if let Some(receiver) = &self.trash_receiver
+            && let Ok(result) = receiver.try_recv()
+        {
+            self.trash_state = match result {
+                Ok(bytes) => TrashState::Measured(bytes),
+                Err(error) => TrashState::Failed(error.to_string()),
+            };
+            self.trash_receiver = None;
+        }
+    }
 }
 
 impl Default for QuickCleanView {
@@ -67,6 +119,8 @@ impl Default for QuickCleanView {
             cleanup_error: None,
             age_days: 30,
             statistics_store: None,
+            trash_state: TrashState::default(),
+            trash_receiver: None,
         }
     }
 }
@@ -84,6 +138,7 @@ impl QuickCleanView {
         ui.add_space(14.0);
         self.poll_scan_result();
         self.poll_cleanup_result();
+        self.poll_trash_probe();
         if self.cleanup_receiver.is_some() {
             ui.label("Seçili dosyalar Çöp Sepeti'ne taşınıyor…");
             ui.ctx().request_repaint_after(Duration::from_millis(100));
@@ -94,111 +149,136 @@ impl QuickCleanView {
         if self.receiver.is_none() && self.result.is_none() {
             let is_compact = ui.available_width() < 560.0;
             let cols = if is_compact { 1 } else { 3 };
+            let scopes = [
+                (
+                    Glyph::Broom,
+                    theme::coral(),
+                    "Sistem Önbellekleri",
+                    "~/Library/Caches altındaki geçici dosyalar.",
+                    "SEÇİLİ",
+                    egui::Color32::from_rgb(78, 205, 196),
+                    egui::Color32::from_rgb(20, 50, 45),
+                ),
+                (
+                    Glyph::Logs,
+                    theme::sunflower(),
+                    "Uygulama Günlükleri",
+                    "~/Library/Logs hata ve çalışma raporları.",
+                    "SEÇİLİ",
+                    egui::Color32::from_rgb(255, 195, 56),
+                    egui::Color32::from_rgb(60, 45, 15),
+                ),
+                (
+                    Glyph::Globe,
+                    theme::mint(),
+                    "Tarayıcı Verileri",
+                    "Gizlilik korumalı. Oturumlar taranmaz.",
+                    "İSTEĞE BAĞLI",
+                    egui::Color32::from_rgb(255, 107, 107),
+                    egui::Color32::from_rgb(60, 20, 20),
+                ),
+            ];
+
             ui.columns(cols, |col_uis| {
-                theme::card_show(&mut col_uis[0], |ui| {
-                    ui.label(egui::RichText::new("🧹").size(22.0));
-                    ui.add_space(2.0);
-                    ui.label(
-                        egui::RichText::new("Sistem Önbellekleri")
-                            .strong()
-                            .size(14.0),
-                    );
-                    ui.label(
-                        egui::RichText::new("~/Library/Caches altındaki geçici dosyalar.")
-                            .size(12.0)
-                            .color(theme::muted()),
-                    );
-                    ui.add_space(6.0);
-                    crate::views::common::status_pill(
-                        ui,
-                        "SEÇİLİ",
-                        egui::Color32::from_rgb(78, 205, 196),
-                        egui::Color32::from_rgb(20, 50, 45),
-                    );
-                });
-                if cols > 1 {
-                    theme::card_show(&mut col_uis[1], |ui| {
-                        ui.label(egui::RichText::new("📄").size(22.0));
-                        ui.add_space(2.0);
-                        ui.label(
-                            egui::RichText::new("Uygulama Günlükleri")
-                                .strong()
-                                .size(14.0),
-                        );
-                        ui.label(
-                            egui::RichText::new("~/Library/Logs hata ve çalışma raporları.")
-                                .size(12.0)
-                                .color(theme::muted()),
-                        );
+                for (idx, (glyph, tint, title, desc, pill_text, pill_bg, pill_fg)) in
+                    scopes.iter().enumerate()
+                {
+                    let target_ui = if cols == 1 {
+                        &mut col_uis[0]
+                    } else {
+                        &mut col_uis[idx]
+                    };
+                    theme::card_show(target_ui, |ui| {
+                        common::glyph_tile(ui, *glyph, *tint);
+                        ui.add_space(4.0);
+                        ui.label(egui::RichText::new(*title).strong().size(14.0));
+                        ui.label(egui::RichText::new(*desc).size(12.0).color(theme::muted()));
                         ui.add_space(6.0);
-                        crate::views::common::status_pill(
-                            ui,
-                            "SEÇİLİ",
-                            egui::Color32::from_rgb(255, 195, 56),
-                            egui::Color32::from_rgb(60, 45, 15),
-                        );
-                    });
-                    theme::card_show(&mut col_uis[2], |ui| {
-                        ui.label(egui::RichText::new("🌐").size(22.0));
-                        ui.add_space(2.0);
-                        ui.label(egui::RichText::new("Tarayıcı Verileri").strong().size(14.0));
-                        ui.label(
-                            egui::RichText::new("Gizlilik korumalı. Oturumlar taranmaz.")
-                                .size(12.0)
-                                .color(theme::muted()),
-                        );
-                        ui.add_space(6.0);
-                        crate::views::common::status_pill(
-                            ui,
-                            "İSTEĞE BAĞLI",
-                            egui::Color32::from_rgb(255, 107, 107),
-                            egui::Color32::from_rgb(60, 20, 20),
-                        );
+                        common::status_pill(ui, pill_text, *pill_bg, *pill_fg);
                     });
                 }
             });
-            if is_compact {
-                ui.add_space(8.0);
-                theme::card_show(ui, |ui| {
-                    ui.label(egui::RichText::new("📄").size(22.0));
-                    ui.add_space(2.0);
-                    ui.label(
-                        egui::RichText::new("Uygulama Günlükleri")
-                            .strong()
-                            .size(14.0),
-                    );
-                    ui.label(
-                        egui::RichText::new("~/Library/Logs hata ve çalışma raporları.")
-                            .size(12.0)
-                            .color(theme::muted()),
-                    );
-                    ui.add_space(6.0);
-                    crate::views::common::status_pill(
-                        ui,
-                        "SEÇİLİ",
-                        egui::Color32::from_rgb(255, 195, 56),
-                        egui::Color32::from_rgb(60, 45, 15),
-                    );
+            ui.add_space(14.0);
+            theme::card_show(ui, |ui| {
+                ui.vertical(|ui| {
+                    ui.horizontal(|ui| {
+                        common::glyph_tile(ui, Glyph::Rocket, theme::sunflower());
+                        ui.add_space(6.0);
+                        ui.vertical(|ui| {
+                            ui.label(
+                                egui::RichText::new("Geliştirme Artıkları").strong().size(14.0),
+                            );
+                            ui.label(
+                                egui::RichText::new(
+                                    "Xcode DerivedData, iOS Aygıt Desteği ve Simülatör önbellekleri.",
+                                )
+                                .size(12.0)
+                                .color(theme::muted()),
+                            );
+                        });
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            common::status_pill(
+                                ui,
+                                "SEÇİLİ",
+                                egui::Color32::from_rgb(255, 195, 56),
+                                egui::Color32::from_rgb(60, 45, 15),
+                            );
+                        });
+                    });
                 });
-                ui.add_space(8.0);
-                theme::card_show(ui, |ui| {
-                    ui.label(egui::RichText::new("🌐").size(22.0));
-                    ui.add_space(2.0);
-                    ui.label(egui::RichText::new("Tarayıcı Verileri").strong().size(14.0));
-                    ui.label(
-                        egui::RichText::new("Gizlilik korumalı. Oturumlar taranmaz.")
-                            .size(12.0)
-                            .color(theme::muted()),
-                    );
-                    ui.add_space(6.0);
-                    crate::views::common::status_pill(
-                        ui,
-                        "İSTEĞE BAĞLI",
-                        egui::Color32::from_rgb(255, 107, 107),
-                        egui::Color32::from_rgb(60, 20, 20),
-                    );
+            });
+            ui.add_space(10.0);
+            theme::card_show(ui, |ui| {
+                ui.vertical(|ui| {
+                    ui.horizontal(|ui| {
+                        common::glyph_tile(ui, Glyph::Broom, theme::coral());
+                        ui.add_space(6.0);
+                        ui.vertical(|ui| {
+                            ui.label(egui::RichText::new("Çöp Sepeti").strong().size(14.0));
+                            ui.label(
+                                egui::RichText::new(
+                                    "Boyutu yalnızca gösterilir; MacCare çöp kutusunu boşaltmaz.",
+                                )
+                                .size(12.0)
+                                .color(theme::muted()),
+                            );
+                        });
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            match &mut self.trash_state {
+                                TrashState::Idle => {
+                                    if crate::views::common::secondary_button(ui, "Boyutu ölç")
+                                        .clicked()
+                                    {
+                                        self.start_trash_probe();
+                                    }
+                                }
+                                TrashState::Measuring => {
+                                    ui.label(
+                                        egui::RichText::new("Ölçülüyor…")
+                                            .size(12.0)
+                                            .color(theme::muted()),
+                                    );
+                                }
+                                TrashState::Measured(bytes) => {
+                                    common::status_pill(
+                                        ui,
+                                        &charts::format_bytes(*bytes),
+                                        egui::Color32::from_rgb(78, 205, 196),
+                                        egui::Color32::from_rgb(20, 50, 45),
+                                    );
+                                }
+                                TrashState::Failed(error) => {
+                                    ui.label(
+                                        egui::RichText::new(format!("Desteklenmiyor · {error}"))
+                                            .size(12.0)
+                                            .color(theme::warn()),
+                                    );
+                                }
+                            }
+                        });
+                    });
                 });
-            }
+            });
             ui.add_space(14.0);
             Self::draw_scene(
                 ui,
@@ -212,8 +292,12 @@ impl QuickCleanView {
             theme::card_show(ui, |ui| {
                 ui.vertical(|ui| {
                     ui.horizontal(|ui| {
+                        common::glyph_tile(ui, Glyph::Shield, theme::mint());
+                        ui.add_space(6.0);
                         ui.vertical(|ui| {
-                            ui.label(egui::RichText::new("🛡️ Güvenli İşlem Garantisi").strong().size(14.0));
+                            ui.label(
+                                egui::RichText::new("Güvenli İşlem Garantisi").strong().size(14.0),
+                            );
                             ui.label(
                                 egui::RichText::new(
                                     "Taramalar sizin başlatmanızla çalışır. Sonuçları inceleyip seçmeden hiçbir dosya taşınmaz.",
@@ -333,7 +417,10 @@ impl QuickCleanView {
             for (idx, category) in CleanCategory::ALL.iter().enumerate() {
                 let count = category_counts[idx];
                 let mut selected = result.review.category_selected(*category);
-                let selectable = matches!(category, CleanCategory::Caches | CleanCategory::Logs);
+                let selectable = matches!(
+                    category,
+                    CleanCategory::Caches | CleanCategory::Logs | CleanCategory::Development
+                );
                 if ui
                     .add_enabled(
                         selectable,
@@ -480,22 +567,38 @@ impl QuickCleanView {
                                             &mut SystemTrash::default(),
                                         );
                                         if let (Ok(report), Some(store)) = (&report, store) {
-                                            let sizes = review
+                                            let mut grouped = std::collections::BTreeMap::<
+                                                crate::persistence::StatsCategory,
+                                                Vec<u64>,
+                                            >::new(
+                                            );
+                                            review
                                                 .candidates
                                                 .iter()
                                                 .zip(&review.selected)
                                                 .filter_map(|(candidate, selected)| {
-                                                    selected.then_some(candidate.identity.size)
+                                                    selected.then_some(candidate)
                                                 })
                                                 .zip(&report.outcomes)
-                                                .filter_map(|(size, outcome)| {
-                                                    outcome.1.is_ok().then_some(size)
+                                                .filter_map(|(candidate, outcome)| {
+                                                    outcome.1.is_ok().then_some((
+                                                        candidate.category,
+                                                        candidate.identity.size,
+                                                    ))
                                                 })
-                                                .collect::<Vec<_>>();
-                                            let _ = store.record_success_batch(
-                                                OperationKind::QuickClean,
-                                                &sizes,
-                                            );
+                                                .for_each(|(category, size)| {
+                                                    grouped
+                                                        .entry(stats_category(category))
+                                                        .or_default()
+                                                        .push(size);
+                                                });
+                                            for (category, sizes) in grouped {
+                                                let _ = store.record_success_batch_with_category(
+                                                    OperationKind::QuickClean,
+                                                    category,
+                                                    &sizes,
+                                                );
+                                            }
                                         }
                                         let _ = sender.send(report);
                                     });
@@ -626,6 +729,22 @@ impl QuickCleanView {
         let root = match root_kind {
             scanner::roots::RootKind::Caches => "~/Library/Caches",
             scanner::roots::RootKind::Logs => "~/Library/Logs",
+            scanner::roots::RootKind::DevelopmentDerivedData => {
+                "~/Library/Developer/Xcode/DerivedData"
+            }
+            scanner::roots::RootKind::DevelopmentDeviceSupport => {
+                "~/Library/Developer/Xcode/iOS DeviceSupport"
+            }
+            scanner::roots::RootKind::SimulatorCaches => "~/Library/Developer/CoreSimulator/Caches",
+            scanner::roots::RootKind::SafariData => "~/Library/Safari",
+            scanner::roots::RootKind::SafariCache => "~/Library/Caches/com.apple.Safari",
+            scanner::roots::RootKind::ChromeProfiles => {
+                "~/Library/Application Support/Google/Chrome"
+            }
+            scanner::roots::RootKind::FirefoxProfiles => {
+                "~/Library/Application Support/Firefox/Profiles"
+            }
+            scanner::roots::RootKind::FirefoxCacheProfiles => "~/Library/Caches/Firefox/Profiles",
         };
         PathBuf::from(root).join(relative_path)
     }

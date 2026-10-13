@@ -77,7 +77,6 @@ fn kpi_card_renders_metric_values_and_labels() {
         theme::set_palette(theme::LIGHT_PALETTE);
         common::kpi_card(
             ui,
-            240.0,
             "Kazanılan Alan",
             "1.2 GB",
             "Bu hafta temizlendi",
@@ -670,4 +669,50 @@ fn content_cards_keep_margins_and_share_one_width() {
             );
         }
     }
+}
+
+#[test]
+fn every_glyph_parses_and_fits_its_viewbox() {
+    for glyph in icons::Glyph::ALL {
+        let icon = icons::set().glyph(glyph);
+        assert!(icon.subpath_count() > 0, "{glyph:?} has no geometry");
+        let bounds = icon.bounds();
+        assert!(
+            bounds.min.x >= 0.0
+                && bounds.min.y >= 0.0
+                && bounds.max.x <= 24.0
+                && bounds.max.y <= 24.0,
+            "{glyph:?} spills outside the 24x24 viewBox: {bounds:?}"
+        );
+    }
+}
+
+#[test]
+fn views_use_vector_glyphs_instead_of_emoji() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/views");
+    let mut offenders = Vec::new();
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().is_some_and(|ext| ext == "rs") {
+            let source = std::fs::read_to_string(&path).unwrap();
+            for (line_number, line) in source.lines().enumerate() {
+                if line.chars().any(|c| {
+                    let code = c as u32;
+                    code >= 0x1F000 || (0x2600..=0x27BF).contains(&code) || code == 0xFE0F
+                }) {
+                    offenders.push(format!(
+                        "{}:{}: {}",
+                        path.file_name().unwrap().to_string_lossy(),
+                        line_number + 1,
+                        line.trim()
+                    ));
+                }
+            }
+        }
+    }
+    assert!(
+        offenders.is_empty(),
+        "emoji left in views:\n{}",
+        offenders.join("\n")
+    );
 }

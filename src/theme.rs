@@ -91,8 +91,8 @@ impl Palette {
 #[serde(rename_all = "lowercase")]
 pub enum Appearance {
     #[default]
-    System,
     Light,
+    System,
     Dark,
 }
 
@@ -166,6 +166,8 @@ pub fn warn() -> Color32 {
     palette().warn
 }
 
+/// Primary coral accent color for warm flat vector illustrations, buttons, and badges.
+pub const CORAL: Color32 = Color32::from_rgb(255, 107, 107);
 /// Primary secondary accent colors for warm flat vector illustrations and charts.
 #[allow(dead_code)]
 pub const MINT: Color32 = Color32::from_rgb(78, 205, 196);
@@ -175,6 +177,11 @@ pub const SUNFLOWER: Color32 = Color32::from_rgb(255, 195, 56);
 /// Peach accent color for warm flat vector illustrations and badges.
 #[allow(dead_code)]
 pub const PEACH: Color32 = Color32::from_rgb(255, 167, 112);
+
+/// Coral accent color used in vector illustrations and badges.
+pub fn coral() -> Color32 {
+    CORAL
+}
 
 /// Mint accent color used in vector illustrations and status indicators.
 #[allow(dead_code)]
@@ -241,6 +248,33 @@ pub fn configure(ctx: &egui::Context, palette: Palette) {
     });
     ctx.set_visuals_of(Theme::Light, visuals.clone());
     ctx.set_visuals_of(Theme::Dark, visuals);
+    configure_fonts(ctx);
+}
+
+/// Configure custom brand fonts (Plus Jakarta Sans and Space Grotesk) matching Stitch web dashboard.
+pub fn configure_fonts(ctx: &egui::Context) {
+    let mut fonts = egui::FontDefinitions::default();
+    fonts.font_data.insert(
+        "PlusJakartaSans".to_owned(),
+        std::sync::Arc::new(egui::FontData::from_static(include_bytes!(
+            "../assets/fonts/PlusJakartaSans.ttf"
+        ))),
+    );
+    fonts.font_data.insert(
+        "SpaceGrotesk".to_owned(),
+        std::sync::Arc::new(egui::FontData::from_static(include_bytes!(
+            "../assets/fonts/SpaceGrotesk.ttf"
+        ))),
+    );
+
+    if let Some(prop) = fonts.families.get_mut(&egui::FontFamily::Proportional) {
+        prop.insert(0, "PlusJakartaSans".to_owned());
+    }
+    if let Some(mono) = fonts.families.get_mut(&egui::FontFamily::Monospace) {
+        mono.insert(0, "SpaceGrotesk".to_owned());
+    }
+
+    ctx.set_fonts(fonts);
 }
 
 /// Native window backdrop so pre-paint frames never show eframe's dark default.
@@ -251,11 +285,22 @@ pub fn clear_color() -> [f32; 4] {
 /// Create a consistent rounded surface for cards.
 pub fn card() -> egui::Frame {
     let palette = palette();
+    let shadow_color = if palette.is_dark() {
+        Color32::from_rgba_unmultiplied(15, 18, 25, 120)
+    } else {
+        Color32::from_rgba_unmultiplied(44, 52, 66, 120)
+    };
     egui::Frame::new()
         .fill(palette.card)
-        .stroke(Stroke::new(1.0, palette.border))
-        .corner_radius(CornerRadius::same(16))
-        .inner_margin(egui::Margin::same(20))
+        .stroke(Stroke::new(2.0, palette.border))
+        .corner_radius(CornerRadius::same(12))
+        .inner_margin(egui::Margin::same(16))
+        .shadow(egui::Shadow {
+            offset: [3, 3],
+            blur: 0,
+            spread: 0,
+            color: shadow_color,
+        })
 }
 
 /// Shows a [`card`] that always spans the full width offered by its parent, so

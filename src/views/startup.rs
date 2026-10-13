@@ -6,6 +6,7 @@ use std::{
 
 use eframe::egui::{self, RichText};
 
+use crate::icons::Glyph;
 use crate::model::Destination;
 use crate::startup::{self, StartupInventory};
 use crate::views::common;
@@ -66,7 +67,8 @@ impl StartupView {
             let cols = if is_compact { 1 } else { 2 };
             ui.columns(cols, |col_uis| {
                 theme::card_show(&mut col_uis[0], |ui| {
-                    ui.label(RichText::new("⚡").size(24.0));
+                    common::glyph_tile(ui, Glyph::Bolt, theme::coral());
+                    ui.add_space(4.0);
                     ui.label(RichText::new("Launchd Arka Plan Servisleri").strong().size(14.0));
                     ui.label(
                         RichText::new("Kullanıcı ve sistem seviyesinde başlayan servisleri tarayın.")
@@ -74,16 +76,19 @@ impl StartupView {
                             .color(theme::muted()),
                     );
                     ui.add_space(8.0);
-                    let scan_resp = common::primary_button(ui, "Başlangıç öğelerini tara");
-                    if scan_resp.clicked()
-                        && let Some(home) = std::env::var_os("HOME")
-                    {
-                        self.start_scan_with(Path::new(&home), startup::scan_standard);
-                    }
+                    ui.horizontal(|ui| {
+                        let scan_resp = common::primary_button(ui, "Başlangıç öğelerini tara");
+                        if scan_resp.clicked()
+                            && let Some(home) = std::env::var_os("HOME")
+                        {
+                            self.start_scan_with(Path::new(&home), startup::scan_standard);
+                        }
+                    });
                 });
                 let target_col = if cols > 1 { &mut col_uis[1] } else { &mut col_uis[0] };
                 theme::card_show(target_col, |ui| {
-                    ui.label(RichText::new("⚙️").size(24.0));
+                    common::glyph_tile(ui, Glyph::Gear, theme::sunflower());
+                    ui.add_space(4.0);
                     ui.label(RichText::new("macOS Giriş Öğeleri Rehberi").strong().size(14.0));
                     ui.label(
                         RichText::new("Pencereli uygulamalar için Sistem Ayarları > Giriş Öğeleri bölümünü açın.")

@@ -1,8 +1,10 @@
 pub mod apps;
+pub mod browser;
 pub mod duplicates;
 pub mod photos;
 pub mod roots;
 pub mod selected;
+pub mod trash_probe;
 
 use std::{
     path::{Component, Path, PathBuf},

@@ -20,14 +20,16 @@ pub enum Destination {
 pub enum CleanCategory {
     Caches,
     Logs,
+    Development,
     BrowserCookies,
     BrowserHistory,
 }
 
 impl CleanCategory {
-    pub const ALL: [Self; 4] = [
+    pub const ALL: [Self; 5] = [
         Self::Caches,
         Self::Logs,
+        Self::Development,
         Self::BrowserCookies,
         Self::BrowserHistory,
     ];
@@ -35,6 +37,7 @@ impl CleanCategory {
         match self {
             Self::Caches => "Önbellekler",
             Self::Logs => "Günlükler",
+            Self::Development => "Geliştirme Artıkları",
             Self::BrowserCookies => "Tarayıcı çerezleri",
             Self::BrowserHistory => "Tarayıcı geçmişi",
         }
@@ -56,7 +59,7 @@ impl ReviewState {
             .map(|candidate| {
                 matches!(
                     candidate.category,
-                    CleanCategory::Caches | CleanCategory::Logs
+                    CleanCategory::Caches | CleanCategory::Logs | CleanCategory::Development
                 )
             })
             .collect();
@@ -122,6 +125,23 @@ impl Destination {
             Self::Photos => "Fotoğrafları Analiz Edin",
             Self::Applications => "Uygulamaları Kaldırın",
             Self::Startup => "Başlangıç Uygulamalarını Yönetin",
+            Self::System => "Sistem İzleme",
+            Self::Statistics => "İstatistikler",
+            Self::Settings => "Ayarlar",
+        }
+    }
+
+    /// Compact Turkish label used on the Stitch neo-brutalist sidebar.
+    pub const fn short_title(self) -> &'static str {
+        match self {
+            Self::Overview => "Genel Bakış",
+            Self::QuickClean => "Hızlı Temizlik",
+            Self::JunkFiles => "Gereksiz",
+            Self::Browser => "Tarayıcı",
+            Self::Duplicates => "Çift Dosyalar",
+            Self::Photos => "Fotoğraflar",
+            Self::Applications => "Uygulamalar",
+            Self::Startup => "Başlangıç",
             Self::System => "Sistem İzleme",
             Self::Statistics => "İstatistikler",
             Self::Settings => "Ayarlar",

@@ -31,6 +31,7 @@ pub fn category_color(category: CleanCategory) -> Color32 {
     match category {
         CleanCategory::Caches => COLOR_CORAL,
         CleanCategory::Logs => COLOR_SUNFLOWER,
+        CleanCategory::Development => COLOR_MINT,
         CleanCategory::BrowserCookies => COLOR_MINT,
         CleanCategory::BrowserHistory => COLOR_PEACH,
     }

@@ -1,10 +1,95 @@
 use std::{
     collections::HashMap,
     io::{self, Read},
+    path::Path,
     sync::atomic::{AtomicBool, Ordering},
 };
 
 use super::selected::{SelectedFile, SelectedRoot, walk};
+
+/// Coarse file type buckets used by the duplicates filter chips.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum FileKindGroup {
+    Document,
+    Image,
+    Audio,
+    Video,
+    Other,
+}
+
+impl FileKindGroup {
+    pub fn from_extension(extension: &str) -> Self {
+        match extension.to_ascii_lowercase().as_str() {
+            "pdf" | "doc" | "docx" | "txt" | "md" | "rtf" | "odt" | "pages" => Self::Document,
+            "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "tiff" | "tif" | "heic" => {
+                Self::Image
+            }
+            "mp3" | "wav" | "aac" | "flac" | "m4a" | "ogg" => Self::Audio,
+            "mp4" | "mov" | "mkv" | "avi" | "webm" | "m4v" => Self::Video,
+            _ => Self::Other,
+        }
+    }
+
+    pub fn of_path(path: &Path) -> Self {
+        path.extension()
+            .and_then(|extension| extension.to_str())
+            .map_or(Self::Other, Self::from_extension)
+    }
+
+    pub const fn title(self) -> &'static str {
+        match self {
+            Self::Document => "Belge",
+            Self::Image => "Resim",
+            Self::Audio => "Müzik",
+            Self::Video => "Video",
+            Self::Other => "Diğer",
+        }
+    }
+}
+
+/// User preferences applied while scanning for duplicates.
+#[derive(Clone, Copy, Debug)]
+pub struct DuplicateOptions {
+    pub minimum_bytes: u64,
+    pub ignore_hidden: bool,
+}
+
+impl Default for DuplicateOptions {
+    fn default() -> Self {
+        Self {
+            minimum_bytes: 0,
+            ignore_hidden: false,
+        }
+    }
+}
+
+/// Mark the newest copy of each group as the keeper and select the rest.
+pub fn protect_newest(groups: &mut [DuplicateGroup]) {
+    protect_by_mtime(groups, true)
+}
+
+/// Mark the oldest copy of each group as the keeper and select the rest.
+pub fn protect_oldest(groups: &mut [DuplicateGroup]) {
+    protect_by_mtime(groups, false)
+}
+
+fn protect_by_mtime(groups: &mut [DuplicateGroup], keep_newest: bool) {
+    for group in groups.iter_mut() {
+        if group.files.is_empty() {
+            continue;
+        }
+        let mut keeper = 0;
+        for index in 1..group.files.len() {
+            let newer = group.files[index].identity.modified > group.files[keeper].identity.modified;
+            if newer == keep_newest {
+                keeper = index;
+            }
+        }
+        group.selected = vec![true; group.files.len()];
+        group.selected[keeper] = false;
+        group.keep = Some(keeper);
+    }
+}
 
 #[derive(Clone, Debug)]
 pub struct DuplicateGroup {
@@ -57,12 +142,24 @@ impl DuplicateResult {
 /// Hash same-size files with bounded streaming reads and group exact digest matches.
 pub fn scan(
     root: SelectedRoot,
+    options: &DuplicateOptions,
     cancelled: &AtomicBool,
     mut progress: impl FnMut(usize),
 ) -> DuplicateResult {
     let walked = walk(&root, cancelled, &mut progress);
     let mut by_size: HashMap<u64, Vec<SelectedFile>> = HashMap::new();
     for file in walked.files {
+        if file.identity.size < options.minimum_bytes {
+            continue;
+        }
+        if options.ignore_hidden
+            && file
+                .relative_path
+                .components()
+                .any(|component| component.as_os_str().to_str().is_some_and(|name| name.starts_with('.')))
+        {
+            continue;
+        }
         by_size.entry(file.identity.size).or_default().push(file);
     }
     let mut issues = walked.issues;

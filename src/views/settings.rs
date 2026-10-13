@@ -125,9 +125,11 @@ impl SettingsView {
                 ui.vertical(|ui| {
                     ui.label(RichText::new("Tercihleri Uygula").strong().size(14.0));
                     ui.label(
-                        RichText::new("Değişiklikler anında yerel tercihlere kaydedilir.")
-                            .size(12.0)
-                            .color(theme::muted()),
+                        RichText::new(
+                            "Değişiklikler 'Ayarları kaydet' ile yerel tercihlere kaydedilir.",
+                        )
+                        .size(12.0)
+                        .color(theme::muted()),
                     );
                 });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {

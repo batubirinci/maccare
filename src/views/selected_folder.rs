@@ -16,6 +16,7 @@ use crate::{
         self, CleanupReport, SelectedCleanupGroup, SelectedCleanupPlan, SelectedTrashBackend,
         SystemTrash,
     },
+    icons::Glyph,
     model::Destination,
     motion,
     persistence::{LocalStore, OperationKind},
@@ -176,7 +177,11 @@ pub struct FolderView {
     duplicate_rows: Vec<DuplicateRow>,
     pub clutter_minimum_bytes: u64,
     pub clutter_minimum_age_days: u32,
+    pub duplicate_minimum_bytes: u64,
+    pub ignore_hidden_files: bool,
     pub statistics_store: Option<LocalStore>,
+    duplicate_filter: Option<scanner::duplicates::FileKindGroup>,
+    duplicate_sort: common::SortKey,
 }
 
 impl FolderView {
@@ -206,6 +211,8 @@ impl FolderView {
         let mode = self.mode;
         let clutter_minimum_bytes = self.clutter_minimum_bytes;
         let clutter_minimum_age_days = self.clutter_minimum_age_days;
+        let duplicate_minimum_bytes = self.duplicate_minimum_bytes;
+        let ignore_hidden_files = self.ignore_hidden_files;
         std::thread::spawn(move || {
             let publish = |count| {
                 worker_progress.store(count, Ordering::Relaxed);
@@ -213,6 +220,10 @@ impl FolderView {
             let result = match mode {
                 FolderMode::Duplicates => FolderResult::Duplicates(scanner::duplicates::scan(
                     root,
+                    &scanner::duplicates::DuplicateOptions {
+                        minimum_bytes: duplicate_minimum_bytes,
+                        ignore_hidden: ignore_hidden_files,
+                    },
                     &worker_cancelled,
                     publish,
                 )),
@@ -314,15 +325,88 @@ impl FolderView {
 
     fn build_duplicate_rows(&mut self) {
         self.duplicate_rows.clear();
-        if let Some(FolderResult::Duplicates(result)) = &self.result {
-            for (group_index, group) in result.groups.iter().enumerate() {
-                self.duplicate_rows.push(DuplicateRow::Header(group_index));
-                self.duplicate_rows.extend(
-                    (0..group.files.len())
-                        .map(|file_index| DuplicateRow::File(group_index, file_index)),
-                );
-            }
+        if let Some(FolderResult::Duplicates(result)) = &mut self.result {
+            rebuild_duplicate_rows(
+                result,
+                self.duplicate_filter,
+                self.duplicate_sort,
+                &mut self.duplicate_rows,
+            );
         }
+    }
+
+    /// CCleaner-style duplicates controls: type filter chips, keep-newest/oldest
+    /// preselection and sort. Never starts a scan or move on its own.
+    fn draw_duplicate_controls(
+        ui: &mut egui::Ui,
+        result: &mut scanner::duplicates::DuplicateResult,
+        rows: &mut Vec<DuplicateRow>,
+        filter: &mut Option<scanner::duplicates::FileKindGroup>,
+        sort: &mut common::SortKey,
+        confirm: &mut bool,
+    ) {
+        theme::card_show(ui, |ui| {
+            ui.label(egui::RichText::new("Yinelenen Kontrolleri").strong().size(14.0));
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                let all_active = filter.is_none();
+                if ui
+                    .add(egui::Button::new(
+                        egui::RichText::new("Tümü")
+                            .size(12.0)
+                            .strong()
+                            .color(if all_active {
+                                egui::Color32::WHITE
+                            } else {
+                                theme::text()
+                            }),
+                    ))
+                    .clicked()
+                {
+                    *filter = None;
+                    rebuild_duplicate_rows(result, *filter, *sort, rows);
+                }
+                for kind in [
+                    scanner::duplicates::FileKindGroup::Document,
+                    scanner::duplicates::FileKindGroup::Image,
+                    scanner::duplicates::FileKindGroup::Audio,
+                    scanner::duplicates::FileKindGroup::Video,
+                    scanner::duplicates::FileKindGroup::Other,
+                ] {
+                    let active = *filter == Some(kind);
+                    if ui
+                        .add(egui::Button::new(
+                            egui::RichText::new(kind.title())
+                                .size(12.0)
+                                .strong()
+                                .color(if active {
+                                    egui::Color32::WHITE
+                                } else {
+                                    theme::text()
+                                }),
+                        ))
+                        .clicked()
+                    {
+                        *filter = Some(kind);
+                        rebuild_duplicate_rows(result, *filter, *sort, rows);
+                    }
+                }
+            });
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                if ui.button("En yeni kopyayı koru").clicked() {
+                    scanner::duplicates::protect_newest(&mut result.groups);
+                    *confirm = false;
+                }
+                if ui.button("En eski kopyayı koru").clicked() {
+                    scanner::duplicates::protect_oldest(&mut result.groups);
+                    *confirm = false;
+                }
+            });
+            ui.add_space(4.0);
+            common::sort_selector(ui, sort);
+        });
+        ui.add_space(10.0);
     }
 
     /// Freeze the visible review when the user opens the confirmation dialog.
@@ -393,6 +477,11 @@ impl FolderView {
         let worker_progress = Arc::clone(&progress);
         let (sender, receiver) = mpsc::sync_channel(1);
         let statistics_store = self.statistics_store.clone();
+        let category = match self.mode {
+            FolderMode::Duplicates => crate::persistence::StatsCategory::Duplicate,
+            FolderMode::Photos => crate::persistence::StatsCategory::Photo,
+            FolderMode::Clutter => crate::persistence::StatsCategory::Other,
+        };
         std::thread::spawn(move || {
             let outcome = cleanup::move_selected_plan(
                 &home,
@@ -412,7 +501,11 @@ impl FolderView {
                     .zip(&report.outcomes)
                     .filter_map(|(file, item)| item.1.is_ok().then_some(file.identity.size))
                     .collect::<Vec<_>>();
-                let _ = store.record_success_batch(OperationKind::SelectedFolder, &sizes);
+                let _ = store.record_success_batch_with_category(
+                    OperationKind::SelectedFolder,
+                    category,
+                    &sizes,
+                );
             }
             let _ = sender.send(outcome);
         });
@@ -520,70 +613,52 @@ impl FolderView {
             match self.mode {
                 FolderMode::Duplicates => {
                     ui.columns(cols, |col_uis| {
-                        theme::card_show(&mut col_uis[0], |ui| {
-                            ui.label(egui::RichText::new("📥").size(24.0));
-                            ui.label(
-                                egui::RichText::new("İndirilenler Klasörü")
-                                    .strong()
-                                    .size(14.0),
-                            );
-                            ui.label(
-                                egui::RichText::new(
-                                    "Genellikle en çok mükerrer dosya biriken konum (~/Downloads).",
-                                )
-                                .size(11.0)
-                                .color(theme::muted()),
-                            );
-                            ui.add_space(8.0);
-                            if common::quick_chip(ui, "📥", "İndirilenler").clicked() {
-                                chosen_preset = Some("Downloads");
-                            }
-                        });
+                        if common::location_card(
+                            &mut col_uis[0],
+                            Glyph::Download,
+                            theme::coral(),
+                            "İndirilenler Klasörü",
+                            "Genellikle en çok mükerrer dosya biriken konum (~/Downloads).",
+                            "İndirilenler",
+                        ) {
+                            chosen_preset = Some("Downloads");
+                        }
                         let target_col = if cols > 1 {
                             &mut col_uis[1]
                         } else {
                             &mut col_uis[0]
                         };
-                        theme::card_show(target_col, |ui| {
-                            ui.label(egui::RichText::new("📂").size(24.0));
-                            ui.label(egui::RichText::new("Belgeler Klasörü").strong().size(14.0));
-                            ui.label(
-                                egui::RichText::new(
-                                    "Çalışma arşivleri, yedekler ve raporlar (~/Documents).",
-                                )
-                                .size(11.0)
-                                .color(theme::muted()),
-                            );
-                            ui.add_space(8.0);
-                            if common::quick_chip(ui, "📂", "Belgeler").clicked() {
-                                chosen_preset = Some("Documents");
-                            }
-                        });
+                        if common::location_card(
+                            target_col,
+                            Glyph::Folder,
+                            theme::sunflower(),
+                            "Belgeler Klasörü",
+                            "Çalışma arşivleri, yedekler ve raporlar (~/Documents).",
+                            "Belgeler",
+                        ) {
+                            chosen_preset = Some("Documents");
+                        }
                     });
                     ui.add_space(10.0);
                     ui.columns(cols, |col_uis| {
-                        theme::card_show(&mut col_uis[0], |ui| {
-                            ui.label(egui::RichText::new("🖥️").size(24.0));
-                            ui.label(egui::RichText::new("Masaüstü Klasörü").strong().size(14.0));
-                            ui.label(
-                                egui::RichText::new(
-                                    "Hızlı kaydedilen ekran görüntüleri (~/Desktop).",
-                                )
-                                .size(11.0)
-                                .color(theme::muted()),
-                            );
-                            ui.add_space(8.0);
-                            if common::quick_chip(ui, "🖥️", "Masaüstü").clicked() {
-                                chosen_preset = Some("Desktop");
-                            }
-                        });
+                        if common::location_card(
+                            &mut col_uis[0],
+                            Glyph::Desktop,
+                            theme::mint(),
+                            "Masaüstü Klasörü",
+                            "Hızlı kaydedilen ekran görüntüleri (~/Desktop).",
+                            "Masaüstü",
+                        ) {
+                            chosen_preset = Some("Desktop");
+                        }
                         let target_col = if cols > 1 {
                             &mut col_uis[1]
                         } else {
                             &mut col_uis[0]
                         };
                         theme::card_show(target_col, |ui| {
-                            ui.label(egui::RichText::new("🔍").size(24.0));
+                            common::glyph_tile(ui, Glyph::Search, theme::sunflower());
+                            ui.add_space(6.0);
                             ui.label(egui::RichText::new("Özel Klasör Seçin").strong().size(14.0));
                             ui.label(
                                 egui::RichText::new(
@@ -593,146 +668,7 @@ impl FolderView {
                                 .color(theme::muted()),
                             );
                             ui.add_space(8.0);
-                            if ui
-                                .add_enabled(
-                                    !self.scan_active() && !self.cleanup_active(),
-                                    egui::Button::new("Klasör seç"),
-                                )
-                                .clicked()
-                            {
-                                pick_custom = true;
-                            }
-                        });
-                    });
-                }
-                FolderMode::Photos => {
-                    ui.columns(cols, |col_uis| {
-                        theme::card_show(&mut col_uis[0], |ui| {
-                            ui.label(egui::RichText::new("📸").size(24.0));
-                            ui.label(egui::RichText::new("Resimler Klasörü").strong().size(14.0));
-                            ui.label(
-                                egui::RichText::new(
-                                    "Kişisel fotoğraf arşivi ve albümler (~/Pictures).",
-                                )
-                                .size(11.0)
-                                .color(theme::muted()),
-                            );
-                            ui.add_space(8.0);
-                            if common::quick_chip(ui, "📸", "Resimler").clicked() {
-                                chosen_preset = Some("Pictures");
-                            }
-                        });
-                        let target_col = if cols > 1 {
-                            &mut col_uis[1]
-                        } else {
-                            &mut col_uis[0]
-                        };
-                        theme::card_show(target_col, |ui| {
-                            ui.label(egui::RichText::new("📥").size(24.0));
-                            ui.label(
-                                egui::RichText::new("İndirilen Görseller")
-                                    .strong()
-                                    .size(14.0),
-                            );
-                            ui.label(
-                                egui::RichText::new("Mesajlaşma ve web indirmeleri (~/Downloads).")
-                                    .size(11.0)
-                                    .color(theme::muted()),
-                            );
-                            ui.add_space(8.0);
-                            if common::quick_chip(ui, "📥", "İndirilenler").clicked() {
-                                chosen_preset = Some("Downloads");
-                            }
-                        });
-                    });
-                    ui.add_space(10.0);
-                    theme::card_show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            ui.vertical(|ui| {
-                                ui.label(
-                                    egui::RichText::new("🔍 Özel Fotoğraf Klasörü Seçin")
-                                        .strong()
-                                        .size(14.0),
-                                );
-                                ui.label(
-                                    egui::RichText::new(
-                                        "Harici disk veya özel albüm dizinlerini tarayın.",
-                                    )
-                                    .size(12.0)
-                                    .color(theme::muted()),
-                                );
-                            });
-                            ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| {
-                                    if ui
-                                        .add_enabled(
-                                            !self.scan_active() && !self.cleanup_active(),
-                                            egui::Button::new("Klasör seç"),
-                                        )
-                                        .clicked()
-                                    {
-                                        pick_custom = true;
-                                    }
-                                },
-                            );
-                        });
-                    });
-                }
-                FolderMode::Clutter => {
-                    ui.columns(cols, |col_uis| {
-                        theme::card_show(&mut col_uis[0], |ui| {
-                            ui.label(egui::RichText::new("📥").size(24.0));
-                            ui.label(
-                                egui::RichText::new("İndirilenler Klasörü")
-                                    .strong()
-                                    .size(14.0),
-                            );
-                            ui.label(
-                                egui::RichText::new(
-                                    "Eski veya büyük boyutlu dosyaları inceleyin (~/Downloads).",
-                                )
-                                .size(11.0)
-                                .color(theme::muted()),
-                            );
-                            ui.add_space(8.0);
-                            if common::quick_chip(ui, "📥", "İndirilenler").clicked() {
-                                chosen_preset = Some("Downloads");
-                            }
-                        });
-                        let target_col = if cols > 1 {
-                            &mut col_uis[1]
-                        } else {
-                            &mut col_uis[0]
-                        };
-                        theme::card_show(target_col, |ui| {
-                            ui.label(egui::RichText::new("📂").size(24.0));
-                            ui.label(egui::RichText::new("Belgeler Klasörü").strong().size(14.0));
-                            ui.label(
-                                egui::RichText::new(
-                                    "Kullanılmayan büyük arşiv dosyaları (~/Documents).",
-                                )
-                                .size(11.0)
-                                .color(theme::muted()),
-                            );
-                            ui.add_space(8.0);
-                            if common::quick_chip(ui, "📂", "Belgeler").clicked() {
-                                chosen_preset = Some("Documents");
-                            }
-                        });
-                    });
-                    ui.add_space(10.0);
-                    theme::card_show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            ui.vertical(|ui| {
-                                ui.label(egui::RichText::new("🔍 Özel Klasör Seçin").strong().size(14.0));
-                                ui.label(
-                                    egui::RichText::new("Finder penceresinden dilediğiniz herhangi bir klasörü seçin.")
-                                        .size(12.0)
-                                        .color(theme::muted()),
-                                );
-                            });
-                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.horizontal(|ui| {
                                 if ui
                                     .add_enabled(
                                         !self.scan_active() && !self.cleanup_active(),
@@ -745,6 +681,84 @@ impl FolderView {
                             });
                         });
                     });
+                }
+                FolderMode::Photos => {
+                    ui.columns(cols, |col_uis| {
+                        if common::location_card(
+                            &mut col_uis[0],
+                            Glyph::Camera,
+                            theme::coral(),
+                            "Resimler Klasörü",
+                            "Kişisel fotoğraf arşivi ve albümler (~/Pictures).",
+                            "Resimler",
+                        ) {
+                            chosen_preset = Some("Pictures");
+                        }
+                        let target_col = if cols > 1 {
+                            &mut col_uis[1]
+                        } else {
+                            &mut col_uis[0]
+                        };
+                        if common::location_card(
+                            target_col,
+                            Glyph::Download,
+                            theme::mint(),
+                            "İndirilen Görseller",
+                            "Mesajlaşma ve web indirmeleri (~/Downloads).",
+                            "İndirilenler",
+                        ) {
+                            chosen_preset = Some("Downloads");
+                        }
+                    });
+                    ui.add_space(10.0);
+                    if common::custom_folder_card(
+                        ui,
+                        "Özel Fotoğraf Klasörü Seçin",
+                        "Harici disk veya özel albüm dizinlerini tarayın.",
+                        "Klasör seç",
+                        !self.scan_active() && !self.cleanup_active(),
+                    ) {
+                        pick_custom = true;
+                    }
+                }
+                FolderMode::Clutter => {
+                    ui.columns(cols, |col_uis| {
+                        if common::location_card(
+                            &mut col_uis[0],
+                            Glyph::Download,
+                            theme::coral(),
+                            "İndirilenler Klasörü",
+                            "Eski veya büyük boyutlu dosyaları inceleyin (~/Downloads).",
+                            "İndirilenler",
+                        ) {
+                            chosen_preset = Some("Downloads");
+                        }
+                        let target_col = if cols > 1 {
+                            &mut col_uis[1]
+                        } else {
+                            &mut col_uis[0]
+                        };
+                        if common::location_card(
+                            target_col,
+                            Glyph::Folder,
+                            theme::sunflower(),
+                            "Belgeler Klasörü",
+                            "Kullanılmayan büyük arşiv dosyaları (~/Documents).",
+                            "Belgeler",
+                        ) {
+                            chosen_preset = Some("Documents");
+                        }
+                    });
+                    ui.add_space(10.0);
+                    if common::custom_folder_card(
+                        ui,
+                        "Özel Klasör Seçin",
+                        "Finder penceresinden dilediğiniz herhangi bir klasörü seçin.",
+                        "Klasör seç",
+                        !self.scan_active() && !self.cleanup_active(),
+                    ) {
+                        pick_custom = true;
+                    }
                 }
             }
 
@@ -811,6 +825,16 @@ impl FolderView {
         });
         if !writable {
             ui.label("Bu klasör başka bir aygıtta veya ev klasörüne erişilemiyor: yalnızca analiz yapılabilir; taşıma devre dışı.");
+        }
+        if let FolderResult::Duplicates(value) = &mut *result {
+            Self::draw_duplicate_controls(
+                ui,
+                value,
+                &mut self.duplicate_rows,
+                &mut self.duplicate_filter,
+                &mut self.duplicate_sort,
+                &mut self.confirm,
+            );
         }
         match result {
             FolderResult::Duplicates(value) => show_duplicates(
@@ -928,6 +952,52 @@ fn checkbox(ui: &mut egui::Ui, selected: &mut bool, label: String, enabled: bool
     .inner
 }
 
+/// Rebuild the virtualized duplicate rows applying the type filter and sort.
+fn rebuild_duplicate_rows(
+    result: &scanner::duplicates::DuplicateResult,
+    filter: Option<scanner::duplicates::FileKindGroup>,
+    sort: common::SortKey,
+    rows: &mut Vec<DuplicateRow>,
+) {
+    rows.clear();
+    let mut group_order: Vec<usize> = (0..result.groups.len())
+        .filter(|group_index| {
+            filter.is_none_or(|kind| {
+                result.groups[*group_index]
+                    .files
+                    .iter()
+                    .any(|file| scanner::duplicates::FileKindGroup::of_path(&file.relative_path) == kind)
+            })
+        })
+        .collect();
+    match sort {
+        common::SortKey::Name => group_order.sort_by(|a, b| {
+            result.groups[*a].files[0]
+                .relative_path
+                .cmp(&result.groups[*b].files[0].relative_path)
+        }),
+        common::SortKey::Size => group_order.sort_by(|a, b| {
+            result.groups[*b].files[0]
+                .identity
+                .size
+                .cmp(&result.groups[*a].files[0].identity.size)
+        }),
+        common::SortKey::Modified => group_order.sort_by(|a, b| {
+            result.groups[*b].files[0]
+                .identity
+                .modified
+                .cmp(&result.groups[*a].files[0].identity.modified)
+        }),
+    }
+    for group_index in group_order {
+        rows.push(DuplicateRow::Header(group_index));
+        rows.extend(
+            (0..result.groups[group_index].files.len())
+                .map(|file_index| DuplicateRow::File(group_index, file_index)),
+        );
+    }
+}
+
 fn fixed_row(ui: &mut egui::Ui, height: f32, add_contents: impl FnOnce(&mut egui::Ui)) {
     let (rect, _) = ui.allocate_exact_size(
         egui::vec2(ui.available_width(), height),
@@ -1013,6 +1083,10 @@ fn show_photos(
     summary: &mut SelectionSummary,
 ) {
     ui.label(format!("{} görsel bulundu", result.images.len()));
+    let similar_count = result.similar_groups.len();
+    if similar_count > 0 {
+        ui.label(format!("{similar_count} benzer fotoğraf grubu bulundu"));
+    }
     egui::ScrollArea::vertical()
         .id_salt("photos-rows")
         .max_height(330.0)
@@ -1031,6 +1105,10 @@ fn show_photos(
                         .join(&image.file.relative_path)
                         .display()
                         .to_string();
+                    let similar = result
+                        .similar_groups
+                        .iter()
+                        .any(|group| group.contains(&index));
                     let changed = checkbox(
                         ui,
                         &mut result.selected[index],
@@ -1043,6 +1121,34 @@ fn show_photos(
                     ui.horizontal(|ui| {
                         ui.label(format!("{} bayt", image.file.identity.size));
                         full_label(ui, status);
+                    });
+                    ui.horizontal(|ui| {
+                        if similar {
+                            common::status_pill(
+                                ui,
+                                "BENZER",
+                                egui::Color32::from_rgb(255, 195, 56),
+                                egui::Color32::from_rgb(60, 45, 15),
+                            );
+                        }
+                        if let Some(quality) = image.quality {
+                            if quality.blurry {
+                                common::status_pill(
+                                    ui,
+                                    "BULANIK",
+                                    egui::Color32::from_rgb(255, 107, 107),
+                                    egui::Color32::from_rgb(60, 20, 20),
+                                );
+                            }
+                            if quality.dark {
+                                common::status_pill(
+                                    ui,
+                                    "KARANLIK",
+                                    egui::Color32::from_rgb(155, 99, 21),
+                                    egui::Color32::WHITE,
+                                );
+                            }
+                        }
                     });
                 });
             }

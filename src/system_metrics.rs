@@ -96,3 +96,143 @@ pub fn spawn_refresh(mut provider: impl MetricsProvider) -> Receiver<Metrics> {
     });
     receiver
 }
+
+/// Battery health summary; missing fields render as "Desteklenmiyor".
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct BatteryInfo {
+    pub level_percent: Option<u8>,
+    pub cycle_count: Option<u32>,
+    pub health_percent: Option<u8>,
+    pub temperature_c: Option<f32>,
+}
+
+/// Parse the XML plist emitted by `ioreg -r -c AppleSmartBattery -a`.
+/// Returns `None` when the document is unreadable or carries no battery keys.
+pub fn parse_battery_plist(xml: &str) -> Option<BatteryInfo> {
+    let value = plist::Value::from_reader_xml(xml.as_bytes()).ok()?;
+    let dict = value.as_dictionary()?;
+    let integer = |key: &str| -> Option<i64> {
+        dict.get(key).and_then(plist::Value::as_signed_integer)
+    };
+    let cycle_count = integer("CycleCount").and_then(|v| u32::try_from(v).ok());
+    let health_percent = match (integer("MaxCapacity"), integer("DesignCapacity")) {
+        (Some(max), Some(design)) if design > 0 => u8::try_from(max * 100 / design).ok(),
+        _ => None,
+    };
+    let level_percent = match (
+        integer("AppleRawCurrentCapacity"),
+        integer("AppleRawMaxCapacity"),
+    ) {
+        (Some(current), Some(max)) if max > 0 => u8::try_from(current * 100 / max).ok(),
+        _ => None,
+    };
+    // AppleSmartBattery reports tenths of Kelvin (e.g. 3030 ≈ 29.85 °C).
+    let temperature_c = integer("Temperature").map(|kelvin_tenths| {
+        kelvin_tenths as f32 / 10.0 - 273.15
+    });
+    let battery = BatteryInfo {
+        level_percent,
+        cycle_count,
+        health_percent,
+        temperature_c,
+    };
+    (battery != BatteryInfo::default()).then_some(battery)
+}
+
+/// Read the live battery via `ioreg`; `None` when unsupported or unavailable.
+pub fn read_battery() -> Option<BatteryInfo> {
+    let output = std::process::Command::new("ioreg")
+        .args(["-r", "-c", "AppleSmartBattery", "-a"])
+        .output()
+        .ok()?;
+    parse_battery_plist(String::from_utf8_lossy(&output.stdout).as_ref())
+}
+
+/// Static machine description from sysctl.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SystemInfo {
+    pub model: Option<String>,
+    pub processor: Option<String>,
+    pub memory_bytes: Option<u64>,
+}
+
+pub fn read_system_info() -> SystemInfo {
+    SystemInfo {
+        model: sysctl_string("hw.model"),
+        processor: sysctl_string("machdep.cpu.brand_string")
+            .or_else(|| sysctl_string("hw.perflevel0.description")),
+        memory_bytes: sysctl_integer("hw.memsize"),
+    }
+}
+
+fn sysctl_string(name: &str) -> Option<String> {
+    let name = std::ffi::CString::new(name).ok()?;
+    unsafe {
+        let mut size: libc::size_t = 0;
+        if libc::sysctlbyname(
+            name.as_ptr(),
+            std::ptr::null_mut(),
+            &mut size,
+            std::ptr::null_mut(),
+            0,
+        ) != 0
+            || size == 0
+        {
+            return None;
+        }
+        let mut buffer = vec![0_u8; size];
+        if libc::sysctlbyname(
+            name.as_ptr(),
+            buffer.as_mut_ptr().cast(),
+            &mut size,
+            std::ptr::null_mut(),
+            0,
+        ) != 0
+        {
+            return None;
+        }
+        std::ffi::CStr::from_bytes_until_nul(&buffer)
+            .ok()
+            .map(|value| value.to_string_lossy().into_owned())
+    }
+}
+
+fn sysctl_integer(name: &str) -> Option<u64> {
+    let name = std::ffi::CString::new(name).ok()?;
+    unsafe {
+        let mut value: u64 = 0;
+        let mut size = std::mem::size_of::<u64>();
+        if libc::sysctlbyname(
+            name.as_ptr(),
+            (&mut value as *mut u64).cast(),
+            &mut size,
+            std::ptr::null_mut(),
+            0,
+        ) != 0
+        {
+            return None;
+        }
+        Some(value)
+    }
+}
+
+/// Passive, scan-free maintenance recommendations (CCleaner-style cards).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Recommendation {
+    CleanClutter,
+}
+
+/// Returns a recommendation when disk usage crosses the fixed 85% threshold.
+pub fn recommendation_for_disk(used_percent: u8) -> Option<Recommendation> {
+    (used_percent >= 85).then_some(Recommendation::CleanClutter)
+}
+
+/// Percentage of disk space used; `None` when totals are unknown.
+pub fn disk_used_percent(total: Option<u64>, available: Option<u64>) -> Option<u8> {
+    match (total, available) {
+        (Some(total), Some(available)) if total > 0 && available <= total => {
+            Some(((total - available) * 100 / total) as u8)
+        }
+        _ => None,
+    }
+}

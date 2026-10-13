@@ -116,7 +116,12 @@ fn duplicate_review_shows_visible_group_heading_and_keeper_control() {
     fs::write(folder.path().join("b"), b"same").unwrap();
     let root =
         scanner::selected::SelectedRoot::open(&folder.path().canonicalize().unwrap()).unwrap();
-    let result = scanner::duplicates::scan(root, &AtomicBool::new(false), |_| {});
+    let result = scanner::duplicates::scan(
+        root,
+        &scanner::duplicates::DuplicateOptions::default(),
+        &AtomicBool::new(false),
+        |_| {},
+    );
     let mut view =
         views::selected_folder::FolderView::new(views::selected_folder::FolderMode::Duplicates);
     view.result = Some(views::selected_folder::FolderResult::Duplicates(result));
@@ -164,7 +169,12 @@ fn large_duplicate_review_keeps_fixed_rows_and_reaches_final_group() {
     }
     let root_path = folder.path().canonicalize().unwrap();
     let root = scanner::selected::SelectedRoot::open(&root_path).unwrap();
-    let result = scanner::duplicates::scan(root, &AtomicBool::new(false), |_| {});
+    let result = scanner::duplicates::scan(
+        root,
+        &scanner::duplicates::DuplicateOptions::default(),
+        &AtomicBool::new(false),
+        |_| {},
+    );
     assert_eq!(result.groups.len(), 24);
     let mut view =
         views::selected_folder::FolderView::new(views::selected_folder::FolderMode::Duplicates);
@@ -528,7 +538,9 @@ fn starts_on_overview_with_brand_and_safe_operation_notice() {
     let harness = harness();
     harness.get_by_label("MacCare");
     harness.get_by_role_and_label(Role::Button, "Genel Bakış");
-    harness.get_by_label("Dosyalar yalnızca seçiminiz ve onayınızla Çöp Sepeti'ne taşınır.");
+    harness.get_by_label("MacCare Sistem Bakımı");
+    harness.get_by_label("Hızlı Temizlik Hedefleri");
+    harness.get_by_label("Canlı Sistem Durumu");
 }
 
 #[test]
@@ -648,11 +660,11 @@ fn active_sidebar_item_has_accessible_and_visible_selected_state() {
 fn overview_cards_have_distinct_accessible_actions() {
     let harness = harness();
     for label in [
-        "Hızlı Temizlik aracını aç",
-        "Yinelenen Dosyaları Bulun aracını aç",
-        "Fotoğrafları Analiz Edin aracını aç",
-        "Uygulamaları Kaldırın aracını aç",
-        "Başlangıç Uygulamalarını Yönetin aracını aç",
+        "Hızlı Taramayı Başlat",
+        "Derin Analiz (Deep Scan)",
+        "Tümünü Seç",
+        "Hemen Boşalt",
+        "Sistem İzlemeyi Aç",
     ] {
         harness.get_by_role_and_label(Role::Button, label);
     }
@@ -983,7 +995,7 @@ fn scan_issues_are_not_duplicated_as_progress_events() {
             progress_count += 1;
         }
     });
-    assert_eq!(result.issues.len(), 2);
+    assert_eq!(result.issues.len(), scanner::roots::user_roots().len());
     assert_eq!(progress_count, 0);
 }
 
@@ -1612,6 +1624,7 @@ fn statistics_history_uses_turkish_names_and_readable_time() {
                 kind: persistence::OperationKind::QuickClean,
                 logical_bytes: 5,
                 at_unix_seconds: 0,
+                category: persistence::StatsCategory::Cache,
             }],
         },
         ..Default::default()
@@ -2055,18 +2068,17 @@ fn sidebar_rail_stays_narrow_while_content_uses_the_width() {
     harness.run();
     let overview = harness.get_by_role_and_label(Role::Button, "Genel Bakış");
     assert!(
-        overview.rect().max.x <= 130.0,
+        overview.rect().max.x <= 230.0,
         "sidebar rail too wide: {:?}",
         overview.rect()
     );
-    let notice =
-        harness.get_by_label("Dosyalar yalnızca seçiminiz ve onayınızla Çöp Sepeti'ne taşınır.");
+    let heading = harness.get_by_label("MacCare Sistem Bakımı");
     assert!(
-        notice.rect().min.x > 100.0,
+        heading.rect().min.x > 180.0,
         "content starts inside the rail: {:?}",
-        notice.rect()
+        heading.rect()
     );
-    assert!(notice.rect().max.x <= 1280.0);
+    assert!(heading.rect().max.x <= 1280.0);
 }
 
 #[test]
@@ -2320,16 +2332,10 @@ fn overview_renders_hero_scene_and_character_cards() {
     harness.run();
     harness.get_by_label("MacCare");
     harness.get_by_role_and_label(Role::Button, "Genel Bakış");
-    harness.get_by_label("Hızlı araçlar");
-    for tool_action in [
-        "Hızlı Temizlik aracını aç",
-        "Yinelenen Dosyaları Bulun aracını aç",
-        "Fotoğrafları Analiz Edin aracını aç",
-        "Uygulamaları Kaldırın aracını aç",
-        "Başlangıç Uygulamalarını Yönetin aracını aç",
-    ] {
-        harness.get_by_label(tool_action);
-    }
+    harness.get_by_label("Kazanılan Alan");
+    harness.get_by_label("Başarılı İşlem");
+    harness.get_by_label("Gizlilik Durumu");
+    harness.get_by_label("Canlı Sistem Durumu");
 }
 
 #[test]

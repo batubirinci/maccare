@@ -14,11 +14,21 @@ const MAX_IMAGE_WIDTH: u32 = 20_000;
 const MAX_IMAGE_HEIGHT: u32 = 20_000;
 const MAX_ALLOC_BYTES: u64 = 256 * 1024 * 1024;
 
+/// Quality hints computed locally from a downscaled grayscale copy.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct QualityFlags {
+    pub blurry: bool,
+    pub dark: bool,
+}
+
 #[derive(Clone, Debug)]
 pub struct ImageResult {
     pub file: SelectedFile,
     pub dimensions: Option<(u32, u32)>,
     pub error: Option<String>,
+    /// 8x8 difference hash; `None` when decoding failed.
+    pub dhash: Option<u64>,
+    pub quality: Option<QualityFlags>,
 }
 
 #[derive(Clone, Debug)]
@@ -26,9 +36,126 @@ pub struct PhotoResult {
     pub root: SelectedRoot,
     pub images: Vec<ImageResult>,
     pub selected: Vec<bool>,
+    /// Indices of visually similar photos (Hamming distance over dHash).
+    pub similar_groups: Vec<Vec<usize>>,
     pub issues: Vec<String>,
     pub inspected: usize,
     pub cancelled: bool,
+}
+
+/// 8x8 difference hash of a decoded image (CCleaner-style similarity).
+pub fn dhash_value(image: &image::DynamicImage) -> u64 {
+    let thumb = image.thumbnail_exact(9, 8).to_luma8();
+    let mut bits = 0_u64;
+    for y in 0..8 {
+        for x in 0..8 {
+            let left = thumb.get_pixel(x, y).0[0];
+            let right = thumb.get_pixel(x + 1, y).0[0];
+            if left > right {
+                bits |= 1 << (y * 8 + x);
+            }
+        }
+    }
+    bits
+}
+
+pub fn hamming(a: u64, b: u64) -> u32 {
+    (a ^ b).count_ones()
+}
+
+/// Blur and darkness hints from a 64x64 grayscale copy. Fixed thresholds live
+/// here only: Laplacian variance < 100.0 → blurry; mean < 40/255 → dark.
+pub fn quality_flags(image: &image::DynamicImage) -> QualityFlags {
+    let gray = image.thumbnail_exact(64, 64).to_luma8();
+    let mut responses = Vec::with_capacity(62 * 62);
+    for y in 1..63 {
+        for x in 1..63 {
+            let center = i32::from(gray.get_pixel(x, y).0[0]);
+            let north = i32::from(gray.get_pixel(x, y - 1).0[0]);
+            let south = i32::from(gray.get_pixel(x, y + 1).0[0]);
+            let west = i32::from(gray.get_pixel(x - 1, y).0[0]);
+            let east = i32::from(gray.get_pixel(x + 1, y).0[0]);
+            responses.push(north + south + west + east - 4 * center);
+        }
+    }
+    let mean = responses.iter().sum::<i32>() as f32 / responses.len() as f32;
+    let variance = responses
+        .iter()
+        .map(|response| {
+            let delta = *response as f32 - mean;
+            delta * delta
+        })
+        .sum::<f32>()
+        / responses.len() as f32;
+    let brightness = gray
+        .pixels()
+        .map(|pixel| f32::from(pixel.0[0]) / 255.0)
+        .sum::<f32>()
+        / (64.0 * 64.0);
+    QualityFlags {
+        blurry: variance < 100.0,
+        dark: brightness < 40.0 / 255.0,
+    }
+}
+
+/// Group images whose dHash values are within `SIMILAR_HAMMING` bits.
+/// Falls back to exact-hash buckets for very large libraries.
+pub const SIMILAR_HAMMING: u32 = 8;
+
+fn similar_groups(images: &[ImageResult]) -> Vec<Vec<usize>> {
+    let hashed: Vec<(usize, u64)> = images
+        .iter()
+        .enumerate()
+        .filter_map(|(index, result)| result.dhash.map(|hash| (index, hash)))
+        .collect();
+    if hashed.is_empty() {
+        return Vec::new();
+    }
+    let mut parent: Vec<usize> = (0..hashed.len()).collect();
+    fn find(parent: &mut [usize], mut node: usize) -> usize {
+        while parent[node] != node {
+            parent[node] = parent[parent[node]];
+            node = parent[node];
+        }
+        node
+    }
+    if hashed.len() <= 4000 {
+        for a in 0..hashed.len() {
+            for b in (a + 1)..hashed.len() {
+                if hamming(hashed[a].1, hashed[b].1) <= SIMILAR_HAMMING {
+                    let root_a = find(&mut parent, a);
+                    let root_b = find(&mut parent, b);
+                    if root_a != root_b {
+                        parent[root_b] = root_a;
+                    }
+                }
+            }
+        }
+    } else {
+        let mut by_hash = std::collections::HashMap::new();
+        for (position, (_, hash)) in hashed.iter().enumerate() {
+            by_hash.entry(*hash).or_insert_with(Vec::new).push(position);
+        }
+        for positions in by_hash.values() {
+            if positions.len() > 1 {
+                for window in positions.windows(2) {
+                    let root_a = find(&mut parent, window[0]);
+                    let root_b = find(&mut parent, window[1]);
+                    if root_a != root_b {
+                        parent[root_b] = root_a;
+                    }
+                }
+            }
+        }
+    }
+    let mut groups: Vec<Vec<usize>> = vec![Vec::new(); hashed.len()];
+    for (position, (index, _)) in hashed.iter().enumerate() {
+        groups[find(&mut parent, position)].push(*index);
+    }
+    groups
+        .into_iter()
+        .filter(|group| group.len() > 1)
+        .collect()
 }
 
 /// Decode supported images individually with input, dimension and allocation limits.
@@ -53,19 +180,32 @@ pub fn scan(
             progress(inspected);
         }
         match decode_image(&root, &file) {
-            Ok(dimensions) => images.push(ImageResult {
-                file,
-                dimensions: Some(dimensions),
-                error: None,
-            }),
+            Ok(decoded) => {
+                let dhash = dhash_value(&decoded);
+                let quality = quality_flags(&decoded);
+                images.push(ImageResult {
+                    dimensions: Some((decoded.width(), decoded.height())),
+                    file,
+                    error: None,
+                    dhash: Some(dhash),
+                    quality: Some(quality),
+                });
+            }
             Err(error) => images.push(ImageResult {
                 file,
                 dimensions: None,
                 error: Some(error.to_string()),
+                dhash: None,
+                quality: None,
             }),
         }
     }
     let was_cancelled = cancelled.load(Ordering::Relaxed);
+    let similar = if was_cancelled {
+        Vec::new()
+    } else {
+        similar_groups(&images)
+    };
     if was_cancelled {
         images.clear();
     }
@@ -74,6 +214,7 @@ pub fn scan(
         root,
         images,
         selected,
+        similar_groups: similar,
         issues: walked.issues,
         inspected,
         cancelled: was_cancelled,
@@ -93,7 +234,7 @@ fn supported(path: &Path) -> bool {
     })
 }
 
-fn decode_image(root: &SelectedRoot, file: &SelectedFile) -> io::Result<(u32, u32)> {
+fn decode_image(root: &SelectedRoot, file: &SelectedFile) -> io::Result<image::DynamicImage> {
     if file.identity.size > MAX_INPUT_BYTES {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
@@ -130,7 +271,7 @@ fn decode_image(root: &SelectedRoot, file: &SelectedFile) -> io::Result<(u32, u3
             "image dimensions changed during decode",
         ));
     }
-    Ok(dimensions)
+    Ok(decoded)
 }
 
 fn image_limits() -> Limits {

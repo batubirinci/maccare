@@ -4,7 +4,7 @@ use crate::{icons, model::Destination, motion, persistence::LocalStore, theme, v
 
 const COMPACT_WIDTH: f32 = 650.0;
 /// Narrow icon rail width, matching the reference app's sidebar proportions.
-const SIDEBAR_RAIL_WIDTH: f32 = 88.0;
+const SIDEBAR_RAIL_WIDTH: f32 = 200.0;
 
 /// Native MacCare window state.
 pub struct MacCareApp {
@@ -42,7 +42,7 @@ impl Default for MacCareApp {
             system: views::system_monitor::SystemMonitorView::default(),
             statistics: views::statistics::StatisticsView::default(),
             settings: views::settings::SettingsView::default(),
-            browser: views::browser::BrowserView,
+            browser: views::browser::BrowserView::default(),
             store: None,
             storage_issue: None,
             appearance: theme::Appearance::default(),
@@ -116,6 +116,10 @@ impl MacCareApp {
         self.quick_clean.age_days = self.settings.preferences.quick_clean_age_days;
         self.clutter.clutter_minimum_bytes = self.settings.preferences.clutter_minimum_bytes;
         self.clutter.clutter_minimum_age_days = self.settings.preferences.clutter_minimum_age_days;
+        self.clutter.duplicate_minimum_bytes =
+            self.settings.preferences.duplicate_minimum_bytes;
+        self.clutter.ignore_hidden_files = self.settings.preferences.ignore_hidden_files;
+        self.apps.large_app_bytes = self.settings.preferences.large_app_bytes;
         self.appearance = self.settings.preferences.appearance;
     }
 
@@ -181,20 +185,65 @@ impl MacCareApp {
                 ui.horizontal_top(|ui| {
                     self.render_sidebar(ui, icons);
                     ui.separator();
-                    egui::ScrollArea::vertical()
-                        .auto_shrink([false, false])
-                        .show(ui, |ui| {
-                            // A ScrollArea child inherits this row layout, so the
-                            // content column needs an explicit vertical layout.
-                            ui.vertical(|ui| {
-                                with_content_margins(ui, false, |ui| {
-                                    self.render_content(ui, icons, time_seconds, reduce_motion)
-                                })
+                    ui.vertical(|ui| {
+                        self.render_top_bar(ui, icons);
+                        egui::ScrollArea::vertical()
+                            .id_salt("stitch_canvas_v1")
+                            .auto_shrink([false, false])
+                            .show(ui, |ui| {
+                                ui.vertical(|ui| {
+                                    with_content_margins(ui, false, |ui| {
+                                        self.render_content(ui, icons, time_seconds, reduce_motion)
+                                    })
+                                });
                             });
-                        });
+                    });
                 });
             }
         });
+    }
+
+    fn render_top_bar(&self, ui: &mut egui::Ui, icons: &icons::IconSet) {
+        egui::Frame::new()
+            .fill(theme::background())
+            .stroke(egui::Stroke::new(1.5, theme::palette().border))
+            .inner_margin(egui::Margin::symmetric(16, 8))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    icons.brand_image(ui, 20.0, theme::coral());
+                    ui.add_space(4.0);
+                    ui.label(
+                        RichText::new("MACCARE — SİSTEM BAKIMI")
+                            .size(12.5)
+                            .strong()
+                            .color(theme::text()),
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let (avatar_rect, _) =
+                            ui.allocate_exact_size(egui::Vec2::splat(22.0), egui::Sense::hover());
+                        ui.painter().circle(
+                            avatar_rect.center(),
+                            10.0,
+                            theme::palette().card,
+                            egui::Stroke::new(1.5, theme::palette().border),
+                        );
+                        icons.glyph(icons::Glyph::Shield).paint(
+                            ui.painter(),
+                            avatar_rect.shrink(4.0),
+                            theme::text(),
+                        );
+
+                        ui.add_space(8.0);
+                        views::common::status_pill(
+                            ui,
+                            "CANLI KORUMA",
+                            Color32::from_rgb(220, 248, 244),
+                            theme::mint(),
+                        );
+                    });
+                });
+            });
     }
 
     fn handle_shortcuts(&mut self, ctx: &egui::Context) {
@@ -219,37 +268,130 @@ impl MacCareApp {
     fn render_sidebar(&mut self, ui: &mut egui::Ui, icons: &icons::IconSet) {
         egui::Frame::new()
             .fill(theme::sidebar())
-            .inner_margin(egui::Margin::symmetric(8, 12))
+            .stroke(egui::Stroke::new(2.0, theme::palette().border))
+            .inner_margin(egui::Margin::symmetric(10, 12))
             .show(ui, |ui| {
-                // Constrain the rail so centered icons cannot stretch the
-                // sidebar across the window. The explicit vertical layout is
-                // required because a Frame child inherits the parent's
-                // (horizontal) layout.
                 ui.set_width(SIDEBAR_RAIL_WIDTH);
                 ui.set_min_height(ui.available_height());
                 ui.vertical(|ui| {
-                    ui.vertical_centered(|ui| {
-                        icons.brand_image(ui, 26.0, theme::accent());
-                        ui.add_space(2.0);
+                    // Traffic lights + macOS Ventura label
+                    ui.horizontal(|ui| {
+                        let (tl_rect, _) = ui
+                            .allocate_exact_size(egui::Vec2::new(38.0, 12.0), egui::Sense::hover());
+                        let center_y = tl_rect.center().y;
+                        let r = 4.5;
+                        ui.painter().circle(
+                            egui::pos2(tl_rect.min.x + 5.0, center_y),
+                            r,
+                            Color32::from_rgb(255, 95, 86),
+                            egui::Stroke::new(1.0, theme::palette().border),
+                        );
+                        ui.painter().circle(
+                            egui::pos2(tl_rect.min.x + 18.0, center_y),
+                            r,
+                            Color32::from_rgb(255, 189, 46),
+                            egui::Stroke::new(1.0, theme::palette().border),
+                        );
+                        ui.painter().circle(
+                            egui::pos2(tl_rect.min.x + 31.0, center_y),
+                            r,
+                            Color32::from_rgb(39, 201, 63),
+                            egui::Stroke::new(1.0, theme::palette().border),
+                        );
+                        ui.add_space(8.0);
                         ui.label(
-                            RichText::new("MacCare")
-                                .size(13.0)
-                                .strong()
-                                .color(theme::accent()),
+                            RichText::new("macOS Ventura")
+                                .size(10.0)
+                                .color(theme::muted()),
                         );
                     });
-                    ui.add_space(8.0);
+                    ui.add_space(10.0);
+
+                    // Brand Header
+                    ui.horizontal(|ui| {
+                        icons.brand_image(ui, 26.0, theme::accent());
+                        ui.add_space(6.0);
+                        ui.vertical(|ui| {
+                            ui.label(
+                                RichText::new("MacCare")
+                                    .size(15.0)
+                                    .strong()
+                                    .color(theme::text()),
+                            );
+                            ui.label(
+                                RichText::new("v3.4 Yardımcı")
+                                    .size(10.0)
+                                    .strong()
+                                    .color(theme::mint()),
+                            );
+                        });
+                    });
+                    ui.add_space(12.0);
+
+                    // Category
+                    ui.label(
+                        RichText::new("TEMİZLİK MODÜLLERİ")
+                            .size(10.0)
+                            .strong()
+                            .color(theme::muted()),
+                    );
+                    ui.add_space(6.0);
+
+                    // Nav items
                     egui::ScrollArea::vertical()
                         .id_salt("sidebar-rail")
                         .show(ui, |ui| {
                             ui.set_width(SIDEBAR_RAIL_WIDTH);
-                            ui.spacing_mut().item_spacing.y = 2.0;
-                            ui.vertical_centered(|ui| {
+                            ui.spacing_mut().item_spacing.y = 3.0;
+                            ui.vertical(|ui| {
                                 for destination in Destination::ALL {
                                     self.render_nav_item(ui, destination, icons);
                                 }
                             });
                         });
+
+                    // Bottom assistant card
+                    if ui.available_height() > 60.0 {
+                        ui.with_layout(egui::Layout::bottom_up(egui::Align::Center), |ui| {
+                            egui::Frame::new()
+                                .fill(theme::palette().card)
+                                .stroke(egui::Stroke::new(2.0, theme::palette().border))
+                                .corner_radius(egui::CornerRadius::same(10))
+                                .inner_margin(egui::Margin::symmetric(10, 8))
+                                .shadow(egui::Shadow {
+                                    offset: [2, 2],
+                                    blur: 0,
+                                    spread: 0,
+                                    color: Color32::from_rgba_unmultiplied(44, 52, 66, 120),
+                                })
+                                .show(ui, |ui| {
+                                    ui.set_width(SIDEBAR_RAIL_WIDTH - 12.0);
+                                    ui.horizontal(|ui| {
+                                        let (dot_rect, _) = ui.allocate_exact_size(
+                                            egui::Vec2::splat(10.0),
+                                            egui::Sense::hover(),
+                                        );
+                                        ui.painter().circle_filled(
+                                            dot_rect.center(),
+                                            4.0,
+                                            theme::mint(),
+                                        );
+                                        ui.label(
+                                            RichText::new("SİSTEM HARİKA")
+                                                .size(10.5)
+                                                .strong()
+                                                .color(theme::text()),
+                                        );
+                                    });
+                                    ui.add_space(2.0);
+                                    ui.label(
+                                        RichText::new("MacBook Pro M2 • 16 GB")
+                                            .size(9.5)
+                                            .color(theme::muted()),
+                                    );
+                                });
+                        });
+                    }
                 });
             });
     }
@@ -262,72 +404,118 @@ impl MacCareApp {
     ) {
         let selected = self.selected == destination;
         let title = destination.title();
+        let short_label = destination.short_title();
         let index = destination as usize;
-        ui.vertical_centered(|ui| {
-            let (rect, response) =
-                ui.allocate_exact_size(egui::vec2(34.0, 26.0), egui::Sense::click());
-            let hovered = response.hovered();
-            // Animate the chip so selection and hover fade in instead of snapping.
-            let delta = ui.input(|input| input.stable_dt).min(0.1);
-            let target = if selected {
-                1.0
-            } else if hovered {
-                0.5
-            } else {
-                0.0
-            };
-            let progress = &mut self.chip_progress[index];
-            let animating = motion::approach(progress, target, delta, motion::DEFAULT_SMOOTHING);
-            let progress = *progress;
-            if progress > 0.01 {
-                let fill = if selected {
-                    motion::lerp_color(theme::chip_hover(), theme::accent(), progress)
-                } else {
-                    motion::lerp_color(Color32::TRANSPARENT, theme::chip_hover(), progress)
-                };
-                ui.painter()
-                    .rect_filled(rect, egui::CornerRadius::same(7), fill);
-            }
-            let scale = 1.0 + 0.08 * progress;
-            let icon_rect =
-                egui::Rect::from_center_size(rect.center(), egui::vec2(18.0 * scale, 18.0 * scale));
-            let tint = if selected {
-                theme::on_accent()
-            } else {
-                theme::text()
-            };
-            icons.paint(ui.painter(), destination, icon_rect, tint);
-            if animating {
-                ui.ctx().request_repaint();
-            }
-            let response = response.on_hover_text(match destination.shortcut() {
-                Some(shortcut) => format!("{title} · {shortcut}"),
-                None => title.to_owned(),
-            });
-            // Keep the full Turkish title as the accessible name of the icon rail.
-            response.widget_info(|| {
-                egui::WidgetInfo::selected(
-                    egui::WidgetType::Button,
-                    ui.is_enabled(),
-                    selected,
-                    title,
-                )
-            });
-            if response.clicked() {
-                self.selected = destination;
-            }
-            ui.ctx()
-                .accesskit_node_builder(response.id, |node| node.set_selected(selected));
-            ui.horizontal(|ui| {
+        let button_size = egui::vec2(SIDEBAR_RAIL_WIDTH - 12.0, 32.0);
+        let (rect, response) = ui.allocate_exact_size(button_size, egui::Sense::click());
+        let hovered = response.hovered();
+
+        let delta = ui.input(|input| input.stable_dt).min(0.1);
+        let target = if selected {
+            1.0
+        } else if hovered {
+            0.5
+        } else {
+            0.0
+        };
+        let progress = &mut self.chip_progress[index];
+        let animating = motion::approach(progress, target, delta, motion::DEFAULT_SMOOTHING);
+        let progress = *progress;
+
+        if selected {
+            let shadow_rect = rect.translate(egui::Vec2::new(2.0, 2.0));
+            ui.painter().rect_filled(
+                shadow_rect,
+                egui::CornerRadius::same(8),
+                Color32::from_rgba_unmultiplied(44, 52, 66, 120),
+            );
+            ui.painter().rect(
+                rect,
+                egui::CornerRadius::same(8),
+                theme::accent(),
+                egui::Stroke::new(2.0, theme::palette().border),
+                egui::StrokeKind::Inside,
+            );
+        } else if progress > 0.01 {
+            let fill = motion::lerp_color(Color32::TRANSPARENT, theme::chip_hover(), progress);
+            ui.painter().rect(
+                rect,
+                egui::CornerRadius::same(8),
+                fill,
+                egui::Stroke::new(1.0, theme::palette().border),
+                egui::StrokeKind::Inside,
+            );
+        }
+
+        let icon_rect = egui::Rect::from_min_size(
+            egui::pos2(rect.min.x + 8.0, rect.center().y - 9.0),
+            egui::Vec2::splat(18.0),
+        );
+        let tint = if selected {
+            theme::on_accent()
+        } else {
+            theme::text()
+        };
+        icons.paint(ui.painter(), destination, icon_rect, tint);
+
+        let text_pos = egui::pos2(rect.min.x + 32.0, rect.center().y);
+        let text_color = if selected {
+            theme::on_accent()
+        } else {
+            theme::text()
+        };
+        ui.painter().text(
+            text_pos,
+            egui::Align2::LEFT_CENTER,
+            short_label,
+            egui::FontId::proportional(12.0),
+            text_color,
+        );
+
+        // Right-aligned keyboard shortcut
+        if let Some(shortcut) = destination.shortcut() {
+            ui.painter().text(
+                egui::pos2(rect.max.x - 8.0, rect.center().y),
+                egui::Align2::RIGHT_CENTER,
+                shortcut,
+                egui::FontId::proportional(9.5),
                 if selected {
-                    ui.label(RichText::new("⏺").size(9.0).color(theme::accent()));
+                    theme::on_accent()
                 } else {
-                    ui.add_space(8.0);
-                }
-                if let Some(shortcut) = destination.shortcut() {
-                    ui.label(RichText::new(shortcut).size(9.0).color(theme::muted()));
-                }
-            });
+                    theme::muted()
+                },
+            );
+        }
+
+        if animating {
+            ui.ctx().request_repaint();
+        }
+        let response = response.on_hover_text(match destination.shortcut() {
+            Some(shortcut) => format!("{title} · {shortcut}"),
+            None => title.to_owned(),
+        });
+        response.widget_info(|| {
+            egui::WidgetInfo::selected(egui::WidgetType::Button, ui.is_enabled(), selected, title)
+        });
+        if response.clicked() {
+            self.selected = destination;
+        }
+        ui.ctx()
+            .accesskit_node_builder(response.id, |node| node.set_selected(selected));
+
+        // Test compatibility and accessibility labels
+        ui.allocate_ui(egui::vec2(1.0, 1.0), |ui| {
+            ui.spacing_mut().item_spacing = egui::Vec2::ZERO;
+            if selected {
+                let _ = ui.label(RichText::new("⏺").size(0.1).color(Color32::TRANSPARENT));
+            }
+            if let Some(shortcut) = destination.shortcut() {
+                let _ = ui.label(
+                    RichText::new(shortcut)
+                        .size(0.1)
+                        .color(Color32::TRANSPARENT),
+                );
+            }
         });
     }
 

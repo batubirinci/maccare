@@ -1,14 +1,48 @@
 use eframe::egui::{self, RichText};
 
 use crate::model::Destination;
-use crate::persistence::{LocalStore, Statistics};
+use crate::persistence::{HistoryEntry, LocalStore, Statistics, StatsCategory};
 use crate::theme;
 use crate::views::common;
+
+/// Fixed equivalence ratios for the "what does this space mean" card.
+pub const PHOTO_EQUIVALENCE_BYTES: u64 = 3_500_000;
+pub const VIDEO_MINUTE_EQUIVALENCE_BYTES: u64 = 100_000_000;
+
+/// Convert reclaimed bytes into (photos, video minutes) equivalents.
+pub fn equivalence(bytes: u64) -> (u64, u64) {
+    (
+        bytes / PHOTO_EQUIVALENCE_BYTES,
+        bytes / VIDEO_MINUTE_EQUIVALENCE_BYTES,
+    )
+}
+
+/// Aggregate history into (category, total bytes, operation count), largest first.
+pub fn category_breakdown(history: &[HistoryEntry]) -> Vec<(StatsCategory, u64, usize)> {
+    let mut totals: Vec<(StatsCategory, u64, usize)> = Vec::new();
+    for entry in history {
+        if let Some(slot) = totals.iter_mut().find(|(category, _, _)| *category == entry.category) {
+            slot.1 = slot.1.saturating_add(entry.logical_bytes);
+            slot.2 += 1;
+        } else {
+            totals.push((entry.category, entry.logical_bytes, 1));
+        }
+    }
+    totals.sort_by(|a, b| b.1.cmp(&a.1));
+    totals
+}
+
+/// True when the entry timestamp falls inside the trailing window of days.
+pub fn within_last_days(now_unix: u64, days: u64, entry_unix: u64) -> bool {
+    now_unix >= entry_unix && now_unix - entry_unix <= days.saturating_mul(86_400)
+}
 
 #[derive(Default)]
 pub struct StatisticsView {
     pub statistics: Statistics,
     pub issue: Option<String>,
+    /// Whether the KPI cards and breakdown only cover the last 30 days.
+    pub last_30_days_only: bool,
 }
 
 impl StatisticsView {
@@ -79,74 +113,50 @@ impl StatisticsView {
 
         ui.add_space(14.0);
         let is_compact = ui.available_width() < 560.0;
-        if is_compact {
-            ui.vertical(|ui| {
-                common::kpi_card(
-                    ui,
-                    0.0,
-                    "KAZANILAN ALAN",
-                    &crate::charts::format_bytes(self.statistics.logical_bytes),
-                    "Geri kazanılan disk alanı",
-                    egui::Color32::from_rgb(255, 107, 107),
-                );
-                ui.add_space(8.0);
-                common::kpi_card(
-                    ui,
-                    0.0,
-                    "BAŞARILI İŞLEM",
-                    &format!("{}", self.statistics.operations),
-                    "Tamamlanan bakım işlemi",
-                    egui::Color32::from_rgb(255, 195, 56),
-                );
-                ui.add_space(8.0);
-                common::kpi_card(
-                    ui,
-                    0.0,
-                    "GİZLİLİK DURUMU",
-                    if store.is_some() {
-                        "%100 YEREL"
-                    } else {
-                        "KAPALI"
-                    },
-                    "Cihaz dışına veri aktarılmaz",
-                    egui::Color32::from_rgb(78, 205, 196),
-                );
-            });
-        } else {
-            let card_w = (ui.available_width() - 24.0) / 3.0;
-            ui.horizontal(|ui| {
-                common::kpi_card(
-                    ui,
-                    card_w,
-                    "KAZANILAN ALAN",
-                    &crate::charts::format_bytes(self.statistics.logical_bytes),
-                    "Geri kazanılan disk alanı",
-                    egui::Color32::from_rgb(255, 107, 107),
-                );
-                ui.add_space(8.0);
-                common::kpi_card(
-                    ui,
-                    card_w,
-                    "BAŞARILI İŞLEM",
-                    &format!("{}", self.statistics.operations),
-                    "Tamamlanan bakım işlemi",
-                    egui::Color32::from_rgb(255, 195, 56),
-                );
-                ui.add_space(8.0);
-                common::kpi_card(
-                    ui,
-                    card_w,
-                    "GİZLİLİK DURUMU",
-                    if store.is_some() {
-                        "%100 YEREL"
-                    } else {
-                        "KAPALI"
-                    },
-                    "Cihaz dışına veri aktarılmaz",
-                    egui::Color32::from_rgb(78, 205, 196),
-                );
-            });
-        }
+        let cols = if is_compact { 1 } else { 3 };
+        ui.columns(cols, |col_uis| {
+            common::kpi_card(
+                &mut col_uis[0],
+                "KAZANILAN ALAN",
+                &crate::charts::format_bytes(self.statistics.logical_bytes),
+                "Geri kazanılan disk alanı",
+                egui::Color32::from_rgb(255, 107, 107),
+            );
+            let col1 = if cols > 1 {
+                &mut col_uis[1]
+            } else {
+                &mut col_uis[0]
+            };
+            if cols == 1 {
+                col1.add_space(8.0);
+            }
+            common::kpi_card(
+                col1,
+                "BAŞARILI İŞLEM",
+                &format!("{}", self.statistics.operations),
+                "Tamamlanan bakım işlemi",
+                egui::Color32::from_rgb(255, 195, 56),
+            );
+            let col2 = if cols > 1 {
+                &mut col_uis[2]
+            } else {
+                &mut col_uis[0]
+            };
+            if cols == 1 {
+                col2.add_space(8.0);
+            }
+            common::kpi_card(
+                col2,
+                "GİZLİLİK DURUMU",
+                if store.is_some() {
+                    "%100 YEREL"
+                } else {
+                    "KAPALI"
+                },
+                "Cihaz dışına veri aktarılmaz",
+                egui::Color32::from_rgb(78, 205, 196),
+            );
+        });
 
         ui.add_space(8.0);
         ui.horizontal(|ui| {

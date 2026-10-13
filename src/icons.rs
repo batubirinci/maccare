@@ -51,13 +51,89 @@ pub fn accent_sources() -> [&'static str; 3] {
     ]
 }
 
+/// Small single-colour glyphs used inside cards, chips and badges. They replace
+/// emoji text, which has no guaranteed font coverage and rendered as empty boxes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Glyph {
+    Compass,
+    Flame,
+    Cpu,
+    Memory,
+    Disk,
+    Cache,
+    Logs,
+    Download,
+    Folder,
+    Desktop,
+    Camera,
+    UserApps,
+    Bolt,
+    Search,
+    Shield,
+    Gear,
+    Broom,
+    Globe,
+    Rocket,
+}
+
+impl Glyph {
+    pub const ALL: [Glyph; 19] = [
+        Glyph::Compass,
+        Glyph::Flame,
+        Glyph::Cpu,
+        Glyph::Memory,
+        Glyph::Disk,
+        Glyph::Cache,
+        Glyph::Logs,
+        Glyph::Download,
+        Glyph::Folder,
+        Glyph::Desktop,
+        Glyph::Camera,
+        Glyph::UserApps,
+        Glyph::Bolt,
+        Glyph::Search,
+        Glyph::Shield,
+        Glyph::Gear,
+        Glyph::Broom,
+        Glyph::Globe,
+        Glyph::Rocket,
+    ];
+
+    /// Embedded SVG source for this glyph.
+    pub fn source(self) -> &'static str {
+        match self {
+            Glyph::Compass => include_str!("../assets/icons/glyphs/compass.svg"),
+            Glyph::Flame => include_str!("../assets/icons/glyphs/flame.svg"),
+            Glyph::Cpu => include_str!("../assets/icons/glyphs/cpu.svg"),
+            Glyph::Memory => include_str!("../assets/icons/glyphs/memory.svg"),
+            Glyph::Disk => include_str!("../assets/icons/glyphs/disk.svg"),
+            Glyph::Cache => include_str!("../assets/icons/glyphs/cache.svg"),
+            Glyph::Logs => include_str!("../assets/icons/glyphs/logs.svg"),
+            Glyph::Download => include_str!("../assets/icons/glyphs/download.svg"),
+            Glyph::Folder => include_str!("../assets/icons/glyphs/folder.svg"),
+            Glyph::Desktop => include_str!("../assets/icons/glyphs/desktop.svg"),
+            Glyph::Camera => include_str!("../assets/icons/glyphs/camera.svg"),
+            Glyph::UserApps => include_str!("../assets/icons/glyphs/user_apps.svg"),
+            Glyph::Bolt => include_str!("../assets/icons/glyphs/bolt.svg"),
+            Glyph::Search => include_str!("../assets/icons/glyphs/search.svg"),
+            Glyph::Shield => include_str!("../assets/icons/glyphs/shield.svg"),
+            Glyph::Gear => include_str!("../assets/icons/glyphs/gear.svg"),
+            Glyph::Broom => include_str!("../assets/icons/glyphs/broom.svg"),
+            Glyph::Globe => include_str!("../assets/icons/glyphs/globe.svg"),
+            Glyph::Rocket => include_str!("../assets/icons/glyphs/rocket.svg"),
+        }
+    }
+}
+
 /// Parsed vector icons, created once per process.
 pub struct IconSet {
     icons: Vec<(Destination, VectorIcon)>,
     brand: VectorIcon,
     sun: VectorIcon,
     moon: VectorIcon,
+    #[allow(dead_code)]
     spark: VectorIcon,
+    glyphs: Vec<(Glyph, VectorIcon)>,
 }
 
 impl IconSet {
@@ -78,6 +154,10 @@ impl IconSet {
             sun: source(sun, "sun"),
             moon: source(moon, "moon"),
             spark: source(spark, "spark"),
+            glyphs: Glyph::ALL
+                .iter()
+                .map(|glyph| (*glyph, source(glyph.source(), &format!("{glyph:?}"))))
+                .collect(),
         }
     }
 
@@ -91,10 +171,21 @@ impl IconSet {
             .1
     }
 
+    /// Vector geometry for one card glyph.
+    pub fn glyph(&self, glyph: Glyph) -> &VectorIcon {
+        &self
+            .glyphs
+            .iter()
+            .find(|(loaded, _)| *loaded == glyph)
+            .expect("every glyph is parsed")
+            .1
+    }
+
     pub fn brand(&self) -> &VectorIcon {
         &self.brand
     }
 
+    #[allow(dead_code)]
     pub fn spark(&self) -> &VectorIcon {
         &self.spark
     }

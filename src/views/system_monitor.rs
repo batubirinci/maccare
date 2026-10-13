@@ -5,6 +5,7 @@ use std::{
 
 use eframe::egui::{self, Color32, RichText};
 
+use crate::icons::Glyph;
 use crate::model::Destination;
 use crate::system_metrics::{self, Metrics, MetricsProvider, SystemMetricsProvider};
 use crate::views::common;
@@ -14,6 +15,11 @@ use crate::{charts, motion, theme};
 pub struct SystemMonitorView {
     pub metrics: Option<Metrics>,
     receiver: Option<Receiver<Metrics>>,
+    /// Static machine description and battery health, loaded once per session.
+    pub system_info: system_metrics::SystemInfo,
+    pub battery: Option<system_metrics::BatteryInfo>,
+    static_receiver: Option<Receiver<(system_metrics::SystemInfo, Option<system_metrics::BatteryInfo>)>>,
+    static_loaded: bool,
 }
 
 impl SystemMonitorView {
@@ -22,6 +28,29 @@ impl SystemMonitorView {
         if self.receiver.is_none() {
             self.metrics = None;
             self.receiver = Some(system_metrics::spawn_refresh(provider));
+        }
+    }
+
+    /// Load the static machine info and battery off the UI thread, once.
+    fn start_static_load(&mut self) {
+        if self.static_loaded && self.static_receiver.is_none() {
+            return;
+        }
+        self.static_loaded = true;
+        let (sender, receiver) = mpsc::sync_channel(1);
+        std::thread::spawn(move || {
+            let _ = sender.send((system_metrics::read_system_info(), system_metrics::read_battery()));
+        });
+        self.static_receiver = Some(receiver);
+    }
+
+    fn poll_static(&mut self) {
+        if let Some(receiver) = &self.static_receiver
+            && let Ok((system_info, battery)) = receiver.try_recv()
+        {
+            self.system_info = system_info;
+            self.battery = battery;
+            self.static_receiver = None;
         }
     }
 
@@ -42,6 +71,8 @@ impl SystemMonitorView {
 
     pub fn show(&mut self, ui: &mut egui::Ui) {
         self.poll();
+        self.start_static_load();
+        self.poll_static();
 
         let is_dark = ui.visuals().dark_mode;
         common::hero_header(
@@ -90,7 +121,8 @@ impl SystemMonitorView {
             let cols = if is_compact { 1 } else { 3 };
             ui.columns(cols, |col_uis| {
                 theme::card_show(&mut col_uis[0], |ui| {
-                    ui.label(RichText::new("💻").size(24.0));
+                    common::glyph_tile(ui, Glyph::Cpu, theme::coral());
+                    ui.add_space(4.0);
                     ui.label(RichText::new("İŞLEMCİ (CPU)").strong().size(14.0));
                     ui.label(
                         RichText::new("Çekirdek yükü ve etkinlik")
@@ -106,7 +138,8 @@ impl SystemMonitorView {
                     &mut col_uis[0]
                 };
                 theme::card_show(target_col2, |ui| {
-                    ui.label(RichText::new("🧠").size(24.0));
+                    common::glyph_tile(ui, Glyph::Memory, theme::sunflower());
+                    ui.add_space(4.0);
                     ui.label(RichText::new("BELLEK (RAM)").strong().size(14.0));
                     ui.label(
                         RichText::new("Birleşik bellek baskısı")
@@ -122,7 +155,8 @@ impl SystemMonitorView {
                     &mut col_uis[0]
                 };
                 theme::card_show(target_col3, |ui| {
-                    ui.label(RichText::new("💾").size(24.0));
+                    common::glyph_tile(ui, Glyph::Disk, theme::mint());
+                    ui.add_space(4.0);
                     ui.label(RichText::new("DİSK (SSD)").strong().size(14.0));
                     ui.label(
                         RichText::new("APFS depolama kapasitesi")
@@ -266,6 +300,110 @@ impl SystemMonitorView {
                     });
                 });
             }
+        }
+
+        // Static machine info card (model, processor, RAM).
+        ui.add_space(14.0);
+        theme::card_show(ui, |ui| {
+            ui.label(RichText::new("Sistem Bilgisi").strong().size(15.0));
+            ui.add_space(6.0);
+            let rows = [
+                ("Model", self.system_info.model.clone()),
+                ("İşlemci", self.system_info.processor.clone()),
+                (
+                    "Bellek",
+                    self.system_info
+                        .memory_bytes
+                        .map(crate::charts::format_bytes),
+                ),
+            ];
+            for (title, value) in rows {
+                let text = value.unwrap_or_else(|| "Desteklenmiyor".to_string());
+                let response = ui.label(format!("{title}: {text}"));
+                response.widget_info(|| {
+                    egui::WidgetInfo::labeled(
+                        egui::WidgetType::Label,
+                        ui.is_enabled(),
+                        format!("Sistem bilgisi {title}: {text}"),
+                    )
+                });
+            }
+        });
+
+        // Battery health card.
+        ui.add_space(10.0);
+        theme::card_show(ui, |ui| {
+            ui.label(RichText::new("Pil").strong().size(15.0));
+            ui.add_space(6.0);
+            match &self.battery {
+                Some(battery) => {
+                    let rows = [
+                        (
+                            "Seviye",
+                            battery.level_percent.map(|value| format!("%{value}")),
+                        ),
+                        (
+                            "Döngü",
+                            battery.cycle_count.map(|value| value.to_string()),
+                        ),
+                        (
+                            "Sağlık",
+                            battery.health_percent.map(|value| format!("%{value}")),
+                        ),
+                        (
+                            "Sıcaklık",
+                            battery
+                                .temperature_c
+                                .map(|value| format!("{value:.1} °C")),
+                        ),
+                    ];
+                    for (title, value) in rows {
+                        let text = value.unwrap_or_else(|| "Desteklenmiyor".to_string());
+                        let response = ui.label(format!("{title}: {text}"));
+                        response.widget_info(|| {
+                            egui::WidgetInfo::labeled(
+                                egui::WidgetType::Label,
+                                ui.is_enabled(),
+                                format!("Pil {title}: {text}"),
+                            )
+                        });
+                    }
+                }
+                None => {
+                    ui.label(
+                        RichText::new("Bu bilgisayarda pil bilgisi okunamıyor (Desteklenmiyor).")
+                            .size(12.0)
+                            .color(theme::muted()),
+                    );
+                }
+            }
+        });
+
+        // Passive recommendations (CCleaner-style; never start a scan).
+        if let Some(metrics) = &self.metrics
+            && let Some(used_percent) =
+                system_metrics::disk_used_percent(metrics.disk_total, metrics.disk_available)
+            && let Some(recommendation) = system_metrics::recommendation_for_disk(used_percent)
+        {
+            ui.add_space(10.0);
+            theme::card_show(ui, |ui| {
+                ui.label(RichText::new("Öneriler").strong().size(15.0));
+                ui.add_space(6.0);
+                match recommendation {
+                    system_metrics::Recommendation::CleanClutter => {
+                        let response = ui.label(format!(
+                            "Disk kullanımı %{used_percent}. Gereksiz dosyaları temizleyerek yer açabilirsiniz."
+                        ));
+                        response.widget_info(|| {
+                            egui::WidgetInfo::labeled(
+                                egui::WidgetType::Label,
+                                ui.is_enabled(),
+                                "Öneri: Gereksiz dosyaları temizleyin".to_string(),
+                            )
+                        });
+                    }
+                }
+            });
         }
     }
 }

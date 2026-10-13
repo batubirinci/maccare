@@ -417,6 +417,18 @@ fn full_display_path(candidate: &FileCandidate) -> std::path::PathBuf {
     let root = match candidate.root {
         scanner::roots::RootKind::Caches => "~/Library/Caches",
         scanner::roots::RootKind::Logs => "~/Library/Logs",
+        scanner::roots::RootKind::DevelopmentDerivedData => "~/Library/Developer/Xcode/DerivedData",
+        scanner::roots::RootKind::DevelopmentDeviceSupport => {
+            "~/Library/Developer/Xcode/iOS DeviceSupport"
+        }
+        scanner::roots::RootKind::SimulatorCaches => "~/Library/Developer/CoreSimulator/Caches",
+        scanner::roots::RootKind::SafariData => "~/Library/Safari",
+        scanner::roots::RootKind::SafariCache => "~/Library/Caches/com.apple.Safari",
+        scanner::roots::RootKind::ChromeProfiles => "~/Library/Application Support/Google/Chrome",
+        scanner::roots::RootKind::FirefoxProfiles => {
+            "~/Library/Application Support/Firefox/Profiles"
+        }
+        scanner::roots::RootKind::FirefoxCacheProfiles => "~/Library/Caches/Firefox/Profiles",
     };
     std::path::PathBuf::from(root).join(&candidate.relative_path)
 }
