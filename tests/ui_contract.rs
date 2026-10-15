@@ -387,36 +387,53 @@ fn apps_sort_select_contract() {
 }
 
 #[test]
-fn startup_group_and_filter_contract() {
+fn startup_is_a_simple_toggle_list() {
     let pane = pane_body(INDEX_HTML, "view-baslangic");
-    for id in ["startupSummaryTotal", "startupSummaryActive"] {
+    for id in [
+        "startupSearchInput",
+        "startupListContainer",
+        "startupCountBadge",
+        "startupReadonlyDetails",
+        "startupOpenLoginItemsBtn",
+        "startupRescanBtn",
+    ] {
         require_id(pane, id);
     }
-    for (chip, attribute) in [
-        ("startupFilterAll", "data-source=\"all\""),
-        ("startupFilterSystem", "data-source=\"system\""),
-        ("startupFilterUser", "data-source=\"user\""),
-        ("startupFilterBoot", "data-state=\"boot\""),
-        ("startupFilterAlways", "data-state=\"always\""),
+    for gone in [
+        "startupFilterAll",
+        "startupFilterBoot",
+        "startupSummaryTotal",
     ] {
-        let tag = opening_tag(pane, chip);
         assert!(
-            tag.contains(attribute),
-            "{chip} {attribute} taşımalı: {tag}"
+            !pane.contains(&format!("id=\"{gone}\"")),
+            "{gone} kaldırılmalı"
         );
     }
-    require_id(pane, "startupSearchInput");
-    // Mevcut sözleşmeler ve salt-okunur kimlik korunur.
-    require_id(pane, "startupListContainer");
-    require_id(pane, "startupCountBadge");
-    assert!(
-        pane.contains("Salt-Okunur"),
-        "Salt-Okunur denetim kimliği korunmalı"
-    );
     assert!(
         pane.contains("LaunchAgent"),
         "LaunchAgent/Daemon alt kümesi ifadesi korunmalı"
     );
+    assert!(
+        pane.contains("Oturum Açma Öğeleri"),
+        "tam Login Items envanteri iddia edilmemeli; Sistem Ayarları'na yönlendirilmeli"
+    );
+    let idle = element_with_attr(pane, "data-scan-idle");
+    assert!(idle.contains("id=\"startupScanBtn\""));
+    assert!(!idle.contains("<h1"), "ekran başlığı idle dışında kalmalı");
+    let results = element_with_attr(pane, "data-scan-results");
+    for id in [
+        "startupListContainer",
+        "startupReadonlyDetails",
+        "startupRescanBtn",
+    ] {
+        assert!(
+            results.contains(&format!("id=\"{id}\"")),
+            "{id} data-scan-results içinde olmalı"
+        );
+    }
+    assert!(APP_JS.contains("invokeTauriDetailed('set_startup_item_enabled'"));
+    assert!(APP_JS.contains("role=\"switch\""));
+    assert!(APP_JS.contains("invokeTauri('open_system_settings', { pane: 'loginItems' })"));
 }
 
 #[test]
@@ -570,4 +587,337 @@ fn info_plist_declares_app_management_usage() {
             "{key} boş olmayan Türkçe açıklama taşımalı"
         );
     }
+}
+
+const SCAN_PANES: [&str; 7] = [
+    "view-genel-bakis",
+    "view-hizli-temizlik",
+    "view-tarayici-temizligi",
+    "view-cift-dosyalar",
+    "view-fotograflar",
+    "view-uygulamalar",
+    "view-baslangic",
+];
+
+fn tag_with_attr<'a>(pane: &'a str, attr: &str) -> &'a str {
+    let at = pane.find(attr).unwrap_or_else(|| panic!("eksik {attr}"));
+    let start = pane[..at].rfind('<').unwrap();
+    let end = at + pane[at..].find('>').unwrap();
+    &pane[start..=end]
+}
+
+#[test]
+fn scan_panes_hide_results_until_scan() {
+    for pane_id in SCAN_PANES {
+        let pane = pane_body(INDEX_HTML, pane_id);
+        assert!(
+            !tag_with_attr(pane, "data-scan-idle").contains(" hidden"),
+            "{pane_id} idle görünür olmalı"
+        );
+        for attr in ["data-scan-progress", "data-scan-results"] {
+            assert!(
+                tag_with_attr(pane, attr).contains(" hidden"),
+                "{pane_id} {attr} başta gizli olmalı"
+            );
+        }
+        assert!(tag_with_attr(pane, "data-scan-progress").contains("aria-live=\"polite\""));
+    }
+    assert!(APP_JS.contains("function runScanFlow("));
+    assert!(INDEX_HTML.contains("body.reduce-motion .animate-reveal"));
+}
+
+#[test]
+fn full_disk_access_banner_is_wired() {
+    require_id(INDEX_HTML, "fdaBanner");
+    require_id(INDEX_HTML, "fdaOpenSettingsBtn");
+    assert!(APP_JS.contains("invokeTauri('open_system_settings'"));
+}
+
+#[test]
+fn overview_deep_analysis_and_clean_contract() {
+    let pane = pane_body(INDEX_HTML, "view-genel-bakis");
+    assert!(
+        !pane.contains("Yakında"),
+        "Genel Bakış'ta 'Yakında' kalmamalı"
+    );
+    assert!(!opening_tag(pane, "deepScanBtn").contains("disabled"));
+    assert!(
+        opening_tag(pane, "cleanBtn").contains(" disabled"),
+        "boşalt tarama öncesi devre dışı"
+    );
+    for id in [
+        "deepIncludeDownloads",
+        "deepIncludeLarge",
+        "overviewResultList",
+        "overviewRescanBtn",
+    ] {
+        require_id(pane, id);
+    }
+    for fake in [
+        "24.8 GB",
+        "142 Görev",
+        "%99.4",
+        "%3.2 Azaldı",
+        "Koruma Aktif",
+        "Çok Düşük",
+        "Bu Ay +6.2 GB",
+    ] {
+        assert!(!pane.contains(fake), "sahte KPI kaldırılmalı: {fake}");
+    }
+    for gone in ["targetCacheCheck", "selectAllBtn", "kpi3Badge"] {
+        assert!(
+            !pane.contains(&format!("id=\"{gone}\"")),
+            "kaldırılan kimlik geri gelmemeli: {gone}"
+        );
+    }
+    let results = element_with_attr(pane, "data-scan-results");
+    for id in ["cleanBtn", "overviewResultList", "overviewRescanBtn"] {
+        assert!(
+            results.contains(&format!("id=\"{id}\"")),
+            "{id} data-scan-results içinde olmalı"
+        );
+    }
+    let idle = element_with_attr(pane, "data-scan-idle");
+    assert!(
+        idle.contains("id=\"quickScanBtn\""),
+        "quickScanBtn idle içinde"
+    );
+    assert!(
+        idle.contains("id=\"deepScanBtn\""),
+        "deepScanBtn idle içinde"
+    );
+    assert!(!idle.contains("<h1"), "ekran başlığı idle dışında kalmalı");
+    assert!(pane.contains("<h1"), "ekran başlığı her zaman görünür");
+    assert!(APP_JS.contains("invokeTauriDetailed('start_deep_scan'"));
+}
+
+/// The whole element (opening tag through its balanced closing tag) that
+/// carries `attr`, so region membership can be asserted.
+fn element_with_attr<'a>(html: &'a str, attr: &str) -> &'a str {
+    let open = tag_with_attr(html, attr);
+    let start = open.as_ptr() as usize - html.as_ptr() as usize;
+    let name: String = open[1..]
+        .chars()
+        .take_while(|c| c.is_ascii_alphanumeric())
+        .collect();
+    let (open_pat, close_pat) = (format!("<{name}"), format!("</{name}>"));
+    let mut depth = 0usize;
+    let mut i = start;
+    loop {
+        let next_open = html[i..].find(&open_pat).map(|p| p + i);
+        let next_close = html[i..]
+            .find(&close_pat)
+            .map(|p| p + i)
+            .unwrap_or_else(|| panic!("{attr} öğesi kapanmıyor"));
+        match next_open {
+            Some(o) if o < next_close => {
+                depth += 1;
+                i = o + open_pat.len();
+            }
+            _ => {
+                depth -= 1;
+                i = next_close + close_pat.len();
+                if depth == 0 {
+                    return &html[start..i];
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn duplicate_results_are_plain_language_single_renderer() {
+    let pane = pane_body(INDEX_HTML, "view-cift-dosyalar");
+    assert!(
+        !pane.contains(">BLAKE3") && !pane.contains("BLAKE3 Doğrulamalı"),
+        "teknik jargon görünmemeli"
+    );
+    for gone in [
+        "dupCompareCard",
+        "dupOrigCard",
+        "dupCopiesList",
+        "dupSmartHint",
+    ] {
+        assert!(
+            !pane.contains(&format!("id=\"{gone}\"")),
+            "{gone} kaldırılmalı"
+        );
+    }
+    for id in [
+        "dupScanBtn",
+        "dupGroupsList",
+        "dupSelectRecommendedBtn",
+        "dupSelectNoneBtn",
+        "dupIssuesNote",
+        "dupRescanBtn",
+    ] {
+        require_id(pane, id);
+    }
+    let audio = opening_tag(pane, "dupTypeAudio");
+    assert!(audio.contains("data-kind=\"audio\""), "{audio}");
+    let idle = element_with_attr(pane, "data-scan-idle");
+    assert!(idle.contains("id=\"dupScanBtn\""), "dupScanBtn idle içinde");
+    assert!(!idle.contains("<h1"), "ekran başlığı idle dışında kalmalı");
+    let results = element_with_attr(pane, "data-scan-results");
+    for id in [
+        "dupGroupsList",
+        "dupStickyBar",
+        "dupKpiGroups",
+        "dupTypeFilterChips",
+        "dupRescanBtn",
+    ] {
+        assert!(
+            results.contains(&format!("id=\"{id}\"")),
+            "{id} data-scan-results içinde olmalı"
+        );
+    }
+    assert_eq!(
+        INDEX_HTML.matches("<script").count(),
+        1,
+        "inline script kaldırılmalı"
+    );
+    // Backend argümanı `groups` (DuplicateCleanSelection listesi): tüm seçili gruplar tek çağrıda.
+    assert!(
+        APP_JS.contains("function dupSelection()") && APP_JS.contains("groups: selection"),
+        "tüm seçili gruplar tek yükle gönderilmeli"
+    );
+    // Satır kontrolleri konumu adlandırır; saklama radyoları grup başına radiogroup içinde.
+    for label in [
+        "konumundaki kopyayı sakla",
+        "konumundaki kopyayı çöpe taşı",
+        "konumunu Finder'da göster",
+        "role=\"radiogroup\"",
+        "Daha fazla göster",
+    ] {
+        assert!(APP_JS.contains(label), "eksik: {label}");
+    }
+    // 0 grup sonucunda gizlenen bloklar işaretli.
+    assert!(opening_tag(pane, "dupStickyBar").contains("data-dup-when-found"));
+}
+
+#[test]
+fn uninstall_flow_offers_leftovers() {
+    assert!(APP_JS.contains("invokeTauriDetailed('scan_app_leftovers'"));
+    assert!(APP_JS.contains("invokeTauriDetailed('clean_app_leftovers'"));
+    // Ayrıntı modalı pane dışında, diğer modalların yanında durur.
+    for id in [
+        "appLeftoverModal",
+        "appLeftoverToggle",
+        "appLeftoverList",
+        "appLeftoverConfirm",
+        "appLeftoverCancel",
+    ] {
+        require_id(INDEX_HTML, id);
+    }
+    let modal = opening_tag(INDEX_HTML, "appLeftoverModal");
+    assert!(modal.contains(" hidden"), "modal başta gizli: {modal}");
+    assert!(modal.contains("aria-modal=\"true\""), "{modal}");
+    let pane = pane_body(INDEX_HTML, "view-uygulamalar");
+    assert!(!pane.contains("id=\"appLeftoverModal\""));
+    let idle = element_with_attr(pane, "data-scan-idle");
+    assert!(
+        idle.contains("id=\"appsScanBtn\""),
+        "appsScanBtn idle içinde"
+    );
+    assert!(!idle.contains("<h1"), "ekran başlığı idle dışında kalmalı");
+    let results = element_with_attr(pane, "data-scan-results");
+    for id in ["appsListContainer", "appSearchInput", "appsRescanBtn"] {
+        assert!(
+            results.contains(&format!("id=\"{id}\"")),
+            "{id} data-scan-results içinde olmalı"
+        );
+    }
+    // /Applications artık "Shared" (Uygulamalar klasörü); ölü /System koruması yok.
+    assert!(APP_JS.contains("'Shared'"));
+    assert!(!APP_JS.contains("Sistem (Korumalı)"));
+}
+
+#[test]
+fn csp_script_src_forbids_inline_scripts() {
+    let conf = include_str!("../tauri.conf.json");
+    let start = conf
+        .find("script-src")
+        .expect("CSP script-src tanımlı olmalı");
+    let directive = &conf[start..start + conf[start..].find(';').unwrap()];
+    assert!(
+        !directive.contains("'unsafe-inline'"),
+        "script-src 'unsafe-inline' içermemeli: {directive}"
+    );
+    // Satır içi betik ve olay işleyici özniteliği olmadan CSP sıkı kalabilir.
+    assert_eq!(INDEX_HTML.matches("<script").count(), 1);
+    assert!(INDEX_HTML.contains("<script src=\"app.js\"></script>"));
+    for handler in ["onclick=", "onerror=", "onload=", "onchange=", "oninput="] {
+        assert!(
+            !INDEX_HTML.contains(handler),
+            "index.html {handler} içermemeli"
+        );
+        assert!(
+            !APP_JS.contains(handler),
+            "app.js şablonları {handler} içermemeli"
+        );
+    }
+}
+
+#[test]
+fn remaining_scan_screens_reveal_results_after_scan() {
+    for (pane_id, scan_btn, in_results) in [
+        (
+            "view-hizli-temizlik",
+            "qcScanBtn",
+            ["qcCleanBtn", "qcRescanBtn", "qcCardCaches", "trashCard"].as_slice(),
+        ),
+        (
+            "view-tarayici-temizligi",
+            "browserScanBtn",
+            [
+                "browserCleanBtn",
+                "browserRescanBtn",
+                "browserFilterChips",
+                "browserSafariCard",
+            ]
+            .as_slice(),
+        ),
+        (
+            "view-fotograflar",
+            "photosScanBtn",
+            [
+                "photosRescanBtn",
+                "photosFilterChips",
+                "photosReviewPanel",
+                "photosStickyBar",
+                "photosSimilarCount",
+            ]
+            .as_slice(),
+        ),
+    ] {
+        let pane = pane_body(INDEX_HTML, pane_id);
+        let idle = element_with_attr(pane, "data-scan-idle");
+        assert!(
+            idle.contains(&format!("id=\"{scan_btn}\"")),
+            "{scan_btn} idle içinde"
+        );
+        assert!(!idle.contains("<h1"), "{pane_id} başlığı idle dışında");
+        let results = element_with_attr(pane, "data-scan-results");
+        for id in in_results {
+            assert!(
+                results.contains(&format!("id=\"{id}\"")),
+                "{id} data-scan-results içinde olmalı"
+            );
+        }
+    }
+    // İnceleme paneli sabit kapsayıcıdır ve yapışkan çubuktan önce gelir.
+    let photos = pane_body(INDEX_HTML, "view-fotograflar");
+    assert!(
+        photos.find("id=\"photosReviewPanel\"").unwrap()
+            < photos.find("id=\"photosStickyBar\"").unwrap()
+    );
+    assert!(!APP_JS.contains("view.appendChild(panel)"));
+    assert!(
+        !INDEX_HTML.contains("RAM Purge"),
+        "ölü RAM Purge düğmesi silinmeli"
+    );
+    assert!(
+        !INDEX_HTML.contains("id=\"qcProgressBar\""),
+        "sahte ilerleme silinmeli"
+    );
 }

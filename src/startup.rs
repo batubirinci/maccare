@@ -161,3 +161,102 @@ fn parse_entry(value: Value, source: PathBuf, category: &str) -> io::Result<Star
         keep_alive,
     })
 }
+
+/// Runs `/bin/launchctl`; a trait so tests never touch real launchd state.
+pub trait Launchctl {
+    fn run(&mut self, args: &[&str]) -> io::Result<String>;
+}
+
+pub struct SystemLaunchctl;
+
+impl Launchctl for SystemLaunchctl {
+    fn run(&mut self, args: &[&str]) -> io::Result<String> {
+        let output = std::process::Command::new("/bin/launchctl")
+            .args(args)
+            .output()?;
+        if output.status.success() {
+            Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+        } else {
+            Err(io::Error::other(
+                String::from_utf8_lossy(&output.stderr).trim().to_owned(),
+            ))
+        }
+    }
+}
+
+/// Labels marked disabled in `launchctl print-disabled gui/<uid>` output
+/// (`=> disabled` on macOS 13+, `=> true` on older releases).
+pub fn parse_disabled(output: &str) -> std::collections::HashSet<String> {
+    output
+        .lines()
+        .filter_map(|line| {
+            let (label, state) = line.trim().split_once("=>")?;
+            matches!(state.trim(), "disabled" | "true")
+                .then(|| label.trim().trim_matches('"').to_owned())
+        })
+        .collect()
+}
+
+/// Non-Apple LaunchAgents load into `gui/<uid>`; only they may be toggled.
+pub fn is_toggleable(entry: &StartupEntry) -> bool {
+    entry.category.ends_with("LaunchAgents")
+        && !entry.category.starts_with("macOS")
+        && !entry.label.starts_with("com.apple.")
+}
+
+/// launchctl targets are passed as one argv element (no shell), so only
+/// structurally unsafe labels are refused: empty, leading '-', '/', whitespace
+/// or control characters.
+fn label_is_valid(label: &str) -> bool {
+    !label.is_empty()
+        && !label.starts_with('-')
+        && !label
+            .chars()
+            .any(|c| c == '/' || c.is_whitespace() || c.is_control())
+}
+
+/// Single predicate shared by the UI flag and the backend check: the entry is
+/// a non-Apple LaunchAgent, its label is well formed, and no non-toggleable
+/// entry (e.g. a macOS item) in the inventory carries the same label.
+pub fn can_toggle(inventory: &StartupInventory, entry: &StartupEntry) -> bool {
+    is_toggleable(entry)
+        && label_is_valid(&entry.label)
+        && !inventory
+            .entries
+            .iter()
+            .any(|other| other.label == entry.label && !is_toggleable(other))
+}
+
+/// Enable/disable a LaunchAgent for this user only. The label must come
+/// from `inventory` and pass `can_toggle`; plists are never touched.
+pub fn set_agent_enabled(
+    inventory: &StartupInventory,
+    uid: u32,
+    label: &str,
+    enabled: bool,
+    launchctl: &mut impl Launchctl,
+) -> io::Result<()> {
+    let allowed = inventory
+        .entries
+        .iter()
+        .any(|entry| entry.label == label && can_toggle(inventory, entry));
+    if !allowed {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "bu öğe MacCare'den açılıp kapatılamaz",
+        ));
+    }
+    let target = format!("gui/{uid}/{label}");
+    launchctl
+        .run(&[if enabled { "enable" } else { "disable" }, &target])
+        .map(|_| ())
+        .map_err(|error| {
+            let detail = error.to_string();
+            let detail = detail.trim();
+            io::Error::other(if detail.is_empty() {
+                "launchctl komutu başarısız oldu".to_owned()
+            } else {
+                format!("launchctl komutu başarısız oldu: {detail}")
+            })
+        })
+}

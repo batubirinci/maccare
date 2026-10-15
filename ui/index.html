@@ -235,17 +235,10 @@
       border-color: #FFB4AB !important;
     }
 
-    /* ---- UX paketi (2026-10-15): başlangıç grup başlığı + katlanır yol detayı ---- */
-    html.dark .startup-group-title {
-      background-color: #333D50 !important;
-      border-color: #F2EDE3 !important;
-      color: #F2EDE3 !important;
-    }
-    html.dark .startup-detail-row {
-      background-color: #242C3A !important;
-      border-color: rgba(242, 237, 227, 0.24) !important;
-      color: #B9C0CC !important;
-    }
+    /* ---- Başlangıç aç/kapa anahtarı (koyu tema) ---- */
+    html.dark .maccare-switch { background-color: #333D50; border-color: #F2EDE3; }
+    html.dark .maccare-switch.is-on { background-color: #2E8F88; }
+    html.dark .maccare-switch-knob { background-color: #F2EDE3; border-color: #141C29; }
   </style>
 
   <!-- MACCARE WARM RETRO-TECH MOTION SYSTEM (notes/motion/motion-system.md) -->
@@ -591,6 +584,18 @@
       animation: none !important;
       transform: none !important;
     }
+
+    /* Ortak tarama akışı: boş → ilerleme halkası → sonuçların kademeli açılışı */
+    @keyframes revealUp { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+    .animate-reveal { animation: revealUp 420ms cubic-bezier(.2,.8,.2,1) both; }
+    @keyframes scanSpin { to { transform: rotate(360deg); } }
+    .scan-orb { width: 72px; height: 72px; border-radius: 9999px; border: 6px solid #2C3442; border-top-color: #FF6B6B; animation: scanSpin 900ms linear infinite; }
+    body.reduce-motion .animate-reveal, body.reduce-motion .scan-orb { animation: none !important; }
+    /* hidden özniteliği Tailwind display sınıflarını (flex/grid) her zaman yener */
+    [hidden] { display: none !important; }
+    [data-scan-progress] { min-height: 220px; }
+    /* Derlenmiş Tailwind'de disabled: varyantı yok; devre dışı CTA burada sönükleşir */
+    .maccare-disableable:disabled { opacity: 0.5; cursor: not-allowed; box-shadow: none; transform: none; }
   </style>
 
   <!-- MACCARE UX PAKETİ (2026-10-15): sticky eylem barları, CTA nabzı, başlangıç gruplaması -->
@@ -617,47 +622,31 @@
     .btn-pulse { animation: btnPulseGlow 2.2s ease-in-out infinite; }
     body.reduce-motion .btn-pulse { animation: none !important; }
 
-    /* (13) BAŞLANGIÇ: dinamik grup başlığı (Sistem/Kullanıcı/Oturum) + katlanır yol detayı.
-           Satırlar app.js tarafından üretilir; buradaki sınıflar biçim sözleşmesidir. */
-    .startup-group-title {
-      display: flex;
-      align-items: center;
-      gap: 0.5rem;
-      padding: 0.45rem 0.85rem;
+    /* (13) BAŞLANGIÇ: aç/kapa anahtarı (<button role="switch">, app.js startupToggleRow) */
+    .maccare-switch {
+      position: relative;
+      width: 56px;
+      height: 32px;
       border: 2px solid #2C3442;
-      border-radius: 0.75rem;
-      background-color: #E7EEFF;
-      color: #141C29;
-      font-family: 'Space Grotesk', ui-sans-serif, system-ui;
-      font-weight: 800;
-      font-size: 12px;
-      letter-spacing: 0.06em;
-      text-transform: uppercase;
-      box-shadow: 2px 2px 0px #2C3442;
+      border-radius: 9999px;
+      background-color: #E7E1D6;
+      transition: background-color 160ms ease;
     }
-    .startup-detail-row {
-      max-height: 0;
-      overflow: hidden;
-      opacity: 0;
-      margin-top: 0;
-      padding: 0 0.85rem;
-      border: 2px solid transparent;
-      border-radius: 0.75rem;
-      background-color: transparent;
-      font-family: ui-monospace, 'SF Mono', monospace;
-      font-size: 12px;
-      word-break: break-all;
-      transition: max-height 240ms var(--ease-smooth), opacity 200ms var(--ease-smooth), margin-top 240ms var(--ease-smooth);
-    }
-    .startup-detail-row.open {
-      max-height: 220px;
-      opacity: 1;
-      margin-top: 0.5rem;
-      padding: 0.5rem 0.85rem;
-      border-color: #2C3442;
+    .maccare-switch.is-on { background-color: #4ECDC4; }
+    .maccare-switch-knob {
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 24px;
+      height: 24px;
+      border: 2px solid #2C3442;
+      border-radius: 9999px;
       background-color: #FFF8EC;
-      color: #584140;
+      transition: transform 160ms ease;
     }
+    .maccare-switch.is-on .maccare-switch-knob { transform: translateX(24px); }
+    .maccare-switch:focus-visible { outline: 3px solid #FF6B6B; outline-offset: 2px; }
+    .maccare-switch:disabled { opacity: 0.6; cursor: progress; }
   </style>
 </head>
 <body class="bg-[#FFF8EC] font-body-md text-body-md text-on-surface antialiased min-h-screen">
@@ -775,6 +764,13 @@
          (overflow-x-hidden sticky bottom-0 barlarını viewport'a değil main'e bağlardı) -->
     <main class="relative pt-12 flex-1 w-full p-6 lg:p-8 pb-10 lg:pb-10 overflow-x-clip bg-[#FFF8EC]">
 
+      <!-- Tam Disk Erişimi bandı: Çöp Sepeti'ne taşıma TCC izni yüzünden düştüğünde görünür -->
+      <div id="fdaBanner" hidden role="alert"
+           class="mb-4 flex flex-wrap items-center justify-between gap-3 p-4 rounded-2xl border-2 border-[#2C3442] bg-tertiary-fixed text-on-surface shadow-[3px_3px_0px_#2C3442]">
+        <p class="font-body-md text-body-md text-on-surface"><strong>İzin gerekiyor:</strong> MacCare'in dosyaları Çöp Sepeti'ne taşıyabilmesi için Tam Disk Erişimi'ne izin verin, sonra işlemi yeniden deneyin.</p>
+        <button id="fdaOpenSettingsBtn" type="button" aria-label="Sistem Ayarları'nda Tam Disk Erişimi bölümünü aç" class="px-4 py-2 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] cursor-pointer">Ayarları Aç</button>
+      </div>
+
       <!-- =================================================================== -->
       <!-- VIEW 1: GENEL BAKIŞ (ORIGINAL STITCH PIXEL-PERFECT SPECIFICATION) -->
       <!-- =================================================================== -->
@@ -800,7 +796,7 @@
                 <!-- Comic Talk Bubble -->
                 <div class="relative bg-[#FFF8EC] border-2 border-[#2C3442] px-4 py-2.5 rounded-xl shadow-[2px_2px_0px_#2C3442]">
                   <span class="font-label-md text-label-md text-secondary uppercase font-bold tracking-wider block mb-0.5">Custy Robot Bildirimi:</span>
-                  <p id="robotQuote" class="font-body-md text-body-md text-on-surface font-bold leading-snug">"Sistem durumu harika görünüyor! Biraz gereksiz önbellek temizleyebiliriz."</p>
+                  <p id="robotQuote" class="font-body-md text-body-md text-on-surface font-bold leading-snug">"Hazırım, taramayı başlat."</p>
                   <!-- Bubble tail -->
                   <div class="absolute -left-2 top-4 w-3 h-3 bg-[#FFF8EC] border-l-2 border-b-2 border-[#2C3442] -rotate-45"></div>
                 </div>
@@ -810,17 +806,56 @@
                 </div>
               </div>
             </div>
-            <!-- Hero Call To Actions -->
-            <div class="flex flex-col sm:flex-row lg:flex-col xl:flex-row items-stretch sm:items-center gap-3.5 w-full lg:w-auto shrink-0">
-              <button class="flex items-center justify-center gap-2.5 px-7 py-3.5 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] hover:shadow-[1px_1px_0px_#2C3442] hover:translate-x-[2px] hover:translate-y-[2px] active:shadow-none active:translate-x-[3px] active:translate-y-[3px] transition-all cursor-pointer whitespace-nowrap shrink-0" id="quickScanBtn">
-                <span class="material-symbols-outlined text-[20px]">bolt</span>
-                <span>Hızlı Tarama</span>
-              </button>
-              <button disabled id="deepScanBtn" title="Derin Analiz özelliği yakında eklenecek" class="flex items-center justify-center gap-2 px-5 py-3.5 rounded-xl bg-surface-container-lowest text-on-surface-variant font-label-lg text-label-lg uppercase border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] opacity-60 cursor-not-allowed transition-all whitespace-nowrap shrink-0">
-                <span class="material-symbols-outlined text-[18px]">manage_search</span>
-                <span>Derin Analiz</span>
-                <span class="px-2 py-0.5 rounded-full bg-secondary-fixed text-on-surface font-label-sm text-label-sm uppercase border border-[#2C3442]">Yakında</span>
-              </button>
+            <!-- Hero Call To Actions: yalnız tarama öncesi görünür (boş durum); başlık her zaman görünür kalır -->
+            <div data-scan-idle class="flex flex-col gap-3 w-full lg:w-auto shrink-0">
+              <div class="flex flex-col sm:flex-row lg:flex-col xl:flex-row items-stretch sm:items-center gap-3.5">
+                <button class="flex items-center justify-center gap-2.5 px-7 py-3.5 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] hover:shadow-[1px_1px_0px_#2C3442] hover:translate-x-[2px] hover:translate-y-[2px] active:shadow-none active:translate-x-[3px] active:translate-y-[3px] transition-all cursor-pointer whitespace-nowrap shrink-0" id="quickScanBtn" type="button" aria-label="Hızlı Tarama: önbellek, günlük ve geliştirici artıklarını tara">
+                  <span class="material-symbols-outlined text-[20px]">bolt</span>
+                  <span>Hızlı Tarama</span>
+                </button>
+                <button id="deepScanBtn" type="button" aria-label="Derin Analiz: hızlı taramaya ek olarak seçili kişisel klasörleri de incele" class="flex items-center justify-center gap-2 px-5 py-3.5 rounded-xl bg-surface-container-lowest text-on-surface font-label-lg text-label-lg uppercase border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] hover:shadow-[1px_1px_0px_#2C3442] hover:translate-x-[2px] hover:translate-y-[2px] transition-all cursor-pointer whitespace-nowrap shrink-0">
+                  <span class="material-symbols-outlined text-[18px]">manage_search</span>
+                  <span>Derin Analiz</span>
+                </button>
+              </div>
+              <fieldset class="flex flex-col gap-1.5">
+                <legend class="font-label-sm text-label-sm uppercase text-on-surface-variant font-bold tracking-wider mb-0.5">Derin Analiz'e ekle (isteğe bağlı)</legend>
+                <label class="flex items-center gap-2 font-body-md text-body-md text-on-surface cursor-pointer"><input id="deepIncludeDownloads" type="checkbox" class="w-5 h-5 accent-[#4ECDC4] cursor-pointer"> 30 günden eski İndirilenler'i de incele</label>
+                <label class="flex items-center gap-2 font-body-md text-body-md text-on-surface cursor-pointer"><input id="deepIncludeLarge" type="checkbox" class="w-5 h-5 accent-[#4ECDC4] cursor-pointer"> 500 MB üstü büyük dosyaları da incele</label>
+              </fieldset>
+            </div>
+          </div>
+        </section>
+
+        <!-- Tarama ilerlemesi (runScanFlow yönetir) -->
+        <div data-scan-progress hidden role="status" aria-live="polite"
+             class="flex flex-col items-center justify-center gap-4 p-6 rounded-2xl border-2 border-[#2C3442] bg-surface-container-lowest shadow-[4px_4px_0px_#2C3442]">
+          <div class="scan-orb" aria-hidden="true"></div>
+          <p data-scan-stage class="font-headline-sm text-headline-sm text-on-surface">Tarama hazırlanıyor…</p>
+        </div>
+
+        <!-- Tarama sonuçları: yalnız tarama tamamlanınca görünür -->
+        <section data-scan-results hidden aria-label="Genel Bakış tarama sonuçları" class="flex flex-col gap-4 bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-6 shadow-[3px_3px_0px_#2C3442]">
+          <div class="flex items-center gap-2.5 border-b-2 border-[#2C3442]/10 pb-3">
+            <span class="material-symbols-outlined text-secondary text-[22px]">cleaning_services</span>
+            <div>
+              <h2 tabindex="-1" class="font-headline-sm text-headline-sm text-on-surface">Tarama Sonuçları</h2>
+              <p class="font-body-sm text-body-sm text-on-surface-variant">Çöp Sepeti'ne taşımak istediğin grupları seç.</p>
+            </div>
+          </div>
+          <div id="overviewResultList" class="flex flex-col gap-3"></div>
+          <div class="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-xl bg-[#FFF8EC] border-2 border-[#2C3442]/20">
+            <span class="font-body-sm text-body-sm text-on-surface-variant">Tarayıcı verisi bu taramaya dahil değildir.</span>
+            <button id="goBrowserCleanBtn" type="button" class="flex items-center gap-1 font-label-sm text-label-sm text-secondary hover:underline uppercase font-bold cursor-pointer shrink-0">
+              <span>Tarayıcı Temizliği'ne Git</span>
+              <span class="material-symbols-outlined text-[16px]">chevron_right</span>
+            </button>
+          </div>
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <p class="font-label-lg text-label-lg uppercase text-on-surface">Seçilen: <span id="overviewCleanableTotal" class="text-primary font-bold">0 B</span></p>
+            <div class="flex flex-wrap gap-3">
+              <button id="overviewRescanBtn" type="button" aria-label="Sonuçları kapat ve yeniden tara" class="px-4 py-3 rounded-xl bg-surface-container-lowest text-on-surface border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-lg text-label-lg uppercase cursor-pointer">Yeniden Tara</button>
+              <button id="cleanBtn" type="button" disabled aria-label="Seçilen grupları Çöp Sepeti'ne taşı" class="maccare-disableable px-5 py-3 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] hover:shadow-[1px_1px_0px_#2C3442] transition-all cursor-pointer">Seçilenleri Çöp Sepeti'ne Taşı</button>
             </div>
           </div>
         </section>
@@ -833,16 +868,11 @@
               <div class="w-11 h-11 rounded-xl bg-primary-container/30 border-2 border-[#2C3442] flex items-center justify-center text-primary">
                 <span class="material-symbols-outlined text-[24px]">save</span>
               </div>
-              <span class="px-2.5 py-1 rounded-full bg-secondary-fixed text-on-surface font-label-sm text-label-sm uppercase border border-[#2C3442] shadow-[1px_1px_0px_#2C3442]">Bu Ay +6.2 GB</span>
             </div>
             <div>
               <span class="font-label-sm text-label-sm uppercase text-on-surface-variant font-bold tracking-wider">Kazanılan Alan</span>
-              <div id="kpi1_val" class="font-display text-display text-on-surface font-extrabold tracking-tight mt-0.5">24.8 <span class="font-headline-sm text-headline-sm text-on-surface-variant">GB</span></div>
-              <p class="font-body-sm text-body-sm text-on-surface-variant mt-1.5 leading-relaxed">Önbellek, sistem günlükleri ve çöp kutusu boşaltıldı.</p>
-            </div>
-            <div class="pt-2 border-t border-[#2C3442]/10 flex items-center justify-between font-label-sm text-label-sm text-secondary font-bold uppercase">
-              <span>Kayıp Alan Oranı</span>
-              <span>%3.2 Azaldı</span>
+              <div id="kpi1_val" class="font-display text-display text-on-surface font-extrabold tracking-tight mt-0.5">—</div>
+              <p class="font-body-sm text-body-sm text-on-surface-variant mt-1.5 leading-relaxed">MacCare ile Çöp Sepeti'ne taşınan toplam alan.</p>
             </div>
           </div>
 
@@ -852,16 +882,11 @@
               <div class="w-11 h-11 rounded-xl bg-secondary-container/40 border-2 border-[#2C3442] flex items-center justify-center text-secondary">
                 <span class="material-symbols-outlined text-[24px]">verified_user</span>
               </div>
-              <span class="px-2.5 py-1 rounded-full bg-secondary-fixed text-on-surface font-label-sm text-label-sm uppercase border border-[#2C3442] shadow-[1px_1px_0px_#2C3442]">%99.4 Başarı</span>
             </div>
             <div>
               <span class="font-label-sm text-label-sm uppercase text-on-surface-variant font-bold tracking-wider">Başarılı İşlem</span>
-              <div id="kpi2_val" class="font-display text-display text-on-surface font-extrabold tracking-tight mt-0.5">142 <span class="font-headline-sm text-headline-sm text-on-surface-variant">Görev</span></div>
-              <p class="font-body-sm text-body-sm text-on-surface-variant mt-1.5 leading-relaxed">Son 30 günde otomatik bakım ve disk izin düzeltmeleri.</p>
-            </div>
-            <div class="pt-2 border-t border-[#2C3442]/10 flex items-center justify-between font-label-sm text-label-sm text-secondary font-bold uppercase">
-              <span>Aktif Rutin</span>
-              <span>Haftalık Otomatik</span>
+              <div id="kpi2_val" class="font-display text-display text-on-surface font-extrabold tracking-tight mt-0.5">—</div>
+              <p class="font-body-sm text-body-sm text-on-surface-variant mt-1.5 leading-relaxed">MacCare ile tamamlanan temizlik işlemleri.</p>
             </div>
           </div>
 
@@ -871,115 +896,19 @@
               <div class="w-11 h-11 rounded-xl bg-tertiary-fixed border-2 border-[#2C3442] flex items-center justify-center text-on-surface">
                 <span class="material-symbols-outlined text-[24px]">lock</span>
               </div>
-              <span class="px-2.5 py-1 rounded-full bg-secondary-fixed text-on-surface font-label-sm text-label-sm uppercase border border-[#2C3442] shadow-[1px_1px_0px_#2C3442]">Koruma Aktif</span>
             </div>
             <div>
-              <span class="font-label-sm text-label-sm uppercase text-on-surface-variant font-bold tracking-wider">Gizlilik Durumu</span>
-              <div id="kpi3_val" class="font-display text-display text-on-surface font-extrabold tracking-tight mt-0.5"><span id="kpi3Badge">—</span></div>
-              <p class="font-body-sm text-body-sm text-on-surface-variant mt-1.5 leading-relaxed">Tarayıcı çerezleri ve izleme pikselleri sıfırlandı.</p>
-            </div>
-            <div class="pt-2 border-t border-[#2C3442]/10 flex items-center justify-between font-label-sm text-label-sm text-secondary font-bold uppercase">
-              <span>Risk Derecesi</span>
-              <span class="text-secondary font-extrabold">Çok Düşük</span>
+              <span class="font-label-sm text-label-sm uppercase text-on-surface-variant font-bold tracking-wider">Yerel İstatistik Kaydı</span>
+              <div id="kpi3_val" class="font-display text-display text-on-surface font-extrabold tracking-tight mt-0.5">—</div>
+              <p class="font-body-sm text-body-sm text-on-surface-variant mt-1.5 leading-relaxed">MacCare verileri yalnız bu Mac'te tutar. Ayarlar'dan değiştirilebilir.</p>
             </div>
           </div>
         </section>
 
-        <!-- SPLIT INSPECTION & HEALTH SECTION -->
-        <section class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          <!-- LEFT: HIZLI TEMİZLİK HEDEFLERİ (7 Cols) -->
-          <div class="lg:col-span-7 bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-6 shadow-[3px_3px_0px_#2C3442] flex flex-col gap-5">
-            <div class="flex items-center justify-between border-b-2 border-[#2C3442]/10 pb-3">
-              <div class="flex items-center gap-2.5">
-                <span class="material-symbols-outlined text-secondary text-[22px]">cleaning_services</span>
-                <div>
-                  <h2 class="font-headline-sm text-headline-sm text-on-surface">Hızlı Temizlik Hedefleri</h2>
-                  <p class="font-body-sm text-body-sm text-on-surface-variant">Taramaya ve arındırmaya hazır biriken yığınlar</p>
-                </div>
-              </div>
-              <button class="font-label-sm text-label-sm text-secondary hover:underline uppercase font-bold cursor-pointer" id="selectAllBtn">Tümünü Seç</button>
-            </div>
-
-            <!-- Itemized Checklist Rows -->
-            <div class="flex flex-col gap-3">
-              <!-- Row 1: Sistem Önbelleği -->
-              <label id="targetCache" for="targetCacheCheck" class="group flex items-center justify-between p-3.5 rounded-xl border-2 border-[#2C3442]/20 hover:border-[#2C3442] hover:bg-[#FFF8EC]/60 transition-all cursor-pointer">
-                <div class="flex items-center gap-3">
-                  <input checked id="targetCacheCheck" class="w-5 h-5 rounded accent-[#4ECDC4] border-2 border-[#2C3442] cursor-pointer" type="checkbox">
-                  <div class="w-9 h-9 rounded-lg bg-surface-container border border-[#2C3442] flex items-center justify-center text-on-surface">
-                    <span class="material-symbols-outlined text-[18px]">memory</span>
-                  </div>
-                  <div>
-                    <span class="font-label-lg text-label-lg text-on-surface block leading-tight">Sistem & Uygulama Önbelleği</span>
-                    <span class="font-body-sm text-body-sm text-on-surface-variant">macOS kütüphane ve derleme artıkları</span>
-                  </div>
-                </div>
-                <div class="flex items-center gap-3">
-                  <div class="text-right">
-                    <span id="targetCacheSize" class="font-label-lg text-label-lg text-primary font-bold block">—</span>
-                    <span id="targetCacheCount" class="font-label-sm text-label-sm text-on-surface-variant uppercase block">—</span>
-                  </div>
-                  <span class="material-symbols-outlined text-on-surface-variant text-[18px]">chevron_right</span>
-                </div>
-              </label>
-
-              <!-- Row 2: Tarayıcı Kalıntıları — hızlı temizlik bilinçli olarak tarayıcı
-                   köklerini taramaz; bu satır yalnızca Tarayıcı Temizliği ekranına yönlendirir -->
-              <div id="targetBrowser" class="group flex items-center justify-between flex-wrap gap-3 p-3.5 rounded-xl border-2 border-[#2C3442]/20 hover:border-[#2C3442] hover:bg-[#FFF8EC]/60 transition-all">
-                <div class="flex items-center gap-3 min-w-0">
-                  <div class="w-9 h-9 rounded-lg bg-surface-container border border-[#2C3442] flex items-center justify-center text-on-surface shrink-0">
-                    <span class="material-symbols-outlined text-[18px]">travel_explore</span>
-                  </div>
-                  <div class="min-w-0">
-                    <span class="font-label-lg text-label-lg text-on-surface block leading-tight">Tarayıcı Geçmişi &amp; Çerezler</span>
-                    <span class="font-body-sm text-body-sm text-on-surface-variant">Tarayıcı temizliği kendi ekranında yapılır</span>
-                  </div>
-                </div>
-                <button id="goBrowserCleanBtn" type="button" class="flex items-center gap-1 font-label-sm text-label-sm text-secondary hover:underline uppercase font-bold cursor-pointer shrink-0">
-                  <span>Tarayıcı Temizliği'ne Git</span>
-                  <span class="material-symbols-outlined text-[16px]">chevron_right</span>
-                </button>
-              </div>
-
-              <!-- Row 3: Çöp Kutusu ve İndirmeler -->
-              <label id="targetDownloads" for="targetDownloadsCheck" title="İndirilenler tarama kategorisi yakında eklenecek" class="group flex items-center justify-between p-3.5 rounded-xl border-2 border-[#2C3442]/20 opacity-60 cursor-not-allowed">
-                <div class="flex items-center gap-3">
-                  <input disabled id="targetDownloadsCheck" class="w-5 h-5 rounded accent-[#4ECDC4] border-2 border-[#2C3442] cursor-not-allowed" type="checkbox">
-                  <div class="w-9 h-9 rounded-lg bg-surface-container border border-[#2C3442] flex items-center justify-center text-on-surface">
-                    <span class="material-symbols-outlined text-[18px]">delete</span>
-                  </div>
-                  <div>
-                    <span class="flex items-center gap-2">
-                      <span class="font-label-lg text-label-lg text-on-surface leading-tight">İndirilen Eski Dosyalar</span>
-                      <span class="px-2 py-0.5 rounded-full bg-secondary-fixed text-on-surface font-label-sm text-label-sm uppercase border border-[#2C3442]">Yakında</span>
-                    </span>
-                    <span class="font-body-sm text-body-sm text-on-surface-variant">30 günden eski arşiv ve DMG paketleri</span>
-                  </div>
-                </div>
-                <div class="flex items-center gap-3">
-                  <div class="text-right">
-                    <span id="targetDownloadsSize" class="font-label-lg text-label-lg text-primary font-bold block">—</span>
-                    <span class="font-label-sm text-label-sm text-on-surface-variant uppercase block">—</span>
-                  </div>
-                  <span class="material-symbols-outlined text-on-surface-variant text-[18px]">chevron_right</span>
-                </div>
-              </label>
-            </div>
-
-            <!-- Action Footer Tray -->
-            <div class="mt-1 p-3.5 rounded-xl bg-[#FFF8EC] border-2 border-[#2C3442] flex items-center justify-between">
-              <div class="flex items-center gap-2">
-                <span class="material-symbols-outlined text-secondary text-[20px]">info</span>
-                <span class="font-body-sm text-body-sm text-on-surface font-semibold">Temizlenebilir toplam hacim: <strong id="overviewCleanableTotal" class="text-primary font-bold font-label-lg">—</strong></span>
-              </div>
-              <button id="cleanBtn" class="px-4 py-2 rounded-lg bg-surface-container-lowest text-on-surface font-label-md text-label-md uppercase border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] hover:bg-surface transition-all cursor-pointer">
-                Hemen Boşalt
-              </button>
-            </div>
-          </div>
-
+        <!-- CANLI SİSTEM DURUMU: tarama sonucu değildir, her zaman görünür -->
+        <section>
           <!-- RIGHT: CANLI SİSTEM KAYNAKLARI (5 Cols) -->
-          <div class="lg:col-span-5 bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-6 shadow-[3px_3px_0px_#2C3442] flex flex-col gap-5">
+          <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-6 shadow-[3px_3px_0px_#2C3442] flex flex-col gap-5">
             <div class="flex items-center justify-between border-b-2 border-[#2C3442]/10 pb-3">
               <div class="flex items-center gap-2.5">
                 <span class="material-symbols-outlined text-secondary text-[22px]">developer_board</span>
@@ -992,7 +921,7 @@
             </div>
 
             <!-- Hardware Meters List -->
-            <div class="flex flex-col gap-4">
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
               <!-- RAM Gauge -->
               <div id="ramMeter" class="p-3.5 rounded-xl bg-[#FFF8EC] border-2 border-[#2C3442] flex flex-col gap-2">
                 <div class="flex items-center justify-between">
@@ -1001,13 +930,12 @@
                     Bellek (RAM)
                   </span>
                   <div class="flex items-center gap-2">
-                    <span class="font-body-sm text-body-sm text-on-surface font-bold">6.4 / 16 GB</span>
-                    <span class="px-2 py-0.5 rounded-full bg-secondary-fixed text-on-surface font-label-sm text-label-sm uppercase border border-[#2C3442]">Normal</span>
+                    <span class="font-body-sm text-body-sm text-on-surface font-bold">—</span>
                   </div>
                 </div>
                 <!-- Inset Progress Track -->
                 <div class="w-full h-3 rounded-full bg-surface-container-lowest border-2 border-[#2C3442] p-0.5 overflow-hidden">
-                  <div class="h-full bg-secondary-fixed-dim rounded-full border-r border-[#2C3442]" style="width: 40%;"></div>
+                  <div class="h-full bg-secondary-fixed-dim rounded-full border-r border-[#2C3442]" style="width: 0%;"></div>
                 </div>
               </div>
 
@@ -1019,12 +947,12 @@
                     İşlemci (CPU)
                   </span>
                   <div class="flex items-center gap-2">
-                    <span class="font-body-sm text-body-sm text-on-surface font-bold">%14 Yük</span>
+                    <span class="font-body-sm text-body-sm text-on-surface font-bold">—</span>
                   </div>
                 </div>
                 <!-- Inset Progress Track -->
                 <div class="w-full h-3 rounded-full bg-surface-container-lowest border-2 border-[#2C3442] p-0.5 overflow-hidden">
-                  <div class="h-full bg-tertiary-fixed rounded-full border-r border-[#2C3442]" style="width: 14%;"></div>
+                  <div class="h-full bg-tertiary-fixed rounded-full border-r border-[#2C3442]" style="width: 0%;"></div>
                 </div>
               </div>
 
@@ -1036,17 +964,16 @@
                     Macintosh HD (SSD)
                   </span>
                   <div class="flex items-center gap-2">
-                    <span class="font-body-sm text-body-sm text-on-surface font-bold">%42 Dolu</span>
-                    <span class="px-2 py-0.5 rounded-full bg-secondary-fixed text-on-surface font-label-sm text-label-sm uppercase border border-[#2C3442]">Sağlıklı</span>
+                    <span class="font-body-sm text-body-sm text-on-surface font-bold">—</span>
                   </div>
                 </div>
                 <!-- Inset Storage Bar (tek dolgu: gerçek disk doluluk oranı) -->
                 <div class="w-full h-3 rounded-full bg-surface-container-lowest border-2 border-[#2C3442] p-0.5 overflow-hidden">
-                  <div id="ssdBarFill" class="h-full bg-primary-container rounded-full border-r border-[#2C3442] transition-all duration-300" style="width: 5%;"></div>
+                  <div id="ssdBarFill" class="h-full bg-primary-container rounded-full border-r border-[#2C3442] transition-all duration-300" style="width: 0%;"></div>
                 </div>
                 <div class="flex justify-between font-label-sm text-label-sm text-on-surface-variant uppercase">
-                  <span>214 GB Kullanılan</span>
-                  <span class="font-bold text-on-surface">298 GB Serbest</span>
+                  <span>— Kullanılan</span>
+                  <span class="font-bold text-on-surface">— Serbest</span>
                 </div>
               </div>
             </div>
@@ -1076,137 +1003,139 @@
               <p class="font-body-md text-body-md text-on-surface-variant mt-1">Önbellek, geçici sistem günlükleri ve geliştirme artıklarını güvenle temizleyin.</p>
             </div>
           </div>
-          <div class="flex items-center gap-3 shrink-0 relative z-10">
-            <button id="qcScanBtn" class="flex items-center gap-2 px-6 py-3 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] hover:translate-x-[1px] hover:translate-y-[1px] cursor-pointer whitespace-nowrap">
-              <span class="material-symbols-outlined text-[20px]">bolt</span>
-              <span>Taramayı Başlat</span>
-            </button>
-            <button id="qcCleanBtn" class="flex items-center gap-2 px-5 py-3 rounded-xl bg-surface-container-lowest text-on-surface font-label-lg text-label-lg uppercase border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] hover:bg-surface-container-low cursor-pointer whitespace-nowrap">
-              <span class="material-symbols-outlined text-[18px]">delete_sweep</span>
-              <span>Temizle</span>
-            </button>
-          </div>
         </section>
 
-        <!-- 3 Quick Clean Category Cards -->
-        <section class="grid grid-cols-1 md:grid-cols-3 gap-5">
-          <div id="qcCardCaches" class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-5 shadow-[3px_3px_0px_#2C3442] flex flex-col justify-between gap-4">
-            <div class="flex items-center justify-between">
-              <span class="font-label-md text-label-md text-on-surface uppercase font-bold flex items-center gap-2">
-                <span class="material-symbols-outlined text-primary text-[20px]">folder_zip</span>
-                Sistem Önbellekleri
-              </span>
-              <input id="qcCheckCaches" checked data-category="Caches" class="w-5 h-5 rounded accent-[#4ECDC4] border-2 border-[#2C3442] cursor-pointer" type="checkbox">
-            </div>
-            <div>
-              <div id="qcCacheSize" class="font-display text-display text-on-surface font-extrabold mt-1">-- <span class="font-headline-sm text-headline-sm text-on-surface-variant">B</span></div>
-              <p id="qcCacheCount" class="font-body-sm text-body-sm text-on-surface-variant mt-1">Kullanıcı ve macOS kütüphanesi uygulama önbellekleri.</p>
-            </div>
-            <div class="pt-2 border-t border-[#2C3442]/10 font-label-sm text-label-sm text-secondary font-bold uppercase">
-              Güvenle Temizlenebilir
-            </div>
-          </div>
-
-          <div id="qcCardLogs" class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-5 shadow-[3px_3px_0px_#2C3442] flex flex-col justify-between gap-4">
-            <div class="flex items-center justify-between">
-              <span class="font-label-md text-label-md text-on-surface uppercase font-bold flex items-center gap-2">
-                <span class="material-symbols-outlined text-secondary text-[20px]">description</span>
-                Sistem Günlükleri
-              </span>
-              <input id="qcCheckLogs" checked data-category="Logs" class="w-5 h-5 rounded accent-[#4ECDC4] border-2 border-[#2C3442] cursor-pointer" type="checkbox">
-            </div>
-            <div>
-              <div id="qcLogsSize" class="font-display text-display text-on-surface font-extrabold mt-1">-- <span class="font-headline-sm text-headline-sm text-on-surface-variant">B</span></div>
-              <p id="qcLogsCount" class="font-body-sm text-body-sm text-on-surface-variant mt-1">Eski kilitlenme raporları ve tanı kayıtları.</p>
-            </div>
-            <div class="pt-2 border-t border-[#2C3442]/10 font-label-sm text-label-sm text-secondary font-bold uppercase">
-              İşaretliyse Çöp Sepeti'ne Taşınır
-            </div>
-          </div>
-
-          <div id="qcCardDev" class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-5 shadow-[3px_3px_0px_#2C3442] flex flex-col justify-between gap-4">
-            <div class="flex items-center justify-between">
-              <span class="font-label-md text-label-md text-on-surface uppercase font-bold flex items-center gap-2">
-                <span class="material-symbols-outlined text-tertiary-container text-[20px]">code</span>
-                Geliştirme Artıkları
-              </span>
-              <input id="qcCheckDev" checked data-category="Development" class="w-5 h-5 rounded accent-[#4ECDC4] border-2 border-[#2C3442] cursor-pointer" type="checkbox">
-            </div>
-            <div>
-              <div id="qcDevSize" class="font-display text-display text-on-surface font-extrabold mt-1">-- <span class="font-headline-sm text-headline-sm text-on-surface-variant">B</span></div>
-              <p id="qcDevCount" class="font-body-sm text-body-sm text-on-surface-variant mt-1">Xcode türetilmiş verileri ve derleme kalıntıları.</p>
-            </div>
-            <div class="pt-2 border-t border-[#2C3442]/10 font-label-sm text-label-sm text-secondary font-bold uppercase">
-              İsteğe Bağlı Seçim
-            </div>
-          </div>
+        <!-- Boş durum: tarama düğmesi (tarama yalnız kullanıcı tıklamasıyla başlar) -->
+        <section data-scan-idle aria-label="Hızlı tarama" class="w-full bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-6 shadow-[3px_3px_0px_#2C3442] flex flex-col sm:flex-row items-center justify-between gap-4">
+          <p class="font-body-md text-body-md text-on-surface">Uygulama önbelleklerini, eski günlükleri ve geliştirici artıklarını tarar. Tarayıcı verisi bu taramaya dahil değildir.</p>
+          <button id="qcScanBtn" type="button" aria-label="Hızlı taramayı başlat" class="maccare-disableable flex items-center gap-2 px-6 py-3 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] hover:translate-x-[1px] hover:translate-y-[1px] cursor-pointer whitespace-nowrap shrink-0">
+            <span class="material-symbols-outlined text-[20px]">bolt</span>
+            <span>Taramayı Başlat</span>
+          </button>
         </section>
 
-        <!-- Geliştirme Artıkları Bilgi Kartı (start_quick_scan sonrası gösterilir) -->
-        <section id="qcDevInfoCard" class="hidden bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-5 shadow-[3px_3px_0px_#2C3442] flex items-center gap-4">
-          <div class="w-11 h-11 rounded-xl bg-tertiary-fixed/60 border-2 border-[#2C3442] flex items-center justify-center text-on-surface shrink-0 shadow-[2px_2px_0px_#2C3442]">
-            <span class="material-symbols-outlined text-[24px]">terminal</span>
-          </div>
-          <div class="flex-1 min-w-0">
-            <div class="flex items-center gap-2">
-              <span class="font-label-md text-label-md text-on-surface font-bold uppercase">Geliştirme Artıkları Özeti:</span>
-              <span id="qcDevStatusBadge" class="px-2 py-0.5 rounded-full bg-secondary-fixed text-on-surface font-label-sm uppercase border border-[#2C3442]">Tespit Edildi</span>
-            </div>
-            <p id="qcDevDescText" class="font-body-sm text-body-sm text-on-surface-variant mt-0.5">Xcode DerivedData, Gradle, Cargo ve önbellek dizinlerinde temizlenebilir dosyalar bulundu.</p>
-          </div>
-        </section>
+        <!-- Tarama ilerlemesi (runScanFlow yönetir) -->
+        <div data-scan-progress hidden role="status" aria-live="polite"
+             class="flex flex-col items-center justify-center gap-4 p-6 rounded-2xl border-2 border-[#2C3442] bg-surface-container-lowest shadow-[4px_4px_0px_#2C3442]">
+          <div class="scan-orb" aria-hidden="true"></div>
+          <p data-scan-stage class="font-headline-sm text-headline-sm text-on-surface">Tarama hazırlanıyor…</p>
+        </div>
 
-        <!-- Çöp Sepeti Kartı (Ölçüm & Finder'da Açma) -->
-        <section id="trashCard" class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-6 shadow-[3px_3px_0px_#2C3442] flex flex-col gap-4">
-          <div class="flex items-center justify-between border-b-2 border-[#2C3442]/10 pb-3">
-            <div class="flex items-center gap-3">
-              <div class="w-11 h-11 rounded-xl bg-error-container/40 border-2 border-[#2C3442] flex items-center justify-center text-error shrink-0 shadow-[2px_2px_0px_#2C3442]">
-                <span class="material-symbols-outlined text-[24px]">delete</span>
+        <!-- Tarama sonuçları: yalnız tarama tamamlanınca görünür -->
+        <div data-scan-results hidden class="flex flex-col gap-6">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="min-w-0">
+              <h2 tabindex="-1" class="font-headline-sm text-headline-sm text-on-surface">Tarama sonuçları</h2>
+              <p id="qcScanStatusText" class="font-body-sm text-body-sm text-on-surface-variant">—</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-3">
+              <button id="qcRescanBtn" type="button" aria-label="Sonuçları kapat ve yeniden tara" class="px-4 py-2 rounded-xl bg-surface-container-lowest text-on-surface border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-lg text-label-lg uppercase cursor-pointer">Yeniden Tara</button>
+              <button id="qcCleanBtn" type="button" disabled aria-label="Seçili kategorileri Çöp Sepeti'ne taşı" class="maccare-disableable flex items-center gap-2 px-5 py-2 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] cursor-pointer whitespace-nowrap">
+                <span class="material-symbols-outlined text-[18px]">delete_sweep</span>
+                <span>Seçilenleri Çöp Sepeti'ne Taşı</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- 3 Quick Clean Category Cards -->
+          <section class="grid grid-cols-1 md:grid-cols-3 gap-5">
+            <div id="qcCardCaches" class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-5 shadow-[3px_3px_0px_#2C3442] flex flex-col justify-between gap-4">
+              <div class="flex items-center justify-between">
+                <span class="font-label-md text-label-md text-on-surface uppercase font-bold flex items-center gap-2">
+                  <span class="material-symbols-outlined text-primary text-[20px]">folder_zip</span>
+                  Sistem Önbellekleri
+                </span>
+                <input id="qcCheckCaches" aria-label="Sistem önbelleklerini seç" checked data-category="Caches" class="w-5 h-5 rounded accent-[#4ECDC4] border-2 border-[#2C3442] cursor-pointer" type="checkbox">
               </div>
               <div>
-                <span class="font-headline-sm text-headline-sm text-on-surface">macOS Çöp Sepeti</span>
-                <span class="font-body-sm text-body-sm text-on-surface-variant block">Silinmiş ve Çöp Sepeti'nde bekleyen yerel dosya hacmi.</span>
+                <div id="qcCacheSize" class="font-display text-display text-on-surface font-extrabold mt-1">-- <span class="font-headline-sm text-headline-sm text-on-surface-variant">B</span></div>
+                <p id="qcCacheCount" class="font-body-sm text-body-sm text-on-surface-variant mt-1">Kullanıcı ve macOS kütüphanesi uygulama önbellekleri.</p>
+              </div>
+              <div class="pt-2 border-t border-[#2C3442]/10 font-label-sm text-label-sm text-secondary font-bold uppercase">
+                Güvenle Temizlenebilir
               </div>
             </div>
-            <div id="trashSizeDisplay" class="font-display text-display text-on-surface font-extrabold">-- <span class="font-headline-sm text-headline-sm text-on-surface-variant">B</span></div>
-          </div>
-          <div class="flex items-center justify-between flex-wrap gap-4 pt-1">
-            <div class="text-body-sm text-on-surface-variant max-w-xl">
-              <span class="font-bold text-on-surface">Not:</span> macOS güvenlik politikası gereği Çöp Sepeti boşaltma işlemi yalnızca Finder üzerinden güvenle yapılabilir. MacCare kalıcı silme yapmaz.
-            </div>
-            <div class="flex items-center gap-3 shrink-0">
-              <button id="trashMeasureBtn" type="button" class="flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-surface-container-lowest text-on-surface font-label-md uppercase border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] hover:bg-[#FFF8EC] cursor-pointer">
-                <span class="material-symbols-outlined text-[18px]">straighten</span>
-                <span>Boyutu Ölç</span>
-              </button>
-              <button id="trashOpenBtn" type="button" class="flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-primary-container text-on-surface font-label-md uppercase font-bold border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] hover:translate-x-[1px] hover:translate-y-[1px] cursor-pointer">
-                <span class="material-symbols-outlined text-[18px]">folder_open</span>
-                <span>Finder'da Aç</span>
-              </button>
-            </div>
-          </div>
-        </section>
 
-        <!-- Live Scanner Terminal Status -->
-        <section class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-6 shadow-[3px_3px_0px_#2C3442] flex flex-col gap-4">
-          <div class="flex items-center justify-between border-b-2 border-[#2C3442]/10 pb-3">
-            <div class="flex items-center gap-2">
-              <span class="material-symbols-outlined text-secondary text-[22px]">radar</span>
-              <span class="font-headline-sm text-headline-sm text-on-surface">Tarama Durumu &amp; Hedef Dosyalar</span>
+            <div id="qcCardLogs" class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-5 shadow-[3px_3px_0px_#2C3442] flex flex-col justify-between gap-4">
+              <div class="flex items-center justify-between">
+                <span class="font-label-md text-label-md text-on-surface uppercase font-bold flex items-center gap-2">
+                  <span class="material-symbols-outlined text-secondary text-[20px]">description</span>
+                  Sistem Günlükleri
+                </span>
+                <input id="qcCheckLogs" aria-label="Sistem günlüklerini seç" checked data-category="Logs" class="w-5 h-5 rounded accent-[#4ECDC4] border-2 border-[#2C3442] cursor-pointer" type="checkbox">
+              </div>
+              <div>
+                <div id="qcLogsSize" class="font-display text-display text-on-surface font-extrabold mt-1">-- <span class="font-headline-sm text-headline-sm text-on-surface-variant">B</span></div>
+                <p id="qcLogsCount" class="font-body-sm text-body-sm text-on-surface-variant mt-1">Eski kilitlenme raporları ve tanı kayıtları.</p>
+              </div>
+              <div class="pt-2 border-t border-[#2C3442]/10 font-label-sm text-label-sm text-secondary font-bold uppercase">
+                İşaretliyse Çöp Sepeti'ne Taşınır
+              </div>
             </div>
-            <span id="qcScanStatusText" class="font-label-sm text-label-sm uppercase text-secondary font-bold">Beklemede</span>
-          </div>
-          <div class="p-3.5 rounded-xl bg-[#FFF8EC] border-2 border-[#2C3442] flex items-center justify-between font-label-md text-label-md text-on-surface-variant">
-            <div class="flex items-center gap-2">
-              <span class="w-2.5 h-2.5 rounded-full bg-secondary-fixed-dim border border-[#2C3442] animate-pulse"></span>
-              <span id="qcCurrentPath" class="truncate max-w-xl">Tarama başlatılmadı</span>
+
+            <div id="qcCardDev" class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-5 shadow-[3px_3px_0px_#2C3442] flex flex-col justify-between gap-4">
+              <div class="flex items-center justify-between">
+                <span class="font-label-md text-label-md text-on-surface uppercase font-bold flex items-center gap-2">
+                  <span class="material-symbols-outlined text-tertiary-container text-[20px]">code</span>
+                  Geliştirme Artıkları
+                </span>
+                <input id="qcCheckDev" aria-label="Geliştirme artıklarını seç" checked data-category="Development" class="w-5 h-5 rounded accent-[#4ECDC4] border-2 border-[#2C3442] cursor-pointer" type="checkbox">
+              </div>
+              <div>
+                <div id="qcDevSize" class="font-display text-display text-on-surface font-extrabold mt-1">-- <span class="font-headline-sm text-headline-sm text-on-surface-variant">B</span></div>
+                <p id="qcDevCount" class="font-body-sm text-body-sm text-on-surface-variant mt-1">Xcode türetilmiş verileri ve derleme kalıntıları.</p>
+              </div>
+              <div class="pt-2 border-t border-[#2C3442]/10 font-label-sm text-label-sm text-secondary font-bold uppercase">
+                İsteğe Bağlı Seçim
+              </div>
             </div>
-            <span id="qcPercentText" class="font-bold text-on-surface">%0 Tamamlandı</span>
-          </div>
-          <div class="w-full h-3 rounded-full bg-[#FFF8EC] border-2 border-[#2C3442] p-0.5 overflow-hidden">
-            <div id="qcProgressBar" class="h-full bg-secondary-fixed-dim rounded-full border-r border-[#2C3442] transition-all duration-300" style="width: 0%;"></div>
-          </div>
-        </section>
+          </section>
+
+          <!-- Geliştirme Artıkları Bilgi Kartı (start_quick_scan sonrası gösterilir) -->
+          <section id="qcDevInfoCard" hidden class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-5 shadow-[3px_3px_0px_#2C3442] flex items-center gap-4">
+            <div class="w-11 h-11 rounded-xl bg-tertiary-fixed/60 border-2 border-[#2C3442] flex items-center justify-center text-on-surface shrink-0 shadow-[2px_2px_0px_#2C3442]">
+              <span class="material-symbols-outlined text-[24px]">terminal</span>
+            </div>
+            <div class="flex-1 min-w-0">
+              <div class="flex items-center gap-2">
+                <span class="font-label-md text-label-md text-on-surface font-bold uppercase">Geliştirme Artıkları Özeti:</span>
+                <span id="qcDevStatusBadge" class="px-2 py-0.5 rounded-full bg-secondary-fixed text-on-surface font-label-sm uppercase border border-[#2C3442]">Tespit Edildi</span>
+              </div>
+              <p id="qcDevDescText" class="font-body-sm text-body-sm text-on-surface-variant mt-0.5">Xcode DerivedData, Gradle, Cargo ve önbellek dizinlerinde temizlenebilir dosyalar bulundu.</p>
+            </div>
+          </section>
+
+          <!-- Çöp Sepeti Kartı (Ölçüm & Finder'da Açma) -->
+          <section id="trashCard" class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-6 shadow-[3px_3px_0px_#2C3442] flex flex-col gap-4">
+            <div class="flex items-center justify-between border-b-2 border-[#2C3442]/10 pb-3">
+              <div class="flex items-center gap-3">
+                <div class="w-11 h-11 rounded-xl bg-error-container/40 border-2 border-[#2C3442] flex items-center justify-center text-error shrink-0 shadow-[2px_2px_0px_#2C3442]">
+                  <span class="material-symbols-outlined text-[24px]">delete</span>
+                </div>
+                <div>
+                  <span class="font-headline-sm text-headline-sm text-on-surface">macOS Çöp Sepeti</span>
+                  <span class="font-body-sm text-body-sm text-on-surface-variant block">Silinmiş ve Çöp Sepeti'nde bekleyen yerel dosya hacmi.</span>
+                </div>
+              </div>
+              <div id="trashSizeDisplay" class="font-display text-display text-on-surface font-extrabold">-- <span class="font-headline-sm text-headline-sm text-on-surface-variant">B</span></div>
+            </div>
+            <div class="flex items-center justify-between flex-wrap gap-4 pt-1">
+              <div class="text-body-sm text-on-surface-variant max-w-xl">
+                <span class="font-bold text-on-surface">Not:</span> macOS güvenlik politikası gereği Çöp Sepeti boşaltma işlemi yalnızca Finder üzerinden güvenle yapılabilir. MacCare kalıcı silme yapmaz.
+              </div>
+              <div class="flex items-center gap-3 shrink-0">
+                <button id="trashMeasureBtn" type="button" class="flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-surface-container-lowest text-on-surface font-label-md uppercase border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] hover:bg-[#FFF8EC] cursor-pointer">
+                  <span class="material-symbols-outlined text-[18px]">straighten</span>
+                  <span>Boyutu Ölç</span>
+                </button>
+                <button id="trashOpenBtn" type="button" class="flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-primary-container text-on-surface font-label-md uppercase font-bold border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] hover:translate-x-[1px] hover:translate-y-[1px] cursor-pointer">
+                  <span class="material-symbols-outlined text-[18px]">folder_open</span>
+                  <span>Finder'da Aç</span>
+                </button>
+              </div>
+            </div>
+          </section>
+        </div>
       </div>
 
       <!-- =================================================================== -->
@@ -1231,186 +1160,209 @@
               <p class="font-body-md text-body-md text-on-surface-variant mt-1">Web tarayıcılarının önbellek, çerez ve geçmiş kalıntılarını güvenle yönetin.</p>
             </div>
           </div>
-          <div class="flex items-center gap-3 shrink-0 relative z-10">
-            <button id="browserScanBtn" class="flex items-center gap-2 px-6 py-3 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] cursor-pointer whitespace-nowrap">
-              <span class="material-symbols-outlined text-[20px]">travel_explore</span>
-              <span>Tarayıcıları Tara</span>
-            </button>
-            <button id="browserCleanBtn" class="flex items-center gap-2 px-5 py-3 rounded-xl bg-surface-container-lowest text-on-surface font-label-lg text-label-lg uppercase border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] cursor-pointer whitespace-nowrap">
-              <span class="material-symbols-outlined text-[18px]">cleaning_services</span>
-              <span>Temizle</span>
-            </button>
-          </div>
         </section>
 
-        <!-- Privacy Guidance Banner -->
-        <div class="p-4 rounded-xl bg-[#FFF8EC] border-2 border-[#2C3442] flex items-center gap-3">
-          <span class="material-symbols-outlined text-secondary text-[24px]">verified_user</span>
-          <div>
-            <span class="font-label-md text-label-md text-on-surface font-bold uppercase block">Gizlilik &amp; Oturum Güvenliği Bildirimi:</span>
-            <p class="font-body-sm text-body-sm text-on-surface-variant">Tarayıcı çerezleri silindiğinde web sitelerindeki aktif oturumlarınız kapanabilir. Bu nedenle çerez temizliği MacCare'de her zaman isteğe bağlıdır ve varsayılan olarak seçilmez.</p>
-          </div>
+        <!-- Boş durum: tarama düğmesi (tarama yalnız kullanıcı tıklamasıyla başlar) -->
+        <section data-scan-idle aria-label="Tarayıcı taraması" class="w-full bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-6 shadow-[3px_3px_0px_#2C3442] flex flex-col sm:flex-row items-center justify-between gap-4">
+          <p class="font-body-md text-body-md text-on-surface">Safari, Chrome ve Firefox'un önbellek, çerez ve geçmiş dosyalarını bulur. Çerezler varsayılan olarak seçilmez.</p>
+          <button id="browserScanBtn" type="button" aria-label="Tarayıcı verilerini tara" class="maccare-disableable flex items-center gap-2 px-6 py-3 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] cursor-pointer whitespace-nowrap shrink-0">
+            <span class="material-symbols-outlined text-[20px]">travel_explore</span>
+            <span>Tarayıcıları Tara</span>
+          </button>
+        </section>
+
+        <!-- Tarama ilerlemesi (runScanFlow yönetir) -->
+        <div data-scan-progress hidden role="status" aria-live="polite"
+             class="flex flex-col items-center justify-center gap-4 p-6 rounded-2xl border-2 border-[#2C3442] bg-surface-container-lowest shadow-[4px_4px_0px_#2C3442]">
+          <div class="scan-orb" aria-hidden="true"></div>
+          <p data-scan-stage class="font-headline-sm text-headline-sm text-on-surface">Tarama hazırlanıyor…</p>
         </div>
 
-        <!-- Tarayıcı + Kategori Filtre Çubuğu (yalnız görünürlük; tarama tetiklemez) -->
-        <section class="w-full bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-4 shadow-[3px_3px_0px_#2C3442] flex flex-wrap items-center gap-x-6 gap-y-3">
-          <div class="flex items-center gap-2 flex-wrap">
-            <span class="font-label-sm text-label-sm uppercase text-on-surface-variant font-bold tracking-wider flex items-center gap-1.5 shrink-0">
-              <span class="material-symbols-outlined text-[16px]">travel_explore</span>
-              Tarayıcı:
-            </span>
-            <div id="browserFilterChips" role="group" aria-label="Tarayıcı filtresi" class="flex items-center gap-2 flex-wrap">
-              <button id="browserFilterAll" type="button" data-browser="all" aria-pressed="true" class="px-3 py-1.5 rounded-lg bg-primary-container font-label-sm text-label-sm uppercase font-bold border border-[#2C3442] cursor-pointer">Tümü</button>
-              <button id="browserFilterSafari" type="button" data-browser="Safari" aria-pressed="false" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Safari</button>
-              <button id="browserFilterChrome" type="button" data-browser="Chrome" aria-pressed="false" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Chrome</button>
-              <button id="browserFilterFirefox" type="button" data-browser="Firefox" aria-pressed="false" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Firefox</button>
+        <!-- Tarama sonuçları: yalnız tarama tamamlanınca görünür -->
+        <div data-scan-results hidden class="flex flex-col gap-6">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="min-w-0">
+              <h2 tabindex="-1" class="font-headline-sm text-headline-sm text-on-surface">Tarayıcı verileri</h2>
+              <p id="browserScanSummary" class="font-body-sm text-body-sm text-on-surface-variant">—</p>
             </div>
-          </div>
-          <div class="flex items-center gap-2 flex-wrap">
-            <span class="font-label-sm text-label-sm uppercase text-on-surface-variant font-bold tracking-wider flex items-center gap-1.5 shrink-0">
-              <span class="material-symbols-outlined text-[16px]">category</span>
-              Kategori:
-            </span>
-            <div id="browserCategoryFilter" role="group" aria-label="Kategori filtresi" class="flex items-center gap-2 flex-wrap">
-              <button type="button" data-category="all" aria-pressed="true" class="browser-category-chip px-3 py-1.5 rounded-lg bg-primary-container font-label-sm text-label-sm uppercase font-bold border border-[#2C3442] cursor-pointer">Tümü</button>
-              <button type="button" data-category="Cache" aria-pressed="false" class="browser-category-chip px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Önbellek</button>
-              <button type="button" data-category="Cookies" aria-pressed="false" class="browser-category-chip px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Çerezler</button>
-              <button type="button" data-category="History" aria-pressed="false" class="browser-category-chip px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Geçmiş</button>
-            </div>
-          </div>
-        </section>
-
-        <!-- 3 Browser Cards -->
-        <section class="grid grid-cols-1 md:grid-cols-3 gap-5">
-          <!-- Safari Card -->
-          <div id="browserSafariCard" class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-5 shadow-[3px_3px_0px_#2C3442] flex flex-col gap-4">
-            <div class="flex items-center justify-between border-b-2 border-[#2C3442]/10 pb-3">
-              <div class="flex items-center gap-2.5">
-                <span class="material-symbols-outlined text-secondary text-[24px]">explore</span>
-                <span class="font-headline-sm text-headline-sm text-on-surface">Safari</span>
-              </div>
-              <span id="safariTotalBadge" class="px-2 py-0.5 rounded-full bg-secondary-fixed text-on-surface font-label-sm text-label-sm uppercase border border-[#2C3442]">0 B</span>
-            </div>
-            <div class="flex flex-col gap-2.5 font-body-sm text-body-sm">
-              <label for="safariCheckCache" class="flex items-center justify-between p-2.5 rounded-lg bg-[#FFF8EC] border border-[#2C3442]/20 cursor-pointer hover:bg-[#FFF4DC] transition-colors">
-                <div class="flex items-center gap-2.5">
-                  <input type="checkbox" id="safariCheckCache" data-browser="Safari" data-category="Cache" checked class="w-4 h-4 accent-[#4ECDC4] border border-[#2C3442] cursor-pointer">
-                  <span>Önbellek &amp; Çevrimdışı Veri</span>
-                </div>
-                <div class="flex items-center gap-2">
-                  <span class="browser-size-label font-bold text-primary" data-browser="Safari" data-category="Cache">0 B</span>
-                  <span class="browser-locked-badge hidden px-1.5 py-0.5 rounded bg-error-container text-error text-[10px] font-bold border border-error uppercase" data-browser="Safari" data-category="Cache">KİLİTLİ</span>
-                </div>
-              </label>
-              <label for="protectSafariCookies" class="flex items-center justify-between p-2.5 rounded-lg bg-[#FFF8EC] border border-[#2C3442]/20 cursor-pointer hover:bg-[#FFF4DC] transition-colors">
-                <div class="flex items-center gap-2.5">
-                  <input type="checkbox" id="protectSafariCookies" data-browser="Safari" data-category="Cookies" class="w-4 h-4 accent-[#4ECDC4] border border-[#2C3442] cursor-pointer">
-                  <span>İzleme Çerezleri</span>
-                </div>
-                <div class="flex items-center gap-2">
-                  <span class="browser-size-label font-bold text-on-surface" data-browser="Safari" data-category="Cookies">0 B</span>
-                  <span class="browser-locked-badge hidden px-1.5 py-0.5 rounded bg-error-container text-error text-[10px] font-bold border border-error uppercase" data-browser="Safari" data-category="Cookies">KİLİTLİ</span>
-                </div>
-              </label>
-              <label for="safariCheckHistory" class="flex items-center justify-between p-2.5 rounded-lg bg-[#FFF8EC] border border-[#2C3442]/20 cursor-pointer hover:bg-[#FFF4DC] transition-colors">
-                <div class="flex items-center gap-2.5">
-                  <input type="checkbox" id="safariCheckHistory" data-browser="Safari" data-category="History" checked class="w-4 h-4 accent-[#4ECDC4] border border-[#2C3442] cursor-pointer">
-                  <span>Tarama Geçmişi</span>
-                </div>
-                <div class="flex items-center gap-2">
-                  <span class="browser-size-label font-bold text-on-surface" data-browser="Safari" data-category="History">0 B</span>
-                  <span class="browser-locked-badge hidden px-1.5 py-0.5 rounded bg-error-container text-error text-[10px] font-bold border border-error uppercase" data-browser="Safari" data-category="History">KİLİTLİ</span>
-                </div>
-              </label>
+            <div class="flex flex-wrap items-center gap-3">
+              <button id="browserRescanBtn" type="button" aria-label="Sonuçları kapat ve yeniden tara" class="px-4 py-2 rounded-xl bg-surface-container-lowest text-on-surface border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-lg text-label-lg uppercase cursor-pointer">Yeniden Tara</button>
+              <button id="browserCleanBtn" type="button" aria-label="Seçili tarayıcı verilerini Çöp Sepeti'ne taşı" class="maccare-disableable flex items-center gap-2 px-5 py-2 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] cursor-pointer whitespace-nowrap">
+                <span class="material-symbols-outlined text-[18px]">cleaning_services</span>
+                <span>Seçilenleri Çöp Sepeti'ne Taşı</span>
+              </button>
             </div>
           </div>
 
-          <!-- Google Chrome Card -->
-          <div id="browserChromeCard" class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-5 shadow-[3px_3px_0px_#2C3442] flex flex-col gap-4">
-            <div class="flex items-center justify-between border-b-2 border-[#2C3442]/10 pb-3">
-              <div class="flex items-center gap-2.5">
-                <span class="material-symbols-outlined text-primary text-[24px]">language</span>
-                <span class="font-headline-sm text-headline-sm text-on-surface">Google Chrome</span>
-              </div>
-              <span id="chromeTotalBadge" class="px-2 py-0.5 rounded-full bg-secondary-fixed text-on-surface font-label-sm text-label-sm uppercase border border-[#2C3442]">0 B</span>
-            </div>
-            <div class="flex flex-col gap-2.5 font-body-sm text-body-sm">
-              <label for="chromeCheckCache" class="flex items-center justify-between p-2.5 rounded-lg bg-[#FFF8EC] border border-[#2C3442]/20 cursor-pointer hover:bg-[#FFF4DC] transition-colors">
-                <div class="flex items-center gap-2.5">
-                  <input type="checkbox" id="chromeCheckCache" data-browser="Chrome" data-category="Cache" checked class="w-4 h-4 accent-[#4ECDC4] border border-[#2C3442] cursor-pointer">
-                  <span>Medya &amp; Sayfa Önbelleği</span>
-                </div>
-                <div class="flex items-center gap-2">
-                  <span class="browser-size-label font-bold text-primary" data-browser="Chrome" data-category="Cache">0 B</span>
-                  <span class="browser-locked-badge hidden px-1.5 py-0.5 rounded bg-error-container text-error text-[10px] font-bold border border-error uppercase" data-browser="Chrome" data-category="Cache">KİLİTLİ</span>
-                </div>
-              </label>
-              <label for="protectChromeCookies" class="flex items-center justify-between p-2.5 rounded-lg bg-[#FFF8EC] border border-[#2C3442]/20 cursor-pointer hover:bg-[#FFF4DC] transition-colors">
-                <div class="flex items-center gap-2.5">
-                  <input type="checkbox" id="protectChromeCookies" data-browser="Chrome" data-category="Cookies" class="w-4 h-4 accent-[#4ECDC4] border border-[#2C3442] cursor-pointer">
-                  <span>Web Depolama &amp; Çerezler</span>
-                </div>
-                <div class="flex items-center gap-2">
-                  <span class="browser-size-label font-bold text-on-surface" data-browser="Chrome" data-category="Cookies">0 B</span>
-                  <span class="browser-locked-badge hidden px-1.5 py-0.5 rounded bg-error-container text-error text-[10px] font-bold border border-error uppercase" data-browser="Chrome" data-category="Cookies">KİLİTLİ</span>
-                </div>
-              </label>
-              <label for="chromeCheckHistory" class="flex items-center justify-between p-2.5 rounded-lg bg-[#FFF8EC] border border-[#2C3442]/20 cursor-pointer hover:bg-[#FFF4DC] transition-colors">
-                <div class="flex items-center gap-2.5">
-                  <input type="checkbox" id="chromeCheckHistory" data-browser="Chrome" data-category="History" checked class="w-4 h-4 accent-[#4ECDC4] border border-[#2C3442] cursor-pointer">
-                  <span>İndirme Geçmişi</span>
-                </div>
-                <div class="flex items-center gap-2">
-                  <span class="browser-size-label font-bold text-on-surface" data-browser="Chrome" data-category="History">0 B</span>
-                  <span class="browser-locked-badge hidden px-1.5 py-0.5 rounded bg-error-container text-error text-[10px] font-bold border border-error uppercase" data-browser="Chrome" data-category="History">KİLİTLİ</span>
-                </div>
-              </label>
+          <!-- Privacy Guidance Banner -->
+          <div class="p-4 rounded-xl bg-[#FFF8EC] border-2 border-[#2C3442] flex items-center gap-3">
+            <span class="material-symbols-outlined text-secondary text-[24px]">verified_user</span>
+            <div>
+              <span class="font-label-md text-label-md text-on-surface font-bold uppercase block">Gizlilik &amp; Oturum Güvenliği Bildirimi:</span>
+              <p class="font-body-sm text-body-sm text-on-surface-variant">Tarayıcı çerezleri silindiğinde web sitelerindeki aktif oturumlarınız kapanabilir. Bu nedenle çerez temizliği MacCare'de her zaman isteğe bağlıdır ve varsayılan olarak seçilmez.</p>
             </div>
           </div>
 
-          <!-- Mozilla Firefox Card -->
-          <div id="browserFirefoxCard" class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-5 shadow-[3px_3px_0px_#2C3442] flex flex-col gap-4">
-            <div class="flex items-center justify-between border-b-2 border-[#2C3442]/10 pb-3">
-              <div class="flex items-center gap-2.5">
-                <span class="material-symbols-outlined text-tertiary-container text-[24px]">travel_explore</span>
-                <span class="font-headline-sm text-headline-sm text-on-surface">Mozilla Firefox</span>
+          <!-- Tarayıcı + Kategori Filtre Çubuğu (yalnız görünürlük; tarama tetiklemez) -->
+          <section class="w-full bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-4 shadow-[3px_3px_0px_#2C3442] flex flex-wrap items-center gap-x-6 gap-y-3">
+            <div class="flex items-center gap-2 flex-wrap">
+              <span class="font-label-sm text-label-sm uppercase text-on-surface-variant font-bold tracking-wider flex items-center gap-1.5 shrink-0">
+                <span class="material-symbols-outlined text-[16px]">travel_explore</span>
+                Tarayıcı:
+              </span>
+              <div id="browserFilterChips" role="group" aria-label="Tarayıcı filtresi" class="flex items-center gap-2 flex-wrap">
+                <button id="browserFilterAll" type="button" data-browser="all" aria-pressed="true" class="px-3 py-1.5 rounded-lg bg-primary-container font-label-sm text-label-sm uppercase font-bold border border-[#2C3442] cursor-pointer">Tümü</button>
+                <button id="browserFilterSafari" type="button" data-browser="Safari" aria-pressed="false" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Safari</button>
+                <button id="browserFilterChrome" type="button" data-browser="Chrome" aria-pressed="false" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Chrome</button>
+                <button id="browserFilterFirefox" type="button" data-browser="Firefox" aria-pressed="false" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Firefox</button>
               </div>
-              <span id="firefoxTotalBadge" class="px-2 py-0.5 rounded-full bg-secondary-fixed text-on-surface font-label-sm text-label-sm uppercase border border-[#2C3442]">0 B</span>
             </div>
-            <div class="flex flex-col gap-2.5 font-body-sm text-body-sm">
-              <label for="firefoxCheckCache" class="flex items-center justify-between p-2.5 rounded-lg bg-[#FFF8EC] border border-[#2C3442]/20 cursor-pointer hover:bg-[#FFF4DC] transition-colors">
-                <div class="flex items-center gap-2.5">
-                  <input type="checkbox" id="firefoxCheckCache" data-browser="Firefox" data-category="Cache" checked class="w-4 h-4 accent-[#4ECDC4] border border-[#2C3442] cursor-pointer">
-                  <span>Startup Cache &amp; Scriptler</span>
-                </div>
-                <div class="flex items-center gap-2">
-                  <span class="browser-size-label font-bold text-primary" data-browser="Firefox" data-category="Cache">0 B</span>
-                  <span class="browser-locked-badge hidden px-1.5 py-0.5 rounded bg-error-container text-error text-[10px] font-bold border border-error uppercase" data-browser="Firefox" data-category="Cache">KİLİTLİ</span>
-                </div>
-              </label>
-              <label for="protectFirefoxCookies" class="flex items-center justify-between p-2.5 rounded-lg bg-[#FFF8EC] border border-[#2C3442]/20 cursor-pointer hover:bg-[#FFF4DC] transition-colors">
-                <div class="flex items-center gap-2.5">
-                  <input type="checkbox" id="protectFirefoxCookies" data-browser="Firefox" data-category="Cookies" class="w-4 h-4 accent-[#4ECDC4] border border-[#2C3442] cursor-pointer">
-                  <span>Site Çerezleri</span>
-                </div>
-                <div class="flex items-center gap-2">
-                  <span class="browser-size-label font-bold text-on-surface" data-browser="Firefox" data-category="Cookies">0 B</span>
-                  <span class="browser-locked-badge hidden px-1.5 py-0.5 rounded bg-error-container text-error text-[10px] font-bold border border-error uppercase" data-browser="Firefox" data-category="Cookies">KİLİTLİ</span>
-                </div>
-              </label>
-              <label for="firefoxCheckHistory" class="flex items-center justify-between p-2.5 rounded-lg bg-[#FFF8EC] border border-[#2C3442]/20 cursor-pointer hover:bg-[#FFF4DC] transition-colors">
-                <div class="flex items-center gap-2.5">
-                  <input type="checkbox" id="firefoxCheckHistory" data-browser="Firefox" data-category="History" checked class="w-4 h-4 accent-[#4ECDC4] border border-[#2C3442] cursor-pointer">
-                  <span>Form &amp; Arama Kayıtları</span>
-                </div>
-                <div class="flex items-center gap-2">
-                  <span class="browser-size-label font-bold text-on-surface" data-browser="Firefox" data-category="History">0 B</span>
-                  <span class="browser-locked-badge hidden px-1.5 py-0.5 rounded bg-error-container text-error text-[10px] font-bold border border-error uppercase" data-browser="Firefox" data-category="History">KİLİTLİ</span>
-                </div>
-              </label>
+            <div class="flex items-center gap-2 flex-wrap">
+              <span class="font-label-sm text-label-sm uppercase text-on-surface-variant font-bold tracking-wider flex items-center gap-1.5 shrink-0">
+                <span class="material-symbols-outlined text-[16px]">category</span>
+                Kategori:
+              </span>
+              <div id="browserCategoryFilter" role="group" aria-label="Kategori filtresi" class="flex items-center gap-2 flex-wrap">
+                <button type="button" data-category="all" aria-pressed="true" class="browser-category-chip px-3 py-1.5 rounded-lg bg-primary-container font-label-sm text-label-sm uppercase font-bold border border-[#2C3442] cursor-pointer">Tümü</button>
+                <button type="button" data-category="Cache" aria-pressed="false" class="browser-category-chip px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Önbellek</button>
+                <button type="button" data-category="Cookies" aria-pressed="false" class="browser-category-chip px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Çerezler</button>
+                <button type="button" data-category="History" aria-pressed="false" class="browser-category-chip px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Geçmiş</button>
+              </div>
             </div>
-          </div>
-        </section>
+          </section>
+
+          <!-- 3 Browser Cards -->
+          <section class="grid grid-cols-1 md:grid-cols-3 gap-5">
+            <!-- Safari Card -->
+            <div id="browserSafariCard" class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-5 shadow-[3px_3px_0px_#2C3442] flex flex-col gap-4">
+              <div class="flex items-center justify-between border-b-2 border-[#2C3442]/10 pb-3">
+                <div class="flex items-center gap-2.5">
+                  <span class="material-symbols-outlined text-secondary text-[24px]">explore</span>
+                  <span class="font-headline-sm text-headline-sm text-on-surface">Safari</span>
+                </div>
+                <span id="safariTotalBadge" class="px-2 py-0.5 rounded-full bg-secondary-fixed text-on-surface font-label-sm text-label-sm uppercase border border-[#2C3442]">0 B</span>
+              </div>
+              <div class="flex flex-col gap-2.5 font-body-sm text-body-sm">
+                <label for="safariCheckCache" class="flex items-center justify-between p-2.5 rounded-lg bg-[#FFF8EC] border border-[#2C3442]/20 cursor-pointer hover:bg-[#FFF4DC] transition-colors">
+                  <div class="flex items-center gap-2.5">
+                    <input type="checkbox" id="safariCheckCache" data-browser="Safari" data-category="Cache" checked class="w-4 h-4 accent-[#4ECDC4] border border-[#2C3442] cursor-pointer">
+                    <span>Önbellek &amp; Çevrimdışı Veri</span>
+                  </div>
+                  <div class="flex items-center gap-2">
+                    <span class="browser-size-label font-bold text-primary" data-browser="Safari" data-category="Cache">0 B</span>
+                    <span class="browser-locked-badge hidden px-1.5 py-0.5 rounded bg-error-container text-error text-[10px] font-bold border border-error uppercase" data-browser="Safari" data-category="Cache">KİLİTLİ</span>
+                  </div>
+                </label>
+                <label for="protectSafariCookies" class="flex items-center justify-between p-2.5 rounded-lg bg-[#FFF8EC] border border-[#2C3442]/20 cursor-pointer hover:bg-[#FFF4DC] transition-colors">
+                  <div class="flex items-center gap-2.5">
+                    <input type="checkbox" id="protectSafariCookies" data-browser="Safari" data-category="Cookies" class="w-4 h-4 accent-[#4ECDC4] border border-[#2C3442] cursor-pointer">
+                    <span>İzleme Çerezleri</span>
+                  </div>
+                  <div class="flex items-center gap-2">
+                    <span class="browser-size-label font-bold text-on-surface" data-browser="Safari" data-category="Cookies">0 B</span>
+                    <span class="browser-locked-badge hidden px-1.5 py-0.5 rounded bg-error-container text-error text-[10px] font-bold border border-error uppercase" data-browser="Safari" data-category="Cookies">KİLİTLİ</span>
+                  </div>
+                </label>
+                <label for="safariCheckHistory" class="flex items-center justify-between p-2.5 rounded-lg bg-[#FFF8EC] border border-[#2C3442]/20 cursor-pointer hover:bg-[#FFF4DC] transition-colors">
+                  <div class="flex items-center gap-2.5">
+                    <input type="checkbox" id="safariCheckHistory" data-browser="Safari" data-category="History" checked class="w-4 h-4 accent-[#4ECDC4] border border-[#2C3442] cursor-pointer">
+                    <span>Tarama Geçmişi</span>
+                  </div>
+                  <div class="flex items-center gap-2">
+                    <span class="browser-size-label font-bold text-on-surface" data-browser="Safari" data-category="History">0 B</span>
+                    <span class="browser-locked-badge hidden px-1.5 py-0.5 rounded bg-error-container text-error text-[10px] font-bold border border-error uppercase" data-browser="Safari" data-category="History">KİLİTLİ</span>
+                  </div>
+                </label>
+              </div>
+            </div>
+
+            <!-- Google Chrome Card -->
+            <div id="browserChromeCard" class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-5 shadow-[3px_3px_0px_#2C3442] flex flex-col gap-4">
+              <div class="flex items-center justify-between border-b-2 border-[#2C3442]/10 pb-3">
+                <div class="flex items-center gap-2.5">
+                  <span class="material-symbols-outlined text-primary text-[24px]">language</span>
+                  <span class="font-headline-sm text-headline-sm text-on-surface">Google Chrome</span>
+                </div>
+                <span id="chromeTotalBadge" class="px-2 py-0.5 rounded-full bg-secondary-fixed text-on-surface font-label-sm text-label-sm uppercase border border-[#2C3442]">0 B</span>
+              </div>
+              <div class="flex flex-col gap-2.5 font-body-sm text-body-sm">
+                <label for="chromeCheckCache" class="flex items-center justify-between p-2.5 rounded-lg bg-[#FFF8EC] border border-[#2C3442]/20 cursor-pointer hover:bg-[#FFF4DC] transition-colors">
+                  <div class="flex items-center gap-2.5">
+                    <input type="checkbox" id="chromeCheckCache" data-browser="Chrome" data-category="Cache" checked class="w-4 h-4 accent-[#4ECDC4] border border-[#2C3442] cursor-pointer">
+                    <span>Medya &amp; Sayfa Önbelleği</span>
+                  </div>
+                  <div class="flex items-center gap-2">
+                    <span class="browser-size-label font-bold text-primary" data-browser="Chrome" data-category="Cache">0 B</span>
+                    <span class="browser-locked-badge hidden px-1.5 py-0.5 rounded bg-error-container text-error text-[10px] font-bold border border-error uppercase" data-browser="Chrome" data-category="Cache">KİLİTLİ</span>
+                  </div>
+                </label>
+                <label for="protectChromeCookies" class="flex items-center justify-between p-2.5 rounded-lg bg-[#FFF8EC] border border-[#2C3442]/20 cursor-pointer hover:bg-[#FFF4DC] transition-colors">
+                  <div class="flex items-center gap-2.5">
+                    <input type="checkbox" id="protectChromeCookies" data-browser="Chrome" data-category="Cookies" class="w-4 h-4 accent-[#4ECDC4] border border-[#2C3442] cursor-pointer">
+                    <span>Web Depolama &amp; Çerezler</span>
+                  </div>
+                  <div class="flex items-center gap-2">
+                    <span class="browser-size-label font-bold text-on-surface" data-browser="Chrome" data-category="Cookies">0 B</span>
+                    <span class="browser-locked-badge hidden px-1.5 py-0.5 rounded bg-error-container text-error text-[10px] font-bold border border-error uppercase" data-browser="Chrome" data-category="Cookies">KİLİTLİ</span>
+                  </div>
+                </label>
+                <label for="chromeCheckHistory" class="flex items-center justify-between p-2.5 rounded-lg bg-[#FFF8EC] border border-[#2C3442]/20 cursor-pointer hover:bg-[#FFF4DC] transition-colors">
+                  <div class="flex items-center gap-2.5">
+                    <input type="checkbox" id="chromeCheckHistory" data-browser="Chrome" data-category="History" checked class="w-4 h-4 accent-[#4ECDC4] border border-[#2C3442] cursor-pointer">
+                    <span>İndirme Geçmişi</span>
+                  </div>
+                  <div class="flex items-center gap-2">
+                    <span class="browser-size-label font-bold text-on-surface" data-browser="Chrome" data-category="History">0 B</span>
+                    <span class="browser-locked-badge hidden px-1.5 py-0.5 rounded bg-error-container text-error text-[10px] font-bold border border-error uppercase" data-browser="Chrome" data-category="History">KİLİTLİ</span>
+                  </div>
+                </label>
+              </div>
+            </div>
+
+            <!-- Mozilla Firefox Card -->
+            <div id="browserFirefoxCard" class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-5 shadow-[3px_3px_0px_#2C3442] flex flex-col gap-4">
+              <div class="flex items-center justify-between border-b-2 border-[#2C3442]/10 pb-3">
+                <div class="flex items-center gap-2.5">
+                  <span class="material-symbols-outlined text-tertiary-container text-[24px]">travel_explore</span>
+                  <span class="font-headline-sm text-headline-sm text-on-surface">Mozilla Firefox</span>
+                </div>
+                <span id="firefoxTotalBadge" class="px-2 py-0.5 rounded-full bg-secondary-fixed text-on-surface font-label-sm text-label-sm uppercase border border-[#2C3442]">0 B</span>
+              </div>
+              <div class="flex flex-col gap-2.5 font-body-sm text-body-sm">
+                <label for="firefoxCheckCache" class="flex items-center justify-between p-2.5 rounded-lg bg-[#FFF8EC] border border-[#2C3442]/20 cursor-pointer hover:bg-[#FFF4DC] transition-colors">
+                  <div class="flex items-center gap-2.5">
+                    <input type="checkbox" id="firefoxCheckCache" data-browser="Firefox" data-category="Cache" checked class="w-4 h-4 accent-[#4ECDC4] border border-[#2C3442] cursor-pointer">
+                    <span>Startup Cache &amp; Scriptler</span>
+                  </div>
+                  <div class="flex items-center gap-2">
+                    <span class="browser-size-label font-bold text-primary" data-browser="Firefox" data-category="Cache">0 B</span>
+                    <span class="browser-locked-badge hidden px-1.5 py-0.5 rounded bg-error-container text-error text-[10px] font-bold border border-error uppercase" data-browser="Firefox" data-category="Cache">KİLİTLİ</span>
+                  </div>
+                </label>
+                <label for="protectFirefoxCookies" class="flex items-center justify-between p-2.5 rounded-lg bg-[#FFF8EC] border border-[#2C3442]/20 cursor-pointer hover:bg-[#FFF4DC] transition-colors">
+                  <div class="flex items-center gap-2.5">
+                    <input type="checkbox" id="protectFirefoxCookies" data-browser="Firefox" data-category="Cookies" class="w-4 h-4 accent-[#4ECDC4] border border-[#2C3442] cursor-pointer">
+                    <span>Site Çerezleri</span>
+                  </div>
+                  <div class="flex items-center gap-2">
+                    <span class="browser-size-label font-bold text-on-surface" data-browser="Firefox" data-category="Cookies">0 B</span>
+                    <span class="browser-locked-badge hidden px-1.5 py-0.5 rounded bg-error-container text-error text-[10px] font-bold border border-error uppercase" data-browser="Firefox" data-category="Cookies">KİLİTLİ</span>
+                  </div>
+                </label>
+                <label for="firefoxCheckHistory" class="flex items-center justify-between p-2.5 rounded-lg bg-[#FFF8EC] border border-[#2C3442]/20 cursor-pointer hover:bg-[#FFF4DC] transition-colors">
+                  <div class="flex items-center gap-2.5">
+                    <input type="checkbox" id="firefoxCheckHistory" data-browser="Firefox" data-category="History" checked class="w-4 h-4 accent-[#4ECDC4] border border-[#2C3442] cursor-pointer">
+                    <span>Form &amp; Arama Kayıtları</span>
+                  </div>
+                  <div class="flex items-center gap-2">
+                    <span class="browser-size-label font-bold text-on-surface" data-browser="Firefox" data-category="History">0 B</span>
+                    <span class="browser-locked-badge hidden px-1.5 py-0.5 rounded bg-error-container text-error text-[10px] font-bold border border-error uppercase" data-browser="Firefox" data-category="History">KİLİTLİ</span>
+                  </div>
+                </label>
+              </div>
+            </div>
+          </section>
+        </div>
       </div>
 
       <!-- =================================================================== -->
@@ -1430,220 +1382,153 @@
             <div class="min-w-0">
               <div class="flex items-center gap-2 flex-wrap">
                 <h1 class="font-headline-lg text-headline-lg text-on-surface tracking-tight">Çift Dosyalar</h1>
-                <span class="px-2 py-0.5 rounded-full bg-secondary-fixed text-on-surface font-label-sm text-label-sm uppercase border border-[#2C3442]">BLAKE3 Doğrulamalı</span>
+                <span title="Dosyalar bayt bayt karşılaştırıldı" class="px-2 py-0.5 rounded-full bg-secondary-fixed text-on-surface font-label-sm text-label-sm uppercase border border-[#2C3442]">İçerik birebir aynı</span>
               </div>
               <p class="font-body-md text-body-md text-on-surface-variant mt-1">Aynı içeriğe sahip yinelenen kopyaları bulun ve depolama alanını geri kazanın.</p>
             </div>
           </div>
         </section>
 
-        <!-- Tarama Kapsamı Çubuğu: 3 hazır konum çipi + Finder klasör seçici -->
-        <section class="w-full bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-4 shadow-[3px_3px_0px_#2C3442] flex flex-wrap items-center justify-between gap-3">
-          <div class="flex items-center gap-2 flex-wrap min-w-0">
-            <span class="font-label-sm text-label-sm uppercase text-on-surface-variant font-bold tracking-wider flex items-center gap-1.5 mr-1 shrink-0">
-              <span class="material-symbols-outlined text-[16px]">folder_supervised</span>
-              Tarama Kapsamı:
-            </span>
-            <button id="dupPresetDownloads" data-folder="Downloads" type="button" class="flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-surface-container-lowest border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-sm text-label-sm uppercase text-on-surface hover:bg-surface-container-low transition-all active:translate-x-[1px] active:translate-y-[1px] cursor-pointer whitespace-nowrap">
-              <span class="material-symbols-outlined text-[16px]">download</span>
-              <span>İndirilenler (~/Downloads)</span>
-            </button>
-            <button id="dupPresetDocuments" data-folder="Documents" type="button" class="flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-surface-container-lowest border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-sm text-label-sm uppercase text-on-surface hover:bg-surface-container-low transition-all active:translate-x-[1px] active:translate-y-[1px] cursor-pointer whitespace-nowrap">
-              <span class="material-symbols-outlined text-[16px]">description</span>
-              <span>Belgeler (~/Documents)</span>
-            </button>
-            <button id="dupPresetDesktop" data-folder="Desktop" type="button" class="flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-surface-container-lowest border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-sm text-label-sm uppercase text-on-surface hover:bg-surface-container-low transition-all active:translate-x-[1px] active:translate-y-[1px] cursor-pointer whitespace-nowrap">
-              <span class="material-symbols-outlined text-[16px]">desktop_mac</span>
-              <span>Masaüstü (~/Desktop)</span>
-            </button>
-          </div>
-          <button id="dupSelectFolderBtn" type="button" class="flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-secondary-fixed text-on-surface border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-sm text-label-sm uppercase font-bold hover:opacity-90 transition-all active:translate-x-[1px] active:translate-y-[1px] cursor-pointer whitespace-nowrap shrink-0">
-            <span class="material-symbols-outlined text-[16px]">drive_folder_upload</span>
-            <span>Klasör Seç... (Finder)</span>
-          </button>
-        </section>
-
-        <!-- 4'lü KPI Özet Şeridi (değerler tarama sonrası gerçek veriyle dolar) -->
-        <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-4 shadow-[3px_3px_0px_#2C3442] flex items-center justify-between gap-3">
-            <div class="min-w-0">
-              <span class="font-label-sm text-label-sm uppercase text-on-surface-variant font-bold block">Kopya Grupları</span>
-              <span id="dupKpiGroups" class="font-headline-md text-headline-md text-on-surface font-extrabold mt-0.5 block">—</span>
-            </div>
-            <div class="w-10 h-10 rounded-xl bg-surface-container border-2 border-[#2C3442] flex items-center justify-center text-on-surface shrink-0">
-              <span class="material-symbols-outlined text-[20px]">dataset</span>
-            </div>
-          </div>
-          <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-4 shadow-[3px_3px_0px_#2C3442] flex items-center justify-between gap-3">
-            <div class="min-w-0">
-              <span class="font-label-sm text-label-sm uppercase text-on-surface-variant font-bold block">Yinelenen Kopya</span>
-              <span id="dupKpiCopies" class="font-headline-md text-headline-md text-on-surface font-extrabold mt-0.5 block">—</span>
-            </div>
-            <div class="w-10 h-10 rounded-xl bg-surface-container border-2 border-[#2C3442] flex items-center justify-center text-on-surface shrink-0">
-              <span class="material-symbols-outlined text-[20px]">filter_none</span>
-            </div>
-          </div>
-          <div class="bg-tertiary-fixed text-on-surface border-2 border-[#2C3442] rounded-2xl p-4 shadow-[3px_3px_0px_#2C3442] flex items-center justify-between gap-3">
-            <div class="min-w-0">
-              <span class="font-label-sm text-label-sm uppercase font-bold opacity-80 block">Kazanılabilir Alan</span>
-              <span id="dupKpiReclaim" class="font-headline-md text-headline-md font-extrabold mt-0.5 block">—</span>
-            </div>
-            <div class="w-10 h-10 rounded-xl bg-[#FFF8EC] border-2 border-[#2C3442] flex items-center justify-center text-on-surface shrink-0">
-              <span class="material-symbols-outlined text-[20px]">cleaning_services</span>
-            </div>
-          </div>
-          <div class="bg-secondary-fixed text-on-surface border-2 border-[#2C3442] rounded-2xl p-4 shadow-[3px_3px_0px_#2C3442] flex items-center justify-between gap-3">
-            <div class="min-w-0">
-              <span class="font-label-sm text-label-sm uppercase font-bold opacity-80 block">Bütünlük Denetimi</span>
-              <span class="font-headline-sm text-headline-sm font-extrabold mt-0.5 block">BLAKE3</span>
-            </div>
-            <div class="w-10 h-10 rounded-xl bg-[#FFF8EC] border-2 border-[#2C3442] flex items-center justify-center text-on-surface shrink-0">
-              <span class="material-symbols-outlined text-[20px]">verified_user</span>
-            </div>
-          </div>
-        </section>
-
-        <!-- 7/5 Master-Detail: sol grup listesi + sıralama, sağ karşılaştırma vitrini -->
-        <section class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start w-full">
-          <!-- Sol (7/12): Grup Listesi -->
-          <div class="lg:col-span-7 w-full bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl shadow-[3px_3px_0px_#2C3442] flex flex-col">
-            <div class="p-5 flex flex-col gap-3 border-b-2 border-[#2C3442]/10">
-              <div class="flex items-center justify-between gap-3 flex-wrap">
-                <div class="flex items-center gap-2.5 min-w-0">
-                  <span class="material-symbols-outlined text-secondary text-[22px]">content_copy</span>
-                  <h2 class="font-headline-sm text-headline-sm text-on-surface">Tespit Edilen Çiftler</h2>
-                </div>
-                <span id="dupSummary" class="font-label-sm text-label-sm uppercase text-secondary font-bold shrink-0">Henüz tarama yok</span>
-              </div>
-              <div class="flex items-center justify-between gap-2 flex-wrap">
-                <div class="flex items-center gap-2 flex-wrap">
-                  <span class="font-label-sm text-label-sm uppercase text-on-surface-variant font-bold flex items-center gap-1.5">
-                    <span class="material-symbols-outlined text-[16px]">filter_alt</span>
-                    Tür:
-                  </span>
-                  <div id="dupTypeFilterChips" role="group" aria-label="Çift dosya tür filtresi" class="flex items-center gap-1.5 flex-wrap">
-                    <button id="dupTypeAll" type="button" data-kind="all" aria-pressed="true" class="px-3 py-1.5 rounded-lg bg-primary-container font-label-sm text-label-sm uppercase font-bold border border-[#2C3442] cursor-pointer">Tümü</button>
-                    <button id="dupTypeVideo" type="button" data-kind="video" aria-pressed="false" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Video</button>
-                    <button id="dupTypeImage" type="button" data-kind="image" aria-pressed="false" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Görsel</button>
-                    <button id="dupTypeArchive" type="button" data-kind="archive" aria-pressed="false" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Arşiv</button>
-                    <button id="dupTypeDoc" type="button" data-kind="doc" aria-pressed="false" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Belge</button>
-                  </div>
-                </div>
-                <div class="flex items-center gap-1.5">
-                  <span class="material-symbols-outlined text-[16px] text-on-surface-variant">swap_vert</span>
-                  <span class="font-label-sm text-label-sm uppercase text-on-surface-variant font-bold">Sıralama:</span>
-                  <select id="dupSortSelect" aria-label="Çift gruplarını sıralama ölçütü" class="bg-[#FFF8EC] border-2 border-[#2C3442] rounded-lg py-1.5 pl-2.5 pr-7 font-label-sm text-label-sm uppercase text-on-surface focus:outline-none cursor-pointer">
-                    <option value="size" selected>En Yüksek Kazanım</option>
-                    <option value="name">Dosya Adı (A-Z)</option>
-                    <option value="copies">Kopya Sayısı</option>
-                  </select>
-                </div>
-              </div>
-            </div>
-            <div class="p-5">
-              <div id="dupGroupsList" class="flex flex-col gap-2.5">
-                <!-- Boş durum: tarama başlatılana kadar gösterilir -->
-                <div id="dupEmptyState" class="p-6 rounded-xl bg-[#FFF8EC] border border-[#2C3442]/20 flex flex-col items-center justify-center gap-2 text-center">
-                  <span class="material-symbols-outlined text-secondary text-[32px]">content_copy</span>
-                  <span class="font-body-sm text-body-sm text-on-surface-variant">Tarama başlatınca çift gruplar burada listelenecek</span>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- Sağ (5/12): Karşılaştırma Vitrini -->
-          <div class="lg:col-span-5 w-full bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl shadow-[3px_3px_0px_#2C3442] p-5 flex flex-col gap-4">
-            <div class="flex flex-col gap-1 border-b-2 border-[#2C3442]/10 pb-3">
-              <div class="flex items-center justify-between gap-2 flex-wrap">
-                <span class="font-label-sm text-label-sm uppercase text-on-surface-variant font-bold tracking-wider">Karşılaştırma Vitrini</span>
-                <span class="px-2 py-0.5 rounded-full bg-secondary-fixed text-on-surface font-label-sm text-label-sm uppercase border border-[#2C3442]">Birebir Eşleşme</span>
-              </div>
-              <h3 id="dupCompareStatus" class="font-headline-sm text-headline-sm text-on-surface font-bold break-all">Henüz grup seçilmedi</h3>
-            </div>
-
-            <!-- Vitrin boş durumu: tarama yapılana kadar gösterilir -->
-            <div id="dupComparePlaceholder" class="p-6 rounded-xl border-2 border-dashed border-[#2C3442]/30 bg-[#FFF8EC] flex flex-col items-center justify-center gap-2 text-center">
-              <span class="material-symbols-outlined text-secondary text-[32px]">compare_arrows</span>
-              <span class="font-body-sm text-body-sm text-on-surface-variant">Tarama yapıp soldan bir grup seçince orijinal ve kopya karşılaştırması burada görünecek</span>
-            </div>
-
-            <!-- Orijinal + Kopya kartları (app.js sözleşmesi: en yakın .grid'in ilk çocuğu orijinal kart) -->
-            <div class="grid grid-cols-1 gap-4 hidden">
-              <div id="dupOrigCard" class="p-3.5 rounded-xl bg-[#FFF8EC] border-2 border-[#2C3442] flex flex-col gap-2.5">
-                <div class="flex items-center justify-between gap-2 flex-wrap">
-                  <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-secondary-fixed text-on-surface font-label-sm text-label-sm uppercase border border-[#2C3442]">
-                    <span class="material-symbols-outlined text-[14px]">lock</span>
-                    Korunacak Orijinal
-                  </span>
-                  <span id="dupOrigSize" class="font-label-sm text-label-sm text-secondary font-bold">—</span>
-                </div>
-                <div class="p-2.5 rounded-lg bg-surface-container-low border border-[#2C3442]/20 flex flex-col gap-1">
-                  <span id="dupOrigName" class="font-body-sm text-body-sm font-bold text-on-surface break-all">—</span>
-                  <span class="font-label-sm text-label-sm uppercase text-on-surface">Konum</span>
-                  <span id="dupOrigPath" class="font-label-sm text-label-sm text-on-surface-variant font-mono break-all">—</span>
-                  <div class="flex items-center justify-between gap-2 flex-wrap mt-1">
-                    <span class="font-body-sm text-body-sm text-on-surface-variant">Değiştirilme: <span id="dupOrigDate" class="font-semibold">—</span></span>
-                    <button id="dupOrigFinder" type="button" class="flex items-center gap-1 font-label-sm text-label-sm text-secondary hover:underline cursor-pointer">
-                      Finder'da Aç <span class="material-symbols-outlined text-[14px]">open_in_new</span>
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              <div id="dupCompareCard" class="hidden p-3.5 rounded-xl bg-primary-container/20 border-2 border-[#2C3442] flex flex-col gap-2.5">
-                <span class="inline-flex items-center gap-1 self-start px-2.5 py-1 rounded-lg bg-tertiary-fixed text-on-surface font-label-sm text-label-sm uppercase border border-[#2C3442]">
-                  <span class="material-symbols-outlined text-[14px]">delete</span>
-                  Gereksiz Kopya (Çöpe Taşınacak)
+        <!-- Boş durum: kapsam seçimi + tarama düğmesi (kapsam çipleri taramayı başlatmaz) -->
+        <div data-scan-idle class="flex flex-col gap-4">
+          <section aria-label="Tarama kapsamı" class="w-full bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-4 shadow-[3px_3px_0px_#2C3442] flex flex-col gap-4">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div class="flex items-center gap-2 flex-wrap min-w-0">
+                <span class="font-label-sm text-label-sm uppercase text-on-surface-variant font-bold tracking-wider flex items-center gap-1.5 mr-1 shrink-0">
+                  <span class="material-symbols-outlined text-[16px]">folder_supervised</span>
+                  Nerede arayalım?
                 </span>
-                <div class="p-2.5 rounded-lg bg-surface-container-low border border-[#2C3442]/20 flex flex-col gap-1">
-                  <span id="dupCopyName" class="font-body-sm text-body-sm font-bold text-on-surface break-all">—</span>
-                  <span class="font-label-sm text-label-sm uppercase text-on-surface">Konum</span>
-                  <span id="dupCopyPath" class="font-label-sm text-label-sm text-on-surface-variant font-mono break-all">—</span>
-                  <span id="dupCopySize" class="font-label-sm text-label-sm text-primary font-bold mt-1">—</span>
+                <button id="dupPresetDownloads" data-folder="Downloads" type="button" aria-pressed="true" class="flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-primary-container border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-sm text-label-sm uppercase text-on-surface transition-all active:translate-x-[1px] active:translate-y-[1px] cursor-pointer whitespace-nowrap">
+                  <span class="material-symbols-outlined text-[16px]">download</span>
+                  <span>İndirilenler (~/Downloads)</span>
+                </button>
+                <button id="dupPresetDocuments" data-folder="Documents" type="button" aria-pressed="false" class="flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-surface-container-lowest border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-sm text-label-sm uppercase text-on-surface hover:bg-surface-container-low transition-all active:translate-x-[1px] active:translate-y-[1px] cursor-pointer whitespace-nowrap">
+                  <span class="material-symbols-outlined text-[16px]">description</span>
+                  <span>Belgeler (~/Documents)</span>
+                </button>
+                <button id="dupPresetDesktop" data-folder="Desktop" type="button" aria-pressed="false" class="flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-surface-container-lowest border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-sm text-label-sm uppercase text-on-surface hover:bg-surface-container-low transition-all active:translate-x-[1px] active:translate-y-[1px] cursor-pointer whitespace-nowrap">
+                  <span class="material-symbols-outlined text-[16px]">desktop_mac</span>
+                  <span>Masaüstü (~/Desktop)</span>
+                </button>
+              </div>
+              <button id="dupSelectFolderBtn" type="button" class="flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-secondary-fixed text-on-surface border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-sm text-label-sm uppercase font-bold hover:opacity-90 transition-all active:translate-x-[1px] active:translate-y-[1px] cursor-pointer whitespace-nowrap shrink-0">
+                <span class="material-symbols-outlined text-[16px]">drive_folder_upload</span>
+                <span>Klasör Seç... (Finder)</span>
+              </button>
+            </div>
+            <div class="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[#2C3442]/10">
+              <p class="font-body-md text-body-md text-on-surface">Seçili konum: <strong id="dupScopeLabel">~/Downloads</strong></p>
+              <button id="dupScanBtn" type="button" aria-label="Seçili konumda aynı içerikli dosyaları bul" class="maccare-disableable flex items-center justify-center gap-2.5 px-7 py-3.5 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] hover:shadow-[1px_1px_0px_#2C3442] hover:translate-x-[2px] hover:translate-y-[2px] transition-all cursor-pointer whitespace-nowrap">
+                <span class="material-symbols-outlined text-[20px]">content_copy</span>
+                <span>Kopyaları Bul</span>
+              </button>
+            </div>
+          </section>
+        </div>
+
+        <!-- Tarama ilerlemesi (runScanFlow yönetir) -->
+        <div data-scan-progress hidden role="status" aria-live="polite"
+             class="flex flex-col items-center justify-center gap-4 p-6 rounded-2xl border-2 border-[#2C3442] bg-surface-container-lowest shadow-[4px_4px_0px_#2C3442]">
+          <div class="scan-orb" aria-hidden="true"></div>
+          <p data-scan-stage class="font-headline-sm text-headline-sm text-on-surface">Tarama hazırlanıyor…</p>
+        </div>
+
+        <!-- Tarama sonuçları: yalnız tarama tamamlanınca görünür -->
+        <div data-scan-results hidden class="flex flex-col gap-6">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <h2 tabindex="-1" class="font-headline-sm text-headline-sm text-on-surface">Bulunan kopyalar</h2>
+            <button id="dupRescanBtn" type="button" aria-label="Sonuçları kapat ve yeniden tara" class="px-4 py-2 rounded-xl bg-surface-container-lowest text-on-surface border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-lg text-label-lg uppercase cursor-pointer">Yeniden Tara</button>
+          </div>
+
+          <!-- 3'lü özet -->
+          <section data-dup-when-found aria-label="Kopya özeti" class="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-4 shadow-[3px_3px_0px_#2C3442] flex items-center justify-between gap-3">
+              <div class="min-w-0">
+                <span class="font-label-sm text-label-sm uppercase text-on-surface-variant font-bold block">Kopya grubu</span>
+                <span id="dupKpiGroups" class="font-headline-md text-headline-md text-on-surface font-extrabold mt-0.5 block">—</span>
+              </div>
+              <div class="w-10 h-10 rounded-xl bg-surface-container border-2 border-[#2C3442] flex items-center justify-center text-on-surface shrink-0">
+                <span class="material-symbols-outlined text-[20px]">dataset</span>
+              </div>
+            </div>
+            <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-4 shadow-[3px_3px_0px_#2C3442] flex items-center justify-between gap-3">
+              <div class="min-w-0">
+                <span class="font-label-sm text-label-sm uppercase text-on-surface-variant font-bold block">Fazla kopya</span>
+                <span id="dupKpiCopies" class="font-headline-md text-headline-md text-on-surface font-extrabold mt-0.5 block">—</span>
+              </div>
+              <div class="w-10 h-10 rounded-xl bg-surface-container border-2 border-[#2C3442] flex items-center justify-center text-on-surface shrink-0">
+                <span class="material-symbols-outlined text-[20px]">filter_none</span>
+              </div>
+            </div>
+            <div class="bg-tertiary-fixed text-on-surface border-2 border-[#2C3442] rounded-2xl p-4 shadow-[3px_3px_0px_#2C3442] flex items-center justify-between gap-3">
+              <div class="min-w-0">
+                <span class="font-label-sm text-label-sm uppercase font-bold opacity-80 block">Kazanılabilir alan</span>
+                <span id="dupKpiReclaim" class="font-headline-md text-headline-md font-extrabold mt-0.5 block">—</span>
+              </div>
+              <div class="w-10 h-10 rounded-xl bg-[#FFF8EC] border-2 border-[#2C3442] flex items-center justify-center text-on-surface shrink-0">
+                <span class="material-symbols-outlined text-[20px]">cleaning_services</span>
+              </div>
+            </div>
+          </section>
+
+          <!-- Filtre, sıralama ve seçim -->
+          <div data-dup-when-found class="w-full bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-4 shadow-[3px_3px_0px_#2C3442] flex flex-col gap-3">
+            <div class="flex items-center justify-between gap-2 flex-wrap">
+              <div class="flex items-center gap-2 flex-wrap">
+                <span class="font-label-sm text-label-sm uppercase text-on-surface-variant font-bold flex items-center gap-1.5">
+                  <span class="material-symbols-outlined text-[16px]">filter_alt</span>
+                  Tür:
+                </span>
+                <div id="dupTypeFilterChips" role="group" aria-label="Kopya türü filtresi" class="flex items-center gap-1.5 flex-wrap">
+                  <button id="dupTypeAll" type="button" data-kind="all" aria-pressed="true" class="px-3 py-1.5 rounded-lg bg-primary-container font-label-sm text-label-sm uppercase font-bold border border-[#2C3442] cursor-pointer">Tümü</button>
+                  <button id="dupTypeVideo" type="button" data-kind="video" aria-pressed="false" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Video</button>
+                  <button id="dupTypeImage" type="button" data-kind="image" aria-pressed="false" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Görsel</button>
+                  <button id="dupTypeAudio" type="button" data-kind="audio" aria-pressed="false" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Müzik</button>
+                  <button id="dupTypeArchive" type="button" data-kind="archive" aria-pressed="false" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Arşiv</button>
+                  <button id="dupTypeDoc" type="button" data-kind="doc" aria-pressed="false" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Belge</button>
                 </div>
               </div>
-            </div>
-
-            <!-- Taşınacak kopyalar listesi (tarama sonrası gerçek seçimle dolar) -->
-            <div class="flex flex-col gap-2">
-              <span class="font-label-sm text-label-sm uppercase text-on-surface-variant font-bold">Taşınacak Kopyalar</span>
-              <div id="dupCopiesList" aria-live="polite" class="flex flex-col gap-2">
-                <div class="p-3 rounded-xl bg-[#FFF8EC] border border-[#2C3442]/20 text-center font-body-sm text-body-sm text-on-surface-variant">Henüz tarama yok</div>
+              <div class="flex items-center gap-1.5">
+                <span class="material-symbols-outlined text-[16px] text-on-surface-variant">swap_vert</span>
+                <label for="dupSortSelect" class="font-label-sm text-label-sm uppercase text-on-surface-variant font-bold">Sıralama:</label>
+                <select id="dupSortSelect" class="bg-[#FFF8EC] border-2 border-[#2C3442] rounded-lg py-1.5 pl-2.5 pr-7 font-label-sm text-label-sm uppercase text-on-surface focus:outline-none cursor-pointer">
+                  <option value="size" selected>En çok yer kaplayan</option>
+                  <option value="copies">En çok kopyası olan</option>
+                  <option value="name">Ada göre</option>
+                </select>
               </div>
             </div>
-
-            <!-- Akıllı Seçim bilgi kutusu -->
-            <div id="dupSmartHint" class="p-3.5 rounded-xl border-2 border-dashed border-[#2C3442]/30 bg-surface-container-low flex items-start gap-3">
-              <div class="w-8 h-8 rounded-lg bg-secondary-fixed border border-[#2C3442] flex items-center justify-center text-on-surface shrink-0">
-                <span class="material-symbols-outlined text-[18px]">psychology</span>
-              </div>
-              <div class="min-w-0">
-                <h4 class="font-label-md text-label-md text-on-surface uppercase font-bold">Akıllı Seçim Motoru</h4>
-                <p class="font-body-sm text-body-sm text-on-surface-variant mt-0.5 leading-relaxed">Her grupta orijinal dosya kilitlenir ve asla otomatik seçilmez; yalnızca içeriği birebir aynı olan kopyalar Çöp Sepeti'ne taşınır. Kalıcı silme yapılmaz.</p>
+            <div class="flex items-center justify-between gap-2 flex-wrap pt-3 border-t border-[#2C3442]/10">
+              <p class="font-body-sm text-body-sm text-on-surface-variant">Önerilen seçim: her grupta en eski dosya saklanır, diğer kopyalar Çöp Sepeti'ne gider.</p>
+              <div class="flex items-center gap-2 flex-wrap">
+                <button id="dupSelectRecommendedBtn" type="button" class="px-3 py-1.5 rounded-lg bg-secondary-fixed text-on-surface font-label-sm text-label-sm uppercase font-bold border border-[#2C3442] cursor-pointer">Önerilen seçim</button>
+                <button id="dupSelectNoneBtn" type="button" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest text-on-surface font-label-sm text-label-sm uppercase font-bold border border-[#2C3442] cursor-pointer">Hiçbirini seçme</button>
               </div>
             </div>
           </div>
-        </section>
 
-        <!-- Güvenlik Notlu Sticky Alt Eylem Çubuğu: seçim özeti + temizle butonu
-             ekranın alt kenarında sabit (dupCleanBtn id'si ve sınıfları değişmez) -->
-        <footer id="dupStickyBar" class="maccare-sticky-bar w-full bg-[#FFF8EC]/90 backdrop-blur-md border-2 border-[#2C3442] rounded-2xl shadow-[3px_3px_0px_#2C3442] p-4 flex flex-col sm:flex-row flex-wrap items-center justify-between gap-4 select-none">
-          <div class="flex items-center gap-2.5 max-w-xl min-w-0">
-            <div class="w-8 h-8 rounded-full bg-secondary-fixed border border-[#2C3442] flex items-center justify-center text-on-surface shrink-0">
-              <span class="material-symbols-outlined text-[16px]">verified</span>
+          <p id="dupIssuesNote" hidden class="font-body-sm text-body-sm text-on-surface-variant"></p>
+          <div id="dupGroupsList" class="flex flex-col gap-3"></div>
+
+          <!-- Güvenlik notlu yapışkan alt eylem çubuğu (dupCleanBtn id sözleşmesi) -->
+          <footer id="dupStickyBar" data-dup-when-found class="maccare-sticky-bar w-full bg-[#FFF8EC]/90 backdrop-blur-md border-2 border-[#2C3442] rounded-2xl shadow-[3px_3px_0px_#2C3442] p-4 flex flex-col sm:flex-row flex-wrap items-center justify-between gap-4 select-none">
+            <div class="flex items-center gap-2.5 max-w-xl min-w-0">
+              <div class="w-8 h-8 rounded-full bg-secondary-fixed border border-[#2C3442] flex items-center justify-center text-on-surface shrink-0">
+                <span class="material-symbols-outlined text-[16px]">verified</span>
+              </div>
+              <p class="font-body-sm text-body-sm text-on-surface-variant font-medium">
+                <strong class="text-on-surface font-bold">GÜVENLİ TEMİZLİK:</strong> Kalıcı silme yapılmaz; dosyalar macOS Çöp Sepeti'ne taşınır ve geri alınabilir.
+              </p>
             </div>
-            <p class="font-body-sm text-body-sm text-on-surface-variant font-medium">
-              <strong class="text-on-surface font-bold">GÜVENLİ TEMİZLİK:</strong> Kalıcı silme yapılmaz; dosyalar aynı diskteki macOS Çöp Sepeti'ne güvenle taşınır ve dilediğiniz an geri alınabilir.
-            </p>
-          </div>
-          <div class="flex items-center gap-3 flex-wrap shrink-0">
-            <span id="dupStickySummary" aria-live="polite" class="font-label-sm text-label-sm uppercase text-secondary font-bold whitespace-nowrap">Seçili Kopya Yok</span>
-            <button id="dupCleanBtn" type="button" class="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase font-bold border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] hover:translate-x-[1px] hover:translate-y-[1px] transition-all cursor-pointer whitespace-nowrap shrink-0">
-              <span class="material-symbols-outlined text-[18px]">delete_sweep</span>
-              <span>Seçili Kopyaları Çöp Sepeti'ne Taşı</span>
-            </button>
-          </div>
-        </footer>
+            <div class="flex items-center gap-3 flex-wrap shrink-0">
+              <span id="dupStickySummary" aria-live="polite" class="font-label-sm text-label-sm uppercase text-secondary font-bold whitespace-nowrap">Seçili kopya yok</span>
+              <button id="dupCleanBtn" type="button" disabled class="maccare-disableable flex items-center gap-2 px-5 py-2.5 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase font-bold border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] hover:translate-x-[1px] hover:translate-y-[1px] transition-all cursor-pointer whitespace-nowrap shrink-0">
+                <span class="material-symbols-outlined text-[18px]">delete_sweep</span>
+                <span>Seçili Kopyaları Çöp Sepeti'ne Taşı</span>
+              </button>
+            </div>
+          </footer>
+        </div>
       </div>
 
       <!-- =================================================================== -->
@@ -1668,141 +1553,132 @@
               <p class="font-body-md text-body-md text-on-surface-variant mt-1">Benzer seri çekimleri, bulanık fotoğrafları ve gereksiz ekran alıntılarını ayıklayın.</p>
             </div>
           </div>
-          <!-- photosCleanBtn pane altındaki photosStickyBar'a taşındı (id sözleşmesi korunur) -->
-          <div class="flex items-center gap-3 shrink-0 relative z-10">
-            <button id="photosScanBtn" class="flex items-center gap-2 px-6 py-3 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] cursor-pointer whitespace-nowrap">
-              <span class="material-symbols-outlined text-[20px]">photo_library</span>
-              <span>Kütüphaneyi Tara</span>
-            </button>
-          </div>
         </section>
 
-        <!-- Tarama Kapsamı Çubuğu: hazır konum çipleri + Finder klasör seçici
-             (egui paritesi: ~/Pictures birincil konum + özel klasör seçici) -->
-        <section class="w-full bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-4 shadow-[3px_3px_0px_#2C3442] flex flex-wrap items-center justify-between gap-3">
-          <div class="flex items-center gap-2 flex-wrap min-w-0">
-            <span class="font-label-sm text-label-sm uppercase text-on-surface-variant font-bold tracking-wider flex items-center gap-1.5 mr-1 shrink-0">
-              <span class="material-symbols-outlined text-[16px]">folder_supervised</span>
-              Tarama Kapsamı:
-            </span>
-            <button id="photosPresetPictures" data-folder="Pictures" type="button" class="photos-preset-chip flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-surface-container-lowest border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-sm text-label-sm uppercase text-on-surface hover:bg-surface-container-low transition-all active:translate-x-[1px] active:translate-y-[1px] cursor-pointer whitespace-nowrap" aria-pressed="true">
-              <span class="material-symbols-outlined text-[16px]">photo_library</span>
-              <span>Fotoğraflar (~/Pictures)</span>
-            </button>
-            <button id="photosPresetDownloads" data-folder="Downloads" type="button" class="photos-preset-chip flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-surface-container-lowest border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-sm text-label-sm uppercase text-on-surface hover:bg-surface-container-low transition-all active:translate-x-[1px] active:translate-y-[1px] cursor-pointer whitespace-nowrap" aria-pressed="false">
-              <span class="material-symbols-outlined text-[16px]">download</span>
-              <span>İndirilenler (~/Downloads)</span>
-            </button>
-            <button id="photosPresetDocuments" data-folder="Documents" type="button" class="photos-preset-chip flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-surface-container-lowest border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-sm text-label-sm uppercase text-on-surface hover:bg-surface-container-low transition-all active:translate-x-[1px] active:translate-y-[1px] cursor-pointer whitespace-nowrap" aria-pressed="false">
-              <span class="material-symbols-outlined text-[16px]">description</span>
-              <span>Belgeler (~/Documents)</span>
-            </button>
-            <button id="photosPresetDesktop" data-folder="Desktop" type="button" class="photos-preset-chip flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-surface-container-lowest border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-sm text-label-sm uppercase text-on-surface hover:bg-surface-container-low transition-all active:translate-x-[1px] active:translate-y-[1px] cursor-pointer whitespace-nowrap" aria-pressed="false">
-              <span class="material-symbols-outlined text-[16px]">desktop_mac</span>
-              <span>Masaüstü (~/Desktop)</span>
-            </button>
-          </div>
-          <button id="photosSelectFolderBtn" type="button" class="flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-secondary-fixed text-on-surface border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-sm text-label-sm uppercase font-bold hover:opacity-90 transition-all active:translate-x-[1px] active:translate-y-[1px] cursor-pointer whitespace-nowrap shrink-0">
-            <span class="material-symbols-outlined text-[16px]">drive_folder_upload</span>
-            <span>Klasör Seç... (Finder)</span>
-          </button>
-        </section>
-
-        <!-- 3 Visual Category Cards -->
-        <section class="grid grid-cols-1 md:grid-cols-3 gap-5">
-          <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-5 shadow-[3px_3px_0px_#2C3442] flex flex-col gap-3">
-            <span class="material-symbols-outlined text-primary text-[28px]">burst_mode</span>
-            <div>
-              <span class="font-headline-sm text-headline-sm text-on-surface">Benzer Seri Çekimler</span>
-              <p class="font-body-sm text-body-sm text-on-surface-variant mt-1">Aynı karenin art arda çekilen kopyaları gruplanır; en net kare korunur.</p>
+        <!-- Boş durum: kapsam seçimi + tarama düğmesi (kapsam çipleri taramayı başlatmaz) -->
+        <div data-scan-idle class="flex flex-col gap-4">
+          <!-- Tarama Kapsamı Çubuğu: hazır konum çipleri + Finder klasör seçici
+               (egui paritesi: ~/Pictures birincil konum + özel klasör seçici) -->
+          <section aria-label="Tarama kapsamı" class="w-full bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-4 shadow-[3px_3px_0px_#2C3442] flex flex-col gap-4">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-2 flex-wrap min-w-0">
+              <span class="font-label-sm text-label-sm uppercase text-on-surface-variant font-bold tracking-wider flex items-center gap-1.5 mr-1 shrink-0">
+                <span class="material-symbols-outlined text-[16px]">folder_supervised</span>
+                Nerede arayalım?
+              </span>
+              <button id="photosPresetPictures" data-folder="Pictures" type="button" class="photos-preset-chip flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-surface-container-lowest border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-sm text-label-sm uppercase text-on-surface hover:bg-surface-container-low transition-all active:translate-x-[1px] active:translate-y-[1px] cursor-pointer whitespace-nowrap" aria-pressed="true">
+                <span class="material-symbols-outlined text-[16px]">photo_library</span>
+                <span>Fotoğraflar (~/Pictures)</span>
+              </button>
+              <button id="photosPresetDownloads" data-folder="Downloads" type="button" class="photos-preset-chip flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-surface-container-lowest border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-sm text-label-sm uppercase text-on-surface hover:bg-surface-container-low transition-all active:translate-x-[1px] active:translate-y-[1px] cursor-pointer whitespace-nowrap" aria-pressed="false">
+                <span class="material-symbols-outlined text-[16px]">download</span>
+                <span>İndirilenler (~/Downloads)</span>
+              </button>
+              <button id="photosPresetDocuments" data-folder="Documents" type="button" class="photos-preset-chip flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-surface-container-lowest border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-sm text-label-sm uppercase text-on-surface hover:bg-surface-container-low transition-all active:translate-x-[1px] active:translate-y-[1px] cursor-pointer whitespace-nowrap" aria-pressed="false">
+                <span class="material-symbols-outlined text-[16px]">description</span>
+                <span>Belgeler (~/Documents)</span>
+              </button>
+              <button id="photosPresetDesktop" data-folder="Desktop" type="button" class="photos-preset-chip flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-surface-container-lowest border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-sm text-label-sm uppercase text-on-surface hover:bg-surface-container-low transition-all active:translate-x-[1px] active:translate-y-[1px] cursor-pointer whitespace-nowrap" aria-pressed="false">
+                <span class="material-symbols-outlined text-[16px]">desktop_mac</span>
+                <span>Masaüstü (~/Desktop)</span>
+              </button>
             </div>
-          </div>
-          <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-5 shadow-[3px_3px_0px_#2C3442] flex flex-col gap-3">
-            <span class="material-symbols-outlined text-secondary text-[28px]">screenshot</span>
-            <div>
-              <span class="font-headline-sm text-headline-sm text-on-surface">Ekran Görüntüleri</span>
-              <p class="font-body-sm text-body-sm text-on-surface-variant mt-1">Biriken ekran alıntıları tarih ve boyutla listelenir, seçim size aittir.</p>
+            <button id="photosSelectFolderBtn" type="button" class="flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-secondary-fixed text-on-surface border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-sm text-label-sm uppercase font-bold hover:opacity-90 transition-all active:translate-x-[1px] active:translate-y-[1px] cursor-pointer whitespace-nowrap shrink-0">
+              <span class="material-symbols-outlined text-[16px]">drive_folder_upload</span>
+              <span>Klasör Seç... (Finder)</span>
+            </button>
             </div>
-          </div>
-          <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-5 shadow-[3px_3px_0px_#2C3442] flex flex-col gap-3">
-            <span class="material-symbols-outlined text-tertiary-container text-[28px]">blur_on</span>
-            <div>
-              <span class="font-headline-sm text-headline-sm text-on-surface">Bulanık Görseller</span>
-              <p class="font-body-sm text-body-sm text-on-surface-variant mt-1">Titreşim ve netlik analiziyle silinmeye aday bulanık kareler işaretlenir.</p>
+            <div class="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[#2C3442]/10">
+              <p class="font-body-md text-body-md text-on-surface">Seçili konum: <strong id="photosScopeLabel">~/Pictures</strong></p>
+              <button id="photosScanBtn" type="button" aria-label="Seçili konumdaki fotoğrafları tara" class="maccare-disableable flex items-center gap-2 px-6 py-3 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] cursor-pointer whitespace-nowrap">
+                <span class="material-symbols-outlined text-[20px]">photo_library</span>
+                <span>Kütüphaneyi Tara</span>
+              </button>
             </div>
-          </div>
-        </section>
+          </section>
+        </div>
 
-        <!-- Bulgu Filtre Çipleri: tarama sonrası inceleme panelinin üstünde görünür;
-             sayaçlar app.js tarafından aday listesinden doldurulur (data-count-for) -->
-        <section class="w-full bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-4 shadow-[3px_3px_0px_#2C3442] flex flex-wrap items-center gap-3">
-          <span class="font-label-sm text-label-sm uppercase text-on-surface-variant font-bold tracking-wider flex items-center gap-1.5 shrink-0">
-            <span class="material-symbols-outlined text-[16px]">filter_alt</span>
-            Bulgu:
-          </span>
-          <div id="photosFilterChips" role="group" aria-label="Fotoğraf bulgu filtresi" class="flex items-center gap-2 flex-wrap">
-            <button id="photosFilterAll" type="button" data-filter="all" aria-pressed="true" class="px-3 py-1.5 rounded-lg bg-primary-container font-label-sm text-label-sm uppercase font-bold border border-[#2C3442] cursor-pointer">Tümü (<span data-count-for="all">0</span>)</button>
-            <button id="photosFilterSimilar" type="button" data-filter="similar" aria-pressed="false" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Benzer (<span data-count-for="similar">0</span>)</button>
-            <button id="photosFilterBlurry" type="button" data-filter="blurry" aria-pressed="false" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Bulanık (<span data-count-for="blurry">0</span>)</button>
-            <button id="photosFilterDark" type="button" data-filter="dark" aria-pressed="false" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Karanlık (<span data-count-for="dark">0</span>)</button>
-            <button id="photosFilterScreenshot" type="button" data-filter="screenshot" aria-pressed="false" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Ekran Görüntüsü (<span data-count-for="screenshot">0</span>)</button>
-          </div>
-        </section>
+        <!-- Tarama ilerlemesi (runScanFlow yönetir) -->
+        <div data-scan-progress hidden role="status" aria-live="polite"
+             class="flex flex-col items-center justify-center gap-4 p-6 rounded-2xl border-2 border-[#2C3442] bg-surface-container-lowest shadow-[4px_4px_0px_#2C3442]">
+          <div class="scan-orb" aria-hidden="true"></div>
+          <p data-scan-stage class="font-headline-sm text-headline-sm text-on-surface">Tarama hazırlanıyor…</p>
+        </div>
 
-        <!-- Tarama Öncesi Rehber (app.js sonuç panelini gösterdiğinde gizleyebilir) -->
-        <section id="photosIdleHint" class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-6 shadow-[3px_3px_0px_#2C3442] flex flex-col gap-5">
-          <div class="flex items-center justify-between border-b-2 border-[#2C3442]/10 pb-3">
-            <div class="flex items-center gap-2.5">
-              <span class="material-symbols-outlined text-secondary text-[22px]">school</span>
+        <!-- Tarama sonuçları: yalnız tarama tamamlanınca görünür -->
+        <div data-scan-results hidden class="flex flex-col gap-6">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="min-w-0">
+              <h2 tabindex="-1" class="font-headline-sm text-headline-sm text-on-surface">Fotoğraf bulguları</h2>
+              <p id="photosScanSummary" class="font-body-sm text-body-sm text-on-surface-variant">—</p>
+            </div>
+            <button id="photosRescanBtn" type="button" aria-label="Sonuçları kapat ve yeniden tara" class="px-4 py-2 rounded-xl bg-surface-container-lowest text-on-surface border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-lg text-label-lg uppercase cursor-pointer">Yeniden Tara</button>
+          </div>
+
+          <!-- Bulgu özeti kartları (sayılar tarama sonrası id'lerle yazılır) -->
+          <section aria-label="Bulgu özeti" class="grid grid-cols-1 md:grid-cols-3 gap-5">
+            <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-5 shadow-[3px_3px_0px_#2C3442] flex flex-col gap-3">
+              <span class="material-symbols-outlined text-primary text-[28px]" aria-hidden="true">burst_mode</span>
               <div>
-                <h2 class="font-headline-sm text-headline-sm text-on-surface">Tarama Rehberi</h2>
-                <p class="font-body-sm text-body-sm text-on-surface-variant">Fotoğraf ayıklama üç güvenli adımda çalışır</p>
+                <span class="font-headline-sm text-headline-sm text-on-surface">Benzer Seri Çekimler</span>
+                <p id="photosSimilarCount" class="font-body-sm text-body-sm text-on-surface-variant mt-1">—</p>
               </div>
             </div>
-            <span class="px-2 py-0.5 rounded-full bg-secondary-fixed text-on-surface font-label-sm text-label-sm uppercase border border-[#2C3442] shrink-0">Tarama Öncesi</span>
-          </div>
-          <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div class="p-4 rounded-xl bg-[#FFF8EC] border-2 border-[#2C3442] flex flex-col gap-2">
-              <span class="w-8 h-8 rounded-lg bg-primary-container border-2 border-[#2C3442] shadow-[1px_1px_0px_#2C3442] flex items-center justify-center font-label-md text-label-md text-on-surface font-bold">1</span>
-              <span class="font-label-md text-label-md uppercase text-on-surface font-bold">Kütüphaneyi Tara</span>
-              <p class="font-body-sm text-body-sm text-on-surface-variant leading-relaxed">"Kütüphaneyi Tara" ile fotoğraf klasörleriniz yalnızca okunur biçimde incelenir; hiçbir dosya değiştirilmez.</p>
+            <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-5 shadow-[3px_3px_0px_#2C3442] flex flex-col gap-3">
+              <span class="material-symbols-outlined text-secondary text-[28px]" aria-hidden="true">screenshot</span>
+              <div>
+                <span class="font-headline-sm text-headline-sm text-on-surface">Ekran Görüntüleri</span>
+                <p id="photosScreenshotCount" class="font-body-sm text-body-sm text-on-surface-variant mt-1">—</p>
+              </div>
             </div>
-            <div class="p-4 rounded-xl bg-[#FFF8EC] border-2 border-[#2C3442] flex flex-col gap-2">
-              <span class="w-8 h-8 rounded-lg bg-secondary-fixed border-2 border-[#2C3442] shadow-[1px_1px_0px_#2C3442] flex items-center justify-center font-label-md text-label-md text-on-surface font-bold">2</span>
-              <span class="font-label-md text-label-md uppercase text-on-surface font-bold">Önizle &amp; Seç</span>
-              <p class="font-body-sm text-body-sm text-on-surface-variant leading-relaxed">Benzer, bulanık ve ekran görüntüsü kümeleri listelenir; taşınacak kareleri siz seçersiniz.</p>
+            <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-5 shadow-[3px_3px_0px_#2C3442] flex flex-col gap-3">
+              <span class="material-symbols-outlined text-tertiary-container text-[28px]" aria-hidden="true">blur_on</span>
+              <div>
+                <span class="font-headline-sm text-headline-sm text-on-surface">Bulanık Görseller</span>
+                <p id="photosBlurryCount" class="font-body-sm text-body-sm text-on-surface-variant mt-1">—</p>
+              </div>
             </div>
-            <div class="p-4 rounded-xl bg-[#FFF8EC] border-2 border-[#2C3442] flex flex-col gap-2">
-              <span class="w-8 h-8 rounded-lg bg-tertiary-fixed border-2 border-[#2C3442] shadow-[1px_1px_0px_#2C3442] flex items-center justify-center font-label-md text-label-md text-on-surface font-bold">3</span>
-              <span class="font-label-md text-label-md uppercase text-on-surface font-bold">Çöpe Taşı</span>
-              <p class="font-body-sm text-body-sm text-on-surface-variant leading-relaxed">Seçimler ayrı bir onay adımından sonra macOS Çöp Sepeti'ne taşınır; kalıcı silme yapılmaz.</p>
-            </div>
-          </div>
-          <div class="p-3.5 rounded-xl bg-[#FFF8EC] border-2 border-[#2C3442] flex items-center gap-3">
-            <span class="material-symbols-outlined text-secondary text-[22px] shrink-0">verified_user</span>
-            <p class="font-body-sm text-body-sm text-on-surface-variant"><span class="font-bold text-on-surface">Güvenlik Notu:</span> Tarama sonrası boyut ve adet değerleri yukarıdaki kartlarda görünecek; orijinaller hiçbir zaman otomatik seçilmez.</p>
-          </div>
-        </section>
+          </section>
 
-        <!-- Seçim + Temizle Sticky Barı: photosCleanBtn hero'dan buraya taşındı
-             (id ve öznitelikleri değişmez; app.js dinleyicisi id tabanlıdır) -->
-        <footer id="photosStickyBar" class="maccare-sticky-bar w-full bg-[#FFF8EC]/90 backdrop-blur-md border-2 border-[#2C3442] rounded-2xl shadow-[3px_3px_0px_#2C3442] p-4 flex flex-col sm:flex-row flex-wrap items-center justify-between gap-4 select-none">
-          <div class="flex items-center gap-2.5 max-w-xl min-w-0">
-            <div class="w-8 h-8 rounded-full bg-secondary-fixed border border-[#2C3442] flex items-center justify-center text-on-surface shrink-0">
-              <span class="material-symbols-outlined text-[16px]">verified</span>
+          <!-- Bulgu Filtre Çipleri: tarama sonrası inceleme panelinin üstünde görünür;
+               sayaçlar app.js tarafından aday listesinden doldurulur (data-count-for) -->
+          <section class="w-full bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-4 shadow-[3px_3px_0px_#2C3442] flex flex-wrap items-center gap-3">
+            <span class="font-label-sm text-label-sm uppercase text-on-surface-variant font-bold tracking-wider flex items-center gap-1.5 shrink-0">
+              <span class="material-symbols-outlined text-[16px]">filter_alt</span>
+              Bulgu:
+            </span>
+            <div id="photosFilterChips" role="group" aria-label="Fotoğraf bulgu filtresi" class="flex items-center gap-2 flex-wrap">
+              <button id="photosFilterAll" type="button" data-filter="all" aria-pressed="true" class="px-3 py-1.5 rounded-lg bg-primary-container font-label-sm text-label-sm uppercase font-bold border border-[#2C3442] cursor-pointer">Tümü (<span data-count-for="all">0</span>)</button>
+              <button id="photosFilterSimilar" type="button" data-filter="similar" aria-pressed="false" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Benzer (<span data-count-for="similar">0</span>)</button>
+              <button id="photosFilterBlurry" type="button" data-filter="blurry" aria-pressed="false" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Bulanık (<span data-count-for="blurry">0</span>)</button>
+              <button id="photosFilterDark" type="button" data-filter="dark" aria-pressed="false" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Karanlık (<span data-count-for="dark">0</span>)</button>
+              <button id="photosFilterScreenshot" type="button" data-filter="screenshot" aria-pressed="false" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Ekran Görüntüsü (<span data-count-for="screenshot">0</span>)</button>
             </div>
-            <p class="font-body-sm text-body-sm text-on-surface-variant font-medium">
-              <strong class="text-on-surface font-bold">GÜVENLİ TEMİZLİK:</strong> Seçili fotoğraflar kalıcı silinmeden macOS Çöp Sepeti'ne taşınır ve dilediğiniz an geri alınabilir.
-            </p>
-          </div>
-          <div class="flex items-center gap-3 flex-wrap shrink-0">
-            <span id="photosStickySummary" aria-live="polite" class="font-label-sm text-label-sm uppercase text-secondary font-bold whitespace-nowrap">0 Fotoğraf Seçildi</span>
-            <button id="photosCleanBtn" disabled type="button" title="Önce tarama yapıp taşınacak fotoğrafları seçin" class="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-surface-container-lowest text-on-surface-variant font-label-lg text-label-lg uppercase border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] opacity-60 cursor-not-allowed whitespace-nowrap">
-              <span class="material-symbols-outlined text-[18px]">delete_sweep</span>
-              <span>Çöpe Taşı</span>
-            </button>
-          </div>
-        </footer>
+          </section>
+
+          <!-- İnceleme listesi: app.js renderPhotosReviewPanel bu sabit kapsayıcıya yazar -->
+          <section id="photosReviewPanel" aria-label="Fotoğraf inceleme listesi" class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-6 shadow-[3px_3px_0px_#2C3442] flex flex-col gap-4"></section>
+
+          <!-- Seçim + Temizle Sticky Barı: photosCleanBtn hero'dan buraya taşındı
+               (id ve öznitelikleri değişmez; app.js dinleyicisi id tabanlıdır) -->
+          <footer id="photosStickyBar" class="maccare-sticky-bar w-full bg-[#FFF8EC]/90 backdrop-blur-md border-2 border-[#2C3442] rounded-2xl shadow-[3px_3px_0px_#2C3442] p-4 flex flex-col sm:flex-row flex-wrap items-center justify-between gap-4 select-none">
+            <div class="flex items-center gap-2.5 max-w-xl min-w-0">
+              <div class="w-8 h-8 rounded-full bg-secondary-fixed border border-[#2C3442] flex items-center justify-center text-on-surface shrink-0">
+                <span class="material-symbols-outlined text-[16px]">verified</span>
+              </div>
+              <p class="font-body-sm text-body-sm text-on-surface-variant font-medium">
+                <strong class="text-on-surface font-bold">GÜVENLİ TEMİZLİK:</strong> Seçili fotoğraflar kalıcı silinmeden macOS Çöp Sepeti'ne taşınır ve dilediğiniz an geri alınabilir.
+              </p>
+            </div>
+            <div class="flex items-center gap-3 flex-wrap shrink-0">
+              <span id="photosStickySummary" aria-live="polite" class="font-label-sm text-label-sm uppercase text-secondary font-bold whitespace-nowrap">0 Fotoğraf Seçildi</span>
+              <button id="photosCleanBtn" disabled type="button" aria-label="Seçili fotoğrafları Çöp Sepeti'ne taşı" class="maccare-disableable flex items-center gap-2 px-5 py-2.5 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase font-bold border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] cursor-pointer whitespace-nowrap">
+                <span class="material-symbols-outlined text-[18px]">delete_sweep</span>
+                <span>Çöpe Taşı</span>
+              </button>
+            </div>
+          </footer>
+        </div>
       </div>
 
       <!-- =================================================================== -->
@@ -1822,42 +1698,63 @@
             <div class="min-w-0">
               <div class="flex items-center gap-2 flex-wrap">
                 <h1 class="font-headline-lg text-headline-lg text-on-surface tracking-tight">Uygulama Yöneticisi</h1>
-                <span class="px-2 py-0.5 rounded-full bg-secondary-fixed text-on-surface font-label-sm text-label-sm uppercase border border-[#2C3442]">Artık Dosya Korumalı</span>
+                <span class="px-2 py-0.5 rounded-full bg-secondary-fixed text-on-surface font-label-sm text-label-sm uppercase border border-[#2C3442]">Kalıntılarla Birlikte</span>
               </div>
-              <p class="font-body-md text-body-md text-on-surface-variant mt-1">Kullanılmayan uygulamaları ve ardında bıraktıkları gizli artık dosyaları güvenle kaldırın.</p>
+              <p class="font-body-md text-body-md text-on-surface-variant mt-1">Kullanmadığın uygulamaları, ardında bıraktıkları dosyalarla birlikte Çöp Sepeti'ne taşı.</p>
             </div>
           </div>
-          <button id="appsScanBtn" class="relative z-10 flex items-center gap-2 px-6 py-3 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] cursor-pointer whitespace-nowrap shrink-0">
+        </section>
+
+        <!-- Boş durum: tarama düğmesi (tarama yalnız kullanıcı tıklamasıyla başlar) -->
+        <section data-scan-idle aria-label="Uygulama taraması" class="w-full bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-6 shadow-[3px_3px_0px_#2C3442] flex flex-col sm:flex-row items-center justify-between gap-4">
+          <div class="flex items-center gap-3 min-w-0">
+            <span class="material-symbols-outlined text-secondary text-[32px] shrink-0" aria-hidden="true">apps</span>
+            <p class="font-body-md text-body-md text-on-surface">Uygulamalar klasöründeki ve kişisel Uygulamalar klasöründeki paketleri listeler. Kaldırırken ardında kalan dosyaları da gösterir.</p>
+          </div>
+          <button id="appsScanBtn" type="button" aria-label="Yüklü uygulamaları tara" class="maccare-disableable flex items-center gap-2 px-6 py-3 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] cursor-pointer whitespace-nowrap shrink-0">
             <span class="material-symbols-outlined text-[20px]">apps</span>
             <span>Uygulamaları Tara</span>
           </button>
         </section>
 
-        <!-- Search & Filter Bar -->
-        <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-4 shadow-[3px_3px_0px_#2C3442] flex flex-col sm:flex-row items-center justify-between gap-4">
-          <div class="flex items-center gap-2 w-full sm:w-auto">
-            <button id="appsFilterAll" type="button" class="px-3 py-1.5 rounded-lg bg-primary-container font-label-sm text-label-sm uppercase font-bold border border-[#2C3442]">Tümü (<span id="appsCountAll"></span>)</button>
-            <button id="appsFilterUser" type="button" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border border-[#2C3442]/30 hover:bg-[#FFF8EC]">Kullanıcı (<span id="appsCountUser"></span>)</button>
-            <button id="appsFilterSystem" type="button" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border border-[#2C3442]/30 hover:bg-[#FFF8EC]">Sistem (<span id="appsCountSystem"></span>)</button>
-          </div>
-          <input id="appSearchInput" class="w-full sm:w-72 px-3.5 py-2 rounded-xl bg-[#FFF8EC] border-2 border-[#2C3442] font-body-sm text-body-sm outline-none" placeholder="Uygulama ara..." type="text">
-          <!-- Boyut sıralaması: istemci tarafı, dupSortSelect görsel deseni (W1-6) -->
-          <div class="flex items-center gap-1.5 shrink-0">
-            <span class="material-symbols-outlined text-[16px] text-on-surface-variant">swap_vert</span>
-            <select id="appsSortSelect" aria-label="Uygulama listesi sıralama ölçütü" class="bg-[#FFF8EC] border-2 border-[#2C3442] rounded-lg py-2 pl-2.5 pr-7 font-label-sm text-label-sm uppercase text-on-surface focus:outline-none cursor-pointer">
-              <option value="size-desc" selected>Boyut (Büyük→Küçük)</option>
-              <option value="name-asc">Ad (A-Z)</option>
-              <option value="name-desc">Ad (Z-A)</option>
-            </select>
-          </div>
+        <!-- Tarama ilerlemesi (runScanFlow yönetir) -->
+        <div data-scan-progress hidden role="status" aria-live="polite"
+             class="flex flex-col items-center justify-center gap-4 p-6 rounded-2xl border-2 border-[#2C3442] bg-surface-container-lowest shadow-[4px_4px_0px_#2C3442]">
+          <div class="scan-orb" aria-hidden="true"></div>
+          <p data-scan-stage class="font-headline-sm text-headline-sm text-on-surface">Tarama hazırlanıyor…</p>
         </div>
 
-        <!-- Application List Table -->
-        <div id="appsListContainer" class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-6 shadow-[3px_3px_0px_#2C3442] flex flex-col gap-3">
-          <!-- Boş durum: tarama başlatılana kadar gösterilir -->
-          <div id="appsEmptyState" class="p-6 rounded-xl bg-[#FFF8EC] border border-[#2C3442]/20 flex flex-col items-center justify-center gap-2 text-center">
-            <span class="material-symbols-outlined text-secondary text-[32px]">apps</span>
-            <span class="font-body-sm text-body-sm text-on-surface-variant">Tarama başlatınca uygulamalar burada listelenecek</span>
+        <!-- Tarama sonuçları: yalnız tarama tamamlanınca görünür -->
+        <div data-scan-results hidden class="flex flex-col gap-6">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <h2 tabindex="-1" class="font-headline-sm text-headline-sm text-on-surface">Yüklü uygulamalar</h2>
+            <button id="appsRescanBtn" type="button" aria-label="Sonuçları kapat ve yeniden tara" class="px-4 py-2 rounded-xl bg-surface-container-lowest text-on-surface border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-lg text-label-lg uppercase cursor-pointer">Yeniden Tara</button>
+          </div>
+
+          <!-- Arama, kaynak filtresi ve sıralama -->
+          <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-4 shadow-[3px_3px_0px_#2C3442] flex flex-col sm:flex-row items-center justify-between gap-4">
+            <div role="group" aria-label="Uygulama konumu filtresi" class="flex items-center gap-2 w-full sm:w-auto flex-wrap">
+              <button id="appsFilterAll" type="button" class="px-3 py-1.5 rounded-lg bg-primary-container font-label-sm text-label-sm uppercase font-bold border border-[#2C3442]">Tümü (<span id="appsCountAll"></span>)</button>
+              <button id="appsFilterSystem" type="button" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border border-[#2C3442]/30 hover:bg-[#FFF8EC]">Uygulamalar klasörü (<span id="appsCountSystem"></span>)</button>
+              <button id="appsFilterUser" type="button" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border border-[#2C3442]/30 hover:bg-[#FFF8EC]">Kişisel (<span id="appsCountUser"></span>)</button>
+            </div>
+            <input id="appSearchInput" aria-label="Uygulama ara" class="w-full sm:w-72 px-3.5 py-2 rounded-xl bg-[#FFF8EC] border-2 border-[#2C3442] font-body-sm text-body-sm outline-none" placeholder="Uygulama ara..." type="text">
+            <div class="flex items-center gap-1.5 shrink-0">
+              <span class="material-symbols-outlined text-[16px] text-on-surface-variant">swap_vert</span>
+              <select id="appsSortSelect" aria-label="Uygulama listesi sıralama ölçütü" class="bg-[#FFF8EC] border-2 border-[#2C3442] rounded-lg py-2 pl-2.5 pr-7 font-label-sm text-label-sm uppercase text-on-surface focus:outline-none cursor-pointer">
+                <option value="size-desc" selected>Boyut (Büyük→Küçük)</option>
+                <option value="name-asc">Ad (A-Z)</option>
+                <option value="name-desc">Ad (Z-A)</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- Uygulama listesi -->
+          <div id="appsListContainer" class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-6 shadow-[3px_3px_0px_#2C3442] flex flex-col gap-3">
+            <div id="appsEmptyState" class="p-6 rounded-xl bg-[#FFF8EC] border border-[#2C3442]/20 flex flex-col items-center justify-center gap-2 text-center">
+              <span class="material-symbols-outlined text-secondary text-[32px]">apps</span>
+              <span class="font-body-sm text-body-sm text-on-surface-variant">Uygulama bulunamadı.</span>
+            </div>
           </div>
         </div>
       </div>
@@ -1879,108 +1776,57 @@
             <div class="min-w-0">
               <div class="flex items-center gap-2 flex-wrap">
                 <h1 class="font-headline-lg text-headline-lg text-on-surface tracking-tight whitespace-nowrap">Başlangıç Uygulamaları</h1>
-                <span class="px-2 py-0.5 rounded-full bg-secondary-fixed text-on-surface font-label-sm text-label-sm uppercase border border-[#2C3442]">Salt-Okunur Denetim</span>
+                <span class="px-2 py-0.5 rounded-full bg-secondary-fixed text-on-surface font-label-sm text-label-sm uppercase border border-[#2C3442]">Aç / Kapat</span>
               </div>
-              <p class="font-body-md text-body-md text-on-surface-variant mt-1">Mac açıldığında arka planda otomatik başlayan servisleri ve giriş öğelerini inceleyin.</p>
+              <p class="font-body-md text-body-md text-on-surface-variant mt-1">Oturum açıldığında kendiliğinden başlayan uygulama yardımcılarını aç ya da kapat.</p>
             </div>
-          </div>
-          <div class="flex items-center gap-3 shrink-0 relative z-10">
-            <button id="startupScanBtn" type="button" class="flex items-center gap-2 px-6 py-3 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] hover:translate-x-[1px] hover:translate-y-[1px] cursor-pointer whitespace-nowrap">
-              <span class="material-symbols-outlined text-[20px]">rocket_launch</span>
-              <span>Öğeleri Tara</span>
-            </button>
           </div>
         </section>
 
-        <!-- Salt-Okunur Bilgi Kutusu -->
-        <div class="p-4 rounded-xl bg-[#FFF8EC] border-2 border-[#2C3442] flex items-center gap-3 shadow-[2px_2px_0px_#2C3442]">
-          <span class="material-symbols-outlined text-secondary text-[24px]">verified_user</span>
-          <div>
-            <span class="font-label-md text-label-md text-on-surface font-bold uppercase block">Salt-Okunur Güvenli Denetim:</span>
-            <p class="font-body-sm text-body-sm text-on-surface-variant">macOS güvenlik politikaları gereği arka plan servisleri (LaunchAgent / LaunchDaemon) doğrudan üçüncü taraf uygulamalarca silinemez veya kapatılamaz. Öğeleri devre dışı bırakmak için Sistem Ayarları &gt; Genel &gt; Giriş Öğeleri bölümünü kullanın.</p>
-          </div>
+        <!-- Boş durum: tek satır açıklama + tarama düğmesi (tarama yalnız kullanıcı tıklamasıyla başlar) -->
+        <section data-scan-idle aria-label="Başlangıç taraması" class="w-full bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-6 shadow-[3px_3px_0px_#2C3442] flex flex-col sm:flex-row items-center justify-between gap-4">
+          <p class="font-body-md text-body-md text-on-surface">MacCare yalnız LaunchAgent/Daemon alt kümesini gösterir; kapattığın öğe bir sonraki oturum açılışında başlamaz.</p>
+          <button id="startupScanBtn" type="button" aria-label="Başlangıç öğelerini tara" class="maccare-disableable flex items-center gap-2 px-6 py-3 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] hover:translate-x-[1px] hover:translate-y-[1px] cursor-pointer whitespace-nowrap shrink-0">
+            <span class="material-symbols-outlined text-[20px]">rocket_launch</span>
+            <span>Öğeleri Tara</span>
+          </button>
+        </section>
+
+        <!-- Tarama ilerlemesi (runScanFlow yönetir) -->
+        <div data-scan-progress hidden role="status" aria-live="polite"
+             class="flex flex-col items-center justify-center gap-4 p-6 rounded-2xl border-2 border-[#2C3442] bg-surface-container-lowest shadow-[4px_4px_0px_#2C3442]">
+          <div class="scan-orb" aria-hidden="true"></div>
+          <p data-scan-stage class="font-headline-sm text-headline-sm text-on-surface">Tarama hazırlanıyor…</p>
         </div>
 
-        <!-- Özet Kartı: toplam öğe + açılışta çalışan sayısı (tarama sonrası JS doldurur) -->
-        <section class="grid grid-cols-1 sm:grid-cols-2 gap-5">
-          <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-5 shadow-[3px_3px_0px_#2C3442] flex items-center justify-between gap-3">
-            <div class="min-w-0">
-              <span class="font-label-sm text-label-sm uppercase text-on-surface-variant font-bold block">Toplam Öğe</span>
-              <span id="startupSummaryTotal" class="font-headline-md text-headline-md text-on-surface font-extrabold mt-0.5 block">—</span>
-              <p class="font-body-sm text-body-sm text-on-surface-variant mt-1">Listelenen launchd servisi ve giriş öğesi sayısı</p>
+        <!-- Tarama sonuçları: yalnız tarama tamamlanınca görünür -->
+        <div data-scan-results hidden class="flex flex-col gap-6">
+          <section aria-label="Aç/kapatılabilir başlangıç öğeleri" class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-6 shadow-[3px_3px_0px_#2C3442] flex flex-col gap-4">
+            <div class="flex flex-wrap items-center justify-between gap-3 border-b-2 border-[#2C3442]/10 pb-3">
+              <div class="flex items-center gap-2 min-w-0">
+                <h2 tabindex="-1" class="font-headline-sm text-headline-sm text-on-surface">Uygulamaların başlangıç öğeleri</h2>
+                <span id="startupCountBadge" class="font-label-sm text-label-sm uppercase text-secondary font-bold">—</span>
+              </div>
+              <button id="startupRescanBtn" type="button" aria-label="Sonuçları kapat ve yeniden tara" class="px-4 py-2 rounded-xl bg-surface-container-lowest text-on-surface border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-lg text-label-lg uppercase cursor-pointer">Yeniden Tara</button>
             </div>
-            <div class="w-10 h-10 rounded-xl bg-surface-container border-2 border-[#2C3442] flex items-center justify-center text-on-surface shrink-0">
-              <span class="material-symbols-outlined text-[20px]">format_list_numbered</span>
-            </div>
-          </div>
-          <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-5 shadow-[3px_3px_0px_#2C3442] flex items-center justify-between gap-3">
-            <div class="min-w-0">
-              <span class="font-label-sm text-label-sm uppercase text-on-surface-variant font-bold block">Açılışta Çalışan</span>
-              <span id="startupSummaryActive" class="font-headline-md text-headline-md text-on-surface font-extrabold mt-0.5 block">—</span>
-              <p class="font-body-sm text-body-sm text-on-surface-variant mt-1">Mac açılışında otomatik başlayan öğe sayısı</p>
-            </div>
-            <div class="w-10 h-10 rounded-xl bg-secondary-fixed/50 border-2 border-[#2C3442] flex items-center justify-center text-secondary shrink-0">
-              <span class="material-symbols-outlined text-[20px]">rocket_launch</span>
-            </div>
-          </div>
-        </section>
+            <input id="startupSearchInput" aria-label="Başlangıç öğesi ara" class="w-full px-3.5 py-2 rounded-xl bg-[#FFF8EC] border-2 border-[#2C3442] font-body-sm text-body-sm outline-none" placeholder="Öğe ara..." type="text">
+            <div id="startupIssues"></div>
+            <div id="startupListContainer" class="flex flex-col gap-3"></div>
+          </section>
 
-        <!-- Filtre Çubuğu: kaynak + durum çipleri ve arama (yalnız görünürlük; salt-okunur denetim değişmez) -->
-        <section class="w-full bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-4 shadow-[3px_3px_0px_#2C3442] flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <div id="startupFilterChips" role="group" aria-label="Başlangıç öğesi filtreleri" class="flex items-center gap-2 flex-wrap">
-            <span class="font-label-sm text-label-sm uppercase text-on-surface-variant font-bold tracking-wider flex items-center gap-1.5 shrink-0">
-              <span class="material-symbols-outlined text-[16px]">filter_alt</span>
-              Filtre:
-            </span>
-            <button id="startupFilterAll" type="button" data-source="all" aria-pressed="true" class="px-3 py-1.5 rounded-lg bg-primary-container font-label-sm text-label-sm uppercase font-bold border border-[#2C3442] cursor-pointer">Tümü</button>
-            <button id="startupFilterSystem" type="button" data-source="system" aria-pressed="false" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Sistem</button>
-            <button id="startupFilterUser" type="button" data-source="user" aria-pressed="false" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Kullanıcı</button>
-            <span class="w-px h-5 bg-[#2C3442]/20 shrink-0" aria-hidden="true"></span>
-            <button id="startupFilterBoot" type="button" data-state="boot" aria-pressed="false" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Açılışta Çalışır</button>
-            <button id="startupFilterAlways" type="button" data-state="always" aria-pressed="false" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Sürekli Aktif</button>
-          </div>
-          <input id="startupSearchInput" class="w-full lg:w-64 px-3.5 py-2 rounded-xl bg-[#FFF8EC] border-2 border-[#2C3442] font-body-sm text-body-sm outline-none" placeholder="Öğe ara..." type="text">
-        </section>
+          <details id="startupReadonlyDetails" class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-4 shadow-[3px_3px_0px_#2C3442]">
+            <summary class="cursor-pointer font-label-lg text-label-lg uppercase text-on-surface">Arka plan hizmetleri (salt okunur)</summary>
+            <p class="mt-1.5 font-body-sm text-body-sm text-on-surface-variant">LaunchDaemon'lar ve Apple bileşenleri MacCare'den açılıp kapatılamaz; yalnız listelenir.</p>
+            <ul id="startupReadonlyList" class="mt-1.5 flex flex-col gap-1 font-body-sm text-body-sm text-on-surface"></ul>
+          </details>
 
-        <!-- Öğe Türü Rehber Kartları (grup başlıklarıyla uyumlu) -->
-        <section class="grid grid-cols-1 md:grid-cols-2 gap-5">
-          <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-5 shadow-[3px_3px_0px_#2C3442] flex flex-col gap-3">
-            <div class="flex items-center justify-between">
-              <span class="material-symbols-outlined text-primary text-[26px]">dns</span>
-              <span class="px-2 py-0.5 rounded-full bg-[#FFF8EC] border-2 border-primary text-primary font-label-sm text-label-sm uppercase font-bold">Sistem</span>
-            </div>
-            <div>
-              <span class="font-headline-sm text-headline-sm text-on-surface block">Sistem Hizmetleri</span>
-              <p class="font-body-sm text-body-sm text-on-surface-variant mt-1">LaunchDaemon ve /Library/LaunchAgents altındaki servislerdir. Mac açıldığında arka planda çalışır; MacCare bunları yalnızca listeler ve bilgi verir.</p>
-            </div>
-          </div>
-          <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-5 shadow-[3px_3px_0px_#2C3442] flex flex-col gap-3">
-            <div class="flex items-center justify-between">
-              <span class="material-symbols-outlined text-secondary text-[26px]">person</span>
-              <span class="px-2 py-0.5 rounded-full bg-[#FFF8EC] border-2 border-secondary text-secondary font-label-sm text-label-sm uppercase font-bold">Kullanıcı</span>
-            </div>
-            <div>
-              <span class="font-headline-sm text-headline-sm text-on-surface block">Kullanıcı &amp; Oturum Öğeleri</span>
-              <p class="font-body-sm text-body-sm text-on-surface-variant mt-1">~/Library/LaunchAgents görevleri ve oturum açılışında başlayan giriş öğeleridir. Sistem Ayarları &gt; Genel &gt; Giriş Öğeleri ekranından yönetilir.</p>
-            </div>
-          </div>
-        </section>
+          <p id="startupHiddenNote" class="font-body-sm text-body-sm text-on-surface-variant"></p>
 
-        <!-- Sonuç Listesi Konteynırı -->
-        <section class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-6 shadow-[3px_3px_0px_#2C3442] flex flex-col gap-4">
-          <div class="flex items-center justify-between border-b-2 border-[#2C3442]/10 pb-3">
-            <div class="flex items-center gap-2">
-              <span class="material-symbols-outlined text-secondary text-[22px]">hub</span>
-              <span class="font-headline-sm text-headline-sm text-on-surface">Başlangıç &amp; Arka Plan Öğeleri</span>
-            </div>
-            <span id="startupCountBadge" class="font-label-sm text-label-sm uppercase text-secondary font-bold">Henüz Taranmadı</span>
+          <div class="p-4 rounded-xl bg-[#FFF8EC] border-2 border-[#2C3442] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <p class="font-body-sm text-body-sm text-on-surface">Bu liste LaunchAgent/Daemon alt kümesidir. Oturum açma öğelerinin tamamı Sistem Ayarları › Genel › Oturum Açma Öğeleri'ndedir.</p>
+            <button id="startupOpenLoginItemsBtn" type="button" aria-label="Sistem Ayarları'nda Oturum Açma Öğeleri bölümünü aç" class="px-4 py-2 rounded-xl bg-surface-container-lowest text-on-surface border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-md text-label-md uppercase font-bold cursor-pointer shrink-0">Sistem Ayarları'nı Aç</button>
           </div>
-          <div id="startupListContainer" aria-live="polite" class="flex flex-col gap-3 min-h-[100px]">
-            <div class="p-6 rounded-xl bg-[#FFF8EC] border border-[#2C3442]/20 text-center font-body-sm text-body-sm text-on-surface-variant">
-              Başlangıç öğelerini ve arka plan servislerini listelemek için "Öğeleri Tara" butonuna tıklayın.
-            </div>
-          </div>
-        </section>
+        </div>
       </div>
 
       <!-- =================================================================== -->
@@ -2151,16 +1997,6 @@
                 <span class="font-label-sm text-label-sm uppercase text-on-surface-variant font-bold">Toplam RAM</span>
                 <span id="sysInfoRam" class="font-bold text-on-surface">--</span>
               </div>
-            </div>
-            <!-- RAM Purge disabled button (kök izni gerektirir) -->
-            <div class="pt-2 border-t border-[#2C3442]/10 flex items-center justify-between">
-              <div class="flex items-center gap-2">
-                <span class="font-label-sm text-label-sm uppercase text-on-surface-variant font-bold">RAM Boşaltma:</span>
-                <span class="px-2 py-0.5 rounded-full bg-error-container text-error text-[11px] font-bold border border-error">Desteklenmiyor</span>
-              </div>
-              <button disabled type="button" class="px-3 py-1.5 rounded-lg bg-surface-container-high text-on-surface-variant font-label-sm text-label-sm uppercase font-bold border border-[#2C3442]/30 opacity-60 cursor-not-allowed" title="macOS purge komutu root ayrıcalığı gerektirir">
-                RAM Purge (Root Gerekir)
-              </button>
             </div>
           </div>
         </section>
@@ -2404,6 +2240,20 @@
     </main>
   </div>
 
+  <!-- UYGULAMA KALDIRMA + KALINTI DİYALOĞU (app.js showLeftoverModal) -->
+  <div id="appLeftoverModal" hidden role="dialog" aria-modal="true" aria-labelledby="appLeftoverTitle" aria-describedby="appLeftoverSummary" class="fixed inset-0 z-50 flex items-center justify-center bg-[#141c29]/60 backdrop-blur-sm p-4">
+    <div class="relative w-full max-w-lg bg-[#FFF8EC] border-2 border-[#2C3442] rounded-2xl p-6 shadow-[6px_6px_0px_#2C3442] flex flex-col gap-4">
+      <h3 id="appLeftoverTitle" class="font-headline-sm text-headline-sm text-on-surface font-bold border-b-2 border-[#2C3442]/10 pb-3"></h3>
+      <p id="appLeftoverSummary" class="font-body-md text-body-md text-on-surface leading-relaxed"></p>
+      <label id="appLeftoverToggleRow" class="flex items-center gap-2 font-label-lg text-label-lg text-on-surface cursor-pointer"><input id="appLeftoverToggle" type="checkbox" checked class="w-5 h-5 accent-[#4ECDC4] cursor-pointer"> Kalıntıları da Çöp Sepeti'ne taşı</label>
+      <ul id="appLeftoverList" class="max-h-40 overflow-y-auto p-3 rounded-xl bg-surface-container-lowest border border-[#2C3442]/20 flex flex-col gap-1 font-body-sm text-body-sm text-on-surface"></ul>
+      <div class="flex items-center justify-end gap-3 pt-2 border-t-2 border-[#2C3442]/10">
+        <button id="appLeftoverCancel" type="button" class="px-5 py-2.5 rounded-xl bg-surface-container-lowest text-on-surface font-label-md text-label-md uppercase border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] hover:bg-surface-container-high transition-all cursor-pointer">Vazgeç</button>
+        <button id="appLeftoverConfirm" type="button" class="px-6 py-2.5 rounded-xl bg-primary-container text-on-surface font-label-md text-label-md uppercase font-bold border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] transition-all cursor-pointer">Kaldır</button>
+      </div>
+    </div>
+  </div>
+
   <!-- STANDALONE NEO-BRUTALIST ONAY DİYALOĞU -->
   <div id="confirmModal" role="dialog" aria-modal="true" aria-labelledby="modalTitle" aria-describedby="modalDesc" class="fixed inset-0 z-50 hidden items-center justify-center bg-[#141c29]/60 backdrop-blur-sm p-4 select-none">
     <div class="relative w-full max-w-lg bg-[#FFF8EC] border-2 border-[#2C3442] rounded-2xl p-6 shadow-[6px_6px_0px_#2C3442] flex flex-col gap-4">
@@ -2470,186 +2320,5 @@
   <!-- Application script linked at the bottom -->
   <script src="app.js"></script>
 
-  <!-- Çift Dosyalar görünümü yardımcı betiği: sıralama, KPI özeti ve vitrin senkronizasyonu.
-       app.js'in sahipliğindeki dup* kontrollerine dokunmaz; yalnızca DOM sözleşmesi üzerinden çalışır. -->
-  <script>
-    (function () {
-      'use strict';
-      const list = document.getElementById('dupGroupsList');
-      const sortSelect = document.getElementById('dupSortSelect');
-      const kpiGroups = document.getElementById('dupKpiGroups');
-      const kpiCopies = document.getElementById('dupKpiCopies');
-      const kpiReclaim = document.getElementById('dupKpiReclaim');
-      const compareCard = document.getElementById('dupCompareCard');
-      const comparePlaceholder = document.getElementById('dupComparePlaceholder');
-      const origCard = document.getElementById('dupOrigCard');
-      const copiesList = document.getElementById('dupCopiesList');
-      const origFinderBtn = document.getElementById('dupOrigFinder');
-      const origPathEl = document.getElementById('dupOrigPath');
-      if (!list || !sortSelect) return;
-
-      const UNITS = { B: 1, KB: 1024, MB: 1024 * 1024, GB: 1024 * 1024 * 1024, TB: 1024 * 1024 * 1024 * 1024 };
-
-      // app.js ile aynı biçimlendirme: değerler karşılaştırılabilir kalsın
-      function formatBytes(bytes) {
-        if (!bytes || bytes <= 0) return '0 B';
-        const units = ['B', 'KB', 'MB', 'GB', 'TB'];
-        const i = Math.min(units.length - 1, Math.floor(Math.log(bytes) / Math.log(1024)));
-        return (bytes / Math.pow(1024, i)).toFixed(1) + ' ' + units[i];
-      }
-
-      function escapeHtml(str) {
-        return String(str == null ? '' : str)
-          .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-          .replace(/"/g, '&quot;').replace(/'/g, '&#039;');
-      }
-
-      // Grup kartındaki gerçek metinden ("3 Kopya • 1.2 MB Tasarruf") veri çıkar
-      function parseItem(item) {
-        const metaEl = item.querySelector('.font-body-sm');
-        const meta = metaEl ? metaEl.textContent : '';
-        const nameEl = item.querySelector('.font-label-md');
-        const countMatch = meta.match(/(\d+)\s*Kopya/);
-        const sizeMatch = meta.match(/([\d.]+)\s*(B|KB|MB|GB|TB)\s*Tasarruf/);
-        return {
-          name: nameEl ? nameEl.textContent.trim() : '',
-          copies: countMatch ? parseInt(countMatch[1], 10) || 0 : 0,
-          wasted: sizeMatch ? parseFloat(sizeMatch[1]) * (UNITS[sizeMatch[2]] || 1) : 0
-        };
-      }
-
-      function groupItems() {
-        return Array.prototype.slice.call(list.querySelectorAll('.dup-group-item'));
-      }
-
-      let reordering = false;
-
-      function applySort() {
-        const items = groupItems();
-        if (items.length < 2) return;
-        const mode = sortSelect.value;
-        const keyed = items.map(function (el) { return { el: el, key: parseItem(el) }; });
-        keyed.sort(function (a, b) {
-          if (mode === 'name') return a.key.name.localeCompare(b.key.name, 'tr');
-          if (mode === 'copies') return (b.key.copies - a.key.copies) || a.key.name.localeCompare(b.key.name, 'tr');
-          return (b.key.wasted - a.key.wasted) || a.key.name.localeCompare(b.key.name, 'tr');
-        });
-        const changed = keyed.some(function (entry, idx) { return entry.el !== items[idx]; });
-        if (!changed) return;
-        reordering = true;
-        keyed.forEach(function (entry) { list.appendChild(entry.el); });
-      }
-
-      function updateKpis() {
-        const items = groupItems();
-        if (!kpiGroups || !kpiCopies || !kpiReclaim) return;
-        if (items.length === 0) {
-          kpiGroups.textContent = '—';
-          kpiCopies.textContent = '—';
-          kpiReclaim.textContent = '—';
-          return;
-        }
-        let copies = 0;
-        let wasted = 0;
-        items.forEach(function (el) {
-          const key = parseItem(el);
-          copies += Math.max(0, key.copies - 1); // yinelenen kopya = toplamdan orijinali düş
-          wasted += key.wasted;
-        });
-        kpiGroups.textContent = items.length + ' Grup';
-        kpiCopies.textContent = copies + ' Kopya';
-        kpiReclaim.textContent = formatBytes(wasted);
-      }
-
-      function currentCopyInfo() {
-        if (!compareCard || compareCard.classList.contains('hidden')) return null;
-        const name = compareCard.querySelector('.font-body-sm.font-bold');
-        const path = compareCard.querySelector('.font-label-sm.text-on-surface-variant');
-        const size = compareCard.querySelector('.font-label-sm.text-primary.font-bold');
-        return {
-          name: name ? name.textContent.trim() : '',
-          path: path ? path.textContent.trim() : '',
-          size: size ? size.textContent.trim() : ''
-        };
-      }
-
-      function updateCopiesList() {
-        if (!copiesList) return;
-        const info = currentCopyInfo();
-        if (!info || !info.name || info.name === '—') {
-          copiesList.innerHTML = '<div class="p-3 rounded-xl bg-[#FFF8EC] border border-[#2C3442]/20 text-center font-body-sm text-body-sm text-on-surface-variant">Henüz tarama yok</div>';
-          return;
-        }
-        copiesList.innerHTML =
-          '<div class="p-3 rounded-xl bg-[#FFF8EC] border border-[#2C3442]/20 flex items-center justify-between gap-2">' +
-            '<div class="min-w-0">' +
-              '<span class="font-label-md text-label-md text-on-surface font-bold block truncate">' + escapeHtml(info.name) + '</span>' +
-              '<span class="font-label-sm text-label-sm text-on-surface-variant font-mono block truncate">' + escapeHtml(info.path) + '</span>' +
-            '</div>' +
-            '<span class="font-label-sm text-label-sm text-primary font-bold shrink-0 whitespace-nowrap">' + escapeHtml(info.size) + '</span>' +
-          '</div>';
-      }
-
-      // Vitrin: placeholder ↔ kartlar geçişi (app.js yalnızca dupCompareCard'ı görünür yapar)
-      function syncShowcase() {
-        const active = !!compareCard && !compareCard.classList.contains('hidden');
-        if (comparePlaceholder) comparePlaceholder.classList.toggle('hidden', active);
-        const grid = origCard ? origCard.parentElement : null;
-        if (grid) grid.classList.toggle('hidden', !active);
-      }
-
-      // Liste yeniden çizildiğinde (tarama/grup seçimi) sıralamayı ve KPI'ları koru
-      const listObserver = new MutationObserver(function () {
-        if (reordering) { reordering = false; return; }
-        applySort();
-        updateKpis();
-      });
-      listObserver.observe(list, { childList: true });
-
-      // Karşılaştırma kartı güncellenince vitrini ve kopya listesini senkronla
-      if (compareCard) {
-        const compareObserver = new MutationObserver(function () {
-          syncShowcase();
-          updateCopiesList();
-        });
-        compareObserver.observe(compareCard, { attributes: true, attributeFilter: ['class'], childList: true, characterData: true, subtree: true });
-      }
-
-      sortSelect.addEventListener('change', applySort);
-
-      // Orijinal dosyayı Finder'da göster (app.js ile aynı Tauri köprüsü)
-      if (origFinderBtn) {
-        origFinderBtn.addEventListener('click', async function () {
-          const api = window.MacCare;
-          const path = origPathEl ? origPathEl.textContent.trim() : '';
-          if (!path || path === '—') {
-            if (api && typeof api.showToast === 'function') api.showToast('Önce çift dosya taraması yapın', 'info');
-            return;
-          }
-          if (!api || typeof api.invokeTauri !== 'function') {
-            if (api && typeof api.showResultMotion === 'function') {
-              api.showResultMotion(origFinderBtn, false, 'Bağlantı yok: bu eylem uygulama penceresinde çalışır');
-            }
-            return;
-          }
-          const origHtml = origFinderBtn.innerHTML;
-          origFinderBtn.innerHTML = '<span class="material-symbols-outlined text-[14px] animate-spin">refresh</span> Açılıyor...';
-          const res = await api.invokeTauri('open_in_finder', { path: path });
-          origFinderBtn.innerHTML = origHtml;
-          if (res && res.ok) {
-            api.showResultMotion(origFinderBtn, true, "Finder'da gösterildi: " + path.split('/').pop());
-          } else if (res === null) {
-            api.showResultMotion(origFinderBtn, false, 'Bağlantı yok: bu eylem uygulama penceresinde çalışır');
-          } else {
-            api.showResultMotion(origFinderBtn, false, 'Dosya açılamadı');
-          }
-        });
-      }
-
-      syncShowcase();
-      updateKpis();
-      updateCopiesList();
-    })();
-  </script>
 </body>
 </html>

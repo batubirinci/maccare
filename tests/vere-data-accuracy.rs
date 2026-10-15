@@ -758,6 +758,7 @@ fn quick_scan_dto_uses_camel_case_field_names() {
             total_bytes: 42,
         }],
         issues: Vec::new(),
+        items: Vec::new(),
     };
     let json = serde_json::to_string(&sample).unwrap();
     for key in ["totalItems", "totalBytes", "itemCount", "categories"] {

@@ -34,6 +34,7 @@ fn stats_category(category: CleanCategory) -> StatsCategory {
         CleanCategory::Logs => StatsCategory::Log,
         CleanCategory::Development => StatsCategory::Development,
         CleanCategory::BrowserCookies | CleanCategory::BrowserHistory => StatsCategory::Browser,
+        CleanCategory::Downloads | CleanCategory::LargeFiles => StatsCategory::Other,
     }
 }
 
@@ -411,6 +412,7 @@ impl QuickCleanView {
                 let categories: Vec<(CleanCategory, u64)> = CleanCategory::ALL
                     .into_iter()
                     .enumerate()
+                    .filter(|(_, cat)| !Self::deep_only(*cat))
                     .map(|(i, cat)| (cat, category_sums[i]))
                     .collect();
                 let total_bytes: u64 = category_sums.iter().sum();
@@ -422,7 +424,11 @@ impl QuickCleanView {
                 ui.add_space(8.0);
             }
 
-            for (idx, category) in CleanCategory::ALL.iter().enumerate() {
+            for (idx, category) in CleanCategory::ALL
+                .iter()
+                .enumerate()
+                .filter(|(_, category)| !Self::deep_only(**category))
+            {
                 let count = category_counts[idx];
                 let mut selected = result.review.category_selected(*category);
                 let selectable = matches!(
@@ -730,6 +736,14 @@ impl QuickCleanView {
         }
     }
 
+    /// Deep-analysis categories live only in the Tauri UI.
+    fn deep_only(category: CleanCategory) -> bool {
+        matches!(
+            category,
+            CleanCategory::Downloads | CleanCategory::LargeFiles
+        )
+    }
+
     fn display_rooted_path(
         root_kind: scanner::roots::RootKind,
         relative_path: &std::path::Path,
@@ -753,6 +767,10 @@ impl QuickCleanView {
                 "~/Library/Application Support/Firefox/Profiles"
             }
             scanner::roots::RootKind::FirefoxCacheProfiles => "~/Library/Caches/Firefox/Profiles",
+            scanner::roots::RootKind::Downloads => "~/Downloads",
+            scanner::roots::RootKind::LargeDesktop => "~/Desktop",
+            scanner::roots::RootKind::LargeDocuments => "~/Documents",
+            scanner::roots::RootKind::LargeMovies => "~/Movies",
         };
         PathBuf::from(root).join(relative_path)
     }

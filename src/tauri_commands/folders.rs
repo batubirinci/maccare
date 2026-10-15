@@ -27,6 +27,7 @@ pub struct DuplicateFileDto {
     pub size_bytes: u64,
     pub modified_unix_seconds: u64,
     pub kind: String,
+    pub display_folder: String,
 }
 
 #[derive(Clone, Debug, Serialize, Default)]
@@ -137,6 +138,15 @@ fn modified_seconds(file: &SelectedFile) -> u64 {
         .unwrap_or(0)
 }
 
+fn tilde_folder(home: &Path, file: &Path) -> String {
+    let parent = file.parent().unwrap_or(file);
+    match parent.strip_prefix(home) {
+        Ok(rest) if rest.as_os_str().is_empty() => "~".to_owned(),
+        Ok(rest) => format!("~/{}", rest.display()),
+        Err(_) => parent.display().to_string(),
+    }
+}
+
 fn default_folder(home: &Path) -> PathBuf {
     home.join("Downloads")
 }
@@ -167,7 +177,7 @@ pub(crate) fn scan_duplicates_at(home: &Path, folder: &Path) -> std::io::Result<
     let path = resolve_folder(home, folder);
     let root = SelectedRoot::open(&path)?;
     let preferences = read_preferences(home);
-    let result = duplicates::scan(
+    let mut result = duplicates::scan(
         root.clone(),
         &DuplicateOptions {
             minimum_bytes: preferences.duplicate_minimum_bytes,
@@ -176,6 +186,7 @@ pub(crate) fn scan_duplicates_at(home: &Path, folder: &Path) -> std::io::Result<
         &AtomicBool::new(false),
         |_| {},
     );
+    duplicates::protect_oldest(&mut result.groups);
     let groups = result
         .groups
         .iter()
@@ -192,6 +203,7 @@ pub(crate) fn scan_duplicates_at(home: &Path, folder: &Path) -> std::io::Result<
                     size_bytes: file.identity.size,
                     modified_unix_seconds: modified_seconds(file),
                     kind: kind_title(FileKindGroup::of_path(&file.relative_path)),
+                    display_folder: tilde_folder(home, &path.join(&file.relative_path)),
                 })
                 .collect(),
         })
@@ -214,6 +226,8 @@ pub(crate) fn clean_duplicates_at(
     state_id: u64,
     selection: &[DuplicateCleanSelection],
 ) -> std::io::Result<FolderCleanReportDto> {
+    let home_dir = scanner::open_verified_home(home)?;
+    scanner::trash_probe::open_trash(&home_dir)?;
     let FolderState::Duplicates { root, mut groups } = take_state(state_id).ok_or_else(|| {
         std::io::Error::new(std::io::ErrorKind::NotFound, "Tarama durumu bulunamadı")
     })?
@@ -268,7 +282,6 @@ pub(crate) fn clean_duplicates_at(
         confirmed: true,
     };
     let cancelled = AtomicBool::new(false);
-    let home_dir = scanner::open_verified_home(home)?;
     let root = root.clone();
     let outcome = cleanup::move_selected_plan(
         &home_dir,
@@ -326,6 +339,8 @@ pub(crate) fn clean_photos_at(
     state_id: u64,
     selection: &[usize],
 ) -> std::io::Result<FolderCleanReportDto> {
+    let home_dir = scanner::open_verified_home(home)?;
+    scanner::trash_probe::open_trash(&home_dir)?;
     let FolderState::Photos { root, files } = take_state(state_id).ok_or_else(|| {
         std::io::Error::new(std::io::ErrorKind::NotFound, "Tarama durumu bulunamadı")
     })?
@@ -360,7 +375,6 @@ pub(crate) fn clean_photos_at(
         confirmed: true,
     };
     let cancelled = AtomicBool::new(false);
-    let home_dir = scanner::open_verified_home(home)?;
     let root = root.clone();
     let outcome = cleanup::move_selected_plan(
         &home_dir,

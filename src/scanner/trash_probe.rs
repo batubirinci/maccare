@@ -1,32 +1,46 @@
 use std::{io, path::Path};
 
-use cap_std::{
-    ambient_authority,
-    fs::{Dir, MetadataExt},
-};
+use cap_std::fs::{Dir, MetadataExt};
+
+pub const TRASH_ACCESS_GUIDANCE: &str = "MacCare Çöp Sepeti'ne erişemiyor. Sistem Ayarları → Gizlilik ve Güvenlik → Tam Disk Erişimi'nden MacCare'i açın ve yeniden deneyin.";
+
+/// Open `~/.Trash` as a verified real directory. A permission denial (macOS
+/// TCC without Full Disk Access) becomes one actionable Turkish message.
+pub fn open_trash(home: &Dir) -> io::Result<(Dir, cap_std::fs::Metadata)> {
+    let before = home.symlink_metadata(".Trash")?;
+    if before.file_type().is_symlink() || !before.is_dir() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "Trash is not a verified same-volume directory",
+        ));
+    }
+    let trash = home.open_dir(".Trash").map_err(|error| {
+        if error.kind() == io::ErrorKind::PermissionDenied
+            || error.raw_os_error() == Some(libc::EPERM)
+        {
+            io::Error::new(io::ErrorKind::PermissionDenied, TRASH_ACCESS_GUIDANCE)
+        } else {
+            error
+        }
+    })?;
+    let opened = trash.metadata(".")?;
+    if opened.dev() != before.dev() || opened.ino() != before.ino() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "Trash changed while opening",
+        ));
+    }
+    Ok((trash, before))
+}
 
 /// Sum the size of regular files under `~/.Trash` without following symlinks
 /// or crossing devices. Read-only: this probe never deletes or moves anything.
 pub fn trash_bytes(home: &Path) -> io::Result<u64> {
-    let mut directory = Dir::open_ambient_dir("/", ambient_authority())?;
-    for component in home.components() {
-        match component {
-            std::path::Component::RootDir | std::path::Component::CurDir => continue,
-            std::path::Component::Normal(name) => directory = directory.open_dir(name)?,
-            _ => {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidInput,
-                    "invalid home path",
-                ));
-            }
-        }
-    }
-    let trash = directory
-        .open_dir(".Trash")
-        .map_err(|error| match error.kind() {
-            io::ErrorKind::NotFound => io::Error::new(io::ErrorKind::NotFound, ".Trash yok"),
-            other_kind => io::Error::new(other_kind, ".Trash açılamadı"),
-        })?;
+    let home_dir = super::open_verified_home(home)?;
+    let (trash, _) = open_trash(&home_dir).map_err(|error| match error.kind() {
+        io::ErrorKind::NotFound => io::Error::new(io::ErrorKind::NotFound, ".Trash yok"),
+        _ => error,
+    })?;
     let device = trash.metadata(".")?.dev();
     sum_dir(&trash, device)
 }

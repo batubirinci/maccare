@@ -12,6 +12,16 @@ pub enum RootKind {
     ChromeProfiles,
     FirefoxProfiles,
     FirefoxCacheProfiles,
+    /// Deep-analysis opt-in roots (absent from `user_roots`). Constructed only
+    /// by the Tauri deep scan, hence unused in egui-only test crates.
+    #[allow(dead_code)]
+    Downloads,
+    #[allow(dead_code)]
+    LargeDesktop,
+    #[allow(dead_code)]
+    LargeDocuments,
+    #[allow(dead_code)]
+    LargeMovies,
 }
 
 impl RootKind {
@@ -29,7 +39,26 @@ impl RootKind {
             | Self::ChromeProfiles
             | Self::FirefoxProfiles
             | Self::FirefoxCacheProfiles => CleanCategory::BrowserHistory,
+            Self::Downloads => CleanCategory::Downloads,
+            Self::LargeDesktop | Self::LargeDocuments | Self::LargeMovies => {
+                CleanCategory::LargeFiles
+            }
         }
+    }
+    /// Root-relative directories Quick Clean never descends into. Browser
+    /// caches belong to the browser screen (CCleaner `Cache.User` excludes too).
+    pub const fn excluded_dirs(self) -> &'static [&'static str] {
+        match self {
+            Self::Caches => &["com.apple.Safari", "Google/Chrome", "Firefox"],
+            _ => &[],
+        }
+    }
+    /// Personal-document roots: never descend into packages (any dotted dir).
+    pub const fn is_personal(self) -> bool {
+        matches!(
+            self,
+            Self::Downloads | Self::LargeDesktop | Self::LargeDocuments | Self::LargeMovies
+        )
     }
     pub const fn components(self) -> &'static [&'static str] {
         match self {
@@ -51,6 +80,10 @@ impl RootKind {
                 ["Library", "Application Support", "Firefox", "Profiles"].as_slice()
             }
             Self::FirefoxCacheProfiles => ["Library", "Caches", "Firefox", "Profiles"].as_slice(),
+            Self::Downloads => ["Downloads"].as_slice(),
+            Self::LargeDesktop => ["Desktop"].as_slice(),
+            Self::LargeDocuments => ["Documents"].as_slice(),
+            Self::LargeMovies => ["Movies"].as_slice(),
         }
     }
     pub const fn label(self) -> &'static str {
@@ -65,6 +98,10 @@ impl RootKind {
             Self::ChromeProfiles => "Chrome Profilleri",
             Self::FirefoxProfiles => "Firefox Profilleri",
             Self::FirefoxCacheProfiles => "Firefox Önbelleği",
+            Self::Downloads => "İndirilenler",
+            Self::LargeDesktop => "Masaüstü",
+            Self::LargeDocuments => "Belgeler",
+            Self::LargeMovies => "Filmler",
         }
     }
 }

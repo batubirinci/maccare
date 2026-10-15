@@ -15,9 +15,10 @@ MacCare is an open-source Rust/egui macOS maintenance app inspired by the user's
 - Never start a scan when the app opens or when navigation changes. The user starts each scan.
 - Keep filesystem access capability-relative. Reject symlinks, package traversal except the read-only `.app` size estimator, and mount/device crossings.
 - Tests must use temporary directories and fake Trash backends. Do not inspect or mutate real user files, caches, apps, or startup items during development.
-- Move only items the user selected after a separate confirmation. Use the same-device macOS Trash path with exclusive/no-clobber rename. Never permanently delete, copy-delete, overwrite an existing Trash item, or remove app support files outside the selected `.app` bundle.
+- Move only items the user selected after a separate confirmation. Use the same-device macOS Trash path with exclusive/no-clobber rename. Never permanently delete, copy-delete, overwrite an existing Trash item.
+- App leftovers: after the user confirms an uninstall, MacCare may move leftovers to the same-device Trash only from the fixed `~/Library` location list in `src/scanner/leftovers.rs`. Match the exact bundle id case-insensitively (Preferences: exactly `<bundle id>.plist`; LaunchAgents also accept `<bundle id>.*.plist`; Group Containers accept the exact id or any `<prefix>.<bundle id>`). Reject malformed bundle ids (fewer than two dot segments, under 5 characters, non-ASCII). Match by app name only in Application Support and Logs, only for names of 4+ characters, and never for shared or vendor-umbrella folder names on the denylist in `src/scanner/leftovers.rs`. Never clean leftovers while the app bundle is still in place. Never touch `com.apple.*`, anything outside the home folder, symlinks, or mount crossings. Show every leftover before the confirmation.
 - Selected roots on another device are analysis-only until a safe per-volume Trash adapter exists.
-- Keep startup inventory read-only. Call the LaunchAgent/Daemon subset what it is; do not claim a complete Login Items inventory.
+- Startup inventory stays read-only for files: never edit, move or remove launchd plists. The only allowed mutation is `launchctl enable|disable gui/<uid>/<label>` for non-Apple LaunchAgents found in `~/Library/LaunchAgents` or `/Library/LaunchAgents`, after a fresh inventory lookup and a user action. LaunchDaemons and `/System` items are read-only. Call the LaunchAgent/Daemon subset what it is; do not claim a complete Login Items inventory.
 - Persist preferences and statistics only under `~/Library/Application Support/MacCare`. Respect the current local-statistics privacy choice. Do not write user data to the repository.
 
 ## Engineering workflow
@@ -63,3 +64,12 @@ For native UI changes, also run `rtk cargo run`, inspect the macOS app with CUA,
       - `src/app.rs`: De-duplicated headers, centered responsive layout, clean routing.
   - Release bundle `target/MacCare.app` (v0.1.0) is built and verified via `tools/build-app.sh --release`.
   - All gates are GREEN: `rtk cargo test` (261 passed, 10 suites), `rtk cargo fmt --check`, `rtk cargo clippy --all-targets -- -D warnings`, `rtk git diff --check`.
+- **2026-10-16 — UX audit, Derin Analiz, app leftovers, startup toggles** (plan: `docs/superpowers/plans/2026-10-15-ux-audit-derin-analiz-kalintilar.md`, Tauri UI in `ui/`). Uncommitted in the working tree.
+  - Moving to Trash requires Full Disk Access: macOS TCC blocks opening `~/.Trash` otherwise. `scanner::trash_probe::open_trash` is the single gate; commands preflight it before consuming scan state, and the UI shows `#fdaBanner` with `open_system_settings`.
+  - Quick-scan state (`LAST_SCAN`) is consumed per selected category; unselected categories stay cleanable. Quick scan skips `Caches/{com.apple.Safari,Google/Chrome,Firefox}`.
+  - Derin Analiz (`start_deep_scan`): quick roots plus opt-in old Downloads (≥30 days) and large files (≥500 MiB in Desktop/Documents/Movies). Personal roots skip dotted entries and package directories; every personal candidate is listed before cleaning.
+  - App leftovers: `scan_app_leftovers` / `clean_app_leftovers` (`src/scanner/leftovers.rs`), refused while the app bundle is still in place.
+  - Startup: `set_startup_item_enabled` → `launchctl enable|disable gui/<uid>/<label>` via the `Launchctl` trait (fake in tests), with the shared `startup::can_toggle` predicate.
+  - UI: every scan pane uses `data-scan-idle` / `data-scan-progress` / `data-scan-results` with `runScanFlow`/`resetScanFlow`. CSP `script-src` is `'self'` (no inline scripts). `ui/assets/vendor/tailwind.css` is a static build: rebuild offline with the command in `ui/tw.config.js` when adding classes.
+  - Gates: `rtk cargo test` 558 passed (28 suites); fmt, clippy `-D warnings`, `git diff --check`, `node --check ui/app.js` clean. Use `CARGO_INCREMENTAL=0` when disk space is tight.
+  - Not yet verified in the native window (no screen-recording permission in the agent session): CSP without `'unsafe-inline'`, `convertFileSrc` thumbnails, dark mode, compact width, VoiceOver.

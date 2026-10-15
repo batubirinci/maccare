@@ -14,8 +14,11 @@ use crate::{
     cleanup::SystemTrash,
     model::CleanCategory,
     persistence::{OperationKind, StatsCategory},
-    scanner::{self, FileCandidate, ScanConfig},
+    scanner::{self, FileCandidate, ScanConfig, roots::RootKind},
 };
+
+const DOWNLOADS_MIN_AGE: Duration = Duration::from_secs(30 * 24 * 60 * 60);
+const LARGE_FILE_BYTES: u64 = 500 * 1024 * 1024;
 
 /// Global or shared state for storing scanned candidates between scan and clean steps.
 static LAST_SCAN: Mutex<Option<ScanState>> = Mutex::new(None);
@@ -50,6 +53,24 @@ pub struct QuickScanResultDto {
     pub total_bytes: u64,
     pub categories: Vec<CategoryScanDto>,
     pub issues: Vec<String>,
+    /// Every opt-in (Downloads / LargeFiles) candidate, largest first: the user
+    /// sees each personal file before it can be moved.
+    pub items: Vec<ReviewItemDto>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeepScanOptions {
+    pub downloads: bool,
+    pub large_files: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ReviewItemDto {
+    pub category: String,
+    pub path: String,
+    pub size_bytes: u64,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -85,7 +106,29 @@ fn stats_category(category: CleanCategory) -> StatsCategory {
         CleanCategory::Logs => StatsCategory::Log,
         CleanCategory::Development => StatsCategory::Development,
         CleanCategory::BrowserCookies | CleanCategory::BrowserHistory => StatsCategory::Browser,
+        CleanCategory::Downloads | CleanCategory::LargeFiles => StatsCategory::Other,
     }
+}
+
+fn category_key(category: CleanCategory) -> &'static str {
+    match category {
+        CleanCategory::Caches => "Caches",
+        CleanCategory::Logs => "Logs",
+        CleanCategory::Development => "Development",
+        CleanCategory::BrowserCookies => "BrowserCookies",
+        CleanCategory::BrowserHistory => "BrowserHistory",
+        CleanCategory::Downloads => "Downloads",
+        CleanCategory::LargeFiles => "LargeFiles",
+    }
+}
+
+fn display_path(candidate: &FileCandidate) -> String {
+    let mut path = PathBuf::from("~");
+    for component in candidate.root.components() {
+        path.push(component);
+    }
+    path.push(&candidate.relative_path);
+    path.display().to_string()
 }
 
 /// Returns real CPU %, RAM used/total GB, and Disk used/total GB using `sysinfo`.
@@ -144,19 +187,63 @@ pub(crate) fn start_quick_scan_at(home: &Path) -> std::io::Result<QuickScanResul
     let config = ScanConfig::for_home(home.to_path_buf(), quick_clean_age(home), SystemTime::now());
     let cancelled = AtomicBool::new(false);
     let scan_result = scanner::scan(&config, &cancelled, |_event| {});
+    Ok(summarize_and_store(
+        home,
+        scan_result.candidates,
+        scan_result.issues,
+    ))
+}
 
+/// Opt-in deep analysis: Quick Clean roots plus old downloads and large
+/// personal files. Packages inside personal roots are never descended.
+pub(crate) fn start_deep_scan_at(
+    home: &Path,
+    options: &DeepScanOptions,
+) -> std::io::Result<QuickScanResultDto> {
+    let now = SystemTime::now();
+    let cancelled = AtomicBool::new(false);
+    let base = ScanConfig::for_home(home.to_path_buf(), quick_clean_age(home), now);
+    let mut result = scanner::scan(&base, &cancelled, |_| {});
+    if options.downloads {
+        let config = ScanConfig::for_home(home.to_path_buf(), DOWNLOADS_MIN_AGE, now);
+        let extra = scanner::scan_roots(&config, &[RootKind::Downloads], &cancelled, |_| {});
+        result.candidates.extend(extra.candidates);
+        result.issues.extend(extra.issues);
+    }
+    if options.large_files {
+        let mut config = ScanConfig::for_home(home.to_path_buf(), Duration::ZERO, now);
+        config.minimum_size = LARGE_FILE_BYTES;
+        let kinds = [
+            RootKind::LargeDesktop,
+            RootKind::LargeDocuments,
+            RootKind::LargeMovies,
+        ];
+        let extra = scanner::scan_roots(&config, &kinds, &cancelled, |_| {});
+        result.candidates.extend(extra.candidates);
+        result.issues.extend(extra.issues);
+    }
+    Ok(summarize_and_store(home, result.candidates, result.issues))
+}
+
+#[tauri::command]
+pub async fn start_deep_scan(options: DeepScanOptions) -> Result<QuickScanResultDto, String> {
+    let home = super::get_verified_home()?;
+    start_deep_scan_at(&home, &options).map_err(|error| error.to_string())
+}
+
+/// Category totals + review items; caches candidates for `perform_quick_clean`.
+fn summarize_and_store(
+    home: &Path,
+    candidates: Vec<FileCandidate>,
+    issues: Vec<String>,
+) -> QuickScanResultDto {
     let mut category_map = std::collections::BTreeMap::<String, (usize, u64)>::new();
     let mut total_bytes = 0u64;
 
-    for candidate in &scan_result.candidates {
-        let cat_str = match candidate.category {
-            CleanCategory::Caches => "Caches",
-            CleanCategory::Logs => "Logs",
-            CleanCategory::Development => "Development",
-            CleanCategory::BrowserCookies => "BrowserCookies",
-            CleanCategory::BrowserHistory => "BrowserHistory",
-        };
-        let entry = category_map.entry(cat_str.to_string()).or_insert((0, 0));
+    for candidate in &candidates {
+        let entry = category_map
+            .entry(category_key(candidate.category).to_string())
+            .or_insert((0, 0));
         entry.0 += 1;
         entry.1 = entry.1.saturating_add(candidate.identity.size);
         total_bytes = total_bytes.saturating_add(candidate.identity.size);
@@ -171,22 +258,42 @@ pub(crate) fn start_quick_scan_at(home: &Path) -> std::io::Result<QuickScanResul
         })
         .collect();
 
-    let total_items = scan_result.candidates.len();
+    let total_items = candidates.len();
+
+    let mut review: Vec<&FileCandidate> = candidates
+        .iter()
+        .filter(|c| {
+            matches!(
+                c.category,
+                CleanCategory::Downloads | CleanCategory::LargeFiles
+            )
+        })
+        .collect();
+    review.sort_by_key(|c| std::cmp::Reverse(c.identity.size));
+    let items = review
+        .into_iter()
+        .map(|c| ReviewItemDto {
+            category: category_key(c.category).to_string(),
+            path: display_path(c),
+            size_bytes: c.identity.size,
+        })
+        .collect();
 
     // Cache candidates for subsequent perform_quick_clean
     if let Ok(mut lock) = LAST_SCAN.lock() {
         *lock = Some(ScanState {
-            candidates: scan_result.candidates,
+            candidates,
             home_path: home.to_path_buf(),
         });
     }
 
-    Ok(QuickScanResultDto {
+    QuickScanResultDto {
         total_items,
         total_bytes,
         categories,
-        issues: scan_result.issues,
-    })
+        issues,
+        items,
+    }
 }
 
 #[tauri::command]
@@ -196,20 +303,9 @@ pub async fn start_quick_scan() -> Result<QuickScanResultDto, String> {
 }
 
 /// Moves selected candidates to macOS Trash using existing `cleanup::move_to_trash_with_hook`.
+/// Seçilen kategorilerin aday durumunu tüketir; seçilmeyenler sonraki temizlik için korunur.
 #[tauri::command]
 pub async fn perform_quick_clean(categories: Vec<String>) -> Result<CleanReportDto, String> {
-    let scan_state = {
-        let lock = LAST_SCAN.lock().map_err(|e| format!("Kilit hatası: {e}"))?;
-        lock.as_ref()
-            .map(|s| (s.home_path.clone(), s.candidates.clone()))
-    };
-
-    let (home_path, candidates) =
-        scan_state.ok_or_else(|| "Önce tarama yapılmalıdır (Aday bulunamadı)".to_string())?;
-
-    let home_dir = scanner::open_verified_home(&home_path)
-        .map_err(|e| format!("Kullanıcı klasörü açılamadı: {e}"))?;
-
     let allowed_categories: Vec<CleanCategory> = categories
         .iter()
         .filter_map(|c| match c.to_lowercase().as_str() {
@@ -218,9 +314,43 @@ pub async fn perform_quick_clean(categories: Vec<String>) -> Result<CleanReportD
             "development" | "geliştirme" => Some(CleanCategory::Development),
             "browsercookies" => Some(CleanCategory::BrowserCookies),
             "browserhistory" => Some(CleanCategory::BrowserHistory),
+            "downloads" => Some(CleanCategory::Downloads),
+            "largefiles" => Some(CleanCategory::LargeFiles),
             _ => None,
         })
         .collect();
+
+    // Tek kilit altında: okuma, ön kontrol ve tüketme aynı taramaya ait kalır.
+    // Blok içinde .await yok (future Send kalır).
+    let (home_path, home_dir, candidates) = {
+        let mut guard = LAST_SCAN.lock().map_err(|e| format!("Kilit hatası: {e}"))?;
+        let state = guard
+            .as_ref()
+            .ok_or_else(|| "Önce tarama yapılmalıdır (Aday bulunamadı)".to_string())?;
+        let home_path = state.home_path.clone();
+        let home_dir = scanner::open_verified_home(&home_path)
+            .map_err(|e| format!("Kullanıcı klasörü açılamadı: {e}"))?;
+        // İzin hatası tarama durumunu tüketmemeli: önce Çöp Sepeti kontrolü.
+        scanner::trash_probe::open_trash(&home_dir).map_err(|error| error.to_string())?;
+        // Seçili kategori yoksa hiçbir şey tüketilmez.
+        let (selected, rest) = if allowed_categories.is_empty() {
+            (Vec::new(), None)
+        } else {
+            let state = guard.take().expect("kilit altında doğrulandı");
+            let (selected, rest): (Vec<_>, Vec<_>) = state
+                .candidates
+                .into_iter()
+                .partition(|c| allowed_categories.contains(&c.category));
+            (selected, Some(rest))
+        };
+        if let Some(rest) = rest.filter(|rest| !rest.is_empty()) {
+            *guard = Some(ScanState {
+                candidates: rest,
+                home_path: home_path.clone(),
+            });
+        }
+        (home_path, home_dir, selected)
+    };
 
     let mut system_trash = SystemTrash::default();
     let mut moved_count = 0usize;
@@ -231,10 +361,6 @@ pub async fn perform_quick_clean(categories: Vec<String>) -> Result<CleanReportD
     let mut recorded_categories = std::collections::BTreeMap::<StatsCategory, Vec<u64>>::new();
 
     for candidate in &candidates {
-        if !allowed_categories.contains(&candidate.category) {
-            continue;
-        }
-
         match scanner::revalidate(&home_dir, candidate)
             .and_then(|()| system_trash.move_to_trash_with_hook(&home_dir, candidate, || {}))
         {

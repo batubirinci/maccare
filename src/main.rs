@@ -12,7 +12,6 @@ mod model;
 mod motion;
 mod persistence;
 mod scanner;
-#[allow(dead_code)]
 mod startup;
 mod system_metrics;
 mod tauri_commands;
@@ -28,6 +27,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             tauri_commands::quick::get_system_metrics,
             tauri_commands::quick::start_quick_scan,
+            tauri_commands::quick::start_deep_scan,
             tauri_commands::quick::perform_quick_clean,
             tauri_commands::quick::get_statistics,
             tauri_commands::browser::scan_browser,
@@ -39,9 +39,13 @@ fn main() {
             tauri_commands::folders::pick_folder,
             tauri_commands::apps::scan_apps,
             tauri_commands::apps::uninstall_apps,
+            tauri_commands::apps::scan_app_leftovers,
+            tauri_commands::apps::clean_app_leftovers,
             tauri_commands::system::scan_startup,
+            tauri_commands::system::set_startup_item_enabled,
             tauri_commands::system::get_trash_size,
             tauri_commands::system::open_in_finder,
+            tauri_commands::system::open_system_settings,
             tauri_commands::system::get_battery,
             tauri_commands::system::get_system_info,
             tauri_commands::prefs::get_preferences,

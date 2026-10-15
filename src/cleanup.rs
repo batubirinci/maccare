@@ -59,6 +59,38 @@ impl SystemTrash {
         )
     }
 
+    /// Move one reviewed leftover through the same verified Trash rename.
+    pub fn move_leftover(
+        &mut self,
+        home: &Dir,
+        item: &scanner::leftovers::Leftover,
+    ) -> io::Result<()> {
+        let parent = scanner::open_components(home, item.location)?
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "kalıntı konumu kayboldu"))?;
+        self.move_verified(
+            home,
+            &parent,
+            &item.name,
+            item.device,
+            |directory, leaf| {
+                let meta = directory.symlink_metadata(leaf)?;
+                if meta.file_type().is_symlink()
+                    || meta.is_dir() != item.is_dir
+                    || meta.dev() != item.device
+                    || meta.ino() != item.inode
+                    || meta.modified()?.into_std() != item.modified
+                {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "kalıntı taramadan sonra değişti",
+                    ));
+                }
+                Ok(())
+            },
+            (|| {}, &mut || {}),
+        )
+    }
+
     fn move_verified(
         &mut self,
         home: &Dir,
@@ -69,22 +101,11 @@ impl SystemTrash {
         hooks: (impl FnOnce(), &mut impl FnMut()),
     ) -> io::Result<()> {
         let (after_revalidation, before_rename) = hooks;
-        let trash_meta = home.symlink_metadata(".Trash")?;
-        if trash_meta.file_type().is_symlink()
-            || !trash_meta.is_dir()
-            || trash_meta.dev() != source_device
-        {
+        let (trash, trash_meta) = scanner::trash_probe::open_trash(home)?;
+        if trash_meta.dev() != source_device {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
                 "Trash is not a verified same-volume directory",
-            ));
-        }
-        let trash = home.open_dir(".Trash")?;
-        let opened = trash.metadata(".")?;
-        if opened.dev() != trash_meta.dev() || opened.ino() != trash_meta.ino() {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "Trash changed while opening",
             ));
         }
         after_revalidation();
@@ -493,6 +514,10 @@ fn full_display_path(candidate: &FileCandidate) -> std::path::PathBuf {
             "~/Library/Application Support/Firefox/Profiles"
         }
         scanner::roots::RootKind::FirefoxCacheProfiles => "~/Library/Caches/Firefox/Profiles",
+        scanner::roots::RootKind::Downloads => "~/Downloads",
+        scanner::roots::RootKind::LargeDesktop => "~/Desktop",
+        scanner::roots::RootKind::LargeDocuments => "~/Documents",
+        scanner::roots::RootKind::LargeMovies => "~/Movies",
     };
     std::path::PathBuf::from(root).join(&candidate.relative_path)
 }

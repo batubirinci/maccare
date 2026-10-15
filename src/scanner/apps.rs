@@ -129,7 +129,7 @@ fn inspect_bundle(
     })
 }
 
-fn estimate(
+pub(super) fn estimate(
     bundle: Dir,
     device: u64,
     cancelled: &AtomicBool,

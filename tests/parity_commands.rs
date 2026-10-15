@@ -120,6 +120,23 @@ fn scan_duplicates_returns_group_dtos() {
 }
 
 #[test]
+fn duplicate_scan_keeps_oldest_copy_and_reports_folder() {
+    let guard = tempfile::tempdir().unwrap();
+    let home = canonical(&guard);
+    let bytes = vec![7u8; 1_100_000];
+    // Alfabetik ilk dosya YENİ olan: eski davranış (index 0) yanlış dosyayı saklardı.
+    write(&home.join("Downloads/a/new.bin"), &bytes);
+    write(&home.join("Downloads/b/old.bin"), &bytes);
+    age_file_days(&home.join("Downloads/b/old.bin"), 1);
+
+    let scan = folders_cmd::scan_duplicates_at(&home, &home.join("Downloads")).unwrap();
+    let group = &scan.groups[0];
+    let keep = group.keep.expect("tutulacak kopya seçilmeli");
+    assert!(group.files[keep].path.ends_with("b/old.bin"));
+    assert_eq!(group.files[keep].display_folder, "~/Downloads/b");
+}
+
+#[test]
 fn clean_duplicates_moves_selected_copies_with_keeper() {
     let guard = tempfile::tempdir().unwrap();
     let home = canonical(&guard);
@@ -143,6 +160,39 @@ fn clean_duplicates_moves_selected_copies_with_keeper() {
     assert_eq!(report.moved_count, 1);
     assert!(home.join("keep.txt").exists());
     assert!(!home.join("drop.txt").exists());
+}
+
+#[test]
+fn clean_duplicates_permission_denied_keeps_scan_state() {
+    use std::os::unix::fs::PermissionsExt;
+    if unsafe { libc::geteuid() } == 0 {
+        return; // root chmod 000'i aşar
+    }
+    let guard = tempfile::tempdir().unwrap();
+    let home = canonical(&guard);
+    let downloads = home.join("Downloads");
+    write(&downloads.join("a.bin"), &[7_u8; 1_100_000]);
+    write(&downloads.join("b.bin"), &[7_u8; 1_100_000]);
+    make_trash(&home);
+
+    let scan = folders_cmd::scan_duplicates_at(&home, &downloads).unwrap();
+    let selection = vec![folders_cmd::DuplicateCleanSelection {
+        group_index: 0,
+        keep_index: 0,
+        remove_indexes: vec![1],
+    }];
+
+    let trash = home.join(".Trash");
+    std::fs::set_permissions(&trash, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let denied = folders_cmd::clean_duplicates_at(&home, &downloads, scan.state_id, &selection);
+    std::fs::set_permissions(&trash, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let error = denied.unwrap_err();
+    assert!(error.to_string().contains("Tam Disk Erişimi"), "{error}");
+
+    // Aynı state_id hâlâ geçerli olmalı: izin hatası tarama durumunu tüketmedi.
+    let report =
+        folders_cmd::clean_duplicates_at(&home, &downloads, scan.state_id, &selection).unwrap();
+    assert_eq!(report.moved_count, 1);
 }
 
 #[test]
@@ -436,8 +486,85 @@ fn age_file_days(path: &Path, days: u64) {
         .unwrap();
 }
 
+/// `LAST_SCAN` süreç geneli olduğundan hızlı tarama kullanan testler sıralanır.
+fn quick_lock() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Bağımlılıksız minimal `block_on` (tests/e2e_adversarial.rs deseni).
+fn block_on<F: std::future::Future>(future: F) -> F::Output {
+    let mut context = std::task::Context::from_waker(std::task::Waker::noop());
+    let mut future = std::pin::pin!(future);
+    loop {
+        match future.as_mut().poll(&mut context) {
+            std::task::Poll::Ready(output) => return output,
+            std::task::Poll::Pending => std::thread::sleep(std::time::Duration::from_millis(1)),
+        }
+    }
+}
+
+#[test]
+fn quick_clean_consumes_scan_state() {
+    let _serial = quick_lock();
+    let guard = tempfile::tempdir().unwrap();
+    let home = canonical(&guard);
+    make_trash(&home);
+    let file = home.join("Library/Caches/app/old.bin");
+    write(&file, b"cache");
+    age_file_days(&file, 30);
+
+    quick_cmd::start_quick_scan_at(&home).unwrap();
+    let first = block_on(quick_cmd::perform_quick_clean(vec!["Caches".into()])).unwrap();
+    assert_eq!(first.moved_count, 1);
+    let second = block_on(quick_cmd::perform_quick_clean(vec!["Caches".into()]));
+    assert!(
+        second.unwrap_err().contains("Önce tarama"),
+        "ikinci temizlik eski adayları denememeli"
+    );
+}
+
+#[test]
+fn quick_clean_keeps_unselected_categories() {
+    let _serial = quick_lock();
+    let guard = tempfile::tempdir().unwrap();
+    let home = canonical(&guard);
+    make_trash(&home);
+    for rel in ["Library/Caches/app/old.bin", "Library/Logs/app/old.log"] {
+        let file = home.join(rel);
+        write(&file, b"x");
+        age_file_days(&file, 30);
+    }
+
+    quick_cmd::start_quick_scan_at(&home).unwrap();
+    let caches = block_on(quick_cmd::perform_quick_clean(vec!["Caches".into()])).unwrap();
+    assert_eq!(caches.moved_count, 1);
+    let logs = block_on(quick_cmd::perform_quick_clean(vec!["Logs".into()])).unwrap();
+    assert_eq!(logs.moved_count, 1, "seçilmeyen kategori korunmalı");
+    let again = block_on(quick_cmd::perform_quick_clean(vec!["Caches".into()]));
+    assert!(again.unwrap_err().contains("Önce tarama"));
+}
+
+#[test]
+fn quick_clean_permission_error_keeps_scan() {
+    let _serial = quick_lock();
+    let guard = tempfile::tempdir().unwrap();
+    let home = canonical(&guard);
+    let file = home.join("Library/Caches/app/old.bin");
+    write(&file, b"x");
+    age_file_days(&file, 30);
+
+    quick_cmd::start_quick_scan_at(&home).unwrap();
+    // .Trash yok: ön kontrol başarısız olur ve tarama durumu korunur.
+    assert!(block_on(quick_cmd::perform_quick_clean(vec!["Caches".into()])).is_err());
+    make_trash(&home);
+    let retry = block_on(quick_cmd::perform_quick_clean(vec!["Caches".into()])).unwrap();
+    assert_eq!(retry.moved_count, 1);
+}
+
 #[test]
 fn quick_scan_age_threshold_follows_saved_preference() {
+    let _serial = quick_lock();
     let guard = tempfile::tempdir().unwrap();
     let home = canonical(&guard);
     let cache = home.join("Library/Caches/Demo/eski.bin");
@@ -469,13 +596,32 @@ fn scan_startup_lists_user_launch_agents() {
         b"<?xml version=\"1.0\"?><plist version=\"1.0\"><dict><key>Label</key><string>com.maccare.test</string></dict></plist>",
     );
 
-    let result = system_cmd::scan_startup_at(&home);
+    let result = system_cmd::scan_startup_at(&home, &Default::default());
     assert!(
         result
             .items
             .iter()
             .any(|item| item.path.contains("com.maccare.test.plist"))
     );
+}
+
+#[test]
+fn scan_startup_fills_toggleable_and_enabled() {
+    let guard = tempfile::tempdir().unwrap();
+    let home = canonical(&guard);
+    write(
+        &home.join("Library/LaunchAgents/com.maccare.toggle.plist"),
+        b"<?xml version=\"1.0\"?><plist version=\"1.0\"><dict><key>Label</key><string>com.maccare.toggle</string><key>RunAtLoad</key><true/></dict></plist>",
+    );
+    let disabled = std::iter::once("com.maccare.toggle".to_string()).collect();
+
+    let result = system_cmd::scan_startup_at(&home, &disabled);
+    let item = result
+        .items
+        .iter()
+        .find(|item| item.label == "com.maccare.toggle")
+        .expect("agent listelenmeli");
+    assert!(item.toggleable && !item.enabled && item.run_at_load && !item.keep_alive);
 }
 
 #[test]

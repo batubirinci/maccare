@@ -20,7 +20,7 @@ pub struct AppDto {
     pub size_bytes: u64,
     pub last_modified_unix_seconds: u64,
     pub complete: bool,
-    /// "System" (/Applications) veya "User" (~/Applications).
+    /// "Shared" (/Applications, tüm kullanıcılar) veya "User" (~/Applications).
     pub source: String,
 }
 
@@ -48,7 +48,7 @@ fn modified_seconds(bundle: &AppBundle) -> u64 {
         .unwrap_or(0)
 }
 
-/// Inventory label: `/Applications` → "System", `~/Applications` → "User".
+/// Inventory label: `/Applications` → "Shared", `~/Applications` → "User".
 #[derive(Clone, Debug)]
 pub(crate) struct AppScanRoot {
     pub(crate) path: std::path::PathBuf,
@@ -61,7 +61,7 @@ pub(crate) fn app_roots(home: &Path) -> Vec<AppScanRoot> {
     vec![
         AppScanRoot {
             path: std::path::PathBuf::from("/Applications"),
-            source: "System",
+            source: "Shared",
         },
         AppScanRoot {
             path: home.join("Applications"),
@@ -250,4 +250,197 @@ pub fn scan_apps() -> Result<AppScanDto, String> {
 pub fn uninstall_apps(selection: Vec<String>) -> Result<AppCleanReportDto, String> {
     let home = super::get_verified_home()?;
     uninstall_apps_at(&home, &app_roots(&home), &selection).map_err(|error| error.to_string())
+}
+
+/// One reviewed leftover scan plus the identity of the app it belongs to.
+struct LeftoverState {
+    state_id: u64,
+    home: std::path::PathBuf,
+    app_root: std::path::PathBuf,
+    app_relative: std::path::PathBuf,
+    app_device: u64,
+    app_inode: u64,
+    items: Vec<scanner::leftovers::Leftover>,
+}
+
+impl LeftoverState {
+    /// True while the scanned bundle (same dev+ino) is still at its path.
+    /// Unreadable roots fail closed with Err.
+    fn app_still_present(&self) -> std::io::Result<bool> {
+        let root = match SelectedRoot::open(&self.app_root) {
+            Ok(root) => root,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+            Err(error) => return Err(error),
+        };
+        match root.dir.symlink_metadata(&self.app_relative) {
+            Ok(meta) => Ok(!meta.file_type().is_symlink()
+                && meta.is_dir()
+                && meta.dev() == self.app_device
+                && meta.ino() == self.app_inode),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+            Err(error) => Err(error),
+        }
+    }
+}
+
+/// One-shot leftover review slot: scan stores, clean takes.
+// ponytail: single global slot, the UI reviews one uninstall at a time.
+static LEFTOVERS: std::sync::Mutex<Option<LeftoverState>> = std::sync::Mutex::new(None);
+
+#[derive(Clone, Debug, Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct LeftoverDto {
+    pub index: usize,
+    pub category: String,
+    pub path: String,
+    pub size_bytes: u64,
+}
+
+#[derive(Clone, Debug, Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct LeftoverScanDto {
+    pub state_id: u64,
+    pub app_name: String,
+    pub items: Vec<LeftoverDto>,
+    pub total_bytes: u64,
+    pub issues: Vec<String>,
+}
+
+fn invalid_input(message: &str) -> std::io::Error {
+    std::io::Error::new(std::io::ErrorKind::InvalidInput, message.to_owned())
+}
+
+/// Read the app's Info.plist while it is still in place and list its
+/// `~/Library` leftovers for review. Only a direct `.app` child of a known
+/// Applications root is accepted.
+pub(crate) fn scan_app_leftovers_at(
+    home: &Path,
+    roots: &[AppScanRoot],
+    app_path: &str,
+) -> std::io::Result<LeftoverScanDto> {
+    let (root_path, relative) = roots
+        .iter()
+        .find_map(|root| {
+            let relative = Path::new(app_path).strip_prefix(&root.path).ok()?;
+            let is_app = relative.components().count() == 1
+                && relative
+                    .extension()
+                    .is_some_and(|extension| extension == "app");
+            is_app.then(|| (root.path.clone(), relative.to_path_buf()))
+        })
+        .ok_or_else(|| invalid_input("uygulama bilinen bir Uygulamalar klasöründe değil"))?;
+    let root = SelectedRoot::open(&root_path)?;
+    let meta = root.dir.symlink_metadata(&relative)?;
+    if meta.file_type().is_symlink() || !meta.is_dir() {
+        return Err(invalid_input("uygulama gerçek bir paket değil"));
+    }
+    let identity = scanner::leftovers::read_identity(&root.dir.open_dir(&relative)?)?;
+    let home_dir = scanner::open_verified_home(home)?;
+    let (items, issues) = scanner::leftovers::find(&home_dir, &identity);
+    let state_id = super::next_state_id();
+    let dto = LeftoverScanDto {
+        state_id,
+        app_name: identity.name.clone(),
+        total_bytes: items.iter().map(|item| item.bytes).sum(),
+        items: items
+            .iter()
+            .enumerate()
+            .map(|(index, item)| LeftoverDto {
+                index,
+                category: item.category.to_owned(),
+                path: item.display_path(),
+                size_bytes: item.bytes,
+            })
+            .collect(),
+        issues,
+    };
+    *LEFTOVERS
+        .lock()
+        .map_err(|_| std::io::Error::other("kalıntı kilidi bozuk"))? = Some(LeftoverState {
+        state_id,
+        home: home.to_path_buf(),
+        app_root: root_path,
+        app_relative: relative,
+        app_device: meta.dev(),
+        app_inode: meta.ino(),
+        items,
+    });
+    Ok(dto)
+}
+
+/// Move the reviewed leftovers at `indexes` to the same-device Trash. While
+/// the scanned app is still in place this fails and keeps the scan state;
+/// past that check the state is consumed, even when `indexes` is rejected
+/// (out of range or duplicated) or a move fails.
+pub(crate) fn clean_app_leftovers_at(
+    state_id: u64,
+    indexes: &[usize],
+) -> std::io::Result<AppCleanReportDto> {
+    let mut guard = LEFTOVERS
+        .lock()
+        .map_err(|_| std::io::Error::other("kalıntı kilidi bozuk"))?;
+    let state = match guard.as_ref() {
+        Some(state) if state.state_id == state_id => state,
+        _ => {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                "Kalıntı taraması bulunamadı",
+            ));
+        }
+    };
+    if state.app_still_present()? {
+        return Err(invalid_input(
+            "Uygulama hâlâ yerinde; önce uygulamayı kaldırın",
+        ));
+    }
+    let LeftoverState { home, items, .. } = guard.take().expect("az önce doğrulandı");
+    drop(guard);
+    let mut seen = std::collections::HashSet::new();
+    if indexes
+        .iter()
+        .any(|&index| index >= items.len() || !seen.insert(index))
+    {
+        return Err(invalid_input("geçersiz veya yinelenen kalıntı indeksi"));
+    }
+    let home_dir = scanner::open_verified_home(&home)?;
+    scanner::trash_probe::open_trash(&home_dir)?;
+    let mut trash = SystemTrash::default();
+    let mut dto = AppCleanReportDto::default();
+    let mut sizes = Vec::new();
+    for &index in indexes {
+        let item = &items[index];
+        match trash.move_leftover(&home_dir, item) {
+            Ok(()) => {
+                dto.moved_count += 1;
+                dto.freed_bytes += item.bytes;
+                sizes.push(item.bytes);
+            }
+            Err(error) => {
+                dto.failed_count += 1;
+                dto.issues.push(format!("{}: {error}", item.display_path()));
+            }
+        }
+    }
+    super::record_stats_or_issue(
+        &home,
+        OperationKind::Application,
+        StatsCategory::Application,
+        &sizes,
+        &mut dto.issues,
+    );
+    Ok(dto)
+}
+
+#[tauri::command(async)]
+pub fn scan_app_leftovers(app_path: String) -> Result<LeftoverScanDto, String> {
+    let home = super::get_verified_home()?;
+    scan_app_leftovers_at(&home, &app_roots(&home), &app_path).map_err(|error| error.to_string())
+}
+
+#[tauri::command(async)]
+pub fn clean_app_leftovers(
+    state_id: u64,
+    indexes: Vec<usize>,
+) -> Result<AppCleanReportDto, String> {
+    clean_app_leftovers_at(state_id, &indexes).map_err(|error| error.to_string())
 }

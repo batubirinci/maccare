@@ -1,0 +1,279 @@
+#[allow(dead_code)]
+#[path = "../src/cleanup.rs"]
+mod cleanup;
+#[allow(dead_code)]
+#[path = "../src/model.rs"]
+mod model;
+#[allow(dead_code)]
+#[path = "../src/motion.rs"]
+mod motion;
+#[allow(dead_code)]
+#[path = "../src/persistence.rs"]
+mod persistence;
+#[allow(dead_code)]
+#[path = "../src/scanner/mod.rs"]
+mod scanner;
+#[allow(dead_code)]
+#[path = "../src/startup.rs"]
+mod startup;
+#[allow(dead_code)]
+#[path = "../src/system_metrics.rs"]
+mod system_metrics;
+#[allow(dead_code)]
+#[path = "../src/tauri_commands/mod.rs"]
+mod tauri_commands;
+#[allow(dead_code)]
+#[path = "../src/theme.rs"]
+mod theme;
+
+use tauri_commands::apps as apps_cmd;
+
+/// `LEFTOVERS` is one global scan slot; tests that scan must not interleave.
+static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn serial() -> std::sync::MutexGuard<'static, ()> {
+    SERIAL
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+fn write(path: &std::path::Path, bytes: &[u8]) {
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, bytes).unwrap();
+}
+
+fn app_at(app: &std::path::Path, bundle_id: &str, name: &str) -> String {
+    write(
+        &app.join("Contents/Info.plist"),
+        format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>{bundle_id}</string>
+<key>CFBundleName</key><string>{name}</string>
+</dict></plist>"#
+        )
+        .as_bytes(),
+    );
+    app.display().to_string()
+}
+
+fn fake_app(home: &std::path::Path) -> String {
+    app_at(
+        &home.join("Applications/Foo Bar.app"),
+        "com.vendor.FooBar",
+        "Foo Bar",
+    )
+}
+
+fn scan(home: &std::path::Path, app_path: &str) -> std::io::Result<apps_cmd::LeftoverScanDto> {
+    apps_cmd::scan_app_leftovers_at(home, &apps_cmd::app_roots(home), app_path)
+}
+
+#[test]
+fn finds_and_moves_bundle_id_leftovers_only() {
+    let _serial = serial();
+    let guard = tempfile::tempdir().unwrap();
+    let home = guard.path().canonicalize().unwrap();
+    std::fs::create_dir_all(home.join(".Trash")).unwrap();
+    let app_path = fake_app(&home);
+    write(
+        &home.join("Library/Application Support/com.vendor.foobar/db.sqlite"),
+        b"12345",
+    );
+    write(
+        &home.join("Library/Application Support/Foo Bar/state.json"),
+        b"1",
+    );
+    write(&home.join("Library/Caches/com.vendor.FooBar/c.bin"), b"1");
+    write(
+        &home.join("Library/Preferences/com.vendor.FooBar.plist"),
+        b"1",
+    );
+    write(
+        &home.join("Library/Group Containers/ABCDE12345.com.vendor.FooBar/x"),
+        b"1",
+    );
+    write(
+        &home.join("Library/Saved Application State/com.vendor.FooBar.savedState/w"),
+        b"1",
+    );
+    write(
+        &home.join("Library/Caches/com.vendor.FooBarHelper/keep.bin"),
+        b"1",
+    );
+    write(&home.join("Library/Caches/com.apple.Safari/keep.bin"), b"1");
+    write(
+        &home.join("Library/Preferences/com.vendor.FooBar.beta.plist"),
+        b"1",
+    );
+    write(
+        &home.join("Library/Group Containers/com.apple.x.com.vendor.FooBar/x"),
+        b"1",
+    );
+    std::fs::create_dir_all(home.join("Library/Logs")).unwrap();
+    std::os::unix::fs::symlink(
+        home.join("Library/Caches/com.vendor.FooBarHelper"),
+        home.join("Library/Logs/com.vendor.FooBar"),
+    )
+    .unwrap();
+
+    let roots = apps_cmd::app_roots(&home);
+    let scan = apps_cmd::scan_app_leftovers_at(&home, &roots, &app_path).unwrap();
+    let mut paths: Vec<_> = scan.items.iter().map(|i| i.path.clone()).collect();
+    paths.sort();
+    assert_eq!(
+        paths,
+        vec![
+            "~/Library/Application Support/Foo Bar",
+            "~/Library/Application Support/com.vendor.foobar",
+            "~/Library/Caches/com.vendor.FooBar",
+            "~/Library/Group Containers/ABCDE12345.com.vendor.FooBar",
+            "~/Library/Preferences/com.vendor.FooBar.plist",
+            "~/Library/Saved Application State/com.vendor.FooBar.savedState",
+        ],
+        "symlink, benzer ad ve com.apple hariç tutulmalı"
+    );
+
+    let indexes: Vec<usize> = scan.items.iter().map(|i| i.index).collect();
+    let still_installed = apps_cmd::clean_app_leftovers_at(scan.state_id, &indexes)
+        .expect_err("uygulama yerindeyken kalıntı taşınmamalı");
+    assert!(still_installed.to_string().contains("hâlâ yerinde"));
+    assert!(home.join("Library/Caches/com.vendor.FooBar").exists());
+    std::fs::rename(&app_path, home.join(".Trash/Foo Bar.app")).unwrap();
+    let report = apps_cmd::clean_app_leftovers_at(scan.state_id, &indexes).unwrap();
+    assert_eq!(report.moved_count, 6, "{:?}", report.issues);
+    assert!(!home.join("Library/Caches/com.vendor.FooBar").exists());
+    assert!(
+        home.join("Library/Caches/com.vendor.FooBarHelper/keep.bin")
+            .exists()
+    );
+    assert!(
+        apps_cmd::clean_app_leftovers_at(scan.state_id, &indexes).is_err(),
+        "durum tek kullanımlık"
+    );
+}
+
+#[test]
+fn apple_bundles_yield_no_leftovers() {
+    let _serial = serial();
+    let guard = tempfile::tempdir().unwrap();
+    let home = guard.path().canonicalize().unwrap();
+    let app = home.join("Applications/Notes.app");
+    write(
+        &app.join("Contents/Info.plist"),
+        br#"<?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.apple.Notes</string></dict></plist>"#,
+    );
+    write(&home.join("Library/Caches/com.apple.Notes/x"), b"1");
+    let scan = apps_cmd::scan_app_leftovers_at(
+        &home,
+        &apps_cmd::app_roots(&home),
+        &app.display().to_string(),
+    )
+    .unwrap();
+    assert!(scan.items.is_empty());
+}
+
+#[test]
+fn malformed_or_apple_bundle_ids_yield_no_leftovers() {
+    let _serial = serial();
+    let guard = tempfile::tempdir().unwrap();
+    let home = guard.path().canonicalize().unwrap();
+    write(
+        &home.join("Library/Preferences/com.apple.finder.plist"),
+        b"1",
+    );
+    write(&home.join("Library/Application Support/Google/x"), b"1");
+    write(&home.join("Library/Caches/com/x"), b"1");
+    write(&home.join("Library/Caches/a/x"), b"1");
+    write(&home.join("Library/Caches/google/x"), b"1");
+    write(&home.join("Library/Caches/com.apple/x"), b"1");
+    for (index, bundle_id) in ["com.apple", "com", "a", "google", "com..x", "com.ex_ample"]
+        .into_iter()
+        .enumerate()
+    {
+        let app = app_at(
+            &home.join(format!("Applications/App{index}.app")),
+            bundle_id,
+            "Google",
+        );
+        let result = scan(&home, &app).unwrap();
+        assert!(result.items.is_empty(), "{bundle_id}: {:?}", result.items);
+    }
+}
+
+#[test]
+fn common_vendor_names_never_match_by_name() {
+    let _serial = serial();
+    let guard = tempfile::tempdir().unwrap();
+    let home = guard.path().canonicalize().unwrap();
+    write(&home.join("Library/Application Support/zoom/x"), b"1");
+    write(
+        &home.join("Library/Application Support/us.zoom.xos/x"),
+        b"1",
+    );
+    let app = app_at(
+        &home.join("Applications/zoom.us.app"),
+        "us.zoom.xos",
+        "Zoom",
+    );
+    let paths: Vec<_> = scan(&home, &app)
+        .unwrap()
+        .items
+        .into_iter()
+        .map(|item| item.path)
+        .collect();
+    assert_eq!(paths, vec!["~/Library/Application Support/us.zoom.xos"]);
+}
+
+#[test]
+fn duplicate_indexes_are_rejected() {
+    let _serial = serial();
+    let guard = tempfile::tempdir().unwrap();
+    let home = guard.path().canonicalize().unwrap();
+    std::fs::create_dir_all(home.join(".Trash")).unwrap();
+    let app_path = fake_app(&home);
+    write(&home.join("Library/Caches/com.vendor.FooBar/c.bin"), b"1");
+    let result = scan(&home, &app_path).unwrap();
+    std::fs::remove_dir_all(&app_path).unwrap();
+    assert!(apps_cmd::clean_app_leftovers_at(result.state_id, &[0, 0]).is_err());
+    assert!(home.join("Library/Caches/com.vendor.FooBar/c.bin").exists());
+}
+
+#[test]
+fn oversized_info_plist_is_rejected() {
+    let _serial = serial();
+    let guard = tempfile::tempdir().unwrap();
+    let home = guard.path().canonicalize().unwrap();
+    let app = home.join("Applications/Big.app");
+    let mut plist = String::from(
+        r#"<?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.vendor.big</string></dict></plist><!-- "#,
+    );
+    plist.push_str(&" ".repeat(1024 * 1024));
+    plist.push_str(" -->");
+    write(&app.join("Contents/Info.plist"), plist.as_bytes());
+    let error = scan(&home, &app.display().to_string()).unwrap_err();
+    assert!(error.to_string().contains("çok büyük"), "{error}");
+}
+
+#[test]
+fn app_paths_outside_a_root_or_nested_are_rejected() {
+    let _serial = serial();
+    let guard = tempfile::tempdir().unwrap();
+    let home = guard.path().canonicalize().unwrap();
+    app_at(&home.join("x/Foo.app"), "com.vendor.foo", "Foo");
+    app_at(&home.join("Other/Foo.app"), "com.vendor.foo", "Foo");
+    app_at(
+        &home.join("Applications/A.app/B.app"),
+        "com.vendor.foo",
+        "Foo",
+    );
+    let applications = home.join("Applications");
+    for path in [
+        format!("{}/../x/Foo.app", applications.display()),
+        format!("{}/A.app/B.app", applications.display()),
+        home.join("Other/Foo.app").display().to_string(),
+        "Applications/A.app".to_owned(),
+    ] {
+        assert!(scan(&home, &path).is_err(), "{path} kabul edilmemeli");
+    }
+}

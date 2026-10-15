@@ -112,6 +112,7 @@ pub(crate) fn clean_browser_at(
         )
     })?;
     let home_dir = crate::scanner::open_verified_home(home)?;
+    crate::scanner::trash_probe::open_trash(&home_dir)?;
     let mut trash = SystemTrash::default();
     let mut report = CleanReportDto::default();
     let mut recorded: std::collections::BTreeMap<StatsCategory, Vec<u64>> = Default::default();

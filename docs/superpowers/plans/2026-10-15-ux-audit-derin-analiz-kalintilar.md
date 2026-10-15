@@ -546,7 +546,6 @@ Aday filtresine boyutu ekle:
 ```rust
 const DOWNLOADS_MIN_AGE: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 const LARGE_FILE_BYTES: u64 = 500 * 1024 * 1024;
-const REVIEW_ITEM_LIMIT: usize = 50;
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -613,7 +612,7 @@ pub async fn start_deep_scan(options: DeepScanOptions) -> Result<QuickScanResult
 }
 ```
 
-`summarize_and_store(home, candidates, issues)` içinde kategori eşlemesi `category_key` kullanır. `QuickScanResultDto`'ya `pub items: Vec<ReviewItemDto>` ekle ve şöyle doldur: Downloads ile LargeFiles adayları boyuta göre azalan sıralanır, ilk `REVIEW_ITEM_LIMIT` tanesi alınır, `path: display_path(c)`. `perform_quick_clean` içindeki kategori ayrıştırmasına `"downloads" => Some(CleanCategory::Downloads)` ve `"largefiles" => Some(CleanCategory::LargeFiles)` kollarını ekle. `stats_category`'ye `CleanCategory::Downloads | CleanCategory::LargeFiles => StatsCategory::Other` ekle.
+`summarize_and_store(home, candidates, issues)` içinde kategori eşlemesi `category_key` kullanır. `QuickScanResultDto`'ya `pub items: Vec<ReviewItemDto>` ekle ve şöyle doldur: Downloads ile LargeFiles adayları boyuta göre azalan sıralanır ve **tamamı** listelenir (sınır yok: kullanıcı taşınacak her kişisel dosyayı onaydan önce görmeli), `path: display_path(c)`. Kişisel köklerde adı `.` ile başlayan girdiler (`.localized`, `.DS_Store`, `.git`) atlanır. `perform_quick_clean` içindeki kategori ayrıştırmasına `"downloads" => Some(CleanCategory::Downloads)` ve `"largefiles" => Some(CleanCategory::LargeFiles)` kollarını ekle. `stats_category`'ye `CleanCategory::Downloads | CleanCategory::LargeFiles => StatsCategory::Other` ekle.
 
 `src/main.rs`'e `tauri_commands::quick::start_deep_scan,` ekle.
 

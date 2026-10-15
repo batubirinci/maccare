@@ -23,15 +23,19 @@ pub enum CleanCategory {
     Development,
     BrowserCookies,
     BrowserHistory,
+    Downloads,
+    LargeFiles,
 }
 
 impl CleanCategory {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 7] = [
         Self::Caches,
         Self::Logs,
         Self::Development,
         Self::BrowserCookies,
         Self::BrowserHistory,
+        Self::Downloads,
+        Self::LargeFiles,
     ];
     pub const fn title(self) -> &'static str {
         match self {
@@ -40,6 +44,8 @@ impl CleanCategory {
             Self::Development => "Geliştirme Artıkları",
             Self::BrowserCookies => "Tarayıcı çerezleri",
             Self::BrowserHistory => "Tarayıcı geçmişi",
+            Self::Downloads => "Eski İndirilenler",
+            Self::LargeFiles => "Büyük Dosyalar",
         }
     }
 }

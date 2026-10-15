@@ -5,6 +5,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
+use crate::startup::Launchctl;
 use crate::{scanner, startup, system_metrics};
 
 #[derive(Clone, Debug, Serialize, Default)]
@@ -13,6 +14,10 @@ pub struct StartupItemDto {
     pub label: String,
     pub path: String,
     pub kind: String,
+    pub run_at_load: bool,
+    pub keep_alive: bool,
+    pub toggleable: bool,
+    pub enabled: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Default)]
@@ -51,7 +56,10 @@ pub struct SystemInfoDto {
     pub memory_bytes: Option<u64>,
 }
 
-pub(crate) fn scan_startup_at(home: &Path) -> StartupScanDto {
+pub(crate) fn scan_startup_at(
+    home: &Path,
+    disabled: &std::collections::HashSet<String>,
+) -> StartupScanDto {
     let inventory = startup::scan_standard(home);
     StartupScanDto {
         items: inventory
@@ -61,6 +69,10 @@ pub(crate) fn scan_startup_at(home: &Path) -> StartupScanDto {
                 label: entry.label.clone(),
                 path: entry.source.display().to_string(),
                 kind: entry.category.clone(),
+                run_at_load: entry.run_at_load,
+                keep_alive: entry.keep_alive,
+                toggleable: startup::can_toggle(&inventory, entry),
+                enabled: !disabled.contains(&entry.label),
             })
             .collect(),
         issues: inventory.issues,
@@ -109,16 +121,76 @@ pub(crate) fn system_info_dto(info: system_metrics::SystemInfo) -> SystemInfoDto
     }
 }
 
-#[tauri::command]
+fn current_uid() -> u32 {
+    // SAFETY: getuid has no preconditions and cannot fail.
+    unsafe { libc::getuid() }
+}
+
+fn disabled_labels(issues: &mut Vec<String>) -> std::collections::HashSet<String> {
+    let target = format!("gui/{}", current_uid());
+    match startup::SystemLaunchctl.run(&["print-disabled", &target]) {
+        Ok(output) => startup::parse_disabled(&output),
+        Err(error) => {
+            issues.push(format!("Açık/kapalı durumu okunamadı: {error}"));
+            Default::default()
+        }
+    }
+}
+
+#[tauri::command(async)]
 pub fn scan_startup() -> StartupScanDto {
     let home = super::get_verified_home().unwrap_or_default();
-    scan_startup_at(&home)
+    let mut issues = Vec::new();
+    let disabled = disabled_labels(&mut issues);
+    let mut result = scan_startup_at(&home, &disabled);
+    result.issues.extend(issues);
+    result
+}
+
+#[derive(Clone, Debug, Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct StartupToggleDto {
+    pub label: String,
+    pub enabled: bool,
+}
+
+#[tauri::command(async)]
+pub fn set_startup_item_enabled(label: String, enabled: bool) -> Result<StartupToggleDto, String> {
+    let home = super::get_verified_home()?;
+    let inventory = startup::scan_standard(&home);
+    startup::set_agent_enabled(
+        &inventory,
+        current_uid(),
+        &label,
+        enabled,
+        &mut startup::SystemLaunchctl,
+    )
+    .map_err(|error| error.to_string())?;
+    Ok(StartupToggleDto { label, enabled })
 }
 
 #[tauri::command]
 pub fn get_trash_size() -> Result<TrashSizeDto, String> {
     let home = super::get_verified_home()?;
     trash_size_at(&home).map_err(|error| error.to_string())
+}
+
+/// Open a fixed System Settings privacy pane. Only whitelisted panes; the
+/// argument never reaches the shell.
+#[tauri::command]
+pub fn open_system_settings(pane: String) -> Result<FinderOpenDto, String> {
+    let url = match pane.as_str() {
+        "fullDiskAccess" => {
+            "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"
+        }
+        "loginItems" => "x-apple.systempreferences:com.apple.LoginItems-Settings.extension",
+        _ => return Err("bilinmeyen ayar bölmesi".to_string()),
+    };
+    let ok = std::process::Command::new("/usr/bin/open")
+        .arg(url)
+        .status()
+        .is_ok_and(|status| status.success());
+    Ok(FinderOpenDto { ok })
 }
 
 #[tauri::command]

@@ -853,7 +853,7 @@ fn broken_home_and_corrupted_store_return_defined_errors() {
         assert_eq!(system_cmd::get_trash_size().unwrap().bytes, 0);
 
         // Başlangıç envanteri (salt-okunur) paniksiz dönmeli.
-        let inventory = system_cmd::scan_startup_at(&home);
+        let inventory = system_cmd::scan_startup_at(&home, &Default::default());
         assert!(
             inventory
                 .items

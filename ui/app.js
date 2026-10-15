@@ -147,10 +147,95 @@
    */
   function showInvokeError(triggerButton, detailed) {
     if (detailed && detailed.reason === 'backend') {
-      showResultMotion(triggerButton, false, ipcErrorMessage(detailed.error));
+      const message = ipcErrorMessage(detailed.error);
+      maybeShowTrashAccessHelp(message);
+      showResultMotion(triggerButton, false, message);
     } else {
       showResultMotion(triggerButton, false, 'Bağlantı yok: uygulama penceresinde dene');
     }
+  }
+
+  /**
+   * Çöp Sepeti'ne taşıma TCC (Tam Disk Erişimi) yüzünden düştüyse üst bandı aç.
+   * Backend bu durumda iletide "Tam Disk Erişimi" ifadesini taşır.
+   */
+  function maybeShowTrashAccessHelp(message) {
+    if (String(message || '').includes('Tam Disk Erişimi')) {
+      document.getElementById('fdaBanner')?.removeAttribute('hidden');
+    }
+  }
+
+  /* ==========================================================================
+   * ORTAK TARAMA AKIŞI: data-scan-idle → data-scan-progress → data-scan-results
+   * Tarama yalnız kullanıcı tıklamasıyla başlar; bu yardımcılar yalnız görünürlüğü yönetir.
+   * ======================================================================== */
+  const SCAN_STAGES = ['Tarama hazırlanıyor…', 'Dosyalar inceleniyor…', 'Sonuçlar derleniyor…'];
+  const SCAN_MIN_MS = 1200;
+  const waitMs = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  function scanParts(paneId) {
+    const pane = document.getElementById(paneId);
+    return {
+      idle: pane?.querySelector('[data-scan-idle]'),
+      progress: pane?.querySelector('[data-scan-progress]'),
+      results: pane?.querySelector('[data-scan-results]'),
+      stage: pane?.querySelector('[data-scan-stage]'),
+    };
+  }
+
+  /**
+   * Idle → progress → results. `scanFn` returns an `invokeTauriDetailed` result
+   * ({ ok, reason, error, data }); the results region is revealed only when it
+   * resolves with ok !== false. On failure the idle region comes back and the
+   * caller shows the error (e.g. via showInvokeError).
+   */
+  async function runScanFlow(paneId, scanFn) {
+    const parts = scanParts(paneId);
+    const reduce = document.body.classList.contains('reduce-motion');
+    parts.idle?.setAttribute('hidden', '');
+    parts.results?.setAttribute('hidden', '');
+    parts.progress?.removeAttribute('hidden');
+    let index = 0;
+    if (parts.stage) parts.stage.textContent = SCAN_STAGES[0];
+    const timer = setInterval(() => {
+      index = Math.min(index + 1, SCAN_STAGES.length - 1);
+      if (parts.stage) parts.stage.textContent = SCAN_STAGES[index];
+    }, 900);
+    let revealed = false;
+    try {
+      const [result] = await Promise.all([scanFn(), waitMs(reduce ? 0 : SCAN_MIN_MS)]);
+      if (!result || result.ok === false) return result;
+      revealScanResults(parts, reduce);
+      revealed = true;
+      return result;
+    } finally {
+      clearInterval(timer);
+      parts.progress?.setAttribute('hidden', '');
+      if (!revealed) parts.idle?.removeAttribute('hidden');
+    }
+  }
+
+  function revealScanResults(parts, reduce) {
+    if (!parts.results) return;
+    parts.results.removeAttribute('hidden');
+    // Odak: sonuç bölgesinin ilk başlığı (tabindex="-1"); reduce-motion'dan bağımsız.
+    parts.results.querySelector('[tabindex="-1"]')?.focus();
+    if (reduce) return;
+    [...parts.results.children].forEach((child, i) => {
+      child.classList.remove('animate-reveal');
+      void child.offsetWidth;
+      child.style.animationDelay = `${i * 70}ms`;
+      child.classList.add('animate-reveal');
+    });
+  }
+
+  /** Back to idle (after a clean, or "Yeniden tara"). */
+  function resetScanFlow(paneId) {
+    const parts = scanParts(paneId);
+    parts.results?.setAttribute('hidden', '');
+    parts.progress?.setAttribute('hidden', '');
+    parts.idle?.removeAttribute('hidden');
+    parts.idle?.querySelector('button:not([disabled])')?.focus();
   }
 
   function formatBytes(bytes) {
@@ -877,6 +962,11 @@
       robotBubble.classList.add('animate-bubble-float');
     }
 
+    document.getElementById('fdaOpenSettingsBtn')?.addEventListener('click', async () => {
+      await invokeTauri('open_system_settings', { pane: 'fullDiskAccess' });
+      document.getElementById('fdaBanner')?.setAttribute('hidden', '');
+    });
+
     initConfirmModal();
     loadInitialPreferences();
     initStaticDeviceInfo();
@@ -904,6 +994,13 @@
   /**
    * Load initial preferences & cache reduceMotion
    */
+  /** Genel Bakış KPI 3: gerçek gizlilik tercihi (yerel istatistik kaydı açık/kapalı). */
+  function renderLocalStatsKpi(prefs) {
+    const el = document.getElementById('kpi3_val');
+    const keep = prefs?.keepLocalStatistics ?? prefs?.keep_local_statistics;
+    if (el && keep !== undefined) el.textContent = keep ? 'Açık' : 'Kapalı';
+  }
+
   async function loadInitialPreferences() {
     const prefs = await invokeTauri('get_preferences');
     if (prefs) {
@@ -911,6 +1008,7 @@
       const rmInput = document.getElementById('prefReduceMotion');
       if (rmInput) rmInput.checked = cachedReduceMotion;
       cachedDiskWarningPercent = prefs.diskWarningPercent ?? prefs.disk_warning_percent ?? DEFAULT_DISK_WARNING_PERCENT;
+      renderLocalStatsKpi(prefs);
       // Temayı boot'ta uygula (Ayarlar ekranındaki radyo işaretlemesinden bağımsız)
       applyAppearance(prefs.appearance || 'Açık');
     } else {
@@ -1057,175 +1155,199 @@
   }
 
   /**
-   * EKRAN 1: Genel Bakış interactive controls & buttons
+   * EKRAN 1: Genel Bakış — Hızlı Tarama / Derin Analiz → kategori sonuçları → Çöp Sepeti.
+   * Tarama yalnız kullanıcı tıklamasıyla başlar; sonuçlar ancak tarama bitince görünür.
    */
-  function initOverviewControls() {
-    const quickBtn = document.getElementById('quickScanBtn');
-    if (quickBtn) {
-      quickBtn.addEventListener('click', async function () {
-        const originalHtml = quickBtn.innerHTML;
-        quickBtn.disabled = true;
-        quickBtn.innerHTML = '<span class="material-symbols-outlined text-[20px] animate-spin">refresh</span><span>Taranıyor...</span>';
+  const CATEGORY_INFO = {
+    Caches: { title: 'Uygulama önbellekleri', hint: 'Uygulamalar gerektiğinde yeniden oluşturur.', preselect: true },
+    Logs: { title: 'Günlük dosyaları', hint: 'Eski tanılama kayıtları.', preselect: true },
+    Development: { title: 'Geliştirici artıkları', hint: 'Xcode DerivedData ve simülatör önbellekleri.', preselect: true },
+    Downloads: { title: 'Eski indirilenler', hint: '30 günden eski indirilen dosyalar. Kişisel olabilir, listeye göz atın.', preselect: false },
+    LargeFiles: { title: 'Büyük dosyalar', hint: '500 MB üstü belge ve videolar. Kişisel olabilir, listeye göz atın.', preselect: false },
+  };
+  const PERSONAL_CATEGORIES = ['Downloads', 'LargeFiles'];
+  // Kategori → gözden geçirme dosyaları; liste <details> ilk açıldığında kurulur.
+  let overviewItemsByCategory = new Map();
+  // Tarama ya da temizlik sürerken tüm Genel Bakış kontrolleri kilitlenir.
+  let overviewBusy = false;
 
-        const scanRes = await invokeTauriDetailed('start_quick_scan');
-        quickBtn.disabled = false;
-        quickBtn.innerHTML = originalHtml;
-
-        if (!scanRes.ok) {
-          showInvokeError(quickBtn, scanRes);
-          return;
-        }
-        const scanResult = scanRes.data || {};
-        {
-          const totalBytes = scanResult.totalBytes ?? scanResult.total_bytes ?? 0;
-          const totalItems = scanResult.totalItems ?? scanResult.total_items ?? 0;
-
-          // Update cache row — only the "Caches" category belongs to this row
-          // (Logs/Development totals are surfaced on the Hızlı Temizlik screen).
-          const categories = Array.isArray(scanResult.categories) ? scanResult.categories : [];
-          const cachesCat = categories.find((c) => (c.category || '') === 'Caches');
-          const cacheBytes = cachesCat ? (cachesCat.totalBytes ?? cachesCat.total_bytes ?? 0) : 0;
-          const cacheItems = cachesCat ? (cachesCat.itemCount ?? cachesCat.item_count ?? 0) : 0;
-
-          const cacheSizeEl = document.getElementById('targetCacheSize');
-          if (cacheSizeEl) {
-            cacheSizeEl.textContent = formatBytes(cacheBytes);
-          } else {
-            const cacheRow = document.getElementById('targetCache');
-            const sizeEl = cacheRow ? cacheRow.querySelector('.text-primary.font-bold') : null;
-            if (sizeEl) sizeEl.textContent = formatBytes(cacheBytes);
-          }
-          const cacheCountEl = document.getElementById('targetCacheCount');
-          if (cacheCountEl) {
-            cacheCountEl.textContent = `${cacheItems.toLocaleString()} Öğe`;
-          } else {
-            const cacheRow = document.getElementById('targetCache');
-            const countEl = cacheRow ? cacheRow.querySelector('.uppercase') : null;
-            if (countEl) countEl.textContent = `${cacheItems.toLocaleString()} Öğe`;
-          }
-
-          // Honest footer total: what THIS screen can actually empty. The
-          // Overview clean only carries the checked overview rows (Caches);
-          // Logs/Development belong to the Hızlı Temizlik screen and browser
-          // data to the Tarayıcı Temizliği screen, so the footer shows the
-          // Caches category total — falling back to the scan total only when
-          // the result has no category breakdown at all.
-          const footerTotalEl = document.getElementById('overviewCleanableTotal');
-          if (footerTotalEl) footerTotalEl.textContent = formatBytes(cachesCat ? cacheBytes : totalBytes);
-
-          // Update KPI 1 — sayaç 0'dan hedefe yukarı sayar, sonra damga iner
-          const kpi1 = document.getElementById('kpi1_val');
-          if (kpi1) {
-            MacCareMotion.animateNumberCount(kpi1, 0, totalBytes, {
-              duration: 600,
-              formatFn: (val) => `${(val / (1024 * 1024 * 1024)).toFixed(1)} <span class="font-headline-sm text-headline-sm text-on-surface-variant">GB</span>`
-            });
-          }
-
-          // Update Robot speech bubble
-          const quoteEl = document.getElementById('robotQuote');
-          if (quoteEl) {
-            quoteEl.textContent = `"Tarama bitti! ${formatBytes(totalBytes)} temizlenebilir dosya hazır."`;
-          }
-
-          // Privacy KPI badge: scan finished, targets are ready to clean
-          const kpi3Badge = document.getElementById('kpi3Badge');
-          if (kpi3Badge) {
-            kpi3Badge.textContent = 'Hazır';
-          }
-
-          // Tarama tamamlandı: kart üzerine onay damgası vur
-          const heroSection = quickBtn.closest('section');
-          if (heroSection) {
-            MacCareMotion.applyStampEffect(heroSection.querySelector('h1') || heroSection, 'TEMİZLİĞE HAZIR');
-          }
-          showResultMotion(quickBtn, true, `Hızlı tarama tamamlandı: ${totalItems.toLocaleString()} öğe (${formatBytes(totalBytes)})`);
-        }
-      });
-    }
-
-    const selectAllBtn = document.getElementById('selectAllBtn');
-    if (selectAllBtn) {
-      let allChecked = true;
-      selectAllBtn.addEventListener('click', function () {
-        allChecked = !allChecked;
-        const checkboxes = document.querySelectorAll('#view-genel-bakis input[type="checkbox"]');
-        checkboxes.forEach((cb) => (cb.checked = allChecked));
-        selectAllBtn.textContent = allChecked ? 'Tümünü Kaldır' : 'Tümünü Seç';
-      });
-    }
-
+  function setOverviewBusy(busy) {
+    overviewBusy = busy;
+    ['quickScanBtn', 'deepScanBtn', 'overviewRescanBtn', 'deepIncludeDownloads', 'deepIncludeLarge'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.disabled = busy;
+    });
+    document.querySelectorAll('#overviewResultList input[data-category]').forEach((input) => { input.disabled = busy; });
     const cleanBtn = document.getElementById('cleanBtn');
-    if (cleanBtn) {
-      cleanBtn.addEventListener('click', async function () {
-        // Derive clean categories from the target checkboxes.
-        // - Downloads row is disabled/"Yakında" and contributes no category.
-        // - The browser row never contributes a category here: it is a
-        //   redirect card to the Tarayıcı Temizliği screen (goBrowserCleanBtn)
-        //   and start_quick_scan never produces browser candidates (browser
-        //   data roots are Quick Clean-excluded), so no browser line is ever
-        //   sent to perform_quick_clean or listed in the modal details.
-        const cacheChecked = overviewTargetChecked('targetCache', 'targetCacheCheck');
+    if (busy && cleanBtn) cleanBtn.disabled = true;
+    if (!busy) updateOverviewSelection();
+  }
 
-        const categories = [];
-        if (cacheChecked) categories.push('Caches');
+  function overviewItemListHtml(items) {
+    return `<ul class="mt-1.5 flex flex-col gap-1">${items.map((item) => `<li class="flex justify-between gap-3 font-body-sm text-body-sm text-on-surface"><span class="truncate" title="${escapeAttr(item.path)}">${escapeHtml(item.path)}</span><span class="shrink-0">${formatBytes(item.sizeBytes)}</span></li>`).join('')}</ul>`;
+  }
 
-        if (categories.length === 0) {
-          showResultMotion(cleanBtn, false, 'Önce bir hedef seçin');
-          return;
-        }
-
-        const confirmed = await showConfirmModal({
-          title: 'Hızlı Temizliği Onaylayın',
-          description: 'Seçili sistem önbellekleri güvenle macOS Çöp Sepeti\'ne taşınacaktır.',
-          details: categories.map((c) => `Kategori: ${c}`),
-          confirmText: 'Onayla ve Çöpe Taşı',
-          cancelText: 'Vazgeç'
-        });
-
-        if (!confirmed) return;
-
-        const originalHtml = cleanBtn.innerHTML;
-        cleanBtn.disabled = true;
-        cleanBtn.innerHTML = '<span class="material-symbols-outlined text-[16px] animate-spin">refresh</span> Boşaltılıyor...';
-
-        const res = await invokeTauriDetailed('perform_quick_clean', { categories });
-        cleanBtn.disabled = false;
-        cleanBtn.innerHTML = originalHtml;
-
-        if (!res.ok) {
-          showInvokeError(cleanBtn, res);
-          return;
-        }
-
-        const report = res.data || {};
-        const { moved, freed, failed, issues } = readCleanReport(report);
-        const quoteEl = document.getElementById('robotQuote');
-        if (quoteEl) {
-          quoteEl.textContent = `"Harika! ${formatBytes(freed)} alan Çöp Sepeti'ne taşındı."`;
-        }
-
-        if (failed > 0) {
-          // Kısmi başarısızlık dürüst raporlanır: uyarı bandı + sarsıntı
-          showResultMotion(cleanBtn, false, `${moved} öğe taşındı, ${failed} öğe taşınamadı. İlk sorun: ${issues[0] || 'bilinmiyor'}`);
-          return;
-        }
-
-        // Temizlik tamamlandı: buton "Temizlendi ✓" rozetine dönüşür + damga
-        MacCareMotion.applyOperationMotion('clean', cleanBtn, { cards: [], successLabel: 'Temizlendi ✓' });
-        MacCareMotion.applyStampEffect(cleanBtn.parentElement || cleanBtn, 'TEMİZLENDİ');
-        showResultMotion(cleanBtn, true, `Temizlik tamamlandı: ${moved} öğe (${formatBytes(freed)}) Çöp Sepeti'ne taşındı.`);
-        initStatistics();
-        if (typeof fetchStatisticsDetailed === 'function') fetchStatisticsDetailed();
+  function renderOverviewResults(scan) {
+    const list = document.getElementById('overviewResultList');
+    if (!list) return;
+    overviewItemsByCategory = new Map();
+    (scan.items || []).forEach((item) => {
+      if (!overviewItemsByCategory.has(item.category)) overviewItemsByCategory.set(item.category, []);
+      overviewItemsByCategory.get(item.category).push(item);
+    });
+    const categories = (scan.categories || []).filter((c) => (c.itemCount ?? 0) > 0);
+    if (categories.length === 0) {
+      list.innerHTML = '<p class="p-6 rounded-2xl border-2 border-[#2C3442] font-body-md text-body-md text-on-surface">Temizlenecek bir şey bulunamadı. Mac\'in tertemiz.</p>';
+      updateOverviewSelection();
+      return;
+    }
+    list.innerHTML = categories.map((c) => {
+      const info = CATEGORY_INFO[c.category] || { title: c.category, hint: '', preselect: false };
+      const key = escapeAttr(c.category);
+      const itemCount = (overviewItemsByCategory.get(c.category) || []).length;
+      const details = itemCount
+        ? `<details class="mt-1.5" data-overview-files="${key}"><summary class="cursor-pointer font-label-md text-label-md uppercase text-secondary">Dosyaları gör (${itemCount.toLocaleString('tr-TR')})</summary></details>`
+        : '';
+      return `<div data-overview-row="${key}" class="flex flex-col p-4 rounded-2xl border-2 border-[#2C3442] bg-surface-container-lowest shadow-[3px_3px_0px_#2C3442]">
+        <div class="flex items-center gap-3">
+          <input id="ovCat-${key}" type="checkbox" class="w-5 h-5 accent-[#4ECDC4] cursor-pointer" data-category="${key}" data-bytes="${Number(c.totalBytes) || 0}" aria-describedby="ovCatSize-${key}" ${info.preselect ? 'checked' : ''}>
+          <label for="ovCat-${key}" class="flex-1 min-w-0 cursor-pointer"><span class="font-headline-sm text-headline-sm text-on-surface block">${escapeHtml(info.title)}</span><span class="font-body-sm text-body-sm text-on-surface-variant">${escapeHtml(info.hint)}</span></label>
+          <span id="ovCatSize-${key}" class="text-right shrink-0"><span class="font-headline-sm text-headline-sm text-on-surface block">${formatBytes(c.totalBytes)}</span><span class="font-body-sm text-body-sm text-on-surface-variant">${Number(c.itemCount).toLocaleString('tr-TR')} öğe</span></span>
+        </div>${details}</div>`;
+    }).join('');
+    list.querySelectorAll('input[data-category]').forEach((input) => input.addEventListener('change', updateOverviewSelection));
+    // Dosya listesi ilk açılışta kurulur (her taramada binlerce <li> önceden oluşmaz); tümü gösterilir.
+    list.querySelectorAll('details[data-overview-files]').forEach((details) => {
+      details.addEventListener('toggle', () => {
+        if (!details.open || details.dataset.built) return;
+        details.dataset.built = '1';
+        details.insertAdjacentHTML('beforeend', overviewItemListHtml(overviewItemsByCategory.get(details.dataset.overviewFiles) || []));
       });
+    });
+    updateOverviewSelection();
+  }
+
+  function overviewSelectedCategories() {
+    return [...document.querySelectorAll('#overviewResultList input[data-category]:checked')].map((i) => i.dataset.category);
+  }
+
+  function updateOverviewSelection() {
+    const checked = [...document.querySelectorAll('#overviewResultList input[data-category]:checked')];
+    const bytes = checked.reduce((sum, input) => sum + Number(input.dataset.bytes || 0), 0);
+    const totalEl = document.getElementById('overviewCleanableTotal');
+    if (totalEl) totalEl.textContent = formatBytes(bytes);
+    const cleanBtn = document.getElementById('cleanBtn');
+    if (cleanBtn) cleanBtn.disabled = overviewBusy || checked.length === 0;
+  }
+
+  async function runOverviewScan(deep) {
+    const trigger = document.getElementById(deep ? 'deepScanBtn' : 'quickScanBtn');
+    const options = {
+      downloads: !!document.getElementById('deepIncludeDownloads')?.checked,
+      largeFiles: !!document.getElementById('deepIncludeLarge')?.checked,
+    };
+    const result = await runScanFlow('view-genel-bakis', () =>
+      deep ? invokeTauriDetailed('start_deep_scan', { options }) : invokeTauriDetailed('start_quick_scan'));
+    if (!result || !result.ok) {
+      showInvokeError(trigger, result);
+      return;
+    }
+    const scan = result.data || {};
+    renderOverviewResults(scan);
+
+    const totalBytes = scan.totalBytes ?? 0;
+    const quoteEl = document.getElementById('robotQuote');
+    if (quoteEl) quoteEl.textContent = `"Tarama bitti! ${formatBytes(totalBytes)} temizlenebilir dosya hazır."`;
+    const heroTitle = document.querySelector('#view-genel-bakis h1');
+    if (heroTitle && totalBytes > 0) MacCareMotion.applyStampEffect(heroTitle, 'TEMİZLİĞE HAZIR');
+  }
+
+  async function runOverviewClean(cleanBtn) {
+    const categories = overviewSelectedCategories();
+    if (categories.length === 0) return;
+
+    const personal = categories.some((c) => PERSONAL_CATEGORIES.includes(c));
+    const confirmed = await showConfirmModal({
+      title: 'Temizliği Onaylayın',
+      description: 'Seçili gruplar macOS Çöp Sepeti\'ne taşınacak. Kalıcı olarak silinmez.',
+      warningText: personal ? 'Seçimin kişisel dosyalar içeriyor. Dosyalar Çöp Sepeti\'nden geri alınabilir.' : null,
+      details: categories.map((c) => (CATEGORY_INFO[c] ? CATEGORY_INFO[c].title : c)),
+      confirmText: 'Onayla ve Çöpe Taşı',
+      cancelText: 'Vazgeç'
+    });
+    if (!confirmed) return;
+
+    const originalHtml = cleanBtn.innerHTML;
+    cleanBtn.innerHTML = '<span class="material-symbols-outlined text-[16px] animate-spin">refresh</span> Taşınıyor...';
+    setOverviewBusy(true);
+    let res;
+    try {
+      res = await invokeTauriDetailed('perform_quick_clean', { categories });
+    } finally {
+      cleanBtn.innerHTML = originalHtml;
+      setOverviewBusy(false);
+    }
+    const scanBtn = document.getElementById('quickScanBtn');
+
+    if (!res.ok) {
+      // İzin hatası vb.: backend tarama durumunu korur → sonuçlar ve seçim yerinde kalır,
+      // kullanıcı izni verip yeniden deneyebilir. Tarama durumu yoksa boş duruma dön.
+      if (res.reason === 'backend' && ipcErrorMessage(res.error).includes('Önce tarama yapılmalıdır')) {
+        resetScanFlow('view-genel-bakis');
+        showInvokeError(scanBtn, res);
+        return;
+      }
+      showInvokeError(cleanBtn, res);
+      return;
     }
 
-    // Tarayıcı satırı bir yönlendirme kartıdır: tarayıcı verisi yalnızca kendi
-    // ekranında taranır/temizlenir. Buton (HTML ajanı ekliyor) panele taşır.
-    const goBrowserCleanBtn = document.getElementById('goBrowserCleanBtn');
-    if (goBrowserCleanBtn) {
-      goBrowserCleanBtn.addEventListener('click', () => switchView('tarayici-temizligi'));
+    // Seçilen kategoriler backend'de tüketildi (taşınan ya da taşınamayan); seçilmeyenler korunur.
+    categories.forEach((c) => document.querySelector(`#overviewResultList [data-overview-row="${CSS.escape(c)}"]`)?.remove());
+    const remaining = document.querySelectorAll('#overviewResultList [data-overview-row]').length;
+    if (remaining === 0) resetScanFlow('view-genel-bakis');
+    updateOverviewSelection();
+    const feedbackBtn = remaining === 0 ? scanBtn : cleanBtn;
+
+    const { moved, freed, failed, issues } = readCleanReport(res.data || {});
+    if (failed > 0 || moved === 0) {
+      showResultMotion(feedbackBtn, false,
+        failed > 0
+          ? `${moved} öğe taşındı, ${failed} öğe taşınamadı. İlk sorun: ${issues[0] || 'bilinmiyor'}`
+          : 'Hiçbir öğe Çöp Sepeti\'ne taşınamadı.');
+    } else {
+      const quoteEl = document.getElementById('robotQuote');
+      if (quoteEl) quoteEl.textContent = `"Harika! ${formatBytes(freed)} alan Çöp Sepeti'ne taşındı."`;
+      const heroTitle = document.querySelector('#view-genel-bakis h1');
+      if (heroTitle) MacCareMotion.applyStampEffect(heroTitle, 'TEMİZLENDİ');
+      showResultMotion(feedbackBtn, true, `Temizlik tamamlandı: ${moved} öğe (${formatBytes(freed)}) Çöp Sepeti'ne taşındı.`);
     }
+    if (moved > 0) {
+      initStatistics();
+      if (typeof fetchStatisticsDetailed === 'function') fetchStatisticsDetailed();
+    }
+  }
+
+  function initOverviewControls() {
+    const guarded = (fn) => async (event) => {
+      if (overviewBusy) return;
+      await fn(event);
+    };
+    const guardedScan = (deep) => guarded(async () => {
+      setOverviewBusy(true);
+      try {
+        await runOverviewScan(deep);
+      } finally {
+        setOverviewBusy(false);
+      }
+    });
+    document.getElementById('quickScanBtn')?.addEventListener('click', guardedScan(false));
+    document.getElementById('deepScanBtn')?.addEventListener('click', guardedScan(true));
+    document.getElementById('overviewRescanBtn')?.addEventListener('click', guarded(() => resetScanFlow('view-genel-bakis')));
+    const cleanBtn = document.getElementById('cleanBtn');
+    cleanBtn?.addEventListener('click', guarded(() => runOverviewClean(cleanBtn)));
+
+    // Tarayıcı verisi yalnız kendi ekranında taranır/temizlenir.
+    document.getElementById('goBrowserCleanBtn')?.addEventListener('click', () => switchView('tarayici-temizligi'));
   }
 
   /**
@@ -1238,37 +1360,92 @@
     const freed = report.freedBytes ?? report.freed_bytes ?? 0;
     const issues = Array.isArray(report.issues) ? report.issues : [];
     const failed = report.failedCount ?? report.failed_count ?? issues.length;
+    // Tek giriş noktası: issues[0] gösteren her rapor buradan geçer.
+    maybeShowTrashAccessHelp(issues.join('\n'));
     return { moved, freed, failed, issues };
   }
 
   /**
-   * Resolve a Genel Bakış target checkbox: prefers the dedicated *Check id,
-   * falls back to the checkbox inside the target row for older markup.
+   * EKRAN 2: Hızlı Temizlik — "Taramayı Başlat" → kategori kartları → Çöp Sepeti.
+   * perform_quick_clean yalnız seçili kategorileri tüketir; seçilmeyenler temizlenebilir kalır.
    */
-  function overviewTargetChecked(rowId, checkId) {
-    const direct = document.getElementById(checkId);
-    if (direct) return !!direct.checked;
-    const row = document.getElementById(rowId);
-    if (!row) return false;
-    const cb = row.querySelector('input[type="checkbox"]');
-    return cb ? !!cb.checked : false;
+  const QC_CARDS = [
+    { category: 'Caches', card: 'qcCardCaches', check: 'qcCheckCaches', size: 'qcCacheSize', count: 'qcCacheCount', title: 'Sistem Önbellekleri' },
+    { category: 'Logs', card: 'qcCardLogs', check: 'qcCheckLogs', size: 'qcLogsSize', count: 'qcLogsCount', title: 'Sistem Günlükleri' },
+    { category: 'Development', card: 'qcCardDev', check: 'qcCheckDev', size: 'qcDevSize', count: 'qcDevCount', title: 'Geliştirme Artıkları' },
+  ];
+  let qcBusy = false;
+
+  /** Temizlenebilir (görünür ve öğesi olan) kategori kartları. */
+  function qcLiveCards() {
+    return QC_CARDS.filter((c) => {
+      const card = document.getElementById(c.card);
+      const box = document.getElementById(c.check);
+      return card && !card.hidden && box && !box.dataset.empty;
+    });
   }
 
-  /**
-   * EKRAN 2: Hızlı Temizlik interactive controls (view-hizli-temizlik)
-   */
+  function qcSelectedCategories() {
+    return qcLiveCards().filter((c) => document.getElementById(c.check).checked).map((c) => c.category);
+  }
+
+  function updateQcSelection() {
+    const cleanBtn = document.getElementById('qcCleanBtn');
+    if (cleanBtn) cleanBtn.disabled = qcBusy || qcSelectedCategories().length === 0;
+  }
+
+  function setQcBusy(busy) {
+    qcBusy = busy;
+    ['qcScanBtn', 'qcRescanBtn'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.disabled = busy;
+    });
+    QC_CARDS.forEach((c) => {
+      const box = document.getElementById(c.check);
+      if (box) box.disabled = busy || !!box.dataset.empty;
+    });
+    updateQcSelection();
+  }
+
+  function renderQcResults(scan) {
+    const byCategory = {};
+    (scan.categories || []).forEach((c) => { byCategory[c.category] = c; });
+    QC_CARDS.forEach((c) => {
+      const data = byCategory[c.category] || { itemCount: 0, totalBytes: 0 };
+      const count = data.itemCount ?? 0;
+      const card = document.getElementById(c.card);
+      const box = document.getElementById(c.check);
+      if (card) card.hidden = false;
+      if (box) {
+        // Boş kategori seçilemez; dolu kategoriler varsayılan olarak seçili gelir.
+        if (count === 0) box.dataset.empty = '1';
+        else delete box.dataset.empty;
+        box.checked = count > 0;
+        box.disabled = count === 0;
+      }
+      const sizeEl = document.getElementById(c.size);
+      if (sizeEl) sizeEl.textContent = formatBytes(data.totalBytes ?? 0);
+      const countEl = document.getElementById(c.count);
+      if (countEl) countEl.textContent = count ? `${count.toLocaleString('tr-TR')} öğe bulundu` : 'Temizlenecek öğe yok';
+    });
+    const dev = byCategory.Development;
+    const devInfoCard = document.getElementById('qcDevInfoCard');
+    if (devInfoCard) {
+      devInfoCard.hidden = !dev || !dev.itemCount;
+      const desc = document.getElementById('qcDevDescText');
+      if (desc && dev) desc.textContent = `Geliştirme ortamında ${dev.itemCount} öğe (${formatBytes(dev.totalBytes)}) tespit edildi. Xcode DerivedData ve derleme önbelleklerini kapsar.`;
+    }
+    const status = document.getElementById('qcScanStatusText');
+    if (status) status.textContent = `${(scan.totalItems ?? 0).toLocaleString('tr-TR')} öğe · ${formatBytes(scan.totalBytes ?? 0)}`;
+    updateQcSelection();
+  }
+
   function initQuickCleanControls() {
     const scanBtn = document.getElementById('qcScanBtn');
     const cleanBtn = document.getElementById('qcCleanBtn');
     const trashMeasureBtn = document.getElementById('trashMeasureBtn');
     const trashOpenBtn = document.getElementById('trashOpenBtn');
     const trashDisplay = document.getElementById('trashSizeDisplay');
-
-    const devInfoCard = document.getElementById('qcDevInfoCard');
-    const statusText = document.getElementById('qcScanStatusText');
-    const currentPath = document.getElementById('qcCurrentPath');
-    const progressBar = document.getElementById('qcProgressBar');
-    const percentText = document.getElementById('qcPercentText');
 
     if (trashMeasureBtn) {
       trashMeasureBtn.addEventListener('click', async () => {
@@ -1317,144 +1494,93 @@
       });
     }
 
-    if (scanBtn) {
-      scanBtn.addEventListener('click', async () => {
-        const origHtml = scanBtn.innerHTML;
-        scanBtn.disabled = true;
-        scanBtn.innerHTML = '<span class="material-symbols-outlined text-[20px] animate-spin">refresh</span><span>Taranıyor...</span>';
+    QC_CARDS.forEach((c) => document.getElementById(c.check)?.addEventListener('change', updateQcSelection));
 
-        if (statusText) statusText.textContent = 'Taranıyor...';
-        if (currentPath) currentPath.textContent = '~/Library/Caches ve Logs dizinleri inceleniyor...';
-        if (progressBar) progressBar.style.width = '45%';
-        if (percentText) percentText.textContent = '%45 İnceleniyor';
-        // Tarama başlama: ilerleme rayı üzerinde radar lazeri süzülür
-        MacCareMotion.applyOperationMotion('scan_start', scanBtn, { trackId: 'qcProgressBar' });
-
-        const scanRes = await invokeTauriDetailed('start_quick_scan');
-        scanBtn.disabled = false;
-        scanBtn.innerHTML = origHtml;
-
-        if (!scanRes.ok) {
-          MacCareMotion.stopRadarBeam('qcProgressBar');
-          if (statusText) statusText.textContent = 'Tarama başarısız';
-          if (progressBar) progressBar.style.width = '0%';
-          showInvokeError(scanBtn, scanRes);
+    scanBtn?.addEventListener('click', async () => {
+      if (qcBusy) return;
+      setQcBusy(true);
+      try {
+        const res = await runScanFlow('view-hizli-temizlik', () => invokeTauriDetailed('start_quick_scan'));
+        if (!res || !res.ok) {
+          showInvokeError(scanBtn, res);
           return;
         }
-        const scanResult = scanRes.data || {};
+        renderQcResults(res.data || {});
+        const heroTitle = document.querySelector('#view-hizli-temizlik h1');
+        if (heroTitle) MacCareMotion.applyStampEffect(heroTitle, 'TARAMA TAMAM');
+      } finally {
+        setQcBusy(false);
+      }
+    });
 
-        const totalItems = scanResult.totalItems ?? scanResult.total_items ?? 0;
-        const totalBytes = scanResult.totalBytes ?? scanResult.total_bytes ?? 0;
+    document.getElementById('qcRescanBtn')?.addEventListener('click', () => {
+      if (!qcBusy) resetScanFlow('view-hizli-temizlik');
+    });
 
-        if (progressBar) progressBar.style.width = '100%';
-        if (percentText) percentText.textContent = '%100 Tamamlandı';
-        if (statusText) statusText.textContent = `${totalItems.toLocaleString()} Dosya Taranıldı`;
-        if (currentPath) currentPath.textContent = 'Tarama tamamlandı - Temizliğe hazır';
-
-        const categories = Array.isArray(scanResult.categories) ? scanResult.categories : [];
-        const catMap = {};
-        categories.forEach((c) => {
-          catMap[c.category] = {
-            count: c.itemCount ?? c.item_count ?? 0,
-            bytes: c.totalBytes ?? c.total_bytes ?? 0
-          };
-        });
-
-        const cacheData = catMap['Caches'] || { count: 0, bytes: 0 };
-        const logsData = catMap['Logs'] || { count: 0, bytes: 0 };
-        const devData = catMap['Development'] || { count: 0, bytes: 0 };
-
-        const cacheEl = document.getElementById('qcCacheSize');
-        if (cacheEl) cacheEl.textContent = formatBytes(cacheData.bytes);
-        const cacheCountEl = document.getElementById('qcCacheCount');
-        if (cacheCountEl) cacheCountEl.textContent = `${cacheData.count.toLocaleString()} Öğe Bulundu`;
-
-        const logsEl = document.getElementById('qcLogsSize');
-        if (logsEl) logsEl.textContent = formatBytes(logsData.bytes);
-        const logsCountEl = document.getElementById('qcLogsCount');
-        if (logsCountEl) logsCountEl.textContent = `${logsData.count.toLocaleString()} Öğe Bulundu`;
-
-        const devEl = document.getElementById('qcDevSize');
-        if (devEl) devEl.textContent = formatBytes(devData.bytes);
-        const devCountEl = document.getElementById('qcDevCount');
-        if (devCountEl) devCountEl.textContent = `${devData.count.toLocaleString()} Öğe Bulundu`;
-
-        if (devInfoCard) {
-          devInfoCard.classList.remove('hidden');
-          const desc = document.getElementById('qcDevDescText');
-          if (desc) {
-            desc.textContent = `Geliştirme ortamında ${devData.count} öğe (${formatBytes(devData.bytes)}) tespit edildi. Xcode DerivedData, Gradle ve Cargo önbelleklerini kapsar.`;
-          }
-        }
-
-        // Tarama tamamlandı: radar kalkar, kart değerleri tepme yapar, damga iner
-        MacCareMotion.applyOperationMotion('scan_complete', statusText, {
-          trackId: 'qcProgressBar',
-          stampText: 'TARAMA TAMAM'
-        });
-        [cacheEl, logsEl, devEl].forEach((el) => {
-          if (el && !cachedReduceMotion) {
-            el.classList.add('animate-kpi-rebound');
-            setTimeout(() => el.classList.remove('animate-kpi-rebound'), 380);
-          }
-        });
-        showResultMotion(scanBtn, true, `Hızlı Tarama tamamlandı: ${totalItems.toLocaleString()} öğe (${formatBytes(totalBytes)}) hazır.`);
+    cleanBtn?.addEventListener('click', async () => {
+      if (qcBusy) return;
+      const selected = qcSelectedCategories();
+      if (selected.length === 0) return;
+      const titles = QC_CARDS.filter((c) => selected.includes(c.category)).map((c) => c.title);
+      const confirmed = await showConfirmModal({
+        title: 'Hızlı Temizliği Onaylayın',
+        description: 'Seçili kategoriler macOS Çöp Sepeti\'ne taşınacak. Kalıcı olarak silinmez.',
+        details: titles,
+        confirmText: 'Onayla ve Çöpe Taşı',
+        cancelText: 'Vazgeç'
       });
-    }
+      if (!confirmed) return;
 
-    if (cleanBtn) {
-      cleanBtn.addEventListener('click', async () => {
-        const selected = [];
-        if (document.getElementById('qcCheckCaches')?.checked) selected.push('Caches');
-        if (document.getElementById('qcCheckLogs')?.checked) selected.push('Logs');
-        if (document.getElementById('qcCheckDev')?.checked) selected.push('Development');
-
-        if (selected.length === 0) {
-          showResultMotion(cleanBtn, false, 'Lütfen temizlenecek en az bir kategori seçin.');
-          return;
-        }
-
-        const confirmed = await showConfirmModal({
-          title: 'Hızlı Temizliği Onaylayın',
-          description: 'Seçili önbellek, sistem günlükleri ve geliştirme kalıntıları Çöp Sepeti\'ne taşınacak.',
-          details: selected.map((c) => `Kategori: ${c}`),
-          confirmText: 'Onayla ve Çöpe Taşı',
-          cancelText: 'Vazgeç'
-        });
-
-        if (!confirmed) return;
-
-        const origHtml = cleanBtn.innerHTML;
-        cleanBtn.disabled = true;
-        cleanBtn.innerHTML = '<span class="material-symbols-outlined text-[18px] animate-spin">refresh</span><span>Temizleniyor...</span>';
-
-        const res = await invokeTauriDetailed('perform_quick_clean', { categories: selected });
-        cleanBtn.disabled = false;
+      const origHtml = cleanBtn.innerHTML;
+      cleanBtn.innerHTML = '<span class="material-symbols-outlined text-[18px] animate-spin">refresh</span><span>Taşınıyor...</span>';
+      setQcBusy(true);
+      let res;
+      try {
+        res = await invokeTauriDetailed('perform_quick_clean', { categories: selected });
+      } finally {
         cleanBtn.innerHTML = origHtml;
+        setQcBusy(false);
+      }
 
-        if (!res.ok) {
-          showInvokeError(cleanBtn, res);
+      if (!res.ok) {
+        // İzin hatası: backend tarama durumunu korur → sonuçlar yerinde kalır.
+        // Durum yoksa (ör. Genel Bakış'taki tarama/temizlik tüketti) boş duruma dön.
+        if (res.reason === 'backend' && ipcErrorMessage(res.error).includes('Önce tarama yapılmalıdır')) {
+          resetScanFlow('view-hizli-temizlik');
+          showInvokeError(scanBtn, res);
           return;
         }
+        showInvokeError(cleanBtn, res);
+        return;
+      }
 
-        const { moved, freed, failed, issues } = readCleanReport(res.data || {});
-
-        if (failed > 0) {
-          showResultMotion(cleanBtn, false, `${moved} öğe taşındı, ${failed} öğe taşınamadı. İlk sorun: ${issues[0] || 'bilinmiyor'}`);
-        } else {
-          // Temizlik: buton başarı rozetine dönüşür, çöp kartı yutma refleksi yapar
-          MacCareMotion.applyOperationMotion('clean', cleanBtn, {
-            cards: [],
-            trashTarget: '#trashCard',
-            successLabel: 'Temizlendi ✓'
-          });
-          showResultMotion(cleanBtn, true, `Hızlı temizlik tamamlandı: ${moved} öğe (${formatBytes(freed)}) taşındı.`);
-        }
-
-        initStatistics();
-        fetchStatisticsDetailed();
+      // Seçilen kategoriler tüketildi: kartları gizle, kalanlar temizlenebilir kalır.
+      QC_CARDS.filter((c) => selected.includes(c.category)).forEach((c) => {
+        const card = document.getElementById(c.card);
+        if (card) card.hidden = true;
       });
-    }
+      if (selected.includes('Development')) {
+        const devInfoCard = document.getElementById('qcDevInfoCard');
+        if (devInfoCard) devInfoCard.hidden = true;
+      }
+      const remaining = qcLiveCards().length;
+      if (remaining === 0) resetScanFlow('view-hizli-temizlik');
+      updateQcSelection();
+      const feedbackBtn = remaining === 0 ? scanBtn : cleanBtn;
+
+      const { moved, freed, failed, issues } = readCleanReport(res.data || {});
+      if (failed > 0 || moved === 0) {
+        showResultMotion(feedbackBtn, false, failed > 0
+          ? `${moved} öğe taşındı, ${failed} öğe taşınamadı. İlk sorun: ${issues[0] || 'bilinmiyor'}`
+          : 'Hiçbir öğe Çöp Sepeti\'ne taşınamadı.');
+      } else {
+        showResultMotion(feedbackBtn, true, `Hızlı temizlik tamamlandı: ${moved} öğe (${formatBytes(freed)}) Çöp Sepeti'ne taşındı.`);
+      }
+      if (moved > 0) {
+        initStatistics();
+        if (typeof fetchStatisticsDetailed === 'function') fetchStatisticsDetailed();
+      }
+    });
   }
 
   /**
@@ -1526,701 +1652,556 @@
       });
     });
 
-    if (scanBtn) {
-      scanBtn.addEventListener('click', async () => {
-        const origHtml = scanBtn.innerHTML;
-        scanBtn.disabled = true;
-        scanBtn.innerHTML = '<span class="material-symbols-outlined text-[18px] animate-spin">refresh</span><span>Taranıyor...</span>';
+    let browserBusy = false;
+    const browserBoxes = () => Array.from(document.querySelectorAll('#view-tarayici-temizligi input[type="checkbox"][data-browser][data-category]'));
 
-        const res = await invokeTauriDetailed('scan_browser');
-        scanBtn.disabled = false;
-        scanBtn.innerHTML = origHtml;
+    function updateBrowserSelection() {
+      if (cleanBtn) cleanBtn.disabled = browserBusy || !browserBoxes().some((cb) => cb.checked);
+    }
 
-        if (!res.ok) {
+    function setBrowserBusy(busy) {
+      browserBusy = busy;
+      [scanBtn, document.getElementById('browserRescanBtn')].forEach((el) => { if (el) el.disabled = busy; });
+      browserBoxes().forEach((cb) => { cb.disabled = busy; });
+      updateBrowserSelection();
+    }
+
+    /** Tarama sonucunu kartlara yazar (tarama ve temizlik sonrası tazeleme ortak). */
+    function renderBrowserResults(entries) {
+      lastScannedBrowserEntries = entries;
+      const totals = { Safari: { bytes: 0, count: 0 }, Chrome: { bytes: 0, count: 0 }, Firefox: { bytes: 0, count: 0 } };
+      const categoryMap = {};
+      entries.forEach((e) => {
+        const size = e.sizeBytes ?? e.size_bytes ?? 0;
+        if (totals[e.browser]) {
+          totals[e.browser].bytes += size;
+          totals[e.browser].count += 1;
+        }
+        const key = `${e.browser}:${e.category}`;
+        if (!categoryMap[key]) categoryMap[key] = { bytes: 0, count: 0, locked: false };
+        categoryMap[key].bytes += size;
+        categoryMap[key].count += 1;
+        if (e.lockedHint ?? e.locked_hint) categoryMap[key].locked = true;
+      });
+      [['safariTotalBadge', 'Safari'], ['chromeTotalBadge', 'Chrome'], ['firefoxTotalBadge', 'Firefox']].forEach(([id, b]) => {
+        const badge = document.getElementById(id);
+        if (badge) badge.textContent = `${formatBytes(totals[b].bytes)} (${totals[b].count} dosya)`;
+      });
+      document.querySelectorAll('.browser-size-label').forEach((el) => {
+        const data = categoryMap[`${el.getAttribute('data-browser')}:${el.getAttribute('data-category')}`];
+        el.textContent = data ? `${formatBytes(data.bytes)} (${data.count})` : '0 B';
+      });
+      document.querySelectorAll('.browser-locked-badge').forEach((el) => {
+        const data = categoryMap[`${el.getAttribute('data-browser')}:${el.getAttribute('data-category')}`];
+        el.classList.toggle('hidden', !(data && data.locked));
+      });
+      const totalBytes = entries.reduce((acc, e) => acc + (e.sizeBytes ?? e.size_bytes ?? 0), 0);
+      const summary = document.getElementById('browserScanSummary');
+      if (summary) summary.textContent = `${entries.length.toLocaleString('tr-TR')} dosya · ${formatBytes(totalBytes)}`;
+      updateBrowserSelection();
+    }
+
+    browserBoxes().forEach((cb) => cb.addEventListener('change', updateBrowserSelection));
+
+    scanBtn?.addEventListener('click', async () => {
+      if (browserBusy) return;
+      setBrowserBusy(true);
+      try {
+        const res = await runScanFlow('view-tarayici-temizligi', () => invokeTauriDetailed('scan_browser'));
+        if (!res || !res.ok) {
           showInvokeError(scanBtn, res);
           return;
         }
-        const result = res.data || {};
-
-        const entries = Array.isArray(result.entries) ? result.entries : [];
-        lastScannedBrowserEntries = entries;
-
-        const totals = { Safari: { bytes: 0, count: 0 }, Chrome: { bytes: 0, count: 0 }, Firefox: { bytes: 0, count: 0 } };
-        const categoryMap = {};
-
-        entries.forEach((e) => {
-          const b = e.browser;
-          const c = e.category;
-          const size = e.sizeBytes ?? e.size_bytes ?? 0;
-          const locked = !!(e.lockedHint ?? e.locked_hint);
-
-          if (totals[b]) {
-            totals[b].bytes += size;
-            totals[b].count += 1;
-          }
-          const key = `${b}:${c}`;
-          if (!categoryMap[key]) {
-            categoryMap[key] = { bytes: 0, count: 0, locked: false };
-          }
-          categoryMap[key].bytes += size;
-          categoryMap[key].count += 1;
-          if (locked) categoryMap[key].locked = true;
-        });
-
-        const safariBadge = document.getElementById('safariTotalBadge');
-        if (safariBadge) safariBadge.textContent = `${formatBytes(totals.Safari.bytes)} (${totals.Safari.count} dosya)`;
-        const chromeBadge = document.getElementById('chromeTotalBadge');
-        if (chromeBadge) chromeBadge.textContent = `${formatBytes(totals.Chrome.bytes)} (${totals.Chrome.count} dosya)`;
-        const firefoxBadge = document.getElementById('firefoxTotalBadge');
-        if (firefoxBadge) firefoxBadge.textContent = `${formatBytes(totals.Firefox.bytes)} (${totals.Firefox.count} dosya)`;
-
-        document.querySelectorAll('.browser-size-label').forEach((el) => {
-          const b = el.getAttribute('data-browser');
-          const c = el.getAttribute('data-category');
-          const data = categoryMap[`${b}:${c}`];
-          el.textContent = data ? `${formatBytes(data.bytes)} (${data.count})` : '0 B';
-        });
-
-        document.querySelectorAll('.browser-locked-badge').forEach((el) => {
-          const b = el.getAttribute('data-browser');
-          const c = el.getAttribute('data-category');
-          const data = categoryMap[`${b}:${c}`];
-          if (data && data.locked) {
-            el.classList.remove('hidden');
-          } else {
-            el.classList.add('hidden');
-          }
-        });
-
-        const totalBytes = entries.reduce((acc, e) => acc + (e.sizeBytes ?? e.size_bytes ?? 0), 0);
-        // Tarama tamamlandı: hero başlığına onay damgası
+        renderBrowserResults(Array.isArray(res.data?.entries) ? res.data.entries : []);
         const browserHeroTitle = document.querySelector('#view-tarayici-temizligi h1');
         if (browserHeroTitle) MacCareMotion.applyStampEffect(browserHeroTitle, 'İNCELENDİ');
-        showResultMotion(scanBtn, true, `${entries.length} tarayıcı dosyası (${formatBytes(totalBytes)}) incelendi.`);
-      });
-    }
+      } finally {
+        setBrowserBusy(false);
+      }
+    });
 
-    if (cleanBtn) {
-      cleanBtn.addEventListener('click', async () => {
-        const checkedBoxes = document.querySelectorAll('#view-tarayici-temizligi input[type="checkbox"]:checked');
-        if (checkedBoxes.length === 0) {
-          showResultMotion(cleanBtn, false, 'Lütfen temizlemek için en az bir tarayıcı kategorisi seçin.');
-          return;
-        }
+    document.getElementById('browserRescanBtn')?.addEventListener('click', () => {
+      if (!browserBusy) resetScanFlow('view-tarayici-temizligi');
+    });
 
-        let cookiesSelected = false;
-        const selectedFilters = [];
-        checkedBoxes.forEach((cb) => {
-          const b = cb.getAttribute('data-browser');
-          const c = cb.getAttribute('data-category');
-          if (b && c) {
-            selectedFilters.push({ browser: b, category: c });
-            if (c === 'Cookies') cookiesSelected = true;
-          }
-        });
-
-        let warningText = null;
-        if (cookiesSelected) {
-          const prefsRes = await invokeTauriDetailed('get_preferences');
-          if (prefsRes.ok && prefsRes.data) {
-            const list = prefsRes.data.protectedCookieDomains ?? prefsRes.data.protected_cookie_domains ?? [];
-            const protectedCount = Array.isArray(list) ? list.length : 0;
-            warningText = `Uyarı: çerez temizliği seçilen tarayıcının TÜM çerez dosyasını kapsar; koruma listeniz ${protectedCount} etki alanı varsa bu işlemde uygulanamaz.`;
-          } else {
-            // Koruma listesi okunamadı (backend hatası ya da önizleme): sayı
-            // uydurmak yerine kapsam uyarısı olduğu gibi verilir.
-            warningText = 'Uyarı: çerez temizliği seçilen tarayıcının TÜM çerez dosyasını kapsar; koruma listesi okunamadığı için bu işlemde uygulanamaz.';
-          }
-        }
-
-        const details = selectedFilters.map((f) => `${f.browser} - ${f.category}`);
-
-        const confirmed = await showConfirmModal({
-          title: 'Tarayıcı Temizliğini Onaylayın',
-          description: 'Seçili tarayıcı kategorilerine ait önbellek ve çevrimdışı veriler Çöp Sepeti\'ne taşınacak.',
-          warningText: warningText,
-          details: details,
-          confirmText: 'Onayla ve Çöpe Taşı',
-          cancelText: 'Vazgeç'
-        });
-
-        if (!confirmed) return;
-
-        if (lastScannedBrowserEntries.length === 0) {
-          const scanRes = await invokeTauriDetailed('scan_browser');
-          if (!scanRes.ok) {
-            // Seçim listesi ancak bu taramayla kurulur; hata halinde sahte
-            // "dosya bulunamadı" yerine gerçek neden gösterilir (bağlantı yok
-            // mesajı yalnızca gerçek no-ipc durumunda düşer).
-            showInvokeError(cleanBtn, scanRes);
-            return;
-          }
-          if (Array.isArray(scanRes.data?.entries)) {
-            lastScannedBrowserEntries = scanRes.data.entries;
-          }
-        }
-
-        const selection = lastScannedBrowserEntries.filter((entry) => {
-          return selectedFilters.some((f) => f.browser === entry.browser && f.category === entry.category);
-        }).map((entry) => ({
-          browser: entry.browser,
-          profile: entry.profile,
-          category: entry.category,
-          path: entry.path
-        }));
-
-        if (selection.length === 0) {
-          showResultMotion(cleanBtn, false, 'Seçilen kategorilerde silinecek dosya bulunamadı.');
-          return;
-        }
-
-        const origHtml = cleanBtn.innerHTML;
-        cleanBtn.disabled = true;
-        cleanBtn.innerHTML = '<span class="material-symbols-outlined text-[18px] animate-spin">refresh</span><span>Temizleniyor...</span>';
-
-        const res = await invokeTauriDetailed('clean_browser', { selection });
-        cleanBtn.disabled = false;
-        cleanBtn.innerHTML = origHtml;
-
-        if (!res.ok) {
-          showInvokeError(cleanBtn, res);
-          return;
-        }
-
-        // Raporun failedCount/issues alanları dürüstçe yansıtılır: kısmi
-        // başarısızlık kehribar uyarı bandıyla, hiç taşınamayan tur kırmızı
-        // hata bandıyla raporlanır; "0 öğe taşındı" başarı mesajı asla çıkmaz.
-        const { moved, freed, failed, issues } = readCleanReport(res.data || {});
-        const firstIssue = issues[0] || 'bilinmiyor';
-        if (failed > 0 && moved === 0) {
-          showResultMotion(cleanBtn, false, `Hiçbir öğe Çöp Sepeti'ne taşınamadı (${failed} başarısız). İlk sorun: ${firstIssue}`);
-        } else if (failed > 0) {
-          MacCareMotion.showInlineAlert(cleanBtn, `${moved} öğe taşındı, ${failed} öğe taşınamadı. İlk sorun: ${firstIssue}`, 'warning', 6000);
-        } else if (moved === 0) {
-          showResultMotion(cleanBtn, false, 'Hiçbir öğe Çöp Sepeti\'ne taşınamadı.');
-        } else {
-          MacCareMotion.applyOperationMotion('clean', cleanBtn, {
-            cards: [],
-            successLabel: 'Temizlendi ✓'
-          });
-          showResultMotion(cleanBtn, true, `Tarayıcı temizliği tamamlandı: ${moved} öğe (${formatBytes(freed)}) Çöp Sepeti'ne taşındı.`);
-        }
-
-        // Temizlik sonrası sessiz tazeleme: başarısızlıkta eski liste kalır
-        // (bir sonraki temizlik önünde yine taranır); ana sonuç yukarıda
-        // raporlandı.
-        const postScanRes = await invokeTauriDetailed('scan_browser');
-        if (postScanRes.ok && Array.isArray(postScanRes.data?.entries)) {
-          lastScannedBrowserEntries = postScanRes.data.entries;
-        }
-        initStatistics();
-        fetchStatisticsDetailed();
-      });
-    }
-  }
-
-  /**
-   * EKRAN 4: Çift Dosyalar interactive controls (view-cift-dosyalar)
-   */
-  let currentDupStateId = null;
-  let currentDupGroups = [];
-  let activeDupGroupIndex = 0;
-  // Tür filtresi (W2-3): yalnızca sol grup listesini süzer; karşılaştırma
-  // vitrini ve temizlik akışı tek grup üzerinden çalışmaya devam eder.
-  let activeDupTypeFilter = 'all'; // 'all' | 'video' | 'image' | 'archive' | 'doc'
-
-  function initDuplicateControls() {
-    const selectFolderBtn = document.getElementById('dupSelectFolderBtn');
-    const cleanBtn = document.getElementById('dupCleanBtn');
-    // Cache the empty state before any list re-render can detach it
-    const dupEmptyStateEl = document.getElementById('dupEmptyState');
-
-    // Preset scope chips (data-folder carries the relative folder name)
-    const dupPresetChips = ['dupPresetDownloads', 'dupPresetDocuments', 'dupPresetDesktop']
-      .map((presetId) => document.getElementById(presetId))
-      .filter(Boolean);
-
-    // Active chip = coral fill (primary-container), mirroring the action-button style
-    const DUP_CHIP_ACTIVE_BG = 'bg-primary-container';
-    const DUP_CHIP_IDLE_BG = 'bg-surface-container-lowest';
-    const DUP_CHIP_IDLE_HOVER = 'hover:bg-surface-container-low';
-
-    /**
-     * Toggle the scanned-scope chip state. Only one chip (or none, after a
-     * Finder-picked folder) may be active; aria-pressed always tracks it.
-     */
-    function setDupChipActive(activeChip) {
-      dupPresetChips.forEach((chip) => {
-        const isActive = !!activeChip && chip === activeChip;
-        chip.classList.toggle(DUP_CHIP_ACTIVE_BG, isActive);
-        chip.classList.toggle(DUP_CHIP_IDLE_BG, !isActive);
-        chip.classList.toggle(DUP_CHIP_IDLE_HOVER, !isActive);
-        chip.setAttribute('aria-pressed', isActive ? 'true' : 'false');
-      });
-    }
-
-    function dupFilesOf(group) {
-      return group && Array.isArray(group.files) ? group.files : [];
-    }
-
-    function sizeBytesOf(file) {
-      return file ? (file.sizeBytes ?? file.size_bytes ?? 0) : 0;
-    }
-
-    function modifiedTsOf(file) {
-      return file ? (file.modifiedUnixSeconds ?? file.modified_unix_seconds ?? 0) : 0;
-    }
-
-    function dupBaseName(path) {
-      return typeof path === 'string' && path ? path.split('/').pop() : '';
-    }
-
-    // Tür filtresi uzantı kümeleri (W2-3): grup, temsil dosyasının uzantısıyla eşleşir
-    const DUP_TYPE_EXTENSIONS = {
-      video: ['mp4', 'mov', 'avi', 'mkv', 'webm', 'm4v'],
-      image: ['jpg', 'jpeg', 'png', 'gif', 'webp', 'heic', 'tiff', 'bmp', 'svg'],
-      archive: ['zip', 'rar', '7z', 'tar', 'gz', 'dmg', 'pkg'],
-      doc: ['pdf', 'doc', 'docx', 'txt', 'md', 'rtf', 'xls', 'xlsx', 'ppt', 'pptx', 'csv']
-    };
-
-    function dupGroupMatchesTypeFilter(group) {
-      if (activeDupTypeFilter === 'all') return true;
-      const exts = DUP_TYPE_EXTENSIONS[activeDupTypeFilter];
-      if (!exts) return true;
-      const name = dupBaseName(dupFilesOf(group)[0] && dupFilesOf(group)[0].path);
-      const dot = name.lastIndexOf('.');
-      if (dot < 0 || dot === name.length - 1) return false;
-      return exts.includes(name.slice(dot + 1).toLowerCase());
-    }
-
-    /**
-     * "14 Ocak 2024 • 11:24" from unix seconds; "—" when unknown/epoch.
-     */
-    function formatDupDate(ts) {
-      const seconds = Number(ts);
-      if (!seconds || seconds <= 0 || Number.isNaN(seconds)) return '—';
-      const d = new Date(seconds * 1000);
-      if (Number.isNaN(d.getTime())) return '—';
-      const datePart = d.toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', year: 'numeric' });
-      const timePart = d.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
-      return `${datePart} • ${timePart}`;
-    }
-
-    // Same empty row the inline index.html helper writes; keeps both writers idempotent
-    const DUP_EMPTY_COPIES_ROW = '<div class="p-3 rounded-xl bg-[#FFF8EC] border border-[#2C3442]/20 text-center font-body-sm text-body-sm text-on-surface-variant">Henüz tarama yok</div>';
-
-    /**
-     * Render one card per removable copy (every file except the locked keep
-     * original) into #dupCopiesList, with a Finder reveal button each.
-     */
-    function renderCopiesList(copies) {
-      const copiesListEl = document.getElementById('dupCopiesList');
-      if (!copiesListEl) return;
-      if (!copies || copies.length === 0) {
-        copiesListEl.innerHTML = DUP_EMPTY_COPIES_ROW;
+    cleanBtn?.addEventListener('click', async () => {
+      if (browserBusy) return;
+      const selectedFilters = browserBoxes()
+        .filter((cb) => cb.checked)
+        .map((cb) => ({ browser: cb.getAttribute('data-browser'), category: cb.getAttribute('data-category') }));
+      if (selectedFilters.length === 0) return;
+      // Seçim, ekranda gösterilen son taramanın dosyalarıdır (onay modal'ından önce kurulur).
+      const selection = lastScannedBrowserEntries
+        .filter((entry) => selectedFilters.some((f) => f.browser === entry.browser && f.category === entry.category))
+        .map((entry) => ({ browser: entry.browser, profile: entry.profile, category: entry.category, path: entry.path }));
+      if (selection.length === 0) {
+        showResultMotion(cleanBtn, false, 'Seçilen kategorilerde taşınacak dosya bulunamadı.');
         return;
       }
 
-      copiesListEl.innerHTML = copies.map((file) => {
-        const path = (file && file.path) || '';
-        const name = dupBaseName(path) || 'Dosya';
-        const size = formatBytes(sizeBytesOf(file));
-        const date = formatDupDate(modifiedTsOf(file));
-        return `
-          <div class="p-3 rounded-xl bg-[#FFF8EC] border-2 border-[#2C3442]/20 flex flex-col gap-2">
-            <div class="flex items-center justify-between gap-2 flex-wrap">
-              <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-tertiary-fixed text-on-surface font-label-sm text-label-sm uppercase border border-[#2C3442]">
-                <span class="material-symbols-outlined text-[14px]">delete</span>
-                Gereksiz Kopya
-              </span>
-              <span class="font-label-sm text-label-sm text-secondary font-bold shrink-0 whitespace-nowrap">${escapeHtml(size)}</span>
-            </div>
-            <div class="p-2.5 rounded-lg bg-surface-container-low border border-[#2C3442]/20 flex flex-col gap-1 min-w-0">
-              <span class="font-body-sm text-body-sm font-bold text-on-surface truncate" title="${escapeAttr(path)}">${escapeHtml(name)}</span>
-              <span class="font-label-sm text-label-sm text-on-surface-variant font-mono truncate" title="${escapeAttr(path)}">${escapeHtml(path)}</span>
-              <span class="font-body-sm text-body-sm text-on-surface-variant">Değiştirilme: <span class="font-semibold">${escapeHtml(date)}</span></span>
-            </div>
-            <div class="flex justify-end">
-              <button type="button" class="dup-copy-finder flex items-center gap-1 font-label-sm text-label-sm text-secondary hover:underline cursor-pointer" data-path="${escapeAttr(path)}">
-                Finder'da Aç <span class="material-symbols-outlined text-[14px]">open_in_new</span>
-              </button>
-            </div>
-          </div>
-        `;
-      }).join('');
+      let warningText = null;
+      if (selectedFilters.some((f) => f.category === 'Cookies')) {
+        const prefsRes = await invokeTauriDetailed('get_preferences');
+        if (prefsRes.ok && prefsRes.data) {
+          const list = prefsRes.data.protectedCookieDomains ?? prefsRes.data.protected_cookie_domains ?? [];
+          const protectedCount = Array.isArray(list) ? list.length : 0;
+          warningText = `Uyarı: çerez temizliği seçilen tarayıcının TÜM çerez dosyasını kapsar; koruma listeniz ${protectedCount} etki alanı varsa bu işlemde uygulanamaz.`;
+        } else {
+          // Koruma listesi okunamadı: sayı uydurmak yerine kapsam uyarısı verilir.
+          warningText = 'Uyarı: çerez temizliği seçilen tarayıcının TÜM çerez dosyasını kapsar; koruma listesi okunamadığı için bu işlemde uygulanamaz.';
+        }
+      }
 
-      copiesListEl.querySelectorAll('.dup-copy-finder').forEach((btn) => {
-        btn.addEventListener('click', async () => {
-          const path = btn.getAttribute('data-path') || '';
-          if (!path) return;
-          const res = await invokeTauriDetailed('open_in_finder', { path });
-          if (!res.ok) {
-            // Önizleme (IPC yok) durumunda sessiz kal; gerçek hatayı göster
-            if (res.reason === 'backend') showInvokeError(btn, res);
-            return;
-          }
-          if (res.data && res.data.ok === false) {
-            showResultMotion(btn, false, 'Dosya Finder\'da açılamadı');
-          } else {
-            MacCareMotion.applyOperationMotion('open_in_finder', btn);
-            showResultMotion(btn, true, `Finder'da gösterildi: ${dupBaseName(path) || path}`);
-          }
-        });
+      const confirmed = await showConfirmModal({
+        title: 'Tarayıcı Temizliğini Onaylayın',
+        description: `Seçili tarayıcı verileri (${selection.length} dosya) Çöp Sepeti'ne taşınacak. Tarayıcıyı kapatman önerilir.`,
+        warningText,
+        details: selectedFilters.map((f) => `${f.browser} - ${f.category}`),
+        confirmText: 'Onayla ve Çöpe Taşı',
+        cancelText: 'Vazgeç'
       });
-    }
+      if (!confirmed) return;
 
-    /**
-     * Clean-button label carries the active group's reclaimable size.
-     * Icon span is preserved (delete_sweep), matching the static markup.
-     * Sticky bar özeti (dupStickySummary) ve CTA nabzı da burada senkronlanır:
-     * etiket, özet ve nabız her zaman aynı aktif grup/scan durumunu anlatır.
-     */
-    function updateDupCleanLabel() {
-      const files = dupFilesOf(currentDupGroups[activeDupGroupIndex]);
-      let label = "Seçili Kopyaları Çöp Sepeti'ne Taşı";
-      let wasted = 0;
-      if (files.length > 1) {
-        wasted = Math.max(0, files.length - 1) * sizeBytesOf(files[0]);
-        label += ` (${formatBytes(wasted)})`;
-      }
-      if (cleanBtn) {
-        cleanBtn.innerHTML = `<span class="material-symbols-outlined text-[18px]">delete_sweep</span><span>${escapeHtml(label)}</span>`;
-        // CTA nabzı (W2-7): tarama varken buton davetkâr; temizlik sırasında
-        // (disabled) ve tarama yokken sakin. reduceMotion CSS ile bastırılır.
-        syncCtaPulse(cleanBtn, !!currentDupStateId && currentDupGroups.length > 0);
-      }
-      const stickySummaryEl = document.getElementById('dupStickySummary');
-      if (stickySummaryEl) {
-        const copyCount = Math.max(0, files.length - 1);
-        stickySummaryEl.textContent = copyCount > 0
-          ? `${copyCount} gereksiz kopya • ${formatBytes(wasted)} kazanç`
-          : 'Taşınacak kopya yok';
-      }
-    }
-
-    /**
-     * Sync the comparison showcase with the active duplicate group.
-     * Fully id-based: #dupCompareStatus, #dupOrigName/#dupOrigPath/#dupOrigSize/#dupOrigDate,
-     * #dupCopyName/#dupCopyPath/#dupCopySize (temsilî gereksiz kopya),
-     * #dupCopiesList, #dupComparePlaceholder, plus the `hidden` signal on
-     * #dupCompareCard that the inline index.html helper observes to toggle
-     * the orig/copy grid. The copy list render is deferred to a microtask so
-     * it lands after the inline helper's observer-driven write.
-     */
-    function updateDupCompareCard() {
-      const statusEl = document.getElementById('dupCompareStatus');
-      const cardEl = document.getElementById('dupCompareCard');
-      const placeholderEl = document.getElementById('dupComparePlaceholder');
-      const origPathEl = document.getElementById('dupOrigPath');
-      const origSizeEl = document.getElementById('dupOrigSize');
-      const origDateEl = document.getElementById('dupOrigDate');
-      const copyNameEl = document.getElementById('dupCopyName');
-      const copyPathEl = document.getElementById('dupCopyPath');
-      const copySizeEl = document.getElementById('dupCopySize');
-
-      const files = dupFilesOf(currentDupGroups[activeDupGroupIndex]);
-      const hasGroup = files.length > 0;
-      const keepIdx = hasGroup && currentDupGroups[activeDupGroupIndex].keep !== null
-        && currentDupGroups[activeDupGroupIndex].keep !== undefined
-        ? currentDupGroups[activeDupGroupIndex].keep
-        : 0;
-
-      // Showcase signal: the inline helper watches this class flip and swaps
-      // placeholder <-> orig/copy grid accordingly. Idempotent placeholder
-      // double-check keeps the state consistent even without the observer.
-      if (cardEl) {
-        if (hasGroup) cardEl.classList.remove('hidden');
-        else cardEl.classList.add('hidden');
-      }
-      if (placeholderEl) placeholderEl.classList.toggle('hidden', hasGroup);
-
-      if (statusEl) {
-        statusEl.textContent = hasGroup
-          ? (dupBaseName(files[keepIdx] && files[keepIdx].path) || 'Dosya')
-          : 'Henüz grup seçilmedi';
-      }
-
-      const origFile = hasGroup ? files[keepIdx] : null;
-      // Korunan orijinalin adı (HTML ajanının eklediği #dupOrigName); yoksa —
-      const origNameEl = document.getElementById('dupOrigName');
-      if (origNameEl) origNameEl.textContent = origFile ? (dupBaseName(origFile.path) || '—') : '—';
-      if (origPathEl) origPathEl.textContent = (origFile && origFile.path) || '—';
-      if (origSizeEl) origSizeEl.textContent = origFile ? formatBytes(sizeBytesOf(origFile)) : '—';
-      if (origDateEl) origDateEl.textContent = formatDupDate(modifiedTsOf(origFile));
-
-      // Temsilî gereksiz kopya: keep dışındaki ilk dosya vitrin kartını doldurur
-      const copies = hasGroup ? files.filter((_, i) => i !== keepIdx) : [];
-      const copyFile = copies[0] || null;
-      if (copyNameEl) copyNameEl.textContent = (copyFile && dupBaseName(copyFile.path)) || '—';
-      if (copyPathEl) copyPathEl.textContent = (copyFile && copyFile.path) || '—';
-      if (copySizeEl) copySizeEl.textContent = copyFile ? formatBytes(sizeBytesOf(copyFile)) : '—';
-
-      queueMicrotask(() => renderCopiesList(copies));
-
-      updateDupCleanLabel();
-    }
-
-    async function runDuplicateScan(folderPath = null, triggerChip = null) {
-      const trigger = triggerChip || selectFolderBtn;
-      let origHtml = null;
-      if (trigger) {
-        origHtml = trigger.innerHTML;
-        trigger.disabled = true;
-        trigger.innerHTML = '<span class="material-symbols-outlined text-[20px] animate-spin">refresh</span><span>Taranıyor...</span>';
-      }
-
-      const res = await invokeTauriDetailed('scan_duplicates', { folder: folderPath });
-
-      if (trigger) {
-        trigger.disabled = false;
-        trigger.innerHTML = origHtml;
+      const origHtml = cleanBtn.innerHTML;
+      cleanBtn.innerHTML = '<span class="material-symbols-outlined text-[18px] animate-spin">refresh</span><span>Taşınıyor...</span>';
+      setBrowserBusy(true);
+      let res;
+      try {
+        res = await invokeTauriDetailed('clean_browser', { selection });
+      } finally {
+        cleanBtn.innerHTML = origHtml;
+        setBrowserBusy(false);
       }
 
       if (!res.ok) {
-        showInvokeError(trigger, res);
+        // Ön kontrol hatası (ör. Tam Disk Erişimi): hiçbir şey taşınmadı, sonuçlar yerinde kalır.
+        showInvokeError(cleanBtn, res);
         return;
       }
 
-      const data = res.data || {};
-      currentDupStateId = data.stateId ?? data.state_id ?? null;
-      currentDupGroups = Array.isArray(data.groups) ? data.groups : [];
-      activeDupGroupIndex = 0;
-
-      // Scan succeeded: mark the scanned scope chip (Finder picks clear all)
-      setDupChipActive(triggerChip || null);
-
-      renderDuplicateGroups();
-      // Tarama tamamlandı: grup listesi kartına onay damgası
-      const dupHeroTitle = document.querySelector('#view-cift-dosyalar h1');
-      if (dupHeroTitle) MacCareMotion.applyStampEffect(dupHeroTitle, 'TARANDI');
-      showResultMotion(trigger, true, `${currentDupGroups.length} çift dosya grubu tespit edildi.`);
-    }
-
-    function renderDuplicateGroups() {
-      const listEl = document.getElementById('dupGroupsList');
-      if (!listEl) return;
-
-      // Tür filtresi uygulanmış görünür gruplar (W2-3): data-index özgün
-      // currentDupGroups indeksini korur — seçim/temizlik akışı değişmez.
-      const visibleGroups = currentDupGroups
-        .map((g, idx) => ({ group: g, idx }))
-        .filter(({ group }) => dupGroupMatchesTypeFilter(group));
-
-      // Sticky alt eylem çubuğu (W2-2/W2-7): yalnız tarama sonucu varken görünür
-      const stickyBarEl = document.getElementById('dupStickyBar');
-      if (stickyBarEl) stickyBarEl.classList.toggle('hidden', currentDupGroups.length === 0);
-
-      // Header summary: görünen grup sayısı + taşınabilir kopyaların toplamı
-      // (filtreyle tutarlı özet — filtre yokken toplam setin birebir kendisi)
-      const summaryEl = document.getElementById('dupSummary');
-      if (summaryEl) {
-        const totalWasted = visibleGroups.reduce((acc, { group: g }) => {
-          const files = Array.isArray(g.files) ? g.files : [];
-          const first = files[0];
-          const unitSize = first ? (first.sizeBytes ?? first.size_bytes ?? 0) : 0;
-          return acc + Math.max(0, files.length - 1) * unitSize;
-        }, 0);
-        summaryEl.textContent = `${visibleGroups.length} Grup • ${formatBytes(totalWasted)} Tasarruf`;
+      // Raporun failedCount/issues alanları dürüstçe yansıtılır.
+      const { moved, freed, failed, issues } = readCleanReport(res.data || {});
+      const firstIssue = issues[0] || 'bilinmiyor';
+      if (failed > 0 && moved === 0) {
+        showResultMotion(cleanBtn, false, `Hiçbir öğe Çöp Sepeti'ne taşınamadı (${failed} başarısız). İlk sorun: ${firstIssue}`);
+      } else if (failed > 0) {
+        MacCareMotion.showInlineAlert(cleanBtn, `${moved} öğe taşındı, ${failed} öğe taşınamadı. İlk sorun: ${firstIssue}`, 'warning', 6000);
+      } else if (moved === 0) {
+        showResultMotion(cleanBtn, false, 'Hiçbir öğe Çöp Sepeti\'ne taşınamadı.');
+      } else {
+        showResultMotion(cleanBtn, true, `Tarayıcı temizliği tamamlandı: ${moved} öğe (${formatBytes(freed)}) Çöp Sepeti'ne taşındı.`);
       }
 
-      // Empty-state lives inside the list; clear stale group cards and
-      // re-attach it when there is nothing (or nothing left) to show
-      if (currentDupGroups.length === 0) {
-        if (dupEmptyStateEl) {
-          listEl.innerHTML = '';
-          dupEmptyStateEl.classList.remove('hidden');
-          if (dupEmptyStateEl.parentElement !== listEl) listEl.appendChild(dupEmptyStateEl);
-        } else {
-          listEl.innerHTML = '<div class="p-4 rounded-xl bg-[#FFF8EC] border border-[#2C3442]/20 text-center font-body-sm text-body-sm text-on-surface-variant">Yinelenen çift dosya bulunamadı.</div>';
-        }
-        updateDupCompareCard();
-        return;
-      }
-
-      // Tarama var ama aktif tür filtresine uyan grup yok (W2-3 boş durumu)
-      if (visibleGroups.length === 0) {
-        listEl.innerHTML = '<div class="p-4 rounded-xl bg-[#FFF8EC] border border-[#2C3442]/20 text-center font-body-sm text-body-sm text-on-surface-variant">Bu türde çift grup yok.</div>';
-        updateDupCompareCard();
-        return;
-      }
-
-      listEl.innerHTML = visibleGroups.map(({ group: g, idx }) => {
-        const file = g.files[0];
-        const fileName = file ? file.path.split('/').pop() : 'Dosya';
-        const wasted = (g.files.length - 1) * (file ? (file.sizeBytes ?? file.size_bytes ?? 0) : 0);
-        const isActive = idx === activeDupGroupIndex;
-        return `
-          <div class="dup-group-item p-3 rounded-xl border-2 cursor-pointer transition-all ${isActive ? 'bg-[#FFF8EC] border-[#2C3442] shadow-[2px_2px_0px_#2C3442]' : 'bg-surface-container-lowest border-[#2C3442]/30'}" data-index="${idx}" role="button" tabindex="0"${isActive ? ' aria-current="true"' : ''}>
-            <div class="flex items-center justify-between">
-              <div class="min-w-0 pr-2">
-                <span class="font-label-md text-label-md text-on-surface font-bold block truncate">${escapeHtml(fileName)}</span>
-                <span class="font-body-sm text-body-sm text-on-surface-variant">${g.files.length} Kopya • ${formatBytes(wasted)} Tasarruf</span>
-              </div>
-              <span class="material-symbols-outlined text-secondary shrink-0">chevron_right</span>
-            </div>
-          </div>
-        `;
-      }).join('');
-
-      listEl.querySelectorAll('.dup-group-item').forEach((item) => {
-        item.addEventListener('click', () => {
-          activeDupGroupIndex = parseInt(item.getAttribute('data-index'), 10) || 0;
-          renderDuplicateGroups();
-        });
-        // Klavye erişimi: Enter/Space tıklama ile aynı grup seçimini yapar
-        item.addEventListener('keydown', (e) => {
-          if (e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar') {
-            e.preventDefault();
-            item.click();
-          }
-        });
-      });
-
-      // Sync the comparison showcase (id contract) with the active group
-      updateDupCompareCard();
-    }
-
-    if (selectFolderBtn) {
-      selectFolderBtn.addEventListener('click', async () => {
-        const res = await invokeTauriDetailed('pick_folder');
-        if (!res.ok) {
-          showInvokeError(selectFolderBtn, res);
-          return;
-        }
-        const picked = typeof res.data === 'string' ? res.data : null;
-        if (!picked) {
-          // User cancelled the dialog (or preview): never fall back to a default scan
-          MacCareMotion.showInlineAlert(selectFolderBtn, 'Klasör seçilmedi', 'info', 2500);
-          return;
-        }
-        // Klasör seçme: Finder butonuna yaylanma + seçim pulu
-        MacCareMotion.applyOperationMotion('select_folder', selectFolderBtn, {
-          label: (picked.split('/').pop() || 'SEÇİLDİ').toUpperCase()
-        });
-        await runDuplicateScan(picked);
-      });
-    }
-
-    // Quick location presets (data-folder carries the relative folder name)
-    dupPresetChips.forEach((chip) => {
-      chip.addEventListener('click', () => {
-        const folder = chip.getAttribute('data-folder') || (chip.id || '').replace('dupPreset', '');
-        // Klasör seçme: çip yaylanması + [SEÇİLDİ] pulu
-        MacCareMotion.applyOperationMotion('select_folder', chip, { label: 'SEÇİLDİ' });
-        runDuplicateScan(folder, chip);
-      });
-    });
-    // Normalize the initial aria state of the scope chips
-    setDupChipActive(null);
-
-    // Legacy fallback for preset markup without ids
-    const presetBtns = document.querySelectorAll('#view-cift-dosyalar .flex-wrap button:not([id])');
-    presetBtns.forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const txt = btn.textContent || '';
-        let folder = null;
-        if (txt.includes('Downloads')) folder = 'Downloads';
-        else if (txt.includes('Documents')) folder = 'Documents';
-        else if (txt.includes('Desktop')) folder = 'Desktop';
-        if (folder) runDuplicateScan(folder, btn);
-      });
-    });
-
-    // Tür filtresi çipleri (W2-3): Tümü/Video/Görsel/Arşiv/Belge.
-    // Yalnız listeyi yeniden çizer — yeni tarama tetiklemez. A-W1 markup'ı
-    // gecikirse seçici boş küme döner ve özellik sessiz kapalı kalır.
-    const dupTypeChips = Array.from(document.querySelectorAll('#dupTypeFilterChips [data-kind]'));
-    dupTypeChips.forEach((chip) => {
-      chip.addEventListener('click', () => {
-        activeDupTypeFilter = chip.getAttribute('data-kind') || 'all';
-        syncChipGroupActive(dupTypeChips, (c) => (c.getAttribute('data-kind') || 'all') === activeDupTypeFilter);
-        renderDuplicateGroups();
-      });
-    });
-
-    if (cleanBtn) {
-      cleanBtn.addEventListener('click', async () => {
-        if (!currentDupStateId || currentDupGroups.length === 0) {
-          showResultMotion(cleanBtn, false, 'Lütfen önce çift dosya taraması yapın.');
-          return;
-        }
-
-        const selections = [];
-        const group = currentDupGroups[activeDupGroupIndex];
-        if (group && group.files && group.files.length > 1) {
-          const keepIndex = group.keep !== null && group.keep !== undefined ? group.keep : 0;
-          const removeIndexes = [];
-          group.files.forEach((_, i) => {
-            if (i !== keepIndex) removeIndexes.push(i);
-          });
-          selections.push({
-            groupIndex: activeDupGroupIndex,
-            keepIndex: keepIndex,
-            removeIndexes: removeIndexes
-          });
-        }
-
-        if (selections.length === 0) {
-          showResultMotion(cleanBtn, false, 'Taşınacak kopya dosya bulunamadı.');
-          return;
-        }
-
-        const confirmed = await showConfirmModal({
-          title: 'Çift Dosyaları Çöpe Taşı',
-          description: 'Seçili gereksiz kopyalar macOS Çöp Sepeti\'ne taşınacaktır. Orijinal dosyalar kesinlikle korunur.',
-          confirmText: 'Onayla ve Çöpe Taşı',
-          cancelText: 'Vazgeç'
-        });
-
-        if (!confirmed) return;
-
-        const origHtml = cleanBtn.innerHTML;
-        cleanBtn.disabled = true;
-        syncCtaPulse(cleanBtn, false);
-        cleanBtn.innerHTML = '<span class="material-symbols-outlined text-[18px] animate-spin">refresh</span><span>Taşınıyor...</span>';
-
-        const res = await invokeTauriDetailed('clean_duplicates', {
-          stateId: currentDupStateId,
-          groups: selections
-        });
-        cleanBtn.disabled = false;
-        cleanBtn.innerHTML = origHtml;
-
-        if (!res.ok) {
-          showInvokeError(cleanBtn, res);
-          return;
-        }
-
-        const { moved, freed, failed, issues } = readCleanReport(res.data || {});
-        if (failed > 0 || moved === 0) {
-          const firstIssue = issues[0] || 'bilinmiyor';
-          showResultMotion(cleanBtn, false,
-            failed > 0
-              ? `${moved} dosya taşındı, ${failed} dosya taşınamadı. İlk sorun: ${firstIssue}`
-              : 'Hiçbir kopya Çöp Sepeti\'ne taşınamadı.');
-        } else {
-          // Temizlik: seçili grup kartları temizle butonuna doğru uçar,
-          // buton "Temizlendi ✓" rozetine dönüşür.
-          await MacCareMotion.applyOperationMotion('clean', cleanBtn, {
-            cardSelector: '.dup-group-item',
-            trashTarget: '#dupCleanBtn',
-            successLabel: 'Temizlendi ✓'
-          });
-          showResultMotion(cleanBtn, true, `Çift dosyalar temizlendi: ${moved} dosya (${formatBytes(freed)}) taşındı.`);
-        }
-
-        // The backend consumed the scan state with the clean; drop the stale
-        // snapshot so groups/KPIs/showcase reset to the empty state.
-        currentDupStateId = null;
-        currentDupGroups = [];
-        activeDupGroupIndex = 0;
-        setDupChipActive(null);
-        renderDuplicateGroups();
-
+      // Tarayıcı taraması durumsuzdur: sonuçlar görünür kalır ve sessizce tazelenir.
+      const postScanRes = await invokeTauriDetailed('scan_browser');
+      if (postScanRes.ok && Array.isArray(postScanRes.data?.entries)) renderBrowserResults(postScanRes.data.entries);
+      if (moved > 0) {
         initStatistics();
         if (typeof fetchStatisticsDetailed === 'function') fetchStatisticsDetailed();
-      });
+      }
+    });
+  }
+
+  /**
+   * EKRAN 4: Çift Dosyalar — kapsam seç → "Kopyaları Bul" → grup kartları → Çöp Sepeti.
+   * Tek durum (dupView) ve tek renderer (renderDupResults); kapsam çipleri taramayı başlatmaz.
+   */
+  const dupView = {
+    stateId: null,
+    groups: [],
+    filter: 'all',
+    sort: 'size',
+    expanded: new Set(),
+    folder: 'Downloads',
+    busy: false,
+    limit: 100,
+  };
+  const DUP_ARCHIVE = /\.(zip|rar|7z|tar|gz|bz2|xz|dmg|iso|pkg)$/i;
+  // Backend `kind` İngilizce gelir (Document/Image/Audio/Video/Other); Türkçe karşılıklar da kabul edilir.
+  const DUP_KIND = { Video: 'video', Image: 'image', Resim: 'image', Document: 'doc', Belge: 'doc', Audio: 'audio', Müzik: 'audio' };
+  // tauri.conf.json assetProtocol kapsamı: yalnız bu klasörlerdeki görseller küçük resim olarak yüklenir.
+  const DUP_THUMB_SCOPE = /^~\/(Downloads|Pictures|Desktop|Documents)(\/|$)/;
+
+  function dupBaseName(path) {
+    return typeof path === 'string' && path ? path.split('/').pop() : '';
+  }
+
+  function dupKindOf(file) {
+    if (DUP_ARCHIVE.test(file.path)) return 'archive';
+    return DUP_KIND[file.kind] || 'other';
+  }
+
+  function dupWasted(group) {
+    return group.files.reduce((sum, f, i) => sum + (group.remove.has(i) ? f.sizeBytes : 0), 0);
+  }
+
+  /** Saklanan dışındaki her kopyanın toplamı: seçimden bağımsız, sabit sıralama/KPI için. */
+  function dupPotential(group) {
+    return group.files.reduce((sum, f, i) => sum + (i === group.keep ? 0 : f.sizeBytes), 0);
+  }
+
+  function dupInitGroups(groups) {
+    return groups.map((g, index) => {
+      const keep = g.keep ?? 0;
+      return { index, files: g.files, keep, recommended: keep, included: true, remove: new Set(g.files.map((_, i) => i).filter((i) => i !== keep)) };
+    });
+  }
+
+  function dupDate(seconds) {
+    if (!seconds) return 'Tarih bilinmiyor';
+    return new Date(seconds * 1000).toLocaleDateString('tr-TR', { day: 'numeric', month: 'short', year: 'numeric' });
+  }
+
+  function dupIconHtml(kind) {
+    const icon = { video: 'movie', image: 'image', archive: 'folder_zip', doc: 'description', audio: 'music_note' }[kind] || 'draft';
+    return `<span class="material-symbols-outlined w-12 h-12 shrink-0 grid place-items-center rounded-lg border-2 border-[#2C3442]" aria-hidden="true">${icon}</span>`;
+  }
+
+  function dupThumb(file) {
+    const convert = window.__TAURI__?.core?.convertFileSrc;
+    const kind = dupKindOf(file);
+    if (kind === 'image' && typeof convert === 'function' && DUP_THUMB_SCOPE.test(file.displayFolder || '')) {
+      return `<img data-dup-thumb="${kind}" src="${escapeAttr(convert(file.path))}" alt="" loading="lazy" class="w-12 h-12 shrink-0 rounded-lg object-cover border-2 border-[#2C3442]">`;
     }
+    return dupIconHtml(kind);
+  }
+
+  const DUP_PAGE = 100;
+
+  function dupVisibleGroups() {
+    const sorters = {
+      size: (a, b) => dupPotential(b) - dupPotential(a),
+      copies: (a, b) => b.files.length - a.files.length,
+      name: (a, b) => dupBaseName(a.files[0].path).localeCompare(dupBaseName(b.files[0].path), 'tr'),
+    };
+    return dupView.groups
+      .filter((g) => dupView.filter === 'all' || dupKindOf(g.files[0]) === dupView.filter)
+      .sort(sorters[dupView.sort] || sorters.size);
+  }
+
+  /** Temizliğe girecek seçimi tek yerde kurar (modal ve çağrı aynı yükü kullanır). */
+  function dupSelection() {
+    return dupView.groups
+      .filter((g) => g.included && g.remove.size > 0)
+      .map((g) => ({ groupIndex: g.index, keepIndex: g.keep, removeIndexes: [...g.remove].filter((i) => i !== g.keep) }))
+      .filter((s) => s.removeIndexes.length > 0);
+  }
+
+  /** Listede görünmeyen ama temizliğe dahil grupların açıklaması ("" = hepsi görünür). */
+  function dupHiddenIncludedNote() {
+    const counts = (g) => g.included && g.remove.size > 0;
+    const filteredOut = dupView.groups.filter((g) => counts(g) && dupView.filter !== 'all' && dupKindOf(g.files[0]) !== dupView.filter).length;
+    const beyondLimit = dupVisibleGroups().slice(dupView.limit).filter(counts).length;
+    const parts = [];
+    if (filteredOut) parts.push(`${filteredOut} grup filtre dışında`);
+    if (beyondLimit) parts.push(`${beyondLimit} grup listede görünmüyor`);
+    return parts.length ? `${parts.join(', ')}, dahil` : '';
+  }
+
+  function renderDupResults() {
+    const list = document.getElementById('dupGroupsList');
+    if (!list) return;
+    // Yeniden çizimde klavye odağı aynı kontrole döner.
+    const active = document.activeElement;
+    const focusKey = active && list.contains(active)
+      ? ['data-toggle', 'data-include', 'data-keep', 'data-remove', 'data-reveal', 'data-more']
+        .filter((a) => active.hasAttribute(a))
+        .map((a) => `[${a}="${CSS.escape(active.getAttribute(a))}"]${active.dataset.group ? `[data-group="${CSS.escape(active.dataset.group)}"]` : ''}`)[0]
+      : null;
+    const found = dupView.groups.length > 0;
+    // 0 grup: yalnız mesaj + "Yeniden Tara"; filtre, sıralama, seçim, özet ve yapışkan çubuk gizli.
+    document.querySelectorAll('#view-cift-dosyalar [data-dup-when-found]').forEach((el) => { el.hidden = !found; });
+    const dis = dupView.busy ? ' disabled' : '';
+
+    const groups = dupVisibleGroups();
+    if (!found) {
+      list.innerHTML = '<p class="p-6 rounded-2xl border-2 border-[#2C3442] bg-surface-container-lowest font-body-md text-body-md text-on-surface">Kopya bulunamadı. Bu konumda aynı içerikli dosya yok.</p>';
+    } else if (groups.length === 0) {
+      list.innerHTML = '<p class="p-6 rounded-2xl border-2 border-[#2C3442]/20 bg-[#FFF8EC] font-body-md text-body-md text-on-surface-variant">Bu türde kopya grubu yok.</p>';
+    } else {
+      const shown = groups.slice(0, dupView.limit);
+      const rest = groups.length - shown.length;
+      list.innerHTML = shown.map((g) => {
+        const open = dupView.expanded.has(g.index);
+        const name = dupBaseName(g.files[0].path);
+        const rows = g.files.map((f, i) => {
+          const keep = i === g.keep;
+          const removing = g.included && g.remove.has(i);
+          const role = i === g.recommended ? 'En eski' : 'Kopya';
+          const badge = `${role} · ${keep ? 'Saklanacak' : (removing ? 'Çöpe gidecek' : 'Dokunulmayacak')}`;
+          const where = escapeAttr(f.displayFolder || f.path);
+          const fileName = dupBaseName(f.path);
+          const nameLine = fileName !== name ? `<span class="block truncate font-label-md text-label-md text-on-surface">${escapeHtml(fileName)}</span>` : '';
+          return `<li class="flex flex-wrap items-center gap-3 p-3 rounded-xl border-2 ${keep ? 'border-[#2C3442] bg-[#FFF8EC]' : 'border-[#2C3442]/20'}">
+            <label class="flex items-center gap-2 cursor-pointer"><input type="radio" name="dupKeep${g.index}" data-group="${g.index}" data-keep="${i}" aria-label="${where} konumundaki kopyayı sakla" ${keep ? 'checked' : ''}${dis} class="w-5 h-5 accent-[#4ECDC4] cursor-pointer"> <span class="font-label-md text-label-md uppercase text-on-surface" aria-hidden="true">Bunu sakla</span></label>
+            <span class="flex-1 min-w-0">${nameLine}<span class="block truncate font-body-md text-body-md text-on-surface" title="${escapeAttr(f.path)}">${escapeHtml(f.displayFolder || f.path)}</span><span class="font-body-sm text-body-sm text-on-surface-variant">${escapeHtml(dupDate(f.modifiedUnixSeconds))} · ${formatBytes(f.sizeBytes)}</span></span>
+            <span class="px-2 py-0.5 rounded-full border border-[#2C3442] font-label-sm text-label-sm uppercase ${keep ? 'bg-secondary-fixed text-on-surface' : (removing ? 'bg-tertiary-fixed text-on-surface' : 'text-on-surface-variant')}">${badge}</span>
+            ${keep ? '' : `<label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" data-group="${g.index}" data-remove="${i}" aria-label="${where} konumundaki kopyayı çöpe taşı" ${removing ? 'checked' : ''}${g.included ? dis : ' disabled'} class="w-5 h-5 accent-[#4ECDC4] cursor-pointer"> <span class="font-label-md text-label-md uppercase text-on-surface" aria-hidden="true">Çöpe taşı</span></label>`}
+            <button type="button" data-reveal="${escapeAttr(f.path)}" aria-label="${where} konumunu Finder'da göster"${dis} class="font-label-sm text-label-sm uppercase text-secondary hover:underline font-bold cursor-pointer">Finder'da göster</button>
+          </li>`;
+        }).join('');
+        return `<article class="dup-group-item rounded-2xl border-2 border-[#2C3442] bg-surface-container-lowest shadow-[3px_3px_0px_#2C3442]">
+          <header class="flex items-center gap-3 p-4">
+            <input type="checkbox" aria-label="${escapeAttr(name)} grubunu temizliğe dahil et" data-include="${g.index}" ${g.included ? 'checked' : ''}${dis} class="w-5 h-5 shrink-0 accent-[#4ECDC4] cursor-pointer">
+            ${dupThumb(g.files[0])}
+            <button type="button" data-toggle="${g.index}" aria-expanded="${open}"${open ? ` aria-controls="dupRows${g.index}"` : ''}${dis} class="flex-1 min-w-0 text-left cursor-pointer">
+              <span class="block truncate font-headline-sm text-headline-sm text-on-surface">${escapeHtml(name)}</span>
+              <span class="font-body-sm text-body-sm text-on-surface-variant">${g.files.length} yerde aynı dosya · ${formatBytes(g.included ? dupWasted(g) : 0)} kazanırsın</span>
+            </button>
+            <span class="material-symbols-outlined text-on-surface" aria-hidden="true">${open ? 'expand_less' : 'expand_more'}</span>
+          </header>
+          ${open ? `<div id="dupRows${g.index}" role="radiogroup" aria-label="${escapeAttr(name)}: saklanacak kopyayı seç" class="px-4 pb-4"><ul class="flex flex-col gap-2">${rows}</ul></div>` : ''}
+        </article>`;
+      }).join('') + (rest > 0
+        ? `<button type="button" data-more="1"${dis} class="self-center px-4 py-2 rounded-xl bg-surface-container-lowest text-on-surface border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-lg text-label-lg uppercase cursor-pointer">Daha fazla göster (${rest})</button>`
+        : '');
+    }
+    if (focusKey) list.querySelector(focusKey)?.focus();
+    updateDupTotals();
+  }
+
+  function updateDupTotals() {
+    const included = dupView.groups.filter((g) => g.included && g.remove.size > 0);
+    const copies = included.reduce((n, g) => n + g.remove.size, 0);
+    const bytes = included.reduce((n, g) => n + dupWasted(g), 0);
+    const setText = (id, text) => { const el = document.getElementById(id); if (el) el.textContent = text; };
+    setText('dupKpiGroups', `${dupView.groups.length}`);
+    setText('dupKpiCopies', `${dupView.groups.reduce((n, g) => n + g.files.length - 1, 0)}`);
+    setText('dupKpiReclaim', formatBytes(dupView.groups.reduce((n, g) => n + dupPotential(g), 0)));
+    const hidden = dupHiddenIncludedNote();
+    setText('dupStickySummary', copies
+      ? `${included.length} grup · ${copies} kopya · ${formatBytes(bytes)}${hidden ? ` (${hidden})` : ''}`
+      : 'Seçili kopya yok');
+    const cleanBtn = document.getElementById('dupCleanBtn');
+    if (cleanBtn) {
+      cleanBtn.disabled = dupView.busy || copies === 0;
+      syncCtaPulse(cleanBtn, !cleanBtn.disabled);
+    }
+  }
+
+  function setDupBusy(busy) {
+    dupView.busy = busy;
+    ['dupScanBtn', 'dupRescanBtn', 'dupSelectRecommendedBtn', 'dupSelectNoneBtn', 'dupSelectFolderBtn', 'dupPresetDownloads', 'dupPresetDocuments', 'dupPresetDesktop', 'dupSortSelect'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.disabled = busy;
+    });
+    document.querySelectorAll('#dupTypeFilterChips [data-kind]').forEach((chip) => { chip.disabled = busy; });
+    renderDupResults();
+  }
+
+  async function runDuplicateScan() {
+    const scanBtn = document.getElementById('dupScanBtn');
+    const result = await runScanFlow('view-cift-dosyalar', () => invokeTauriDetailed('scan_duplicates', { folder: dupView.folder }));
+    if (!result || !result.ok) {
+      showInvokeError(scanBtn, result);
+      return;
+    }
+    const data = result.data || {};
+    dupView.stateId = data.stateId ?? null;
+    dupView.groups = dupInitGroups(Array.isArray(data.groups) ? data.groups : []);
+    dupView.limit = DUP_PAGE;
+    dupView.expanded = new Set(dupView.groups.slice(0, 1).map((g) => g.index));
+    const issues = Array.isArray(data.issues) ? data.issues : [];
+    const note = document.getElementById('dupIssuesNote');
+    if (note) {
+      note.hidden = issues.length === 0;
+      note.textContent = `${issues.length} dosya okunamadı ve atlandı.`;
+    }
+    renderDupResults();
+  }
+
+  async function cleanSelectedDuplicates(cleanBtn) {
+    // Yük modal'dan önce bir kez kurulur; modal ve çağrı aynı seçimi kullanır.
+    const stateId = dupView.stateId;
+    const selection = dupSelection();
+    if (!stateId || selection.length === 0) return;
+    const byIndex = new Map(dupView.groups.map((g) => [g.index, g]));
+    const copies = selection.reduce((n, s) => n + s.removeIndexes.length, 0);
+    const bytes = selection.reduce((n, s) => n + s.removeIndexes.reduce((m, i) => m + byIndex.get(s.groupIndex).files[i].sizeBytes, 0), 0);
+    const details = selection.slice(0, 20).map((s) => `${dupBaseName(byIndex.get(s.groupIndex).files[0].path)} — ${s.removeIndexes.length} kopya`);
+    if (selection.length > 20) details.push(`… ve ${selection.length - 20} grup daha`);
+    const hidden = dupHiddenIncludedNote();
+    const confirmed = await showConfirmModal({
+      title: 'Kopyaları Çöp Sepeti\'ne Taşı',
+      description: `${selection.length} gruptan ${copies} kopya (${formatBytes(bytes)}) Çöp Sepeti'ne taşınacak. Her grupta "Saklanacak" dosyaya dokunulmaz.`,
+      warningText: hidden ? `Not: ${hidden}. Bu gruplar da temizliğe dahildir.` : null,
+      details,
+      confirmText: 'Onayla ve Çöpe Taşı',
+      cancelText: 'Vazgeç'
+    });
+    if (!confirmed) return;
+
+    const origHtml = cleanBtn.innerHTML;
+    cleanBtn.innerHTML = '<span class="material-symbols-outlined text-[18px] animate-spin">refresh</span><span>Taşınıyor...</span>';
+    setDupBusy(true);
+    let res;
+    try {
+      res = await invokeTauriDetailed('clean_duplicates', { stateId, groups: selection });
+    } finally {
+      cleanBtn.innerHTML = origHtml;
+      setDupBusy(false);
+    }
+    const scanBtn = document.getElementById('dupScanBtn');
+
+    if (!res.ok) {
+      // İzin hatasında backend durumu korur (Çöp Sepeti ön kontrolü durumu tüketmeden önce):
+      // sonuçlar ve seçim yerinde kalır. Durum yoksa boş duruma dön.
+      if (res.reason === 'backend' && ipcErrorMessage(res.error).includes('Tarama durumu bulunamadı')) {
+        dupView.stateId = null;
+        dupView.groups = [];
+        resetScanFlow('view-cift-dosyalar');
+        showInvokeError(scanBtn, res);
+        return;
+      }
+      showInvokeError(cleanBtn, res);
+      return;
+    }
+
+    // Başarılı çağrı backend durumunu tüketir: boş duruma dön.
+    dupView.stateId = null;
+    dupView.groups = [];
+    resetScanFlow('view-cift-dosyalar');
+    const { moved, freed, failed, issues } = readCleanReport(res.data || {});
+    if (failed > 0 || moved === 0) {
+      showResultMotion(scanBtn, false,
+        failed > 0
+          ? `${moved} dosya taşındı, ${failed} dosya taşınamadı. İlk sorun: ${issues[0] || 'bilinmiyor'}`
+          : 'Hiçbir kopya Çöp Sepeti\'ne taşınamadı.');
+    } else {
+      showResultMotion(scanBtn, true, `Kopyalar temizlendi: ${moved} dosya (${formatBytes(freed)}) Çöp Sepeti'ne taşındı.`);
+    }
+    if (moved > 0) {
+      initStatistics();
+      if (typeof fetchStatisticsDetailed === 'function') fetchStatisticsDetailed();
+    }
+  }
+
+  function initDuplicateControls() {
+    const list = document.getElementById('dupGroupsList');
+    const scopeLabel = document.getElementById('dupScopeLabel');
+    const presetChips = ['dupPresetDownloads', 'dupPresetDocuments', 'dupPresetDesktop']
+      .map((id) => document.getElementById(id))
+      .filter(Boolean);
+
+    // Kapsam çipleri yalnız kapsamı seçer; taramayı kullanıcı "Kopyaları Bul" ile başlatır.
+    presetChips.forEach((chip) => {
+      chip.addEventListener('click', () => {
+        dupView.folder = chip.dataset.folder || 'Downloads';
+        if (scopeLabel) scopeLabel.textContent = `~/${dupView.folder}`;
+        syncChipGroupActive(presetChips, (c) => c === chip);
+        MacCareMotion.applyOperationMotion('select_folder', chip, { label: 'SEÇİLDİ' });
+      });
+    });
+
+    const selectFolderBtn = document.getElementById('dupSelectFolderBtn');
+    selectFolderBtn?.addEventListener('click', async () => {
+      const res = await invokeTauriDetailed('pick_folder');
+      if (!res.ok) {
+        showInvokeError(selectFolderBtn, res);
+        return;
+      }
+      const picked = typeof res.data === 'string' ? res.data : null;
+      if (!picked) {
+        MacCareMotion.showInlineAlert(selectFolderBtn, 'Klasör seçilmedi', 'info', 2500);
+        return;
+      }
+      dupView.folder = picked;
+      if (scopeLabel) scopeLabel.textContent = picked;
+      syncChipGroupActive(presetChips, () => false);
+      MacCareMotion.applyOperationMotion('select_folder', selectFolderBtn, {
+        label: (picked.split('/').pop() || 'SEÇİLDİ').toUpperCase()
+      });
+    });
+
+    const guarded = (fn) => async () => {
+      if (dupView.busy) return;
+      await fn();
+    };
+    document.getElementById('dupScanBtn')?.addEventListener('click', guarded(async () => {
+      setDupBusy(true);
+      try {
+        await runDuplicateScan();
+      } finally {
+        setDupBusy(false);
+      }
+    }));
+    document.getElementById('dupRescanBtn')?.addEventListener('click', guarded(() => resetScanFlow('view-cift-dosyalar')));
+    const cleanBtn = document.getElementById('dupCleanBtn');
+    cleanBtn?.addEventListener('click', guarded(() => cleanSelectedDuplicates(cleanBtn)));
+
+    document.getElementById('dupSelectRecommendedBtn')?.addEventListener('click', () => {
+      dupView.groups = dupInitGroups(dupView.groups.map((g) => ({ files: g.files, keep: g.recommended })));
+      renderDupResults();
+    });
+    document.getElementById('dupSelectNoneBtn')?.addEventListener('click', () => {
+      dupView.groups.forEach((g) => { g.included = false; });
+      renderDupResults();
+    });
+
+    const typeChips = Array.from(document.querySelectorAll('#dupTypeFilterChips [data-kind]'));
+    typeChips.forEach((chip) => {
+      chip.addEventListener('click', () => {
+        dupView.filter = chip.dataset.kind || 'all';
+        syncChipGroupActive(typeChips, (c) => c === chip);
+        renderDupResults();
+      });
+    });
+    document.getElementById('dupSortSelect')?.addEventListener('change', (event) => {
+      dupView.sort = event.target.value;
+      renderDupResults();
+    });
+
+    if (!list) return;
+    // Küçük resim yüklenemezse (kapsam dışı, silinmiş) tür ikonuna dön; error olayı kabarmaz → capture.
+    list.addEventListener('error', (event) => {
+      const img = event.target;
+      if (img instanceof HTMLImageElement && img.dataset.dupThumb) img.outerHTML = dupIconHtml(img.dataset.dupThumb);
+    }, true);
+    // Olay devri: liste her çizimde yenilenir, dinleyiciler bir kez bağlanır.
+    list.addEventListener('click', async (event) => {
+      if (event.target.closest('[data-more]')) {
+        dupView.limit += DUP_PAGE;
+        renderDupResults();
+        return;
+      }
+      const toggle = event.target.closest('[data-toggle]');
+      if (toggle) {
+        const index = Number(toggle.dataset.toggle);
+        if (dupView.expanded.has(index)) dupView.expanded.delete(index);
+        else dupView.expanded.add(index);
+        renderDupResults();
+        return;
+      }
+      const reveal = event.target.closest('[data-reveal]');
+      if (reveal) {
+        const path = reveal.dataset.reveal;
+        const res = await invokeTauriDetailed('open_in_finder', { path });
+        if (!res.ok) {
+          showInvokeError(reveal, res);
+        } else if (res.data && res.data.ok === false) {
+          showResultMotion(reveal, false, 'Dosya Finder\'da açılamadı');
+        } else {
+          MacCareMotion.applyOperationMotion('open_in_finder', reveal);
+        }
+      }
+    });
+    list.addEventListener('change', (event) => {
+      const input = event.target;
+      const group = dupView.groups[Number(input.dataset.group ?? input.dataset.include)];
+      if (!group) return;
+      if (input.dataset.include !== undefined) {
+        group.included = input.checked;
+      } else if (input.dataset.keep !== undefined) {
+        group.keep = Number(input.dataset.keep);
+        group.remove = new Set(group.files.map((_, i) => i).filter((i) => i !== group.keep));
+        group.included = true;
+      } else if (input.dataset.remove !== undefined) {
+        const index = Number(input.dataset.remove);
+        if (input.checked) group.remove.add(index);
+        else group.remove.delete(index);
+      }
+      renderDupResults();
+    });
   }
 
   /**
@@ -2265,9 +2246,12 @@
       });
     }
 
+    // Kapsam çipleri ve Finder seçici yalnız kapsamı seçer; taramayı "Kütüphaneyi Tara" başlatır.
     function applyPhotosScope(folder, activeChip) {
       photosScanFolder = folder;
       setPhotosChipActive(activeChip || null);
+      const label = document.getElementById('photosScopeLabel');
+      if (label) label.textContent = activeChip ? `~/${folder}` : folder;
     }
 
     if (selectFolderBtn) {
@@ -2286,7 +2270,6 @@
           label: (picked.split('/').pop() || 'SEÇİLDİ').toUpperCase()
         });
         applyPhotosScope(picked, null);
-        runPhotosScan();
       });
     }
 
@@ -2295,24 +2278,24 @@
         const folder = chip.getAttribute('data-folder') || 'Pictures';
         MacCareMotion.applyOperationMotion('select_folder', chip, { label: 'SEÇİLDİ' });
         applyPhotosScope(folder, chip);
-        runPhotosScan();
       });
     });
 
     // Başlangıç durumu: Pictures birincil önayarı işaretli
     setPhotosChipActive(photosPresetChips[0] || null);
 
+    let photosBusy = false;
+    function setPhotosBusy(busy) {
+      photosBusy = busy;
+      [scanBtn, selectFolderBtn, document.getElementById('photosRescanBtn'), ...photosPresetChips].forEach((el) => { if (el) el.disabled = busy; });
+      document.querySelectorAll('#photosReviewPanel .photo-select-cb').forEach((cb) => { cb.disabled = busy; });
+      updatePhotosCleanButtonState();
+    }
+
     async function runPhotosScan() {
-      const origHtml = scanBtn.innerHTML;
-      scanBtn.disabled = true;
-      scanBtn.innerHTML = '<span class="material-symbols-outlined text-[20px] animate-spin">refresh</span><span>Taranıyor...</span>';
-
       // Aktif kapsamı açıkça gönder: backend boş değerde ~/Downloads tarar
-      const res = await invokeTauriDetailed('scan_photos', { folder: photosScanFolder });
-      scanBtn.disabled = false;
-      scanBtn.innerHTML = origHtml;
-
-      if (!res.ok) {
+      const res = await runScanFlow('view-fotograflar', () => invokeTauriDetailed('scan_photos', { folder: photosScanFolder }));
+      if (!res || !res.ok) {
         showInvokeError(scanBtn, res);
         return;
       }
@@ -2328,25 +2311,16 @@
       const blurryCount = currentPhotos.filter((p) => p.blurry).length;
       const screenshotCount = currentPhotos.filter((p) => isScreenshotPhoto(p)).length;
 
-      const cards = document.querySelectorAll('#view-fotograflar .grid.grid-cols-1.md\\:grid-cols-3 > div p');
-      if (cards.length >= 3) {
-        cards[0].textContent = `${currentPhotoSimilarGroups.length} Grup • ${similarCount} Fotoğraf`;
-        cards[1].textContent = `${screenshotCount} Dosya`;
-        cards[2].textContent = `${blurryCount} Fotoğraf • Bulanık`;
-      }
-
-      // Tarama gerçek sonuç döndürdüyse tarama-öncesi bilgi kartı gizlenir;
-      // sonuç boşsa veya bölüm DOM'da yoksa dokunulmaz.
-      const photosIdleHint = document.getElementById('photosIdleHint');
-      if (photosIdleHint && currentPhotos.length > 0) {
-        photosIdleHint.classList.add('hidden');
-      }
+      const setText = (id, text) => { const el = document.getElementById(id); if (el) el.textContent = text; };
+      setText('photosSimilarCount', `${currentPhotoSimilarGroups.length} grup · ${similarCount} fotoğraf`);
+      setText('photosScreenshotCount', `${screenshotCount} dosya`);
+      setText('photosBlurryCount', `${blurryCount} bulanık fotoğraf`);
+      setText('photosScanSummary', `${currentPhotos.length.toLocaleString('tr-TR')} fotoğraf · ${formatBytes(totalBytes)}`);
 
       renderPhotosReviewPanel();
       // Tarama tamamlandı: hero başlığına onay damgası
       const photosHeroTitle = document.querySelector('#view-fotograflar h1');
       if (photosHeroTitle) MacCareMotion.applyStampEffect(photosHeroTitle, 'TARANDI');
-      showResultMotion(scanBtn, true, `${currentPhotos.length} fotoğraf (${formatBytes(totalBytes)}) incelendi.`);
     }
 
     function isScreenshotPhoto(p) {
@@ -2475,22 +2449,14 @@
       if (modal && !modal.classList.contains('hidden')) closePhotoLightbox();
     });
 
+    // İnceleme paneli markup'ta sabit kapsayıcıdır (yapışkan çubuktan önce).
     function ensurePhotosReviewPanel() {
-      let panel = document.getElementById('photosReviewPanel');
-      if (!panel) {
-        const view = document.getElementById('view-fotograflar');
-        if (!view) return null;
-        panel = document.createElement('section');
-        panel.id = 'photosReviewPanel';
-        panel.className = 'bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-6 shadow-[3px_3px_0px_#2C3442] flex flex-col gap-4';
-        view.appendChild(panel);
-      }
-      return panel;
+      return document.getElementById('photosReviewPanel');
     }
 
     function updatePhotosCleanButtonState() {
       if (cleanBtn) {
-        cleanBtn.disabled = photoSelection.size === 0 || !currentPhotoStateId;
+        cleanBtn.disabled = photosBusy || photoSelection.size === 0 || !currentPhotoStateId;
         // CTA nabzı (W2-7): tarama var + seçim yokken davetkâr nabız; seçim
         // yapılınca durur. reduceMotion CSS sözleşmesiyle bastırılır.
         syncCtaPulse(cleanBtn, !!currentPhotoStateId && photoSelection.size === 0);
@@ -2642,7 +2608,18 @@
       });
     });
 
-    scanBtn.addEventListener('click', () => runPhotosScan());
+    scanBtn.addEventListener('click', async () => {
+      if (photosBusy) return;
+      setPhotosBusy(true);
+      try {
+        await runPhotosScan();
+      } finally {
+        setPhotosBusy(false);
+      }
+    });
+    document.getElementById('photosRescanBtn')?.addEventListener('click', () => {
+      if (!photosBusy) resetScanFlow('view-fotograflar');
+    });
 
     if (cleanBtn) {
       cleanBtn.addEventListener('click', async () => {
@@ -2678,51 +2655,50 @@
         if (!confirmed) return;
 
         const origHtml = cleanBtn.innerHTML;
-        cleanBtn.disabled = true;
         syncCtaPulse(cleanBtn, false);
         cleanBtn.innerHTML = '<span class="material-symbols-outlined text-[20px] animate-spin">refresh</span><span>Taşınıyor...</span>';
-
-        const res = await invokeTauriDetailed('clean_photos', {
-          stateId: currentPhotoStateId,
-          selection: selectedIndexes
-        });
-        cleanBtn.innerHTML = origHtml;
+        setPhotosBusy(true);
+        let res;
+        try {
+          res = await invokeTauriDetailed('clean_photos', {
+            stateId: currentPhotoStateId,
+            selection: selectedIndexes
+          });
+        } finally {
+          cleanBtn.innerHTML = origHtml;
+          setPhotosBusy(false);
+        }
 
         if (!res.ok) {
+          // İzin hatası: backend durumu korur (ön kontrol durumu tüketmeden önce) →
+          // sonuçlar ve seçim yerinde kalır. Durum yoksa boş duruma dön.
+          if (res.reason === 'backend' && ipcErrorMessage(res.error).includes('Tarama durumu bulunamadı')) {
+            currentPhotoStateId = null;
+            photoSelection = new Set();
+            resetScanFlow('view-fotograflar');
+            showInvokeError(scanBtn, res);
+            return;
+          }
           showInvokeError(cleanBtn, res);
-          updatePhotosCleanButtonState();
           return;
         }
 
-        const { moved, freed, failed, issues } = readCleanReport(res.data || {});
-        const checkedRows = Array.from(document.querySelectorAll('#photosReviewPanel .photo-select-cb'))
-          .filter((cb) => cb.checked)
-          .map((cb) => cb.closest('label'))
-          .filter(Boolean);
-
-        if (failed > 0 || moved === 0) {
-          const firstIssue = issues[0] || 'bilinmiyor';
-          showResultMotion(cleanBtn, false,
-            failed > 0
-              ? `${moved} fotoğraf taşındı, ${failed} fotoğraf taşınamadı. İlk sorun: ${firstIssue}`
-              : 'Hiçbir fotoğraf Çöp Sepeti\'ne taşınamadı.');
-        } else {
-          // Temizlik: seçili satırlar çöpe uçar, buton "Taşındı ✓" olur
-          await MacCareMotion.applyOperationMotion('clean', cleanBtn, {
-            cards: checkedRows,
-            trashTarget: cleanBtn,
-            successLabel: 'Taşındı ✓'
-          });
-          showResultMotion(cleanBtn, true, `${moved} fotoğraf (${formatBytes(freed)}) Çöp Sepeti'ne taşındı.`);
-        }
-
-        // Backend consumes the scan state on clean; a new scan is required for the next batch
+        // Başarılı çağrı backend durumunu tüketir: yeni seçim için yeniden tarama gerekir.
         currentPhotoStateId = null;
         photoSelection = new Set();
         currentPhotos = [];
         currentPhotoSimilarGroups = [];
-        renderPhotosReviewPanel('Seçili fotoğraflar Çöp Sepeti\'ne taşındı. Yeni bir seçim için kütüphaneyi yeniden tarayın.');
-        updatePhotosCleanButtonState();
+        resetScanFlow('view-fotograflar');
+        const { moved, freed, failed, issues } = readCleanReport(res.data || {});
+        if (failed > 0 || moved === 0) {
+          showResultMotion(scanBtn, false,
+            failed > 0
+              ? `${moved} fotoğraf taşındı, ${failed} fotoğraf taşınamadı. İlk sorun: ${issues[0] || 'bilinmiyor'}`
+              : 'Hiçbir fotoğraf Çöp Sepeti\'ne taşınamadı.');
+        } else {
+          showResultMotion(scanBtn, true, `${moved} fotoğraf (${formatBytes(freed)}) Çöp Sepeti'ne taşındı.`);
+        }
+        if (moved === 0) return;
 
         initStatistics();
         if (typeof fetchStatisticsDetailed === 'function') fetchStatisticsDetailed();
@@ -2731,15 +2707,151 @@
   }
 
   /**
-   * EKRAN 6: Uygulamalar interactive controls (view-uygulamalar)
+   * EKRAN 6: Uygulamalar — "Uygulamaları Tara" → liste → Kaldır (kalıntılarla birlikte).
    */
   let installedApps = [];
-  let activeAppsFilter = 'all'; // 'all' | 'user' | 'system'
+  let activeAppsFilter = 'all'; // 'all' | 'user' | 'shared'
   // İstemci tarafı sıralama (W2-4): 'size-desc' | 'name-asc' | 'name-desc'
   let activeAppsSort = 'size-desc';
+  let appsBusy = false;
 
   const APPS_FILTER_ACTIVE_CLASS = 'px-3 py-1.5 rounded-lg bg-primary-container font-label-sm text-label-sm uppercase font-bold border border-[#2C3442] cursor-pointer transition-all';
   const APPS_FILTER_INACTIVE_CLASS = 'px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer transition-all';
+
+  /**
+   * Kurulum konumu: backend `source` alanı ("Shared" = /Applications, "User" = ~/Applications);
+   * eski yükler için yol önekine düşer.
+   */
+  function appSource(app) {
+    const s = app.source;
+    if (s === 'Shared' || s === 'User') return s;
+    return (app.path || '').startsWith('/Applications/') ? 'Shared' : 'User';
+  }
+
+  /**
+   * Kaldırma ayrıntı modalı. Açılınca odak "Kaldır"a gider; ESC, zemin tıklaması ve
+   * "Vazgeç" iptal sayılır; kapanınca odak tetikleyen düğmeye döner.
+   * Sonuç: null (iptal) | { withLeftovers }.
+   */
+  function showLeftoverModal(app, leftovers, triggerButton) {
+    const modal = document.getElementById('appLeftoverModal');
+    const toggle = document.getElementById('appLeftoverToggle');
+    const confirmBtn = document.getElementById('appLeftoverConfirm');
+    const cancelBtn = document.getElementById('appLeftoverCancel');
+    if (!modal || !toggle || !confirmBtn || !cancelBtn) return Promise.resolve(null);
+    const appSize = formatBytes(app.sizeBytes ?? app.size_bytes ?? 0);
+    document.getElementById('appLeftoverTitle').textContent = `${app.name} kaldırılsın mı?`;
+    let summary;
+    if (leftovers.failed) {
+      summary = `Uygulama (${appSize}) Çöp Sepeti'ne taşınacak. Kalıntılar taranamadı; yalnız uygulama paketi taşınır.`;
+    } else if (leftovers.items.length) {
+      summary = `Uygulama (${appSize}) ve ${leftovers.items.length} kalıntı (${formatBytes(leftovers.totalBytes)}) bulundu. Hepsi Çöp Sepeti'nden geri alınabilir.`;
+    } else {
+      summary = `Uygulama (${appSize}) Çöp Sepeti'ne taşınacak. Kalıntı bulunamadı.`;
+    }
+    document.getElementById('appLeftoverSummary').textContent = summary;
+    toggle.checked = true;
+    document.getElementById('appLeftoverToggleRow').hidden = leftovers.items.length === 0;
+    const list = document.getElementById('appLeftoverList');
+    list.hidden = leftovers.items.length === 0;
+    list.innerHTML = leftovers.items
+      .map((item) => `<li class="flex justify-between gap-3"><span class="truncate" title="${escapeAttr(item.path)}"><b>${escapeHtml(item.category)}</b> · ${escapeHtml(item.path)}</span><span class="shrink-0">${formatBytes(item.sizeBytes)}</span></li>`)
+      .join('');
+    modal.hidden = false;
+    confirmBtn.focus();
+
+    return new Promise((resolve) => {
+      const done = (value) => {
+        modal.hidden = true;
+        modal.removeEventListener('keydown', onKey);
+        modal.removeEventListener('click', onBackdrop);
+        confirmBtn.onclick = null;
+        cancelBtn.onclick = null;
+        triggerButton?.focus();
+        resolve(value);
+      };
+      const onKey = (event) => {
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          done(null);
+        } else if (event.key === 'Tab') {
+          // Odak modal içinde döner.
+          const focusables = [...modal.querySelectorAll('input, button')].filter((el) => !el.closest('[hidden]'));
+          const first = focusables[0];
+          const last = focusables[focusables.length - 1];
+          if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+          else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+        }
+      };
+      const onBackdrop = (event) => { if (event.target === modal) done(null); };
+      modal.addEventListener('keydown', onKey);
+      modal.addEventListener('click', onBackdrop);
+      confirmBtn.onclick = () => done({ withLeftovers: toggle.checked && leftovers.items.length > 0 });
+      cancelBtn.onclick = () => done(null);
+    });
+  }
+
+  async function uninstallWithLeftovers(app, triggerButton, renderAppsList) {
+    const scan = await invokeTauriDetailed('scan_app_leftovers', { appPath: app.path });
+    // Kalıntı taraması başarısız olsa da (ör. Info.plist okunamadı) uygulama kaldırılabilir.
+    const leftovers = scan.ok && scan.data
+      ? { stateId: scan.data.stateId, items: scan.data.items || [], totalBytes: scan.data.totalBytes || 0, failed: false }
+      : { stateId: null, items: [], totalBytes: 0, failed: true };
+    const confirmed = await showLeftoverModal(app, leftovers, triggerButton);
+    if (!confirmed) return;
+
+    const origBtnHtml = triggerButton.innerHTML;
+    triggerButton.disabled = true;
+    triggerButton.innerHTML = '<span class="material-symbols-outlined text-[16px] animate-spin">refresh</span><span>Kaldırılıyor...</span>';
+    const removed = await invokeTauriDetailed('uninstall_apps', { selection: [app.path] });
+    const report = removed.ok ? readCleanReport(removed.data || {}) : null;
+    if (!report || report.moved === 0) {
+      triggerButton.disabled = false;
+      triggerButton.innerHTML = origBtnHtml;
+      // Uygulama yerinde kaldı: backend kalıntı temizliğini zaten reddeder, çağrı yapılmaz.
+      if (!removed.ok) showInvokeError(triggerButton, removed);
+      else showResultMotion(triggerButton, false, `Uygulama kaldırılamadı: ${report.issues[0] || 'bilinmiyor'}`);
+      return;
+    }
+
+    let extra = { moved: 0, freed: 0, failed: 0, issues: [] };
+    let leftoverError = null;
+    if (confirmed.withLeftovers) {
+      const cleaned = await invokeTauriDetailed('clean_app_leftovers', {
+        stateId: leftovers.stateId,
+        indexes: leftovers.items.map((item) => item.index),
+      });
+      if (cleaned.ok) extra = readCleanReport(cleaned.data || {});
+      else {
+        leftoverError = cleaned.reason === 'backend' ? ipcErrorMessage(cleaned.error) : 'Bağlantı yok';
+        maybeShowTrashAccessHelp(leftoverError);
+      }
+    }
+
+    const appRow = triggerButton.closest('[data-app-row]');
+    await MacCareMotion.applyOperationMotion('clean', triggerButton, {
+      cards: appRow ? [appRow] : [],
+      trashTarget: '#appsRescanBtn',
+      successLabel: 'Taşındı ✓'
+    });
+    installedApps = installedApps.filter((a) => a.path !== app.path);
+    renderAppsList();
+    // Satır kaldırıldı: geri bildirim ve odak kalıcı bir öğeye bağlanır.
+    const anchor = document.getElementById('appsRescanBtn');
+    document.querySelector('#view-uygulamalar [data-scan-results] h2')?.focus();
+    const freed = report.freed + extra.freed;
+    if (leftoverError || extra.failed > 0) {
+      showResultMotion(anchor, false, leftoverError
+        ? `${app.name} Çöp Sepeti'ne taşındı, kalıntılar taşınamadı: ${leftoverError}`
+        : `${app.name} ve ${extra.moved} kalıntı taşındı, ${extra.failed} kalıntı taşınamadı. İlk sorun: ${extra.issues[0] || 'bilinmiyor'}`);
+    } else {
+      showResultMotion(anchor, true, extra.moved
+        ? `${app.name} ve ${extra.moved} kalıntı (${formatBytes(freed)}) Çöp Sepeti'ne taşındı.`
+        : `${app.name} (${formatBytes(freed)}) Çöp Sepeti'ne taşındı.`);
+    }
+    initStatistics();
+    if (typeof fetchStatisticsDetailed === 'function') fetchStatisticsDetailed();
+  }
 
   function initApplicationsControls() {
     const scanBtn = document.getElementById('appsScanBtn');
@@ -2747,21 +2859,7 @@
     const searchInput = document.getElementById('appSearchInput');
     const filterAllBtn = document.getElementById('appsFilterAll');
     const filterUserBtn = document.getElementById('appsFilterUser');
-    const filterSystemBtn = document.getElementById('appsFilterSystem');
-    // Cache the empty state before any list re-render can detach it
-    const appsEmptyStateEl = document.getElementById('appsEmptyState');
-
-    /**
-     * App install source: prefer the backend DTO `source` field
-     * ("System" for /Applications, "User" for ~/Applications),
-     * fall back to the path prefix for older payloads.
-     */
-    function appSource(app) {
-      const s = app.source;
-      if (s === 'System' || s === 'User') return s;
-      const path = app.path || '';
-      return path.startsWith('/Applications') || path.startsWith('/System') ? 'System' : 'User';
-    }
+    const filterSharedBtn = document.getElementById('appsFilterSystem');
 
     function setCounter(id, value) {
       const el = document.getElementById(id);
@@ -2771,7 +2869,8 @@
     function syncAppsFilterChips() {
       if (filterAllBtn) filterAllBtn.className = activeAppsFilter === 'all' ? APPS_FILTER_ACTIVE_CLASS : APPS_FILTER_INACTIVE_CLASS;
       if (filterUserBtn) filterUserBtn.className = activeAppsFilter === 'user' ? APPS_FILTER_ACTIVE_CLASS : APPS_FILTER_INACTIVE_CLASS;
-      if (filterSystemBtn) filterSystemBtn.className = activeAppsFilter === 'system' ? APPS_FILTER_ACTIVE_CLASS : APPS_FILTER_INACTIVE_CLASS;
+      if (filterSharedBtn) filterSharedBtn.className = activeAppsFilter === 'shared' ? APPS_FILTER_ACTIVE_CLASS : APPS_FILTER_INACTIVE_CLASS;
+      [[filterAllBtn, 'all'], [filterUserBtn, 'user'], [filterSharedBtn, 'shared']].forEach(([btn, key]) => btn?.setAttribute('aria-pressed', String(activeAppsFilter === key)));
     }
 
     function setAppsFilter(filter) {
@@ -2780,88 +2879,38 @@
       renderAppsList();
     }
 
-    if (scanBtn) {
-      scanBtn.addEventListener('click', async () => {
-        const origHtml = scanBtn.innerHTML;
-        scanBtn.disabled = true;
-        scanBtn.innerHTML = '<span class="material-symbols-outlined text-[20px] animate-spin">refresh</span><span>Taranıyor...</span>';
-
-        const res = await invokeTauriDetailed('scan_apps');
-        scanBtn.disabled = false;
-        scanBtn.innerHTML = origHtml;
-
-        if (!res.ok) {
-          showInvokeError(scanBtn, res);
-          return;
-        }
-
-        installedApps = Array.isArray(res.data?.apps) ? res.data.apps : [];
-        activeAppsFilter = 'all';
-        renderAppsList();
-        // Tarama tamamlandı: hero başlığına onay damgası
-        const appsHeroTitle = document.querySelector('#view-uygulamalar h1');
-        if (appsHeroTitle) MacCareMotion.applyStampEffect(appsHeroTitle, 'LİSTELENDİ');
-        showResultMotion(scanBtn, true, `${installedApps.length} uygulama paketi listelendi.`);
-      });
-    }
-
     function renderAppsList() {
       if (!container) return;
       const query = (searchInput?.value || '').trim().toLowerCase();
-
-      let userCount = 0;
-      let systemCount = 0;
-      installedApps.forEach((a) => {
-        if (appSource(a) === 'System') systemCount += 1;
-        else userCount += 1;
-      });
+      const sharedCount = installedApps.filter((a) => appSource(a) === 'Shared').length;
       setCounter('appsCountAll', installedApps.length);
-      setCounter('appsCountUser', userCount);
-      setCounter('appsCountSystem', systemCount);
-
-      // Real scan data replaces the static mock rows; the empty state only
-      // stays visible when a scan finds no applications at all
-      if (installedApps.length === 0) {
-        container.innerHTML = '';
-        if (appsEmptyStateEl) {
-          appsEmptyStateEl.classList.remove('hidden');
-          if (appsEmptyStateEl.parentElement !== container) container.appendChild(appsEmptyStateEl);
-        } else {
-          container.innerHTML = '<div class="p-6 rounded-xl bg-[#FFF8EC] border border-[#2C3442]/20 text-center font-body-sm text-on-surface-variant">Uygulama bulunamadı.</div>';
-        }
-        return;
-      }
-      if (appsEmptyStateEl) appsEmptyStateEl.classList.add('hidden');
+      setCounter('appsCountUser', installedApps.length - sharedCount);
+      setCounter('appsCountSystem', sharedCount);
 
       const filtered = installedApps.filter((a) => {
         if (activeAppsFilter === 'user' && appSource(a) !== 'User') return false;
-        if (activeAppsFilter === 'system' && appSource(a) !== 'System') return false;
+        if (activeAppsFilter === 'shared' && appSource(a) !== 'Shared') return false;
         return !query || (a.name || '').toLowerCase().includes(query) || (a.path || '').toLowerCase().includes(query);
       });
-
-      // Sıralama (W2-4): arama + kaynak filtresiyle birleşir; tarama/IPC yok.
-      // size-desc → sizeBytes azalan; name-asc|name-desc → Türkçe localeCompare.
+      // Sıralama (W2-4): arama + konum filtresiyle birleşir; tarama/IPC yok.
       const sorted = filtered.slice().sort((a, b) => {
         if (activeAppsSort === 'name-asc' || activeAppsSort === 'name-desc') {
           const cmp = String(a.name || '').localeCompare(String(b.name || ''), 'tr');
           return activeAppsSort === 'name-asc' ? cmp : -cmp;
         }
-        const aSize = a.sizeBytes ?? a.size_bytes ?? 0;
-        const bSize = b.sizeBytes ?? b.size_bytes ?? 0;
-        return bSize - aSize;
+        return (b.sizeBytes ?? b.size_bytes ?? 0) - (a.sizeBytes ?? a.size_bytes ?? 0);
       });
 
       if (sorted.length === 0) {
-        container.innerHTML = '<div class="p-6 rounded-xl bg-[#FFF8EC] border border-[#2C3442]/20 text-center font-body-sm text-on-surface-variant">Uygulama bulunamadı.</div>';
+        container.innerHTML = `<div id="appsEmptyState" class="p-6 rounded-xl bg-[#FFF8EC] border border-[#2C3442]/20 text-center font-body-sm text-body-sm text-on-surface-variant">${installedApps.length ? 'Bu filtreyle eşleşen uygulama yok.' : 'Uygulama bulunamadı.'}</div>`;
         return;
       }
 
       container.innerHTML = sorted.map((app) => {
-        const source = appSource(app);
-        const isProtectedSystem = (app.path || '').startsWith('/System');
+        const shared = appSource(app) === 'Shared';
         const size = formatBytes(app.sizeBytes ?? app.size_bytes ?? 0);
         return `
-          <div class="flex items-center justify-between p-3.5 rounded-xl bg-[#FFF8EC] border-2 border-[#2C3442] shadow-[1px_1px_0px_#2C3442]">
+          <div data-app-row class="flex items-center justify-between p-3.5 rounded-xl bg-[#FFF8EC] border-2 border-[#2C3442] shadow-[1px_1px_0px_#2C3442]">
             <div class="flex items-center gap-3 min-w-0 pr-2">
               <span class="material-symbols-outlined text-secondary text-[28px] shrink-0">apps</span>
               <div class="truncate">
@@ -2870,381 +2919,239 @@
               </div>
             </div>
             <div class="flex items-center gap-2 shrink-0">
-              <span class="px-2.5 py-1 rounded-lg ${source === 'System' ? 'bg-surface-container-high text-on-surface' : 'bg-secondary-fixed text-on-surface'} font-label-sm text-label-sm uppercase font-bold border border-[#2C3442]/30">${source === 'System' ? 'Sistem' : 'Kullanıcı'}</span>
-              ${isProtectedSystem ? `
-                <span class="px-3 py-1.5 rounded-lg bg-surface-container-high text-on-surface font-label-sm uppercase font-bold border border-[#2C3442]/30">Sistem (Korumalı)</span>
-              ` : `
-                <button type="button" class="app-uninstall-btn flex items-center gap-1 px-4 py-1.5 rounded-lg bg-surface-container-lowest text-primary border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-md text-label-md uppercase font-bold hover:bg-error-container cursor-pointer" data-path="${escapeAttr(app.path)}" data-name="${escapeAttr(app.name)}">
-                  <span class="material-symbols-outlined text-[16px]">delete</span>
-                  <span>Kaldır</span>
-                </button>
-              `}
+              <span class="px-2.5 py-1 rounded-lg ${shared ? 'bg-surface-container-high text-on-surface' : 'bg-secondary-fixed text-on-surface'} font-label-sm text-label-sm uppercase font-bold border border-[#2C3442]/30">${shared ? 'Uygulamalar klasörü' : 'Kişisel'}</span>
+              <button type="button" class="app-uninstall-btn flex items-center gap-1 px-4 py-1.5 rounded-lg bg-surface-container-lowest text-primary border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-md text-label-md uppercase font-bold hover:bg-error-container cursor-pointer" data-path="${escapeAttr(app.path)}" aria-label="${escapeAttr(app.name)} uygulamasını kaldır">
+                <span class="material-symbols-outlined text-[16px]">delete</span>
+                <span>Kaldır</span>
+              </button>
             </div>
           </div>
         `;
       }).join('');
-
-      // Bind Kaldır buttons (confirmation modal + Trash move flow)
-      container.querySelectorAll('.app-uninstall-btn').forEach((btn) => {
-        btn.addEventListener('click', async () => {
-          const appPath = btn.getAttribute('data-path');
-          const appName = btn.getAttribute('data-name');
-          if (!appPath) return;
-
-          const confirmed = await showConfirmModal({
-            title: `"${appName}" Uygulamasını Kaldır`,
-            description: `"${appName}" uygulama paketi (${appPath}) macOS Çöp Sepeti'ne taşınacaktır. Bu işlem kalıcı silme yapmaz.`,
-            confirmText: 'Onayla ve Çöpe Taşı',
-            cancelText: 'Vazgeç'
-          });
-
-          if (!confirmed) return;
-
-          const origBtnHtml = btn.innerHTML;
-          btn.disabled = true;
-          btn.innerHTML = '<span class="material-symbols-outlined text-[16px] animate-spin">refresh</span><span>Kaldırılıyor...</span>';
-
-          const res = await invokeTauriDetailed('uninstall_apps', { selection: [appPath] });
-          btn.disabled = false;
-          btn.innerHTML = origBtnHtml;
-
-          if (!res.ok) {
-            showInvokeError(btn, res);
-            return;
-          }
-
-          const rep = res.data || {};
-          const { moved, freed, failed, issues } = readCleanReport(rep);
-          if (moved > 0) {
-            // Kaldırma: uygulama satırı çöpe uçar, buton rozete dönüşür
-            const appRow = btn.closest('.flex.items-center.justify-between');
-            await MacCareMotion.applyOperationMotion('clean', btn, {
-              cards: appRow ? [appRow] : [],
-              trashTarget: '#appsScanBtn',
-              successLabel: 'Taşındı ✓'
-            });
-            showResultMotion(btn, true, `"${appName}" Çöp Sepeti'ne taşındı (${formatBytes(freed)}).`);
-            installedApps = installedApps.filter((a) => a.path !== appPath);
-            renderAppsList();
-            initStatistics();
-            if (typeof fetchStatisticsDetailed === 'function') fetchStatisticsDetailed();
-          } else {
-            const issueList = Array.isArray(issues) ? issues : [];
-            showResultMotion(btn, false, (failed > 0 || issueList.length > 0)
-              ? `Uygulama kaldırılamadı: ${issueList[0] || 'bilinmiyor'}`
-              : 'Uygulama kaldırılamadı.');
-          }
-        });
-      });
     }
 
-    if (filterAllBtn) filterAllBtn.addEventListener('click', () => setAppsFilter('all'));
-    if (filterUserBtn) filterUserBtn.addEventListener('click', () => setAppsFilter('user'));
-    if (filterSystemBtn) filterSystemBtn.addEventListener('click', () => setAppsFilter('system'));
-    syncAppsFilterChips();
+    const guarded = (fn) => async (event) => {
+      if (appsBusy) return;
+      appsBusy = true;
+      try {
+        await fn(event);
+      } finally {
+        appsBusy = false;
+      }
+    };
 
-    if (searchInput) {
-      searchInput.addEventListener('input', renderAppsList);
-    }
-
-    // Sıralama seçicisi (W2-4): appSearchInput deseniyle null-guard'lı;
-    // yalnız listeyi yeniden çizer, yeni tarama tetiklemez.
-    const sortSelect = document.getElementById('appsSortSelect');
-    if (sortSelect) {
-      sortSelect.addEventListener('change', () => {
-        activeAppsSort = sortSelect.value || 'size-desc';
+    scanBtn?.addEventListener('click', guarded(async () => {
+      scanBtn.disabled = true;
+      try {
+        const res = await runScanFlow('view-uygulamalar', () => invokeTauriDetailed('scan_apps'));
+        if (!res || !res.ok) {
+          showInvokeError(scanBtn, res);
+          return;
+        }
+        installedApps = Array.isArray(res.data?.apps) ? res.data.apps : [];
+        activeAppsFilter = 'all';
+        syncAppsFilterChips();
         renderAppsList();
-      });
-    }
+        const appsHeroTitle = document.querySelector('#view-uygulamalar h1');
+        if (appsHeroTitle) MacCareMotion.applyStampEffect(appsHeroTitle, 'LİSTELENDİ');
+      } finally {
+        scanBtn.disabled = false;
+      }
+    }));
+    document.getElementById('appsRescanBtn')?.addEventListener('click', guarded(() => resetScanFlow('view-uygulamalar')));
+
+    // Kaldır düğmeleri: liste her çizimde yenilenir, dinleyici bir kez bağlanır.
+    container?.addEventListener('click', guarded(async (event) => {
+      const btn = event.target.closest('.app-uninstall-btn');
+      if (!btn) return;
+      const app = installedApps.find((a) => a.path === btn.dataset.path);
+      if (app) await uninstallWithLeftovers(app, btn, renderAppsList);
+    }));
+
+    filterAllBtn?.addEventListener('click', () => setAppsFilter('all'));
+    filterUserBtn?.addEventListener('click', () => setAppsFilter('user'));
+    filterSharedBtn?.addEventListener('click', () => setAppsFilter('shared'));
+    syncAppsFilterChips();
+    searchInput?.addEventListener('input', renderAppsList);
+    const sortSelect = document.getElementById('appsSortSelect');
+    sortSelect?.addEventListener('change', () => {
+      activeAppsSort = sortSelect.value || 'size-desc';
+      renderAppsList();
+    });
   }
 
   /**
-   * EKRAN 7: Başlangıç Yöneticisi (view-baslangic) — W2-5 yeniden düzeni:
-   * özet kartı + üç grup (Sistem Hizmetleri / Kullanıcı Öğeleri / Oturum
-   * Öğeleri) + kaynak/durum çipleri + arama + satır başına tek satır Türkçe
-   * açıklama + katlanır yol detayı. Envanter SALT-OKUNUR kalır: davranış
-   * eklenmez, yalnızca scan_startup sonrası render değişir; filtreler yeni
-   * tarama tetiklemez (AGENTS.md: taramayı her zaman kullanıcı başlatır).
+   * EKRAN 7: Başlangıç — "Öğeleri Tara" → aç/kapatılabilir LaunchAgent listesi
+   * + salt okunur arka plan hizmetleri. Aç/kapatılabilirlik backend'in `toggleable`
+   * alanından gelir; arayüz kendi kuralını üretmez. macOS'un /System öğeleri listelenmez.
    */
   let startupItems = [];
   let startupScanIssues = [];
-  let startupScanCompleted = false;
-  let startupActiveSource = 'all'; // 'all' | 'system' | 'user'
-  let startupActiveState = null; // null | 'boot' | 'always'
   let startupSearchQuery = '';
+  let startupBusy = false;
+  const STARTUP_NOISE = new Set(['com', 'org', 'net', 'io', 'de', 'app', 'agent', 'helper', 'daemon', 'launcher', 'plist', 'service', 'xpc']);
 
-  // Bilinen hizmetler için statik Türkçe açıklama sözlüğü (W2-5d): eşleşme
-  // label alt kümesiyle (büyük/küçük harf duyarsız) yapılır.
-  const STARTUP_KNOWN_DESCRIPTIONS = [
-    { any: ['mds', 'metadata', 'spotlight'], desc: 'Spotlight arama dizinini oluşturan ve güncelleyen sistem servisi.' },
-    { any: ['softwareupdate'], desc: 'macOS yazılım güncellemelerini denetleyip yükleyen sistem servisi.' },
-    { any: ['locationd'], desc: 'Konum ve hareket servislerini yöneten arka plan görevi.' },
-    { any: ['bluetooth'], desc: 'Bluetooth donanımını ve cihaz eşleştirmelerini yönetir.' },
-    { any: ['cups', 'print'], desc: 'Yazdırma biriktiricisini (CUPS) yöneten sistem servisi.' },
-    { any: ['powerd'], desc: 'Güç yönetimi ve pil politikalarını yürütür.' },
-    { any: ['trustd', 'securityd', 'keychain'], desc: 'Sertifika ve güven doğrulamasını yürüten güvenlik servisi.' },
-    { any: ['airportd', 'awdd'], desc: 'Kablosuz ağ tanılama bileşenlerini yönetir.' },
-    { any: ['usbd'], desc: 'USB aygıt bağlantılarını izleyen sistem servisi.' },
-    { any: ['screensharing'], desc: 'Uzak masaüstü ekran paylaşımını sağlar.' },
-    { any: ['chronod', 'timezone'], desc: 'Sistem saatini ve saat dilimini eşitler.' },
-    { any: ['usernoted'], desc: 'Kullanıcı bildirimlerini gösteren sistem görevi.' }
-  ];
-  const STARTUP_APPLE_GENERIC_DESCRIPTION = 'macOS bileşeni; sistem tarafından yönetilir, kaldırılması gerekmez.';
-  const STARTUP_UNKNOWN_DESCRIPTION = 'Sistem başlangıç görevi; ne işe yaradığından emin değilseniz dokunmayın.';
-
-  function startupDescription(item) {
-    const label = String(item.label || '').toLowerCase();
-    for (const entry of STARTUP_KNOWN_DESCRIPTIONS) {
-      if (entry.any.some((needle) => label.includes(needle))) return entry.desc;
-    }
-    if (label.startsWith('com.apple.')) return STARTUP_APPLE_GENERIC_DESCRIPTION;
-    return STARTUP_UNKNOWN_DESCRIPTION;
+  /** `com.google.keystone.agent` → "Google Keystone". */
+  function friendlyStartupName(label) {
+    const words = String(label || '').split(/[.\-_]/).filter((w) => w && !STARTUP_NOISE.has(w.toLowerCase()));
+    const picked = words.slice(0, 2).map((w) => w.charAt(0).toUpperCase() + w.slice(1));
+    return picked.join(' ') || label;
   }
 
-  // Gruplama tarama verisinin kind alanından türetilir: kullanıcı LaunchAgent'ları
-  // 'user'; Login/oturum kökenli öğeler 'session'; kalanlar (Sistem/macOS
-  // LaunchAgents + LaunchDaemons) 'system'.
-  function startupGroupOf(item) {
-    const kind = String(item.kind || '').toLowerCase();
-    if (kind.includes('login') || kind.includes('oturum') || kind.includes('session')) return 'session';
-    if (kind.includes('kullanıcı') || kind.includes('user')) return 'user';
-    return 'system';
+  function startupStateText(item) {
+    if (item.keepAlive) return 'Sürekli çalışır';
+    if (item.runAtLoad) return 'Açılışta çalışır';
+    return 'Gerektiğinde çalışır';
   }
 
-  /**
-   * Durum pülü: Tauri DTO'su (src/tauri_commands/system.rs StartupItemDto)
-   * yalnızca label/path/kind taşır — runAtLoad/keepAlive bayrakları yerel
-   * egui görünümünde kalır. Bayrak DTO'ya eklenirse öncelik kazanır; bugün
-   * durum taramanın kendi sınıflandırmasından türetilir: LaunchDaemon'lar
-   * önyükleme sırasında başlar ("Açılışta Çalışır"). "Sürekli Aktif"
-   * (keepAlive) doğrulanabilir veri olmadan uydurulmaz — yalnız DTO bayrağıyla.
-   */
-  function startupStateOf(item) {
-    if (item.keepAlive ?? item.keep_alive) return 'always';
-    if (item.runAtLoad ?? item.run_at_load) return 'boot';
-    const kind = String(item.kind || '').toLowerCase();
-    return kind.includes('daemon') ? 'boot' : null;
-  }
-
-  const STARTUP_GROUP_ORDER = ['system', 'user', 'session'];
-  const STARTUP_GROUP_TITLES = {
-    system: 'Sistem Hizmetleri',
-    user: 'Kullanıcı Öğeleri',
-    session: 'Oturum Öğeleri'
-  };
-
-  function startupIssuesHtml() {
-    if (startupScanIssues.length === 0) return '';
-    // Kısmi tarama uyarıları: liste eksiksiz gibi sunulmaz, satır içi bant
-    // kartın içine kehribar tonlu uyarı olarak yazılır.
-    return `<div role="alert" class="p-3.5 rounded-xl bg-tertiary-fixed text-on-surface border-2 border-[#2C3442] flex items-start gap-2.5">
-             <span class="material-symbols-outlined text-[20px] shrink-0">warning</span>
-             <div class="min-w-0">
-               <span class="font-label-md text-label-md uppercase font-bold block">${startupScanIssues.length} öğe okunamadı</span>
-               <p class="font-body-sm text-body-sm leading-snug mt-0.5 break-words">${escapeHtml(startupScanIssues[0])}${startupScanIssues.length > 1 ? ` …ve ${startupScanIssues.length - 1} uyarı daha` : ''}</p>
-             </div>
-           </div>`;
-  }
-
-  function startupRowHtml(item) {
-    const state = startupStateOf(item);
-    const pillHtml = state === 'always'
-      ? '<span class="px-2 py-0.5 rounded-full bg-error-container text-error font-label-sm text-label-sm uppercase border border-[#2C3442]/30 shrink-0">Sürekli Aktif</span>'
-      : (state === 'boot'
-        ? '<span class="px-2 py-0.5 rounded-full bg-secondary-fixed text-on-surface font-label-sm text-label-sm uppercase border border-[#2C3442] shrink-0">Açılışta Çalışır</span>'
-        : '');
-    return `
-      <div class="p-3.5 rounded-xl bg-[#FFF8EC] border-2 border-[#2C3442] flex flex-col gap-1 shadow-[1px_1px_0px_#2C3442]">
-        <div class="startup-row-head flex items-center gap-2 flex-wrap cursor-pointer min-w-0" role="button" tabindex="0" aria-expanded="false">
-          <span class="material-symbols-outlined text-[18px] text-secondary shrink-0">chevron_right</span>
-          <span class="font-label-md text-label-md text-on-surface font-bold truncate">${escapeHtml(item.label)}</span>
-          ${pillHtml}
-        </div>
-        <span class="font-body-sm text-body-sm text-on-surface-variant truncate pl-7">${escapeHtml(startupDescription(item))}</span>
-        <div class="startup-detail-row hidden pl-7" data-detail>
-          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-1">
-            <span class="font-body-sm text-body-sm text-on-surface-variant font-mono break-all text-xs" title="${escapeAttr(item.path)}">${escapeHtml(item.kind)} • ${escapeHtml(item.path)}</span>
-            <button type="button" class="startup-reveal-btn flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-container-lowest border-2 border-[#2C3442] text-on-surface font-label-sm text-label-sm uppercase font-bold shadow-[2px_2px_0px_#2C3442] hover:bg-[#FFF8EC] shrink-0 cursor-pointer" data-path="${escapeAttr(item.path)}">
-              <span class="material-symbols-outlined text-[16px]">folder_open</span>
-              <span>Finder'da Göster</span>
-            </button>
-          </div>
-        </div>
-      </div>
-    `;
-  }
-
-  function bindStartupRows(container) {
-    // Katlanır yol detayı: satır başlığı tıklaması açar/kapatır (aria-expanded)
-    container.querySelectorAll('.startup-row-head').forEach((head) => {
-      const toggle = () => {
-        const row = head.parentElement;
-        const detail = row ? row.querySelector('.startup-detail-row') : null;
-        if (!detail) return;
-        const willExpand = detail.classList.contains('hidden');
-        detail.classList.toggle('hidden', !willExpand);
-        head.setAttribute('aria-expanded', willExpand ? 'true' : 'false');
-      };
-      head.addEventListener('click', toggle);
-      head.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar') {
-          e.preventDefault();
-          toggle();
-        }
-      });
-    });
-
-    // Finder'da Göster — salt-okunur envanterdeki tek eylem, aynen korunur
-    container.querySelectorAll('.startup-reveal-btn').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        const path = btn.getAttribute('data-path');
-        if (!path) return;
-        const origText = btn.innerHTML;
-        btn.innerHTML = '<span class="material-symbols-outlined text-[16px] animate-spin">refresh</span><span>Açılıyor...</span>';
-        const revealRes = await invokeTauriDetailed('open_in_finder', { path });
-        btn.innerHTML = origText;
-        if (revealRes.ok && revealRes.data?.ok) {
-          MacCareMotion.applyOperationMotion('open_in_finder', btn);
-          showResultMotion(btn, true, `Finder'da gösterildi: ${path.split('/').pop()}`);
-        } else if (revealRes.ok) {
-          showResultMotion(btn, false, 'Dosya açılamadı');
-        } else if (revealRes.reason === 'backend') {
-          showInvokeError(btn, revealRes);
-        } else {
-          showResultMotion(btn, false, 'Bağlantı yok: bu eylem uygulama penceresinde çalışır');
-        }
-      });
-    });
+  function startupToggleRow(item, index) {
+    const name = friendlyStartupName(item.label);
+    const on = !!item.enabled;
+    return `<li class="flex items-center gap-4 p-4 rounded-2xl border-2 border-[#2C3442] bg-[#FFF8EC]">
+      <span class="flex-1 min-w-0">
+        <span class="block truncate font-headline-sm text-headline-sm text-on-surface">${escapeHtml(name)}</span>
+        <span class="block truncate font-body-sm text-body-sm text-on-surface-variant" title="${escapeAttr(item.path)}">${escapeHtml(item.label)} · ${startupStateText(item)}</span>
+      </span>
+      <span class="font-label-sm text-label-sm uppercase font-bold text-on-surface-variant" aria-hidden="true">${on ? 'Açık' : 'Kapalı'}</span>
+      <button type="button" role="switch" aria-checked="${on}" aria-label="${escapeAttr(name)} oturum açılışında çalışsın" data-startup-index="${index}"${startupBusy ? ' disabled' : ''}
+        class="maccare-switch shrink-0 cursor-pointer ${on ? 'is-on' : ''}"><span class="maccare-switch-knob" aria-hidden="true"></span></button>
+    </li>`;
   }
 
   function renderStartupList() {
     const container = document.getElementById('startupListContainer');
-    // İlk tarama öncesi statik yer tutucu markup'a dokunulmaz
-    if (!container || !startupScanCompleted) return;
-
-    const issuesHtml = startupIssuesHtml();
-
-    if (startupItems.length === 0) {
-      container.innerHTML = issuesHtml
-        || '<div class="p-6 rounded-xl bg-[#FFF8EC] border border-[#2C3442]/20 text-center font-body-sm text-body-sm text-on-surface-variant">Kayıtlı başlangıç veya launchd öğesi bulunamadı.</div>';
-      return;
-    }
-
+    if (!container) return;
+    const active = document.activeElement;
+    const focusIndex = active && container.contains(active) ? active.dataset.startupIndex : null;
     const query = startupSearchQuery.trim().toLowerCase();
-    const filtered = startupItems.filter((item) => {
-      if (startupActiveSource !== 'all' && startupGroupOf(item) !== startupActiveSource) return false;
-      if (startupActiveState && startupStateOf(item) !== startupActiveState) return false;
-      if (query) {
-        const hay = `${item.label || ''} ${item.path || ''} ${startupDescription(item)}`.toLowerCase();
-        if (!hay.includes(query)) return false;
-      }
-      return true;
-    });
+    const matches = (item) => !query
+      || item.label.toLowerCase().includes(query)
+      || friendlyStartupName(item.label).toLowerCase().includes(query);
+    const indexed = startupItems.map((item, index) => ({ item, index }));
+    const visible = indexed.filter(({ item }) => !String(item.path || '').startsWith('/System/'));
+    const toggleable = visible.filter(({ item }) => item.toggleable && matches(item));
+    const readonly = visible.filter(({ item }) => !item.toggleable && matches(item));
 
-    if (filtered.length === 0) {
-      container.innerHTML = '<div class="p-6 rounded-xl bg-[#FFF8EC] border border-[#2C3442]/20 text-center font-body-sm text-body-sm text-on-surface-variant">Bu filtreyle eşleşen öğe yok.</div>' + issuesHtml;
+    container.innerHTML = toggleable.length
+      ? `<ul class="flex flex-col gap-3">${toggleable.map(({ item, index }) => startupToggleRow(item, index)).join('')}</ul>`
+      : `<p class="p-4 rounded-xl bg-[#FFF8EC] border border-[#2C3442]/20 font-body-md text-body-md text-on-surface-variant">${query ? 'Aramayla eşleşen öğe yok.' : 'Aç/kapatılabilir başlangıç öğesi bulunamadı.'}</p>`;
+    const badge = document.getElementById('startupCountBadge');
+    if (badge) badge.textContent = `${toggleable.length} öğe`;
+    const readonlyList = document.getElementById('startupReadonlyList');
+    if (readonlyList) {
+      readonlyList.innerHTML = readonly
+        .map(({ item }) => `<li class="truncate" title="${escapeAttr(item.path)}">${escapeHtml(friendlyStartupName(item.label))} <span class="text-on-surface-variant">· ${escapeHtml(item.label)}</span></li>`)
+        .join('');
+    }
+    const summary = document.querySelector('#startupReadonlyDetails summary');
+    if (summary) summary.textContent = `Arka plan hizmetleri (salt okunur) — ${readonly.length}`;
+    const hidden = startupItems.length - visible.length;
+    const hiddenNote = document.getElementById('startupHiddenNote');
+    if (hiddenNote) {
+      hiddenNote.textContent = hidden ? `macOS'un kendi ${hidden} hizmeti gizlendi.` : '';
+      hiddenNote.hidden = !hidden;
+    }
+    const issuesEl = document.getElementById('startupIssues');
+    if (issuesEl) {
+      // Kısmi tarama: liste eksiksiz gibi sunulmaz.
+      issuesEl.innerHTML = startupScanIssues.length
+        ? `<div role="alert" class="p-3.5 rounded-xl bg-tertiary-fixed text-on-surface border-2 border-[#2C3442] font-body-sm text-body-sm"><strong>${startupScanIssues.length} öğe okunamadı:</strong> ${escapeHtml(startupScanIssues[0])}${startupScanIssues.length > 1 ? ` …ve ${startupScanIssues.length - 1} uyarı daha` : ''}</div>`
+        : '';
+    }
+    if (focusIndex !== null && focusIndex !== undefined) {
+      container.querySelector(`[data-startup-index="${CSS.escape(focusIndex)}"]`)?.focus();
+    }
+  }
+
+  async function toggleStartupItem(button) {
+    const item = startupItems[Number(button.dataset.startupIndex)];
+    if (!item || !item.toggleable) return;
+    const label = item.label;
+    const next = !item.enabled;
+    if (!next) {
+      const ok = await showConfirmModal({
+        title: `${friendlyStartupName(label)} kapatılsın mı?`,
+        description: 'Bir sonraki oturum açılışında başlamaz. İstediğin zaman yeniden açabilirsin; dosyalara dokunulmaz.',
+        details: [label],
+        confirmText: 'Kapat',
+        cancelText: 'Vazgeç'
+      });
+      if (!ok) {
+        button.focus();
+        return;
+      }
+    }
+    button.disabled = true;
+    button.setAttribute('aria-busy', 'true');
+    startupBusy = true;
+    let result;
+    try {
+      result = await invokeTauriDetailed('set_startup_item_enabled', { label, enabled: next });
+    } finally {
+      startupBusy = false;
+      button.removeAttribute('aria-busy');
+      button.disabled = false;
+    }
+    if (!result.ok) {
+      showInvokeError(button, result);
+      button.focus();
       return;
     }
-
-    const byGroup = { system: [], user: [], session: [] };
-    filtered.forEach((item) => byGroup[startupGroupOf(item)].push(item));
-
-    container.innerHTML = STARTUP_GROUP_ORDER
-      .filter((group) => byGroup[group].length > 0)
-      .map((group) => `
-        <div class="startup-group-title font-label-md text-label-md uppercase font-bold text-on-surface-variant tracking-wider pt-1" data-group="${group}">
-          ${STARTUP_GROUP_TITLES[group]} <span class="text-secondary">(${byGroup[group].length})</span>
-        </div>
-        ${byGroup[group].map((item) => startupRowHtml(item)).join('')}
-      `).join('') + issuesHtml;
-
-    bindStartupRows(container);
+    const enabled = result.data && typeof result.data.enabled === 'boolean' ? result.data.enabled : next;
+    // Aynı etiket birden çok klasörde olabilir; launchctl durumu etikete bağlıdır.
+    startupItems.forEach((entry) => { if (entry.label === label) entry.enabled = enabled; });
+    button.focus();
+    renderStartupList();
   }
 
   function initStartupControls() {
     const scanBtn = document.getElementById('startupScanBtn');
-    const badge = document.getElementById('startupCountBadge');
-
-    // Kaynak + durum çipleri ve arama (W2-5): hepsi istemci tarafı, yalnız
-    // render'ı etkiler. Durum çipine tekrar tıklamak filtreyi kaldırır.
-    // A-W1 markup'ı gecikirse seçiciler boş küme döner → sessiz kapalı.
-    const startupSourceChips = Array.from(document.querySelectorAll('#startupFilterChips [data-source]'));
-    startupSourceChips.forEach((chip) => {
-      chip.addEventListener('click', () => {
-        startupActiveSource = chip.getAttribute('data-source') || 'all';
-        syncChipGroupActive(startupSourceChips, (c) => (c.getAttribute('data-source') || 'all') === startupActiveSource);
-        renderStartupList();
-      });
-    });
-    const startupStateChips = Array.from(document.querySelectorAll('#startupFilterChips [data-state]'));
-    startupStateChips.forEach((chip) => {
-      chip.addEventListener('click', () => {
-        const value = chip.getAttribute('data-state') || '';
-        startupActiveState = startupActiveState === value ? null : value;
-        syncChipGroupActive(startupStateChips, (c) => startupActiveState !== null && (c.getAttribute('data-state') || '') === startupActiveState);
-        renderStartupList();
-      });
-    });
+    const container = document.getElementById('startupListContainer');
     const searchInput = document.getElementById('startupSearchInput');
-    if (searchInput) {
-      searchInput.addEventListener('input', () => {
-        startupSearchQuery = searchInput.value || '';
-        renderStartupList();
-      });
-    }
 
-    if (!scanBtn) return;
-
-    scanBtn.addEventListener('click', async () => {
-      const origHtml = scanBtn.innerHTML;
-      scanBtn.disabled = true;
-      scanBtn.innerHTML = '<span class="material-symbols-outlined text-[20px] animate-spin">refresh</span><span>Taranıyor...</span>';
-
-      const res = await invokeTauriDetailed('scan_startup');
-      scanBtn.disabled = false;
-      scanBtn.innerHTML = origHtml;
-
-      if (!res.ok) {
-        showInvokeError(scanBtn, res);
-        const container = document.getElementById('startupListContainer');
-        if (container) {
-          container.innerHTML = '<div class="p-4 rounded-xl bg-error-container/30 border border-error text-error text-body-sm text-center">Başlangıç taraması başarısız: Tauri IPC yanıt vermedi.</div>';
-        }
-        return;
-      }
-
-      const result = res.data || {};
-      startupItems = Array.isArray(result.items) ? result.items : [];
-      // Tarama sırasında oluşan dizin/plist hataları eksiksiz sunulur (issues)
-      startupScanIssues = Array.isArray(result.issues) ? result.issues : [];
-      startupScanCompleted = true;
-
-      if (badge) {
-        badge.textContent = startupScanIssues.length > 0
-          ? `${startupItems.length} Öğe Bulundu • ${startupScanIssues.length} Uyarı`
-          : `${startupItems.length} Öğe Bulundu`;
-      }
-
-      // Özet kartı sayaçları (W2-5): toplam öğe + açılışta çalışan sayısı
-      const totalEl = document.getElementById('startupSummaryTotal');
-      if (totalEl) totalEl.textContent = String(startupItems.length);
-      const activeEl = document.getElementById('startupSummaryActive');
-      if (activeEl) {
-        activeEl.textContent = String(startupItems.filter((item) => startupStateOf(item) === 'boot').length);
-      }
-
+    searchInput?.addEventListener('input', () => {
+      startupSearchQuery = searchInput.value || '';
       renderStartupList();
+    });
 
-      // Tarama tamamlandı: hero başlığına onay damgası
-      const startupHeading = document.querySelector('#view-baslangic h1');
-      if (startupHeading) MacCareMotion.applyStampEffect(startupHeading, 'DENETLENDİ');
-      if (startupItems.length === 0 && startupScanIssues.length > 0) {
-        showResultMotion(scanBtn, false, `Başlangıç öğeleri listelenemedi: ${startupScanIssues[0]}`);
-      } else if (startupItems.length === 0) {
-        showResultMotion(scanBtn, true, 'Kayıtlı başlangıç öğesi bulunamadı.');
-      } else {
-        showResultMotion(scanBtn, true, `${startupItems.length} başlangıç ve arka plan servisi incelendi.`);
+    scanBtn?.addEventListener('click', async () => {
+      if (startupBusy) return;
+      startupBusy = true;
+      scanBtn.disabled = true;
+      try {
+        const res = await runScanFlow('view-baslangic', () => invokeTauriDetailed('scan_startup'));
+        if (!res || !res.ok) {
+          showInvokeError(scanBtn, res);
+          return;
+        }
+        const result = res.data || {};
+        startupItems = Array.isArray(result.items) ? result.items : [];
+        startupScanIssues = Array.isArray(result.issues) ? result.issues : [];
+        startupSearchQuery = '';
+        if (searchInput) searchInput.value = '';
+        startupBusy = false;
+        renderStartupList();
+        const startupHeading = document.querySelector('#view-baslangic h1');
+        if (startupHeading) MacCareMotion.applyStampEffect(startupHeading, 'DENETLENDİ');
+      } finally {
+        startupBusy = false;
+        scanBtn.disabled = false;
       }
+    });
+
+    document.getElementById('startupRescanBtn')?.addEventListener('click', () => {
+      if (!startupBusy) resetScanFlow('view-baslangic');
+    });
+
+    // Anahtarlar: liste her çizimde yenilenir, dinleyici bir kez bağlanır.
+    // <button role="switch"> Space/Enter ile zaten tıklanır.
+    container?.addEventListener('click', (event) => {
+      const button = event.target.closest('[role="switch"][data-startup-index]');
+      if (button && !startupBusy) toggleStartupItem(button);
+    });
+
+    document.getElementById('startupOpenLoginItemsBtn')?.addEventListener('click', async () => {
+      await invokeTauri('open_system_settings', { pane: 'loginItems' });
     });
   }
 
@@ -3620,8 +3527,6 @@
     }
   }
 
-  let statsOfflineNotified = false;
-
   async function fetchStatisticsDetailed(triggerBtn = null) {
     const refreshBtn = triggerBtn || document.getElementById('statsRefreshBtn');
     if (refreshBtn) {
@@ -3646,10 +3551,8 @@
       // Web preview: render empty data instead of staying silent; notify only once
       cachedStatsData = { history: [], cleanedGigabytes: 0, taskCount: 0 };
       updateStatisticsUI();
-      if (!statsOfflineNotified) {
-        statsOfflineNotified = true;
-        showResultMotion(null, false, 'Bağlantı yok: istatistikler uygulama penceresinde görüntülenir');
-      }
+      // Açılışta sessiz kal; yalnız kullanıcı yenile düğmesine bastıysa bildir.
+      if (triggerBtn) showResultMotion(triggerBtn, false, 'Bağlantı yok: istatistikler uygulama penceresinde görüntülenir');
       return;
     }
 
@@ -3879,6 +3782,7 @@
 
         if (saveRes.ok && saveRes.data?.ok) {
           currentPrefs = updatedPrefs;
+          renderLocalStatsKpi(updatedPrefs);
           setCachedReduceMotion(updatedPrefs.reduceMotion);
           cachedDiskWarningPercent = updatedPrefs.diskWarningPercent ?? cachedDiskWarningPercent;
           showResultMotion(saveBtn, true, 'Ayarlar başarıyla kaydedildi.');

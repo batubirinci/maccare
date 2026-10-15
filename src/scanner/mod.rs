@@ -1,6 +1,7 @@
 pub mod apps;
 pub mod browser;
 pub mod duplicates;
+pub mod leftovers;
 pub mod photos;
 pub mod roots;
 pub mod selected;
@@ -27,6 +28,8 @@ pub struct ScanConfig {
     pub home: PathBuf,
     pub minimum_age: Duration,
     pub now: SystemTime,
+    /// Smallest candidate size in bytes (0 = no size filter).
+    pub minimum_size: u64,
 }
 impl ScanConfig {
     pub fn for_home(home: PathBuf, minimum_age: Duration, now: SystemTime) -> Self {
@@ -34,6 +37,7 @@ impl ScanConfig {
             home,
             minimum_age,
             now,
+            minimum_size: 0,
         }
     }
 }
@@ -113,6 +117,28 @@ pub fn scan(
 pub fn scan_with_root_opener(
     config: &ScanConfig,
     cancelled: &AtomicBool,
+    root_opener: impl FnMut(&Dir, roots::RootKind) -> std::io::Result<Option<Dir>>,
+    emit: impl FnMut(ScanEvent),
+) -> ScanResult {
+    let kinds = roots::user_roots().map(|root| root.kind);
+    scan_kinds_with_opener(config, &kinds, cancelled, root_opener, emit)
+}
+
+// Only the Tauri deep scan calls this; egui-only test crates include the scanner without it.
+#[allow(dead_code)]
+pub fn scan_roots(
+    config: &ScanConfig,
+    kinds: &[roots::RootKind],
+    cancelled: &AtomicBool,
+    emit: impl FnMut(ScanEvent),
+) -> ScanResult {
+    scan_kinds_with_opener(config, kinds, cancelled, open_root, emit)
+}
+
+pub fn scan_kinds_with_opener(
+    config: &ScanConfig,
+    kinds: &[roots::RootKind],
+    cancelled: &AtomicBool,
     mut root_opener: impl FnMut(&Dir, roots::RootKind) -> std::io::Result<Option<Dir>>,
     mut emit: impl FnMut(ScanEvent),
 ) -> ScanResult {
@@ -132,15 +158,15 @@ pub fn scan_with_root_opener(
     let mut candidates = Vec::new();
     let mut issues = Vec::new();
     let mut inspected = 0;
-    for root in roots::user_roots() {
+    for &kind in kinds {
         if cancelled.load(Ordering::Relaxed) {
             break;
         }
-        let root_dir = match root_opener(&home, root.kind) {
+        let root_dir = match root_opener(&home, kind) {
             Ok(Some(dir)) => dir,
             Ok(None) => continue,
             Err(error) => {
-                issues.push(format!("{}: {error}", root.kind.label()));
+                issues.push(format!("{}: {error}", kind.label()));
                 continue;
             }
         };
@@ -177,6 +203,11 @@ pub fn scan_with_root_opener(
                 inspected += 1;
                 emit(ScanEvent::Progress { inspected });
                 let name = entry.file_name();
+                // Personal roots: hidden entries (.DS_Store, .localized, .git)
+                // are never candidates and never descended.
+                if kind.is_personal() && name.as_encoded_bytes().first() == Some(&b'.') {
+                    continue;
+                }
                 let relative = relative_dir.join(&name);
                 let metadata = match directory.symlink_metadata(&name) {
                     Ok(meta) => meta,
@@ -189,10 +220,22 @@ pub fn scan_with_root_opener(
                     continue;
                 }
                 if metadata.is_dir() {
-                    if Path::new(&name)
-                        .extension()
-                        .is_none_or(|extension| extension != "app")
+                    if kind
+                        .excluded_dirs()
+                        .iter()
+                        .any(|excluded| relative == Path::new(excluded))
                     {
+                        continue;
+                    }
+                    // Personal roots treat any dotted dir as a package
+                    // (.photoslibrary, .fcpbundle): never move files out of one.
+                    let extension = Path::new(&name).extension();
+                    let is_package = if kind.is_personal() {
+                        extension.is_some()
+                    } else {
+                        extension.is_some_and(|extension| extension == "app")
+                    };
+                    if !is_package {
                         match directory.open_dir(&name) {
                             Ok(child) => {
                                 if let Ok(opened_meta) = child.metadata(".")
@@ -217,17 +260,18 @@ pub fn scan_with_root_opener(
                         continue;
                     }
                 };
-                if config
-                    .now
-                    .duration_since(modified)
-                    .is_ok_and(|age| age >= config.minimum_age)
+                if metadata.len() >= config.minimum_size
+                    && config
+                        .now
+                        .duration_since(modified)
+                        .is_ok_and(|age| age >= config.minimum_age)
                 {
                     candidates.push(FileCandidate {
                         relative_path: relative,
-                        root: root.kind,
+                        root: kind,
                         root_device: root_meta.dev(),
                         root_inode: root_meta.ino(),
-                        category: root.kind.category(),
+                        category: kind.category(),
                         identity: FileIdentity {
                             size: metadata.len(),
                             modified,
@@ -255,9 +299,15 @@ pub fn scan_with_root_opener(
 }
 
 pub fn open_root(home: &Dir, kind: roots::RootKind) -> std::io::Result<Option<Dir>> {
+    open_components(home, kind.components())
+}
+
+/// Open a home-relative directory chain without following symlinks or
+/// crossing devices. `Ok(None)` when any component is missing.
+pub fn open_components(home: &Dir, components: &[&str]) -> std::io::Result<Option<Dir>> {
     let home_device = home.metadata(".")?.dev();
     let mut current = home.try_clone()?;
-    for component in kind.components() {
+    for component in components {
         let before = match current.symlink_metadata(component) {
             Ok(metadata) => metadata,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),

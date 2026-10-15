@@ -84,3 +84,7 @@ rtk cargo run
 
 Rust crate/API araştırmasında kullanılan kaynaklar: [sysinfo 0.39.6](https://docs.rs/sysinfo/0.39.6/sysinfo/), [plist 1.10.1](https://docs.rs/plist/1.10.1/plist/), [egui 0.36.2 Context](https://docs.rs/egui/0.36.2/egui/struct.Context.html), [eframe 0.36.2 App](https://docs.rs/eframe/0.36.2/eframe/trait.App.html), [Apple SMAppService](https://developer.apple.com/documentation/servicemanagement/smappservice?language=objc%2Cobjc), [Apple Launch Daemons and Agents](https://developer.apple.com/library/archive/documentation/MacOSX/Conceptual/BPSystemStartup/Chapters/CreatingLaunchdJobs.html).
 
+
+## 2026-10-16 — UX denetimi, Derin Analiz, kalıntılar, başlangıç aç/kapa
+
+Ayrıntılar: `AGENTS.md` → "Current handoff" (2026-10-16 maddesi) ve plan `docs/superpowers/plans/2026-10-15-ux-audit-derin-analiz-kalintilar.md`. Değişiklikler commit edilmedi; kapılar yeşil (558 test). Yerel pencerede görsel doğrulama (CSP, küçük resimler, koyu mod, kompakt genişlik) bekliyor.
