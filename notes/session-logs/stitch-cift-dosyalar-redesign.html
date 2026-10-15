@@ -1,0 +1,551 @@
+<!-- Ekran Adı: MacCare — Yinelenen Dosya Analizi (Çift Dosyalar) | Screen ID: 2a65b1bba9af488abb002aeb5528ee5d -->
+<!DOCTYPE html>
+
+<html class="light" lang="tr"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>MacCare — Yinelenen Dosya Analizi</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&amp;family=Space+Grotesk:wght@600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "on-tertiary-container": "#433000",
+            "secondary-container": "#79f3ea",
+            "on-background": "#141c29",
+            "error": "#ba1a1a",
+            "primary": "#ae2f34",
+            "on-secondary-container": "#006f69",
+            "secondary-fixed-dim": "#5dd9d0",
+            "on-tertiary": "#ffffff",
+            "on-primary": "#ffffff",
+            "surface-container": "#e7eeff",
+            "primary-container": "#ff6b6b",
+            "outline-variant": "#e0bfbd",
+            "on-surface-variant": "#584140",
+            "on-secondary-fixed-variant": "#00504c",
+            "inverse-surface": "#29313f",
+            "surface-container-low": "#f0f3ff",
+            "on-primary-fixed-variant": "#8c1520",
+            "inverse-primary": "#ffb3b0",
+            "on-tertiary-fixed": "#251a00",
+            "tertiary-container": "#be9631",
+            "secondary-fixed": "#7cf6ec",
+            "surface-container-highest": "#dbe3f5",
+            "error-container": "#ffdad6",
+            "surface-bright": "#f9f9ff",
+            "surface-container-high": "#e0e8fb",
+            "on-secondary": "#ffffff",
+            "surface-tint": "#ae2f34",
+            "surface-dim": "#d2daec",
+            "background": "#f9f9ff",
+            "on-error-container": "#93000a",
+            "on-surface": "#141c29",
+            "surface-container-lowest": "#ffffff",
+            "primary-fixed": "#ffdad8",
+            "on-secondary-fixed": "#00201e",
+            "tertiary-fixed": "#ffdf9b",
+            "surface-variant": "#dbe3f5",
+            "inverse-on-surface": "#ebf1ff",
+            "outline": "#8c706f",
+            "on-primary-fixed": "#410006",
+            "secondary": "#006a65",
+            "tertiary": "#785a00",
+            "on-tertiary-fixed-variant": "#5b4300",
+            "tertiary-fixed-dim": "#edc157",
+            "surface": "#f9f9ff",
+            "primary-fixed-dim": "#ffb3b0",
+            "on-error": "#ffffff",
+            "on-primary-container": "#6d0010"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.25rem",
+            "lg": "0.5rem",
+            "xl": "0.75rem",
+            "full": "9999px"
+          },
+          "spacing": {
+            "gutter": "1rem",
+            "space-lg": "1.5rem",
+            "space-xl": "2rem",
+            "space-xs": "0.25rem",
+            "space-md": "1rem",
+            "margin": "1.5rem",
+            "space-sm": "0.5rem"
+          },
+          "fontFamily": {
+            "label-md": ["Space Grotesk", "sans-serif"],
+            "body-lg": ["Plus Jakarta Sans", "sans-serif"],
+            "headline-lg": ["Plus Jakarta Sans", "sans-serif"],
+            "body-sm": ["Plus Jakarta Sans", "sans-serif"],
+            "body-md": ["Plus Jakarta Sans", "sans-serif"],
+            "headline-sm": ["Plus Jakarta Sans", "sans-serif"],
+            "headline-md": ["Plus Jakarta Sans", "sans-serif"],
+            "label-sm": ["Space Grotesk", "sans-serif"],
+            "label-lg": ["Space Grotesk", "sans-serif"],
+            "display": ["Plus Jakarta Sans", "sans-serif"]
+          },
+          "fontSize": {
+            "label-md": ["11px", { "lineHeight": "14px", "letterSpacing": "0.06em", "fontWeight": "700" }],
+            "body-lg": ["16px", { "lineHeight": "24px", "fontWeight": "500" }],
+            "headline-lg": ["28px", { "lineHeight": "36px", "letterSpacing": "-0.02em", "fontWeight": "800" }],
+            "body-sm": ["12px", { "lineHeight": "16px", "fontWeight": "500" }],
+            "body-md": ["14px", { "lineHeight": "20px", "fontWeight": "500" }],
+            "headline-sm": ["18px", { "lineHeight": "24px", "letterSpacing": "-0.01em", "fontWeight": "700" }],
+            "headline-md": ["22px", { "lineHeight": "28px", "letterSpacing": "-0.015em", "fontWeight": "700" }],
+            "label-sm": ["10px", { "lineHeight": "12px", "letterSpacing": "0.08em", "fontWeight": "700" }],
+            "label-lg": ["13px", { "lineHeight": "18px", "letterSpacing": "0.04em", "fontWeight": "700" }],
+            "display": ["40px", { "lineHeight": "48px", "letterSpacing": "-0.03em", "fontWeight": "800" }]
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 600, 'GRAD' 0, 'opsz' 24;
+      display: inline-block;
+      vertical-align: middle;
+      line-height: 1;
+    }
+    .custom-scroll::-webkit-scrollbar {
+      width: 6px;
+    }
+    .custom-scroll::-webkit-scrollbar-track {
+      background: #f0f3ff;
+      border-radius: 4px;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb {
+      background: #141c29;
+      border-radius: 4px;
+    }
+  </style>
+</head>
+<body class="bg-background text-on-surface antialiased min-h-screen p-3 md:p-6 flex items-center justify-center font-body-md selection:bg-secondary-container selection:text-on-surface">
+<!-- Desktop Utility Window Wrapper -->
+<div class="w-full max-w-[1240px] bg-surface-container-lowest border-2 border-on-surface rounded-xl shadow-[6px_6px_0px_#141c29] flex flex-col overflow-hidden">
+<!-- Top Window Title Bar (Shared TopNavBar Anchors & Strict Window Constraints) -->
+<header class="bg-surface-container-low border-b-2 border-on-surface px-4 py-2.5 flex items-center justify-between select-none">
+<div class="flex items-center gap-3">
+<!-- Retro Custodian Mascot Stamp -->
+<div class="w-8 h-8 rounded-lg bg-primary-container border-2 border-on-surface shadow-[2px_2px_0px_#141c29] flex items-center justify-center text-on-primary">
+<span class="material-symbols-outlined text-[18px]" style="font-variation-settings: 'FILL' 1;">smart_toy</span>
+</div>
+<div>
+<div class="flex items-center gap-2">
+<h1 class="text-headline-sm font-headline-sm text-on-surface font-extrabold tracking-tight">MACCARE — YİNELENEN DOSYA ANALİZİ</h1>
+<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-secondary-fixed border border-on-surface text-on-secondary-fixed text-label-sm font-label-sm">
+<span class="w-1.5 h-1.5 rounded-full bg-secondary animate-pulse"></span>
+              CANLI KORUMA AKTİF
+            </span>
+</div>
+<p class="text-body-sm font-body-sm text-on-surface-variant font-medium">Sistem bütünlüğü ve depolama optimizasyon modülü</p>
+</div>
+</div>
+<!-- Trailing Action Controls -->
+<div class="flex items-center gap-2">
+<button class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border-2 border-on-surface bg-surface-container-lowest text-on-surface hover:bg-surface-container-high transition-colors text-label-md font-label-md shadow-[2px_2px_0px_#141c29] active:translate-x-0.5 active:translate-y-0.5" title="Listeyi Güncelle" type="button">
+<span class="material-symbols-outlined text-[16px]">refresh</span>
+<span>Yenile</span>
+</button>
+<button class="w-8 h-8 rounded-lg border-2 border-on-surface bg-surface-container-lowest text-on-surface hover:bg-surface-container-high transition-colors flex items-center justify-center shadow-[2px_2px_0px_#141c29] active:translate-x-0.5 active:translate-y-0.5" title="Tercihler" type="button">
+<span class="material-symbols-outlined text-[18px]">settings</span>
+</button>
+</div>
+</header>
+<!-- Main Workspace Container: Sidebar + Content Canvas -->
+<div class="flex flex-col lg:flex-row flex-1 min-h-[700px]">
+<!-- Left SideNavBar (Shared Component JSON Blueprint) -->
+<aside class="w-full lg:w-60 bg-background border-b-2 lg:border-b-0 lg:border-r-2 border-on-surface p-4 flex flex-col justify-between shrink-0 select-none">
+<div class="flex flex-col gap-4">
+<!-- Mascot Status Box -->
+<div class="p-3 bg-surface-container-lowest border-2 border-on-surface rounded-xl shadow-[3px_3px_0px_#141c29] flex items-center gap-3">
+<div class="w-10 h-10 rounded-lg bg-secondary-container border-2 border-on-surface flex items-center justify-center text-on-secondary-container shrink-0">
+<span class="material-symbols-outlined text-[22px]">cleaning_services</span>
+</div>
+<div class="min-w-0">
+<div class="text-label-lg font-label-lg text-on-surface truncate">MacCare Custy</div>
+<div class="text-body-sm font-body-sm text-secondary font-bold truncate">Sistem Durumu: İyi</div>
+</div>
+</div>
+<!-- Navigation Links -->
+<nav aria-label="Ana Menü" class="flex flex-col gap-1.5">
+<a class="flex items-center gap-3 px-3 py-2 text-on-surface-variant font-body-md hover:bg-surface-container-high rounded-lg transition-all" href="#">
+<span class="material-symbols-outlined text-[20px]">dashboard</span>
+<span>Genel Bakış</span>
+</a>
+<!-- Active State Navigation from JSON style_active_navigation -->
+<a class="flex items-center gap-3 px-3 py-2 bg-secondary-container text-on-secondary-container border-2 border-on-surface rounded-lg shadow-[2px_2px_0px_#141c29] font-bold" href="#">
+<span class="material-symbols-outlined text-[20px]" style="font-variation-settings: 'FILL' 1;">content_copy</span>
+<span>Çift Dosyalar</span>
+</a>
+<a class="flex items-center gap-3 px-3 py-2 text-on-surface-variant font-body-md hover:bg-surface-container-high rounded-lg transition-all" href="#">
+<span class="material-symbols-outlined text-[20px]">delete</span>
+<span>Sistem Çöpü</span>
+</a>
+<a class="flex items-center gap-3 px-3 py-2 text-on-surface-variant font-body-md hover:bg-surface-container-high rounded-lg transition-all" href="#">
+<span class="material-symbols-outlined text-[20px]">memory</span>
+<span>Bellek Temizliği</span>
+</a>
+<a class="flex items-center gap-3 px-3 py-2 text-on-surface-variant font-body-md hover:bg-surface-container-high rounded-lg transition-all" href="#">
+<span class="material-symbols-outlined text-[20px]">apps</span>
+<span>Uygulama Yöneticisi</span>
+</a>
+</nav>
+</div>
+<!-- Sidebar Footer Action & Help -->
+<div class="pt-4 mt-4 border-t-2 border-surface-container flex flex-col gap-2">
+<button class="w-full flex items-center justify-center gap-2 py-2 px-3 bg-primary-container text-on-primary border-2 border-on-surface rounded-lg font-label-md text-label-md shadow-[3px_3px_0px_#141c29] active:translate-x-0.5 active:translate-y-0.5 transition-all" type="button">
+<span class="material-symbols-outlined text-[16px]">bolt</span>
+<span>Hızlı Temizlik</span>
+</button>
+<div class="flex items-center justify-between text-on-surface-variant px-1 pt-1">
+<button class="flex items-center gap-1 text-label-sm font-label-sm hover:text-on-surface" type="button">
+<span class="material-symbols-outlined text-[15px]">tune</span> Tercihler
+            </button>
+<button class="flex items-center gap-1 text-label-sm font-label-sm hover:text-on-surface" type="button">
+<span class="material-symbols-outlined text-[15px]">help</span> Yardım
+            </button>
+</div>
+</div>
+</aside>
+<!-- Main Canvas Viewport -->
+<main class="flex-1 bg-surface-bright flex flex-col overflow-hidden">
+<!-- SCOPE SELECTION BAR -->
+<section class="p-4 border-b-2 border-on-surface bg-surface-container-lowest flex flex-wrap items-center justify-between gap-3">
+<div class="flex items-center gap-2 flex-wrap">
+<span class="text-label-md font-label-md text-on-surface uppercase tracking-wider flex items-center gap-1.5 mr-1">
+<span class="material-symbols-outlined text-[16px]">folder_supervised</span>
+              Tarama Kapsamı:
+            </span>
+<!-- Scope 1: Active Downloads -->
+<button class="flex items-center gap-2 px-3 py-1.5 rounded-lg border-2 border-on-surface bg-primary-container text-on-primary font-label-md text-label-md shadow-[2px_2px_0px_#141c29] transition-transform active:translate-x-0.5 active:translate-y-0.5" id="dupPresetDownloads" type="button">
+<span class="material-symbols-outlined text-[16px]">download</span>
+<span>İndirilenler (~/Downloads)</span>
+</button>
+<!-- Scope 2: Documents -->
+<button class="flex items-center gap-2 px-3 py-1.5 rounded-lg border-2 border-on-surface bg-surface-container-lowest text-on-surface font-label-md text-label-md shadow-[2px_2px_0px_#141c29] hover:bg-surface-container transition-all active:translate-x-0.5 active:translate-y-0.5" id="dupPresetDocuments" type="button">
+<span class="material-symbols-outlined text-[16px]">description</span>
+<span>Belgeler (~/Documents)</span>
+</button>
+<!-- Scope 3: Desktop -->
+<button class="flex items-center gap-2 px-3 py-1.5 rounded-lg border-2 border-on-surface bg-surface-container-lowest text-on-surface font-label-md text-label-md shadow-[2px_2px_0px_#141c29] hover:bg-surface-container transition-all active:translate-x-0.5 active:translate-y-0.5" id="dupPresetDesktop" type="button">
+<span class="material-symbols-outlined text-[16px]">desktop_mac</span>
+<span>Masaüstü (~/Desktop)</span>
+</button>
+</div>
+<button class="flex items-center gap-2 px-3 py-1.5 rounded-lg border-2 border-on-surface bg-secondary-fixed text-on-secondary-fixed font-label-md text-label-md shadow-[2px_2px_0px_#141c29] hover:bg-secondary-fixed-dim transition-all active:translate-x-0.5 active:translate-y-0.5" id="dupSelectFolderBtn" type="button">
+<span class="material-symbols-outlined text-[16px]">drive_folder_upload</span>
+<span>Klasör Seç… (Finder)</span>
+</button>
+</section>
+<!-- SUMMARY STRIP (4-Metric KPI Overview) -->
+<section class="p-4 grid grid-cols-2 md:grid-cols-4 gap-3 bg-surface-container-low border-b-2 border-on-surface" id="dupSummary">
+<!-- Metric 1 -->
+<div class="bg-surface-container-lowest p-3 rounded-xl border-2 border-on-surface shadow-[3px_3px_0px_#141c29] flex items-center justify-between">
+<div>
+<div class="text-body-sm font-body-sm text-on-surface-variant font-semibold">Kopya Grupları</div>
+<div class="text-headline-md font-headline-md text-on-surface font-black">18 Grup</div>
+</div>
+<div class="w-9 h-9 rounded-lg bg-surface-container border-2 border-on-surface flex items-center justify-center text-on-surface">
+<span class="material-symbols-outlined text-[20px]">dataset</span>
+</div>
+</div>
+<!-- Metric 2 -->
+<div class="bg-surface-container-lowest p-3 rounded-xl border-2 border-on-surface shadow-[3px_3px_0px_#141c29] flex items-center justify-between">
+<div>
+<div class="text-body-sm font-body-sm text-on-surface-variant font-semibold">Yinelenen Kopya</div>
+<div class="text-headline-md font-headline-md text-on-surface font-black">42 Yinelenen</div>
+</div>
+<div class="w-9 h-9 rounded-lg bg-surface-container border-2 border-on-surface flex items-center justify-center text-on-surface">
+<span class="material-symbols-outlined text-[20px]">filter_none</span>
+</div>
+</div>
+<!-- Metric 3: Warm Amber Accent Card -->
+<div class="bg-tertiary-fixed p-3 rounded-xl border-2 border-on-surface shadow-[3px_3px_0px_#141c29] flex items-center justify-between">
+<div>
+<div class="text-body-sm font-body-sm text-on-tertiary-container font-semibold">Kazanılabilir Alan</div>
+<div class="text-headline-md font-headline-md text-on-tertiary-container font-black">3.1 GB</div>
+</div>
+<div class="w-9 h-9 rounded-lg bg-tertiary-container border-2 border-on-surface flex items-center justify-center text-on-tertiary">
+<span class="material-symbols-outlined text-[20px]" style="font-variation-settings: 'FILL' 1;">cleaning_bucket</span>
+</div>
+</div>
+<!-- Metric 4: Hash Validation Mint Badge -->
+<div class="bg-secondary-fixed p-3 rounded-xl border-2 border-on-surface shadow-[3px_3px_0px_#141c29] flex items-center justify-between">
+<div>
+<div class="text-body-sm font-body-sm text-on-secondary-fixed-variant font-semibold">Bütünlük Denetimi</div>
+<div class="text-headline-sm font-headline-sm text-on-secondary-fixed font-black">BLAKE3 Doğrulandı</div>
+</div>
+<div class="w-9 h-9 rounded-lg bg-secondary border-2 border-on-surface flex items-center justify-center text-on-secondary">
+<span class="material-symbols-outlined text-[20px]" style="font-variation-settings: 'FILL' 1;">verified_user</span>
+</div>
+</div>
+</section>
+<!-- TWO-COLUMN MASTER-DETAIL LAYOUT -->
+<section class="flex-1 grid grid-cols-1 lg:grid-cols-12 min-h-0 overflow-hidden">
+<!-- 55% Left Column: Duplicate Groups List (7/12 cols) -->
+<div class="lg:col-span-7 border-b-2 lg:border-b-0 lg:border-r-2 border-on-surface flex flex-col bg-surface-bright min-h-[420px]" id="dupGroupsList">
+<!-- Filter Chips & Sort Dropdown -->
+<div class="p-3 bg-surface-container-low border-b-2 border-on-surface flex flex-wrap items-center justify-between gap-2">
+<div class="flex items-center gap-1.5 flex-wrap">
+<button class="px-2.5 py-1 rounded-md bg-on-surface text-surface text-label-sm font-label-sm border border-on-surface" type="button">Tümü (18)</button>
+<button class="px-2.5 py-1 rounded-md bg-surface-container-lowest text-on-surface text-label-sm font-label-sm border border-on-surface hover:bg-surface-container" type="button">Videolar (6)</button>
+<button class="px-2.5 py-1 rounded-md bg-surface-container-lowest text-on-surface text-label-sm font-label-sm border border-on-surface hover:bg-surface-container" type="button">Arşivler (4)</button>
+<button class="px-2.5 py-1 rounded-md bg-surface-container-lowest text-on-surface text-label-sm font-label-sm border border-on-surface hover:bg-surface-container" type="button">Görseller (5)</button>
+<button class="px-2.5 py-1 rounded-md bg-surface-container-lowest text-on-surface text-label-sm font-label-sm border border-on-surface hover:bg-surface-container" type="button">Belgeler (3)</button>
+</div>
+<div class="flex items-center gap-1 text-label-sm font-label-sm text-on-surface">
+<span class="material-symbols-outlined text-[15px]">swap_vert</span>
+<span class="text-on-surface-variant">Sıralama:</span>
+<select class="bg-surface-container-lowest border border-on-surface rounded text-label-sm font-label-sm py-0.5 pl-2 pr-6 focus:ring-0 focus:outline-none">
+<option>En Yüksek Boyut</option>
+<option>Dosya Adı (A-Z)</option>
+<option>Tarih</option>
+</select>
+</div>
+</div>
+<!-- Scrollable Group Items -->
+<div class="flex-1 overflow-y-auto p-3 space-y-2.5 custom-scroll max-h-[500px]">
+<!-- Active Selected Duplicate Item -->
+<div class="p-3 rounded-xl border-2 border-primary-container bg-[#FFF0ED] shadow-[3px_3px_0px_#141c29] cursor-pointer transition-all">
+<div class="flex items-start justify-between gap-3">
+<div class="flex items-center gap-3">
+<div class="w-10 h-10 rounded-lg bg-primary-container border-2 border-on-surface flex items-center justify-center text-on-primary shrink-0 shadow-[2px_2px_0px_#141c29]">
+<span class="material-symbols-outlined text-[20px]" style="font-variation-settings: 'FILL' 1;">movie</span>
+</div>
+<div>
+<div class="flex items-center gap-2">
+<span class="text-headline-sm font-headline-sm text-on-surface font-bold break-all">video_project_final.mov</span>
+<span class="px-1.5 py-0.5 rounded bg-surface-container border border-on-surface text-on-surface text-label-sm font-label-sm">MOV</span>
+</div>
+<div class="text-body-sm font-body-sm text-on-surface-variant flex items-center gap-2 mt-0.5">
+<span class="font-bold text-on-surface">2 Kopya Bulundu</span>
+<span>•</span>
+<span>2.8 GB Toplam</span>
+</div>
+</div>
+</div>
+<div class="text-right shrink-0">
+<span class="inline-block px-2 py-1 rounded bg-secondary-container text-on-secondary-container border border-on-surface text-label-sm font-label-sm font-bold shadow-[1px_1px_0px_#141c29]">
+                      1.4 GB Kazanım
+                    </span>
+</div>
+</div>
+</div>
+<!-- Item 2: backup_archive_2024.zip -->
+<div class="p-3 rounded-xl border-2 border-on-surface bg-surface-container-lowest shadow-[3px_3px_0px_#141c29] hover:bg-surface-container-low cursor-pointer transition-all">
+<div class="flex items-start justify-between gap-3">
+<div class="flex items-center gap-3">
+<div class="w-10 h-10 rounded-lg bg-surface-container border-2 border-on-surface flex items-center justify-center text-on-surface shrink-0">
+<span class="material-symbols-outlined text-[20px]">folder_zip</span>
+</div>
+<div>
+<div class="flex items-center gap-2">
+<span class="text-body-lg font-body-lg text-on-surface font-bold break-all">backup_archive_2024.zip</span>
+<span class="px-1.5 py-0.5 rounded bg-surface-container border border-on-surface text-on-surface text-label-sm font-label-sm">ZIP</span>
+</div>
+<div class="text-body-sm font-body-sm text-on-surface-variant flex items-center gap-2 mt-0.5">
+<span class="font-semibold text-on-surface">3 Kopya</span>
+<span>•</span>
+<span>1.95 GB Toplam</span>
+</div>
+</div>
+</div>
+<div class="text-right shrink-0">
+<span class="inline-block px-2 py-1 rounded bg-surface-container-high text-on-surface border border-on-surface text-label-sm font-label-sm font-bold">
+                      1.30 GB Kazanım
+                    </span>
+</div>
+</div>
+</div>
+<!-- Item 3: raw_shot_04_master.cr2 -->
+<div class="p-3 rounded-xl border-2 border-on-surface bg-surface-container-lowest shadow-[3px_3px_0px_#141c29] hover:bg-surface-container-low cursor-pointer transition-all">
+<div class="flex items-start justify-between gap-3">
+<div class="flex items-center gap-3">
+<div class="w-10 h-10 rounded-lg bg-surface-container border-2 border-on-surface flex items-center justify-center text-on-surface shrink-0">
+<span class="material-symbols-outlined text-[20px]">photo_camera</span>
+</div>
+<div>
+<div class="flex items-center gap-2">
+<span class="text-body-lg font-body-lg text-on-surface font-bold break-all">raw_shot_04_master.cr2</span>
+<span class="px-1.5 py-0.5 rounded bg-surface-container border border-on-surface text-on-surface text-label-sm font-label-sm">CR2</span>
+</div>
+<div class="text-body-sm font-body-sm text-on-surface-variant flex items-center gap-2 mt-0.5">
+<span class="font-semibold text-on-surface">2 Kopya</span>
+<span>•</span>
+<span>420 MB Toplam</span>
+</div>
+</div>
+</div>
+<div class="text-right shrink-0">
+<span class="inline-block px-2 py-1 rounded bg-surface-container-high text-on-surface border border-on-surface text-label-sm font-label-sm font-bold">
+                      210 MB Kazanım
+                    </span>
+</div>
+</div>
+</div>
+<!-- Item 4: Presentation_Q3_Client.key -->
+<div class="p-3 rounded-xl border-2 border-on-surface bg-surface-container-lowest shadow-[3px_3px_0px_#141c29] hover:bg-surface-container-low cursor-pointer transition-all">
+<div class="flex items-start justify-between gap-3">
+<div class="flex items-center gap-3">
+<div class="w-10 h-10 rounded-lg bg-surface-container border-2 border-on-surface flex items-center justify-center text-on-surface shrink-0">
+<span class="material-symbols-outlined text-[20px]">slideshow</span>
+</div>
+<div>
+<div class="flex items-center gap-2">
+<span class="text-body-lg font-body-lg text-on-surface font-bold break-all">Presentation_Q3_Client.key</span>
+<span class="px-1.5 py-0.5 rounded bg-surface-container border border-on-surface text-on-surface text-label-sm font-label-sm">KEY</span>
+</div>
+<div class="text-body-sm font-body-sm text-on-surface-variant flex items-center gap-2 mt-0.5">
+<span class="font-semibold text-on-surface">2 Kopya</span>
+<span>•</span>
+<span>184 MB Toplam</span>
+</div>
+</div>
+</div>
+<div class="text-right shrink-0">
+<span class="inline-block px-2 py-1 rounded bg-surface-container-high text-on-surface border border-on-surface text-label-sm font-label-sm font-bold">
+                      92 MB Kazanım
+                    </span>
+</div>
+</div>
+</div>
+<!-- Item 5: docker_export_db.tar.gz -->
+<div class="p-3 rounded-xl border-2 border-on-surface bg-surface-container-lowest shadow-[3px_3px_0px_#141c29] hover:bg-surface-container-low cursor-pointer transition-all">
+<div class="flex items-start justify-between gap-3">
+<div class="flex items-center gap-3">
+<div class="w-10 h-10 rounded-lg bg-surface-container border-2 border-on-surface flex items-center justify-center text-on-surface shrink-0">
+<span class="material-symbols-outlined text-[20px]">terminal</span>
+</div>
+<div>
+<div class="flex items-center gap-2">
+<span class="text-body-lg font-body-lg text-on-surface font-bold break-all">docker_export_db.tar.gz</span>
+<span class="px-1.5 py-0.5 rounded bg-surface-container border border-on-surface text-on-surface text-label-sm font-label-sm">TAR</span>
+</div>
+<div class="text-body-sm font-body-sm text-on-surface-variant flex items-center gap-2 mt-0.5">
+<span class="font-semibold text-on-surface">2 Kopya</span>
+<span>•</span>
+<span>980 MB Toplam</span>
+</div>
+</div>
+</div>
+<div class="text-right shrink-0">
+<span class="inline-block px-2 py-1 rounded bg-surface-container-high text-on-surface border border-on-surface text-label-sm font-label-sm font-bold">
+                      490 MB Kazanım
+                    </span>
+</div>
+</div>
+</div>
+</div>
+</div>
+<!-- 45% Right Column: Inspection & Comparison Showcase (5/12 cols) -->
+<div class="lg:col-span-5 flex flex-col bg-surface-bright overflow-y-auto custom-scroll p-4 gap-4" id="dupCompareCard">
+<!-- Active Comparison Header -->
+<div class="p-3 bg-surface-container-lowest border-2 border-on-surface rounded-xl shadow-[3px_3px_0px_#141c29]" id="dupCompareStatus">
+<div class="flex items-center justify-between mb-1">
+<span class="text-label-md font-label-md text-on-surface-variant">KARŞILAŞTIRMA İNCELEMESİ</span>
+<span class="text-label-sm font-label-sm px-2 py-0.5 bg-secondary-fixed text-on-secondary-fixed rounded border border-on-surface font-bold">
+                  %100 BİREBİR EŞLEŞME
+                </span>
+</div>
+<h2 class="text-headline-sm font-headline-sm text-on-surface font-black break-all">video_project_final.mov</h2>
+<div class="text-body-sm font-body-sm text-on-surface-variant flex items-center gap-1.5 mt-1">
+<span class="material-symbols-outlined text-[15px] text-secondary">fingerprint</span>
+<span class="font-mono text-[11px] truncate">Hash: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b</span>
+</div>
+</div>
+<!-- Original File Card (Locked / Protected) -->
+<div class="p-3.5 bg-surface-container-lowest rounded-xl border-2 border-on-surface shadow-[3px_3px_0px_#141c29] relative">
+<div class="flex items-center justify-between mb-2">
+<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-secondary-fixed text-on-secondary-fixed font-label-sm text-label-sm border border-on-surface">
+<span class="material-symbols-outlined text-[14px]" style="font-variation-settings: 'FILL' 1;">lock</span>
+                  Korunacak Orijinal (Kilitli)
+                </span>
+<span class="text-label-sm font-label-sm text-on-surface-variant font-mono">1.40 GB</span>
+</div>
+<div class="p-2.5 bg-surface-container-low rounded-lg border border-on-surface">
+<div class="text-label-sm font-label-sm text-on-surface-variant">Konum</div>
+<div class="text-body-sm font-body-sm font-mono text-on-surface font-semibold truncate" title="~/Documents/Projects/2024/video_project_final.mov">
+                  ~/Documents/Projects/2024/video_project_final.mov
+                </div>
+<div class="mt-2 flex items-center justify-between text-body-sm font-body-sm text-on-surface-variant">
+<span>Değiştirilme: 14 Ocak 2024 • 11:24</span>
+<button class="text-secondary hover:underline flex items-center gap-0.5 text-label-sm font-label-sm" type="button">
+                    Finder'da Aç <span class="material-symbols-outlined text-[14px]">open_in_new</span>
+</button>
+</div>
+</div>
+</div>
+<!-- Duplicate Copy Card (Marked for Trash) -->
+<div class="p-3.5 bg-surface-container-lowest rounded-xl border-2 border-on-surface shadow-[3px_3px_0px_#141c29]">
+<div class="flex items-center justify-between mb-2">
+<div class="flex items-center gap-2">
+<input checked="" class="w-4 h-4 rounded border-2 border-on-surface text-primary-container focus:ring-0 cursor-pointer" type="checkbox"/>
+<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-tertiary-fixed text-on-tertiary-container font-label-sm text-label-sm border border-on-surface font-bold">
+<span class="material-symbols-outlined text-[14px]">delete</span>
+                    Gereksiz Kopya (Çöp Sepeti'ne Taşınacak)
+                  </span>
+</div>
+<span class="text-label-sm font-label-sm text-on-surface-variant font-mono">1.40 GB</span>
+</div>
+<div class="p-2.5 bg-surface-container-low rounded-lg border border-on-surface">
+<div class="text-label-sm font-label-sm text-on-surface-variant">Konum</div>
+<div class="text-body-sm font-body-sm font-mono text-on-surface font-semibold truncate" title="~/Downloads/video_project_final_copy.mov">
+                  ~/Downloads/video_project_final_copy.mov
+                </div>
+<div class="mt-2 flex items-center justify-between text-body-sm font-body-sm text-on-surface-variant">
+<span>Değiştirilme: 28 Şubat 2024 • 16:50</span>
+<button class="text-secondary hover:underline flex items-center gap-0.5 text-label-sm font-label-sm" type="button">
+                    Finder'da Aç <span class="material-symbols-outlined text-[14px]">open_in_new</span>
+</button>
+</div>
+</div>
+</div>
+<!-- Helper Box / Mascot Explanation Box -->
+<div class="p-3.5 bg-surface-container-low rounded-xl border-2 border-dashed border-on-surface flex items-start gap-3" id="dupEmptyState">
+<div class="w-8 h-8 rounded bg-secondary-fixed border border-on-surface flex items-center justify-center text-on-secondary-fixed shrink-0">
+<span class="material-symbols-outlined text-[18px]">psychology</span>
+</div>
+<div>
+<h4 class="text-label-md font-label-md text-on-surface">Akıllı Seçim Motoru Devrede</h4>
+<p class="text-body-sm font-body-sm text-on-surface-variant mt-0.5">
+                  Yalnızca <code class="bg-surface-container px-1 py-0.5 rounded text-[11px] font-mono">~/Downloads</code> ve <code class="bg-surface-container px-1 py-0.5 rounded text-[11px] font-mono">~/Desktop</code> altındaki kopyalar silinmek üzere seçildi. 18 Orijinal dosya güvenle kilitlendi ve dokunulmayacak.
+                </p>
+</div>
+</div>
+</div>
+</section>
+<!-- BOTTOM ACTION BAR -->
+<footer class="p-3.5 bg-surface-container-lowest border-t-2 border-on-surface flex flex-col sm:flex-row items-center justify-between gap-3 select-none">
+<!-- Left Side: Safety Promise -->
+<div class="flex items-center gap-2.5 max-w-xl">
+<div class="w-7 h-7 rounded-full bg-secondary-container border border-on-surface flex items-center justify-center text-on-secondary-container shrink-0">
+<span class="material-symbols-outlined text-[16px]">verified</span>
+</div>
+<p class="text-body-sm font-body-sm text-on-surface-variant font-medium">
+<strong class="text-on-surface font-bold">GÜVENLİ TEMİZLİK:</strong> Kalıcı silme yapılmaz; dosyalar aynı diskteki macOS Çöp Sepeti'ne güvenle taşınır ve dilediğiniz an geri alınabilir.
+            </p>
+</div>
+<!-- Right Side: Secondary & Primary Clean CTA -->
+<div class="flex items-center gap-3 shrink-0 w-full sm:w-auto justify-end">
+<button class="px-3.5 py-2 rounded-lg border-2 border-on-surface bg-surface-container-lowest text-on-surface font-label-md text-label-md shadow-[2px_2px_0px_#141c29] hover:bg-surface-container transition-all active:translate-x-0.5 active:translate-y-0.5" type="button">
+              Seçimleri Özelleştir
+            </button>
+<button class="px-5 py-2 rounded-lg border-2 border-on-surface bg-primary-container text-on-primary font-headline-sm text-label-lg shadow-[3px_3px_0px_#141c29] hover:brightness-105 transition-all active:translate-x-0.5 active:translate-y-0.5 flex items-center gap-2" id="dupCleanBtn" type="button">
+<span class="material-symbols-outlined text-[18px]">delete_sweep</span>
+<span>Seçili Kopyaları Çöp Sepeti'ne Taşı (2.8 GB)</span>
+</button>
+</div>
+</footer>
+</main>
+</div>
+</div>
+</body></html>

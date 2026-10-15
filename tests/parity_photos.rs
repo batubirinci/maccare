@@ -16,7 +16,7 @@ mod scanner;
 #[path = "../src/theme.rs"]
 mod theme;
 
-use scanner::photos::{dhash_value, hamming, quality_flags, ImageResult};
+use scanner::photos::{ImageResult, dhash_value, hamming, quality_flags};
 
 fn canonical(guard: &tempfile::TempDir) -> std::path::PathBuf {
     guard.path().canonicalize().unwrap()
@@ -32,7 +32,7 @@ fn gradient_image(size: u32) -> image::DynamicImage {
 /// Hard checkerboard — sharp edges, high Laplacian variance.
 fn checker_image(size: u32, block: u32, invert: bool) -> image::DynamicImage {
     image::DynamicImage::ImageLuma8(image::ImageBuffer::from_fn(size, size, |x, y| {
-        let on = ((x / block) + (y / block)) % 2 == 0;
+        let on = ((x / block) + (y / block)).is_multiple_of(2);
         let value = if on { 230u8 } else { 20u8 };
         image::Luma([if invert { 255 - value } else { value }])
     }))
@@ -73,9 +73,10 @@ fn identical_and_scaled_copies_share_dhash() {
 #[test]
 fn inverted_image_has_distant_hash() {
     let image = gradient_image(256);
-    let inverted = image::DynamicImage::ImageLuma8(image::ImageBuffer::from_fn(256, 256, |x, _| {
-        image::Luma([(255 - (x * 255 / 256)) as u8])
-    }));
+    let inverted =
+        image::DynamicImage::ImageLuma8(image::ImageBuffer::from_fn(256, 256, |x, _| {
+            image::Luma([(255 - (x * 255 / 256)) as u8])
+        }));
     assert!(hamming(dhash_value(&image), dhash_value(&inverted)) >= 32);
 }
 
@@ -89,17 +90,11 @@ fn detail_free_gradient_is_flagged_blurry_but_sharp_checker_is_not() {
 
 #[test]
 fn dark_image_is_flagged_dark() {
-    let dark = image::DynamicImage::ImageLuma8(image::ImageBuffer::from_pixel(
-        64,
-        64,
-        image::Luma([16]),
-    ));
+    let dark =
+        image::DynamicImage::ImageLuma8(image::ImageBuffer::from_pixel(64, 64, image::Luma([16])));
     assert!(quality_flags(&dark).dark);
-    let bright = image::DynamicImage::ImageLuma8(image::ImageBuffer::from_pixel(
-        64,
-        64,
-        image::Luma([200]),
-    ));
+    let bright =
+        image::DynamicImage::ImageLuma8(image::ImageBuffer::from_pixel(64, 64, image::Luma([200])));
     assert!(!quality_flags(&bright).dark);
 }
 
@@ -137,14 +132,26 @@ fn scan_reports_similarity_groups_and_quality() {
     let a_hash = result
         .images
         .iter()
-        .find(|image| image.file.relative_path.to_string_lossy().ends_with("a.png"))
+        .find(|image| {
+            image
+                .file
+                .relative_path
+                .to_string_lossy()
+                .ends_with("a.png")
+        })
         .unwrap()
         .dhash
         .expect("decoded image hashed");
     let copy_hash = result
         .images
         .iter()
-        .find(|image| image.file.relative_path.to_string_lossy().contains("a-kopya"))
+        .find(|image| {
+            image
+                .file
+                .relative_path
+                .to_string_lossy()
+                .contains("a-kopya")
+        })
         .unwrap()
         .dhash
         .unwrap();

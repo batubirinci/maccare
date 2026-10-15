@@ -18,7 +18,12 @@ pub struct SystemMonitorView {
     /// Static machine description and battery health, loaded once per session.
     pub system_info: system_metrics::SystemInfo,
     pub battery: Option<system_metrics::BatteryInfo>,
-    static_receiver: Option<Receiver<(system_metrics::SystemInfo, Option<system_metrics::BatteryInfo>)>>,
+    static_receiver: Option<
+        Receiver<(
+            system_metrics::SystemInfo,
+            Option<system_metrics::BatteryInfo>,
+        )>,
+    >,
     static_loaded: bool,
 }
 
@@ -39,7 +44,10 @@ impl SystemMonitorView {
         self.static_loaded = true;
         let (sender, receiver) = mpsc::sync_channel(1);
         std::thread::spawn(move || {
-            let _ = sender.send((system_metrics::read_system_info(), system_metrics::read_battery()));
+            let _ = sender.send((
+                system_metrics::read_system_info(),
+                system_metrics::read_battery(),
+            ));
         });
         self.static_receiver = Some(receiver);
     }
@@ -311,14 +319,14 @@ impl SystemMonitorView {
                 ("Model", self.system_info.model.clone()),
                 ("İşlemci", self.system_info.processor.clone()),
                 (
-                    "Bellek",
+                    "RAM",
                     self.system_info
                         .memory_bytes
                         .map(crate::charts::format_bytes),
                 ),
             ];
             for (title, value) in rows {
-                let text = value.unwrap_or_else(|| "Desteklenmiyor".to_string());
+                let text = value.unwrap_or_else(|| "Bilinmiyor".to_string());
                 let response = ui.label(format!("{title}: {text}"));
                 response.widget_info(|| {
                     egui::WidgetInfo::labeled(
@@ -342,23 +350,18 @@ impl SystemMonitorView {
                             "Seviye",
                             battery.level_percent.map(|value| format!("%{value}")),
                         ),
-                        (
-                            "Döngü",
-                            battery.cycle_count.map(|value| value.to_string()),
-                        ),
+                        ("Döngü", battery.cycle_count.map(|value| value.to_string())),
                         (
                             "Sağlık",
                             battery.health_percent.map(|value| format!("%{value}")),
                         ),
                         (
                             "Sıcaklık",
-                            battery
-                                .temperature_c
-                                .map(|value| format!("{value:.1} °C")),
+                            battery.temperature_c.map(|value| format!("{value:.1} °C")),
                         ),
                     ];
                     for (title, value) in rows {
-                        let text = value.unwrap_or_else(|| "Desteklenmiyor".to_string());
+                        let text = value.unwrap_or_else(|| "Okunamadı".to_string());
                         let response = ui.label(format!("{title}: {text}"));
                         response.widget_info(|| {
                             egui::WidgetInfo::labeled(
@@ -371,7 +374,7 @@ impl SystemMonitorView {
                 }
                 None => {
                     ui.label(
-                        RichText::new("Bu bilgisayarda pil bilgisi okunamıyor (Desteklenmiyor).")
+                        RichText::new("Bu bilgisayarda pil bilgisi okunamıyor.")
                             .size(12.0)
                             .color(theme::muted()),
                     );

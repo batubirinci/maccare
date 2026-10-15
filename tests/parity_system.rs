@@ -2,9 +2,7 @@
 #[path = "../src/system_metrics.rs"]
 mod system_metrics;
 
-use system_metrics::{
-    parse_battery_plist, recommendation_for_disk, BatteryInfo, Recommendation,
-};
+use system_metrics::{BatteryInfo, Recommendation, parse_battery_plist, recommendation_for_disk};
 
 const SAMPLE_BATTERY: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -47,7 +45,13 @@ fn partial_battery_plist_keeps_available_fields_only() {
     assert_eq!(battery.health_percent, None);
     assert_eq!(battery.level_percent, None);
     assert_eq!(battery.temperature_c, None);
-    assert_eq!(battery, BatteryInfo { cycle_count: Some(42), ..Default::default() });
+    assert_eq!(
+        battery,
+        BatteryInfo {
+            cycle_count: Some(42),
+            ..Default::default()
+        }
+    );
 }
 
 #[test]

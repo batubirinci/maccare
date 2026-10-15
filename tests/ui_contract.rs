@@ -1,0 +1,573 @@
+//! Static contract between the Tauri frontend (ui/) and the Rust command
+//! registry: every command the JS may invoke must be registered in main.rs,
+//! and the design rule set referenced by the FE guidance must exist.
+
+use std::collections::HashSet;
+
+const APP_JS: &str = include_str!("../ui/app.js");
+const MAIN_RS: &str = include_str!("../src/main.rs");
+const INDEX_HTML: &str = include_str!("../ui/index.html");
+const TAURI_CONF: &str = include_str!("../tauri.conf.json");
+const INFO_PLIST: &str = include_str!("../Info.plist");
+
+/// Command names the frontend invokes via `invokeTauri('...')` and
+/// `invokeTauriDetailed('...')`.
+fn frontend_invoked_commands() -> HashSet<String> {
+    let mut names = HashSet::new();
+    for marker in ["invokeTauri('", "invokeTauriDetailed('"] {
+        let mut rest = APP_JS;
+        while let Some(position) = rest.find(marker) {
+            rest = &rest[position + marker.len()..];
+            if let Some(end) = rest.find('\'') {
+                names.insert(rest[..end].to_string());
+            }
+        }
+    }
+    names
+}
+
+/// Command names registered in tauri::generate_handler![...].
+fn registered_commands() -> HashSet<String> {
+    let start = MAIN_RS
+        .find("generate_handler![")
+        .expect("main.rs registers a command handler");
+    let end = find_handler_end(&MAIN_RS[start..]);
+    let block = &MAIN_RS[start..start + end];
+    block
+        .lines()
+        .map(|line| line.trim())
+        .filter(|line| line.starts_with("tauri_commands::"))
+        .filter_map(|line| line.split("::").last().map(|name| name.trim()))
+        .map(|name| name.trim_end_matches(',').to_string())
+        .collect()
+}
+
+fn find_handler_end(rest: &str) -> usize {
+    rest.find("])").unwrap_or(rest.len())
+}
+
+#[test]
+fn every_frontend_invoked_command_is_registered() {
+    let invoked = frontend_invoked_commands();
+    assert!(
+        !invoked.is_empty(),
+        "app.js must keep invoking at least one command"
+    );
+    // Ayrıştırıcı invokeTauriDetailed('...') biçimini de kapsamalı; yalnızca
+    // invokeTauri('...') taramak ayrıntılı çağrıları kör eder.
+    for detailed_only in [
+        "start_quick_scan",
+        "scan_apps",
+        "clean_photos",
+        "uninstall_apps",
+    ] {
+        assert!(
+            invoked.contains(detailed_only),
+            "ayrıştırıcı invokeTauriDetailed çağrısını kaçırdı: {detailed_only}"
+        );
+    }
+    let registered = registered_commands();
+    let missing: Vec<_> = invoked.difference(&registered).collect::<Vec<_>>();
+    assert!(
+        missing.is_empty(),
+        "frontend çağırıyor ama backend kayıtlı değil: {missing:?}\nkayıtlı: {registered:?}"
+    );
+}
+
+#[test]
+fn parity_command_surface_is_fully_registered() {
+    let registered = registered_commands();
+    for expected in [
+        "get_system_metrics",
+        "start_quick_scan",
+        "perform_quick_clean",
+        "get_statistics",
+        "scan_browser",
+        "clean_browser",
+        "scan_duplicates",
+        "clean_duplicates",
+        "scan_photos",
+        "clean_photos",
+        "pick_folder",
+        "scan_apps",
+        "uninstall_apps",
+        "scan_startup",
+        "get_trash_size",
+        "open_in_finder",
+        "get_battery",
+        "get_system_info",
+        "get_preferences",
+        "save_preferences",
+    ] {
+        assert!(
+            registered.contains(expected),
+            "komut kayıtlı değil: {expected}"
+        );
+    }
+}
+
+#[test]
+fn fe_guidance_documents_exist() {
+    for path in [
+        "notes/session-logs/2026-10-14-fe-yonlendirmeleri.md",
+        "notes/session-logs/2026-10-14-fe-yonlendirmeleri-agy.md",
+        "notes/session-logs/stitch-design-rules.md",
+    ] {
+        assert!(std::path::Path::new(path).is_file(), "eksik belge: {path}");
+    }
+}
+
+// --- UX Düzeltme Paketi sözleşme testleri (plan 2026-10-15 §1 tablosu) ---
+// Bu testler `ui/` dosyalarını yalnızca OKUR (A-W3 dokunmaz); her iddia §1
+// Sözleşme Tablosundaki değerlere bağlıdır.
+
+/// `view-*` pane kimliklerini belge sırasıyla toplar.
+fn view_pane_ids(html: &str) -> Vec<String> {
+    let mut ids = Vec::new();
+    let mut rest = html;
+    while let Some(position) = rest.find("id=\"view-") {
+        rest = &rest[position + "id=\"view-".len()..];
+        let end = rest.find('"').expect("pane kimliği kapanmalı");
+        ids.push(format!("view-{}", &rest[..end]));
+    }
+    ids
+}
+
+/// Bir pane'in açılış etiketi ile bir sonraki pane (veya belge sonu) arasındaki gövde.
+fn pane_body<'a>(html: &'a str, pane_id: &str) -> &'a str {
+    let start = html
+        .find(&format!("id=\"{pane_id}\""))
+        .unwrap_or_else(|| panic!("pane eksik: {pane_id}"));
+    let tag_end = html[start..].find('>').expect("pane etiketi kapanmalı") + start + 1;
+    let next = html[tag_end..]
+        .find("id=\"view-")
+        .map(|offset| tag_end + offset)
+        .unwrap_or(html.len());
+    &html[tag_end..next]
+}
+
+/// Kimliği barındıran ögenin açılış etiketinin tamamı (`<div id="x" ...>`).
+fn opening_tag<'a>(html: &'a str, id: &str) -> &'a str {
+    let id_position = html
+        .find(&format!("id=\"{id}\""))
+        .unwrap_or_else(|| panic!("kimlik eksik: {id}"));
+    let tag_start = html[..id_position]
+        .rfind('<')
+        .expect("kimlik bir etiket içinde olmalı");
+    let tag_end = html[id_position..].find('>').expect("etiket kapanmalı") + id_position;
+    &html[tag_start..=tag_end]
+}
+
+/// Açılış etiketinden sonraki ilk alt ögenin açılış etiketi; HTML yorumları
+/// (`<!-- ... -->`) ve metin atlanır.
+fn first_child_tag(after: &str) -> &str {
+    let mut rest = after;
+    loop {
+        let element_start = rest.find('<').expect("alt öge olmalı");
+        if rest[element_start..].starts_with("<!--") {
+            let comment_end = rest[element_start..].find("-->").expect("yorum kapanmalı");
+            rest = &rest[element_start + comment_end + 3..];
+            continue;
+        }
+        let element_end = rest[element_start..]
+            .find('>')
+            .expect("alt öge etiketi kapanmalı")
+            + element_start;
+        return &rest[element_start..=element_end];
+    }
+}
+
+fn require_id(html: &str, id: &str) {
+    assert!(
+        html.contains(&format!("id=\"{id}\"")),
+        "eksik kimlik: {id} (§1 Sözleşme Tablosu)"
+    );
+}
+
+/// Bir pane'in sticky alt bar sözleşmesi: `sticky bottom-0` konumlanma ya
+/// doğrudan sınıflarla ya da `.maccare-sticky-bar` CSS kuralıyla sağlanır.
+fn assert_sticky_bottom(html: &str, bar_id: &str) {
+    let tag = opening_tag(html, bar_id);
+    let literal = tag.contains("sticky") && tag.contains("bottom-0");
+    let via_css = tag.contains("maccare-sticky-bar")
+        && INDEX_HTML.contains(".maccare-sticky-bar")
+        && INDEX_HTML[INDEX_HTML.find(".maccare-sticky-bar").unwrap()..]
+            .split_once('}')
+            .map(|(rule, _)| rule.contains("position: sticky") && rule.contains("bottom: 0"))
+            .unwrap_or(false);
+    assert!(
+        literal || via_css,
+        "{bar_id} sticky bottom-0 konumlanmalı (sınıf veya .maccare-sticky-bar CSS): {tag}"
+    );
+}
+
+#[test]
+fn drag_regions_present_in_every_view_pane() {
+    let panes = view_pane_ids(INDEX_HTML);
+    assert_eq!(panes.len(), 10, "10 ekran pane'i beklenirdi: {panes:?}");
+    for pane in &panes {
+        let body = pane_body(INDEX_HTML, pane);
+        let strip = first_child_tag(body);
+        assert!(
+            strip.contains("data-tauri-drag-region"),
+            "{pane} ilk çocuğu sürükleme şeridi olmalı: {strip}"
+        );
+        assert!(
+            strip.contains("aria-hidden=\"true\""),
+            "{pane} şeridi aria-hidden olmalı: {strip}"
+        );
+    }
+}
+
+#[test]
+fn hero_sections_carry_drag_backdrop() {
+    for pane in view_pane_ids(INDEX_HTML) {
+        let body = pane_body(INDEX_HTML, &pane);
+        let hero_start = body
+            .find("<section")
+            .unwrap_or_else(|| panic!("{pane} hero section içermeli"));
+        let tag_end = body[hero_start..]
+            .find('>')
+            .expect("hero etiketi kapanmalı")
+            + hero_start;
+        let hero_tag = &body[hero_start..=tag_end];
+        assert!(
+            hero_tag.contains("relative"),
+            "{pane} hero'su relative olmalı: {hero_tag}"
+        );
+        let backdrop = first_child_tag(&body[tag_end + 1..]);
+        assert!(
+            backdrop.contains("data-tauri-drag-region"),
+            "{pane} hero zemin katmanı sürükleme bölgesi olmalı: {backdrop}"
+        );
+        for class in ["absolute", "inset-0", "z-0"] {
+            assert!(
+                backdrop.contains(class),
+                "{pane} hero zemini {class} sınıfını taşımalı: {backdrop}"
+            );
+        }
+    }
+}
+
+#[test]
+fn dup_clean_button_lives_in_sticky_bar() {
+    let pane = pane_body(INDEX_HTML, "view-cift-dosyalar");
+    assert_sticky_bottom(pane, "dupStickyBar");
+    let bar_position = pane
+        .find("id=\"dupStickyBar\"")
+        .expect("dupStickyBar cift-dosyalar pane'inde olmalı");
+    for id in ["dupStickySummary", "dupCleanBtn"] {
+        let position = pane
+            .find(&format!("id=\"{id}\""))
+            .unwrap_or_else(|| panic!("eksik kimlik: {id}"));
+        assert!(position > bar_position, "{id} dupStickyBar içinde olmalı");
+    }
+    assert_eq!(
+        pane.matches("id=\"dupCleanBtn\"").count(),
+        1,
+        "dupCleanBtn tek tanımlı olmalı (id sözleşmesi)"
+    );
+}
+
+#[test]
+fn duplicate_type_filter_chip_contract() {
+    let pane = pane_body(INDEX_HTML, "view-cift-dosyalar");
+    require_id(pane, "dupTypeFilterChips");
+    for (chip, kind) in [
+        ("dupTypeAll", "all"),
+        ("dupTypeVideo", "video"),
+        ("dupTypeImage", "image"),
+        ("dupTypeArchive", "archive"),
+        ("dupTypeDoc", "doc"),
+    ] {
+        let tag = opening_tag(pane, chip);
+        assert!(
+            tag.contains(&format!("data-kind=\"{kind}\"")),
+            "{chip} data-kind=\"{kind}\" taşımalı: {tag}"
+        );
+    }
+}
+
+#[test]
+fn photo_lightbox_markup_exists() {
+    let tag = opening_tag(INDEX_HTML, "photoLightbox");
+    assert!(
+        tag.contains("role=\"dialog\""),
+        "photoLightbox role=dialog olmalı: {tag}"
+    );
+    for class in ["fixed", "inset-0", "z-50", "hidden"] {
+        assert!(
+            tag.contains(class),
+            "photoLightbox {class} sınıfını taşımalı: {tag}"
+        );
+    }
+    let start = INDEX_HTML
+        .find("id=\"photoLightbox\"")
+        .expect("photoLightbox tanımlı olmalı");
+    for id in [
+        "photoLightboxImg",
+        "photoLightboxName",
+        "photoLightboxPath",
+        "photoLightboxClose",
+    ] {
+        let position = INDEX_HTML
+            .find(&format!("id=\"{id}\""))
+            .unwrap_or_else(|| panic!("eksik kimlik: {id}"));
+        assert!(position > start, "{id} lightbox içinde olmalı");
+    }
+}
+
+#[test]
+fn photo_filter_chip_contract() {
+    let pane = pane_body(INDEX_HTML, "view-fotograflar");
+    require_id(pane, "photosFilterChips");
+    for (chip, filter) in [
+        ("photosFilterAll", "all"),
+        ("photosFilterSimilar", "similar"),
+        ("photosFilterBlurry", "blurry"),
+        ("photosFilterDark", "dark"),
+        ("photosFilterScreenshot", "screenshot"),
+    ] {
+        let tag = opening_tag(pane, chip);
+        assert!(
+            tag.contains(&format!("data-filter=\"{filter}\"")),
+            "{chip} data-filter=\"{filter}\" taşımalı: {tag}"
+        );
+        assert!(
+            pane.contains(&format!("data-count-for=\"{filter}\"")),
+            "{filter} için sayaç span'i eksik"
+        );
+    }
+    // Fotoğraf sticky barı: taşınan photosCleanBtn id sözleşmesi korunur.
+    assert_sticky_bottom(pane, "photosStickyBar");
+    let bar_position = pane
+        .find("id=\"photosStickyBar\"")
+        .expect("photosStickyBar fotograflar pane'inde olmalı");
+    for id in ["photosStickySummary", "photosCleanBtn"] {
+        let position = pane
+            .find(&format!("id=\"{id}\""))
+            .unwrap_or_else(|| panic!("eksik kimlik: {id}"));
+        assert!(
+            position > bar_position,
+            "{id} photosStickyBar içinde olmalı"
+        );
+    }
+    assert_eq!(
+        pane.matches("id=\"photosCleanBtn\"").count(),
+        1,
+        "photosCleanBtn tek tanımlı olmalı (id sözleşmesi)"
+    );
+}
+
+#[test]
+fn apps_sort_select_contract() {
+    let pane = pane_body(INDEX_HTML, "view-uygulamalar");
+    let tag = opening_tag(pane, "appsSortSelect");
+    assert!(
+        tag.starts_with("<select"),
+        "appsSortSelect bir select olmalı: {tag}"
+    );
+    for value in ["size-desc", "name-asc", "name-desc"] {
+        assert!(
+            pane.contains(&format!("value=\"{value}\"")),
+            "appsSortSelect option'ı eksik: {value}"
+        );
+    }
+    let option_position = pane
+        .find("value=\"size-desc\"")
+        .expect("size-desc option'ı olmalı");
+    let option_start = pane[..option_position]
+        .rfind('<')
+        .expect("option etiketi bulunmalı");
+    let option_end = pane[option_position..].find('>').expect("option kapanmalı") + option_position;
+    assert!(
+        pane[option_start..=option_end].contains("selected"),
+        "size-desc varsayılan seçili olmalı"
+    );
+}
+
+#[test]
+fn startup_group_and_filter_contract() {
+    let pane = pane_body(INDEX_HTML, "view-baslangic");
+    for id in ["startupSummaryTotal", "startupSummaryActive"] {
+        require_id(pane, id);
+    }
+    for (chip, attribute) in [
+        ("startupFilterAll", "data-source=\"all\""),
+        ("startupFilterSystem", "data-source=\"system\""),
+        ("startupFilterUser", "data-source=\"user\""),
+        ("startupFilterBoot", "data-state=\"boot\""),
+        ("startupFilterAlways", "data-state=\"always\""),
+    ] {
+        let tag = opening_tag(pane, chip);
+        assert!(
+            tag.contains(attribute),
+            "{chip} {attribute} taşımalı: {tag}"
+        );
+    }
+    require_id(pane, "startupSearchInput");
+    // Mevcut sözleşmeler ve salt-okunur kimlik korunur.
+    require_id(pane, "startupListContainer");
+    require_id(pane, "startupCountBadge");
+    assert!(
+        pane.contains("Salt-Okunur"),
+        "Salt-Okunur denetim kimliği korunmalı"
+    );
+    assert!(
+        pane.contains("LaunchAgent"),
+        "LaunchAgent/Daemon alt kümesi ifadesi korunmalı"
+    );
+}
+
+#[test]
+fn browser_filter_chip_contract() {
+    let pane = pane_body(INDEX_HTML, "view-tarayici-temizligi");
+    require_id(pane, "browserFilterChips");
+    for (chip, browser) in [
+        ("browserFilterAll", "all"),
+        ("browserFilterSafari", "Safari"),
+        ("browserFilterChrome", "Chrome"),
+        ("browserFilterFirefox", "Firefox"),
+    ] {
+        let tag = opening_tag(pane, chip);
+        assert!(
+            tag.contains(&format!("data-browser=\"{browser}\"")),
+            "{chip} data-browser=\"{browser}\" taşımalı: {tag}"
+        );
+    }
+    require_id(pane, "browserCategoryFilter");
+}
+
+#[test]
+fn stats_category_filter_contract() {
+    let pane = pane_body(INDEX_HTML, "view-istatistikler");
+    require_id(pane, "statsCategoryFilter");
+    require_id(pane, "statsCatAll");
+    for category in [
+        "Önbellek",
+        "Günlük",
+        "Tarayıcı",
+        "Yinelenen",
+        "Fotoğraf",
+        "Uygulama",
+        "Geliştirme",
+        "Diğer",
+    ] {
+        assert!(
+            pane.contains(&format!("data-cat=\"{category}\"")),
+            "kategori çipi eksik: {category}"
+        );
+    }
+    // Mevcut tarih aralığı sözleşmesi korunur.
+    require_id(pane, "statsRangeAll");
+    require_id(pane, "statsRange30");
+    require_id(pane, "statsHistoryTableBody");
+}
+
+#[test]
+fn btn_pulse_rule_and_reduce_motion_suppression() {
+    assert!(INDEX_HTML.contains(".btn-pulse"), ".btn-pulse kuralı eksik");
+    assert!(INDEX_HTML.contains("@keyframes"), "nabız keyframes'i eksik");
+    let suppression = INDEX_HTML
+        .find("body.reduce-motion .btn-pulse")
+        .expect("reduce-motion bastırma kuralı eksik");
+    assert!(
+        INDEX_HTML[suppression..]
+            .split_once('}')
+            .map(|(rule, _)| rule.contains("animation: none"))
+            .unwrap_or(false),
+        "bastırma kuralı animation: none içermeli"
+    );
+}
+
+#[test]
+fn app_js_uses_convert_file_src() {
+    assert!(
+        APP_JS.contains("convertFileSrc"),
+        "app.js lightbox için convertFileSrc kullanmalı (asset protocol)"
+    );
+}
+
+#[test]
+fn tauri_asset_protocol_config() {
+    let conf: serde_json::Value =
+        serde_json::from_str(TAURI_CONF).expect("tauri.conf.json geçerli JSON olmalı");
+    let security = conf
+        .pointer("/app/security")
+        .expect("app.security bölümü eksik");
+    let csp = security
+        .pointer("/csp")
+        .and_then(|value| value.as_str())
+        .expect("app.security.csp eksik");
+    assert!(
+        csp.contains("default-src 'self'"),
+        "CSP default-src 'self' ile başlamalı: {csp}"
+    );
+    assert!(csp.contains("img-src"), "CSP img-src içermeli: {csp}");
+    assert!(
+        csp.contains("asset:"),
+        "CSP img-src asset: şemasına izin vermeli: {csp}"
+    );
+    assert!(
+        csp.contains("http://asset.localhost"),
+        "CSP asset.localhost kökenine izin vermeli: {csp}"
+    );
+    let asset = security
+        .pointer("/assetProtocol")
+        .expect("app.security.assetProtocol eksik");
+    assert_eq!(
+        asset.pointer("/enable").and_then(|value| value.as_bool()),
+        Some(true),
+        "assetProtocol.enable true olmalı"
+    );
+    let scope = asset
+        .pointer("/scope")
+        .and_then(|value| value.as_array())
+        .expect("assetProtocol.scope dizi olmalı");
+    let scope: Vec<&str> = scope.iter().filter_map(|value| value.as_str()).collect();
+    assert_eq!(
+        scope.len(),
+        4,
+        "scope tam olarak 4 bilinen kök olmalı: {scope:?}"
+    );
+    for directory in [
+        "$HOME/Downloads/**",
+        "$HOME/Pictures/**",
+        "$HOME/Desktop/**",
+        "$HOME/Documents/**",
+    ] {
+        assert!(
+            scope.contains(&directory),
+            "asset scope eksik: {directory} (folders.rs'in 4 bilinen kökü)"
+        );
+    }
+    // convertFileSrc window.__TAURI__ üzerinden — withGlobalTauri korunmalı.
+    assert_eq!(
+        conf.pointer("/app/withGlobalTauri")
+            .and_then(|value| value.as_bool()),
+        Some(true),
+        "withGlobalTauri true kalmalı"
+    );
+}
+
+#[test]
+fn info_plist_declares_app_management_usage() {
+    let value = plist::Value::from_reader(std::io::Cursor::new(INFO_PLIST))
+        .expect("Info.plist ayrıştırılabilir olmalı");
+    let dictionary = value
+        .as_dictionary()
+        .expect("Info.plist kökü sözlük olmalı");
+    for key in [
+        "NSAppBundlesUsageDescription",
+        "NSAppleEventsUsageDescription",
+    ] {
+        let description = dictionary
+            .get(key)
+            .and_then(|value| value.as_string())
+            .unwrap_or_else(|| panic!("Info.plist anahtarı eksik: {key}"));
+        assert!(
+            !description.trim().is_empty(),
+            "{key} boş olmayan Türkçe açıklama taşımalı"
+        );
+    }
+}

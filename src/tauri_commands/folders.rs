@@ -1,0 +1,445 @@
+//! Folder scanning commands: duplicates and photos with a state handle so the
+//! review (FE) and the confirmed clean reference the exact scanned snapshot.
+
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+    sync::{Mutex, atomic::AtomicBool},
+};
+
+use serde::{Deserialize, Serialize};
+
+use crate::{
+    cleanup::{self, SystemTrash},
+    persistence::{OperationKind, StatsCategory},
+    scanner::{
+        self,
+        duplicates::{self, DuplicateOptions, FileKindGroup},
+        photos,
+        selected::{SelectedFile, SelectedRoot},
+    },
+};
+
+#[derive(Clone, Debug, Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct DuplicateFileDto {
+    pub path: String,
+    pub size_bytes: u64,
+    pub modified_unix_seconds: u64,
+    pub kind: String,
+}
+
+#[derive(Clone, Debug, Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct DuplicateGroupDto {
+    pub keep: Option<usize>,
+    pub files: Vec<DuplicateFileDto>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DuplicateScanDto {
+    pub state_id: u64,
+    pub groups: Vec<DuplicateGroupDto>,
+    pub issues: Vec<String>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DuplicateCleanSelection {
+    pub group_index: usize,
+    pub keep_index: usize,
+    pub remove_indexes: Vec<usize>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct FolderCleanReportDto {
+    pub moved_count: usize,
+    pub freed_bytes: u64,
+    pub issues: Vec<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct PhotoDto {
+    pub path: String,
+    pub width: u32,
+    pub height: u32,
+    pub size_bytes: u64,
+    pub blurry: bool,
+    pub dark: bool,
+    pub error: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PhotoScanDto {
+    pub state_id: u64,
+    pub photos: Vec<PhotoDto>,
+    pub similar_groups: Vec<Vec<usize>>,
+    pub issues: Vec<String>,
+}
+
+enum FolderState {
+    Duplicates {
+        root: SelectedRoot,
+        groups: Vec<duplicates::DuplicateGroup>,
+    },
+    Photos {
+        root: SelectedRoot,
+        files: Vec<SelectedFile>,
+    },
+}
+
+static STATES: Mutex<Option<HashMap<u64, FolderState>>> = Mutex::new(None);
+
+fn store_state(state: FolderState) -> u64 {
+    let id = super::next_state_id();
+    if let Ok(mut states) = STATES.lock() {
+        states.get_or_insert_with(HashMap::new).insert(id, state);
+        // Keep the map bounded: scans without a matching clean leak otherwise.
+        if let Some(map) = states.as_mut()
+            && map.len() > 8
+        {
+            let oldest = map.keys().copied().min();
+            if let Some(oldest) = oldest {
+                map.remove(&oldest);
+            }
+        }
+    }
+    id
+}
+
+fn take_state(state_id: u64) -> Option<FolderState> {
+    STATES
+        .lock()
+        .ok()
+        .and_then(|mut states| states.as_mut().and_then(|map| map.remove(&state_id)))
+}
+
+fn kind_title(kind: FileKindGroup) -> String {
+    match kind {
+        FileKindGroup::Document => "Document",
+        FileKindGroup::Image => "Image",
+        FileKindGroup::Audio => "Audio",
+        FileKindGroup::Video => "Video",
+        FileKindGroup::Other => "Other",
+    }
+    .to_string()
+}
+
+fn modified_seconds(file: &SelectedFile) -> u64 {
+    file.identity
+        .modified
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|value| value.as_secs())
+        .unwrap_or(0)
+}
+
+fn default_folder(home: &Path) -> PathBuf {
+    home.join("Downloads")
+}
+
+/// Bilinen göreli adları (`Downloads`, `Documents`, `Desktop`, `Pictures`)
+/// home altına çözümle; mutlak yolları ve bilinmeyen değerleri olduğu gibi
+/// `SelectedRoot` doğrulamasına bırak.
+fn resolve_folder(home: &Path, folder: &Path) -> PathBuf {
+    if folder.as_os_str().is_empty() {
+        return default_folder(home);
+    }
+    if let Some(name) = folder.to_str()
+        && matches!(name, "Downloads" | "Documents" | "Desktop" | "Pictures")
+    {
+        return home.join(name);
+    }
+    folder.to_path_buf()
+}
+
+fn read_preferences(home: &Path) -> crate::persistence::Preferences {
+    crate::persistence::LocalStore::for_home(home)
+        .map(|store| store.load_preferences().value)
+        .unwrap_or_default()
+}
+
+/// Scan a folder (or `~/Downloads` when unset) for exact duplicates.
+pub(crate) fn scan_duplicates_at(home: &Path, folder: &Path) -> std::io::Result<DuplicateScanDto> {
+    let path = resolve_folder(home, folder);
+    let root = SelectedRoot::open(&path)?;
+    let preferences = read_preferences(home);
+    let result = duplicates::scan(
+        root.clone(),
+        &DuplicateOptions {
+            minimum_bytes: preferences.duplicate_minimum_bytes,
+            ignore_hidden: preferences.ignore_hidden_files,
+        },
+        &AtomicBool::new(false),
+        |_| {},
+    );
+    let groups = result
+        .groups
+        .iter()
+        .map(|group| DuplicateGroupDto {
+            keep: group.keep,
+            files: group
+                .files
+                .iter()
+                .map(|file| DuplicateFileDto {
+                    path: path
+                        .join(&file.relative_path)
+                        .to_string_lossy()
+                        .into_owned(),
+                    size_bytes: file.identity.size,
+                    modified_unix_seconds: modified_seconds(file),
+                    kind: kind_title(FileKindGroup::of_path(&file.relative_path)),
+                })
+                .collect(),
+        })
+        .collect();
+    let state_id = store_state(FolderState::Duplicates {
+        root,
+        groups: result.groups,
+    });
+    Ok(DuplicateScanDto {
+        state_id,
+        groups,
+        issues: result.issues,
+    })
+}
+
+/// Move the reviewed duplicate copies to Trash, keeping the chosen keeper.
+pub(crate) fn clean_duplicates_at(
+    home: &Path,
+    _folder: &Path,
+    state_id: u64,
+    selection: &[DuplicateCleanSelection],
+) -> std::io::Result<FolderCleanReportDto> {
+    let FolderState::Duplicates { root, mut groups } = take_state(state_id).ok_or_else(|| {
+        std::io::Error::new(std::io::ErrorKind::NotFound, "Tarama durumu bulunamadı")
+    })?
+    else {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "durum bir yinelenen taraması değil",
+        ));
+    };
+    let mut plan_groups = Vec::new();
+    let mut planned_sizes = Vec::new();
+    for chosen in selection {
+        let group = groups.get_mut(chosen.group_index).ok_or_else(|| {
+            std::io::Error::new(std::io::ErrorKind::InvalidInput, "geçersiz grup indeksi")
+        })?;
+        group.keep = Some(chosen.keep_index);
+        group.selected = vec![false; group.files.len()];
+        for index in &chosen.remove_indexes {
+            *group.selected.get_mut(*index).ok_or_else(|| {
+                std::io::Error::new(std::io::ErrorKind::InvalidInput, "geçersiz dosya indeksi")
+            })? = true;
+        }
+        if group.selected.get(chosen.keep_index) == Some(&true) {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "tutulacak kopya seçilemez",
+            ));
+        }
+        let keeper = group.files.get(chosen.keep_index).ok_or_else(|| {
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "tutulacak kopya indeksi grup dışında",
+            )
+        })?;
+        for (file, selected) in group.files.iter().zip(&group.selected) {
+            if *selected {
+                planned_sizes.push(file.identity.size);
+            }
+        }
+        plan_groups.push(cleanup::SelectedCleanupGroup {
+            keeper: Some(keeper.clone()),
+            files: group
+                .files
+                .iter()
+                .zip(&group.selected)
+                .filter_map(|(file, selected)| selected.then_some(file.clone()))
+                .collect(),
+        });
+    }
+    let plan = cleanup::SelectedCleanupPlan {
+        groups: plan_groups,
+        confirmed: true,
+    };
+    let cancelled = AtomicBool::new(false);
+    let home_dir = scanner::open_verified_home(home)?;
+    let root = root.clone();
+    let outcome = cleanup::move_selected_plan(
+        &home_dir,
+        &root,
+        &plan,
+        &cancelled,
+        |_| {},
+        &mut SystemTrash::default(),
+    );
+    finish_folder_report(home, outcome, &planned_sizes, StatsCategory::Duplicate)
+}
+
+/// Scan a folder (or `~/Downloads` when unset) for photos with quality flags.
+pub(crate) fn scan_photos_at(home: &Path, folder: &Path) -> std::io::Result<PhotoScanDto> {
+    let path = resolve_folder(home, folder);
+    let root = SelectedRoot::open(&path)?;
+    let result = photos::scan(root.clone(), &AtomicBool::new(false), |_| {});
+    let photos_dto = result
+        .images
+        .iter()
+        .map(|image| {
+            let quality = image.quality.unwrap_or_default();
+            PhotoDto {
+                path: path
+                    .join(&image.file.relative_path)
+                    .to_string_lossy()
+                    .into_owned(),
+                width: image.dimensions.map_or(0, |(width, _)| width),
+                height: image.dimensions.map_or(0, |(_, height)| height),
+                size_bytes: image.file.identity.size,
+                blurry: quality.blurry,
+                dark: quality.dark,
+                error: image.error.clone(),
+            }
+        })
+        .collect();
+    let files = result
+        .images
+        .iter()
+        .map(|image| image.file.clone())
+        .collect::<Vec<_>>();
+    let state_id = store_state(FolderState::Photos { root, files });
+    Ok(PhotoScanDto {
+        state_id,
+        photos: photos_dto,
+        similar_groups: result.similar_groups,
+        issues: result.issues,
+    })
+}
+
+/// Move the reviewed photos to Trash.
+pub(crate) fn clean_photos_at(
+    home: &Path,
+    _folder: &Path,
+    state_id: u64,
+    selection: &[usize],
+) -> std::io::Result<FolderCleanReportDto> {
+    let FolderState::Photos { root, files } = take_state(state_id).ok_or_else(|| {
+        std::io::Error::new(std::io::ErrorKind::NotFound, "Tarama durumu bulunamadı")
+    })?
+    else {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "durum bir fotoğraf taraması değil",
+        ));
+    };
+    // Geçersiz bir seçim indeksi sessizce düşürülmemeli; hiçbir dosya
+    // taşınmadan tanımlı hata dönmeli (clean_duplicates ile tutarlı).
+    let selected_files = selection
+        .iter()
+        .map(|index| {
+            files.get(*index).cloned().ok_or_else(|| {
+                std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    "geçersiz fotoğraf indeksi",
+                )
+            })
+        })
+        .collect::<std::io::Result<Vec<_>>>()?;
+    let planned_sizes = selected_files
+        .iter()
+        .map(|file| file.identity.size)
+        .collect::<Vec<_>>();
+    let plan = cleanup::SelectedCleanupPlan {
+        groups: vec![cleanup::SelectedCleanupGroup {
+            keeper: None,
+            files: selected_files,
+        }],
+        confirmed: true,
+    };
+    let cancelled = AtomicBool::new(false);
+    let home_dir = scanner::open_verified_home(home)?;
+    let root = root.clone();
+    let outcome = cleanup::move_selected_plan(
+        &home_dir,
+        &root,
+        &plan,
+        &cancelled,
+        |_| {},
+        &mut SystemTrash::default(),
+    );
+    finish_folder_report(home, outcome, &planned_sizes, StatsCategory::Photo)
+}
+
+/// Convert a move outcome into a DTO and record successful sizes locally.
+fn finish_folder_report(
+    home: &Path,
+    outcome: std::io::Result<cleanup::CleanupReport>,
+    planned_sizes: &[u64],
+    category: StatsCategory,
+) -> std::io::Result<FolderCleanReportDto> {
+    let report = outcome?;
+    let mut dto = FolderCleanReportDto::default();
+    let mut moved_sizes = Vec::new();
+    for (position, (_path, result)) in report.outcomes.iter().enumerate() {
+        match result {
+            Ok(()) => {
+                dto.moved_count += 1;
+                if let Some(size) = planned_sizes.get(position) {
+                    dto.freed_bytes += size;
+                    moved_sizes.push(*size);
+                }
+            }
+            Err(error) => dto.issues.push(format!("{}: {error}", _path.display())),
+        }
+    }
+    super::record_stats_or_issue(
+        home,
+        OperationKind::SelectedFolder,
+        category,
+        &moved_sizes,
+        &mut dto.issues,
+    );
+    Ok(dto)
+}
+
+#[tauri::command(async)]
+pub fn scan_duplicates(folder: Option<String>) -> Result<DuplicateScanDto, String> {
+    let home = super::get_verified_home()?;
+    scan_duplicates_at(&home, Path::new(&folder.unwrap_or_default()))
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command(async)]
+pub fn clean_duplicates(
+    state_id: u64,
+    groups: Vec<DuplicateCleanSelection>,
+) -> Result<FolderCleanReportDto, String> {
+    let home = super::get_verified_home()?;
+    clean_duplicates_at(&home, &home, state_id, &groups).map_err(|error| error.to_string())
+}
+
+#[tauri::command(async)]
+pub fn scan_photos(folder: Option<String>) -> Result<PhotoScanDto, String> {
+    let home = super::get_verified_home()?;
+    scan_photos_at(&home, Path::new(&folder.unwrap_or_default())).map_err(|error| error.to_string())
+}
+
+#[tauri::command(async)]
+pub fn clean_photos(state_id: u64, selection: Vec<usize>) -> Result<FolderCleanReportDto, String> {
+    let home = super::get_verified_home()?;
+    clean_photos_at(&home, &home, state_id, &selection).map_err(|error| error.to_string())
+}
+
+/// Native folder picker for custom scan roots (rfd, no shell-out).
+#[tauri::command]
+pub async fn pick_folder() -> Result<Option<String>, String> {
+    let picked = rfd::AsyncFileDialog::new()
+        .set_title("Klasör seç")
+        .pick_folder()
+        .await
+        .map(|handle| handle.path().to_string_lossy().into_owned());
+    Ok(picked)
+}

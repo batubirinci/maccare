@@ -1,0 +1,306 @@
+//! Quick Clean + metrics + statistics commands carried over from the first
+//! Tauri cut.
+
+use std::{
+    path::{Path, PathBuf},
+    sync::{Mutex, atomic::AtomicBool},
+    time::{Duration, SystemTime},
+};
+
+use serde::{Deserialize, Serialize};
+use sysinfo::Disks;
+
+use crate::{
+    cleanup::SystemTrash,
+    model::CleanCategory,
+    persistence::{OperationKind, StatsCategory},
+    scanner::{self, FileCandidate, ScanConfig},
+};
+
+/// Global or shared state for storing scanned candidates between scan and clean steps.
+static LAST_SCAN: Mutex<Option<ScanState>> = Mutex::new(None);
+
+struct ScanState {
+    candidates: Vec<FileCandidate>,
+    home_path: PathBuf,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SystemMetricsDto {
+    pub cpu_percent: f32,
+    pub ram_used_gb: f64,
+    pub ram_total_gb: f64,
+    pub disk_used_gb: f64,
+    pub disk_total_gb: f64,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CategoryScanDto {
+    pub category: String,
+    pub item_count: usize,
+    pub total_bytes: u64,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QuickScanResultDto {
+    pub total_items: usize,
+    pub total_bytes: u64,
+    pub categories: Vec<CategoryScanDto>,
+    pub issues: Vec<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CleanReportDto {
+    pub moved_count: usize,
+    pub failed_count: usize,
+    pub cancelled_count: usize,
+    pub freed_bytes: u64,
+    pub issues: Vec<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HistoryItemDto {
+    pub operation: String,
+    pub category: String,
+    pub bytes: u64,
+    pub timestamp: u64,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StatsDto {
+    pub cleaned_gigabytes: f64,
+    pub task_count: u64,
+    pub history: Vec<HistoryItemDto>,
+}
+
+fn stats_category(category: CleanCategory) -> StatsCategory {
+    match category {
+        CleanCategory::Caches => StatsCategory::Cache,
+        CleanCategory::Logs => StatsCategory::Log,
+        CleanCategory::Development => StatsCategory::Development,
+        CleanCategory::BrowserCookies | CleanCategory::BrowserHistory => StatsCategory::Browser,
+    }
+}
+
+/// Returns real CPU %, RAM used/total GB, and Disk used/total GB using `sysinfo`.
+#[tauri::command]
+pub async fn get_system_metrics() -> Result<SystemMetricsDto, String> {
+    let mut sys = sysinfo::System::new();
+    sys.refresh_cpu_all();
+    std::thread::sleep(Duration::from_millis(200));
+    sys.refresh_cpu_all();
+    sys.refresh_memory();
+
+    let cpu_percent = sys.global_cpu_usage();
+    let total_mem = sys.total_memory();
+    let avail_mem = sys.available_memory();
+    let used_mem = total_mem.saturating_sub(avail_mem);
+
+    let bytes_to_gb = 1024.0 * 1024.0 * 1024.0;
+    let ram_total_gb = (total_mem as f64) / bytes_to_gb;
+    let ram_used_gb = (used_mem as f64) / bytes_to_gb;
+
+    let disks = Disks::new_with_refreshed_list();
+    // Sadece kök birimi raporla: APFS kapsayıcısını paylaşan birimler
+    // (/ ile /System/Volumes/Data) toplandığında disk iki katına çıkıyordu.
+    let root_disk = disks
+        .list()
+        .iter()
+        .find(|disk| disk.mount_point() == std::path::Path::new("/"));
+    let (disk_total_bytes, disk_avail_bytes) = match root_disk {
+        Some(disk) => (disk.total_space(), disk.available_space()),
+        None => (0, 0),
+    };
+    let disk_used_bytes = disk_total_bytes.saturating_sub(disk_avail_bytes);
+    let disk_total_gb = (disk_total_bytes as f64) / bytes_to_gb;
+    let disk_used_gb = (disk_used_bytes as f64) / bytes_to_gb;
+
+    Ok(SystemMetricsDto {
+        cpu_percent,
+        ram_used_gb,
+        ram_total_gb,
+        disk_used_gb,
+        disk_total_gb,
+    })
+}
+
+/// Kayıtlı tercihten hızlı temizlik yaş eşiğini oku; tercih yoksa veya depo
+/// açılamıyorsa güvenli 7 gün varsayılanı (egui `views::quick_clean` deseni).
+fn quick_clean_age(home: &Path) -> Duration {
+    let days = crate::persistence::LocalStore::for_home(home)
+        .map(|store| store.load_preferences().value.quick_clean_age_days)
+        .unwrap_or(7);
+    Duration::from_secs(u64::from(days) * 24 * 60 * 60)
+}
+
+/// Scans caches & logs using existing `scanner::scan` safely, returns category totals and item counts.
+pub(crate) fn start_quick_scan_at(home: &Path) -> std::io::Result<QuickScanResultDto> {
+    let config = ScanConfig::for_home(home.to_path_buf(), quick_clean_age(home), SystemTime::now());
+    let cancelled = AtomicBool::new(false);
+    let scan_result = scanner::scan(&config, &cancelled, |_event| {});
+
+    let mut category_map = std::collections::BTreeMap::<String, (usize, u64)>::new();
+    let mut total_bytes = 0u64;
+
+    for candidate in &scan_result.candidates {
+        let cat_str = match candidate.category {
+            CleanCategory::Caches => "Caches",
+            CleanCategory::Logs => "Logs",
+            CleanCategory::Development => "Development",
+            CleanCategory::BrowserCookies => "BrowserCookies",
+            CleanCategory::BrowserHistory => "BrowserHistory",
+        };
+        let entry = category_map.entry(cat_str.to_string()).or_insert((0, 0));
+        entry.0 += 1;
+        entry.1 = entry.1.saturating_add(candidate.identity.size);
+        total_bytes = total_bytes.saturating_add(candidate.identity.size);
+    }
+
+    let categories = category_map
+        .into_iter()
+        .map(|(category, (item_count, total_bytes))| CategoryScanDto {
+            category,
+            item_count,
+            total_bytes,
+        })
+        .collect();
+
+    let total_items = scan_result.candidates.len();
+
+    // Cache candidates for subsequent perform_quick_clean
+    if let Ok(mut lock) = LAST_SCAN.lock() {
+        *lock = Some(ScanState {
+            candidates: scan_result.candidates,
+            home_path: home.to_path_buf(),
+        });
+    }
+
+    Ok(QuickScanResultDto {
+        total_items,
+        total_bytes,
+        categories,
+        issues: scan_result.issues,
+    })
+}
+
+#[tauri::command]
+pub async fn start_quick_scan() -> Result<QuickScanResultDto, String> {
+    let home = super::get_verified_home()?;
+    start_quick_scan_at(&home).map_err(|error| error.to_string())
+}
+
+/// Moves selected candidates to macOS Trash using existing `cleanup::move_to_trash_with_hook`.
+#[tauri::command]
+pub async fn perform_quick_clean(categories: Vec<String>) -> Result<CleanReportDto, String> {
+    let scan_state = {
+        let lock = LAST_SCAN.lock().map_err(|e| format!("Kilit hatası: {e}"))?;
+        lock.as_ref()
+            .map(|s| (s.home_path.clone(), s.candidates.clone()))
+    };
+
+    let (home_path, candidates) =
+        scan_state.ok_or_else(|| "Önce tarama yapılmalıdır (Aday bulunamadı)".to_string())?;
+
+    let home_dir = scanner::open_verified_home(&home_path)
+        .map_err(|e| format!("Kullanıcı klasörü açılamadı: {e}"))?;
+
+    let allowed_categories: Vec<CleanCategory> = categories
+        .iter()
+        .filter_map(|c| match c.to_lowercase().as_str() {
+            "caches" | "önbellekler" => Some(CleanCategory::Caches),
+            "logs" | "günlükler" => Some(CleanCategory::Logs),
+            "development" | "geliştirme" => Some(CleanCategory::Development),
+            "browsercookies" => Some(CleanCategory::BrowserCookies),
+            "browserhistory" => Some(CleanCategory::BrowserHistory),
+            _ => None,
+        })
+        .collect();
+
+    let mut system_trash = SystemTrash::default();
+    let mut moved_count = 0usize;
+    let mut failed_count = 0usize;
+    let mut freed_bytes = 0u64;
+    let mut issues = Vec::new();
+
+    let mut recorded_categories = std::collections::BTreeMap::<StatsCategory, Vec<u64>>::new();
+
+    for candidate in &candidates {
+        if !allowed_categories.contains(&candidate.category) {
+            continue;
+        }
+
+        match scanner::revalidate(&home_dir, candidate)
+            .and_then(|()| system_trash.move_to_trash_with_hook(&home_dir, candidate, || {}))
+        {
+            Ok(()) => {
+                moved_count += 1;
+                freed_bytes = freed_bytes.saturating_add(candidate.identity.size);
+                recorded_categories
+                    .entry(stats_category(candidate.category))
+                    .or_default()
+                    .push(candidate.identity.size);
+            }
+            Err(err) => {
+                failed_count += 1;
+                issues.push(format!("{}: {err}", candidate.relative_path.display()));
+            }
+        }
+    }
+
+    for (category, sizes) in recorded_categories {
+        super::record_stats_or_issue(
+            &home_path,
+            OperationKind::QuickClean,
+            category,
+            &sizes,
+            &mut issues,
+        );
+    }
+    Ok(CleanReportDto {
+        moved_count,
+        failed_count,
+        cancelled_count: 0,
+        freed_bytes,
+        issues,
+    })
+}
+
+/// Returns cleaned gigabytes, task count, and history. Fails loudly when the
+/// local statistics store cannot be opened instead of reporting silent zeros.
+pub(crate) fn get_statistics_at(home: &Path) -> std::io::Result<StatsDto> {
+    let store = crate::persistence::LocalStore::for_home(home)
+        .map_err(|error| std::io::Error::other(format!("İstatistik deposu açılamadı: {error}")))?;
+    let stats = store.load_statistics().value;
+
+    let gigabytes = (stats.logical_bytes as f64) / (1024.0 * 1024.0 * 1024.0);
+
+    let history = stats
+        .history
+        .into_iter()
+        .map(|entry| HistoryItemDto {
+            operation: entry.kind.title().to_string(),
+            category: entry.category.title().to_string(),
+            bytes: entry.logical_bytes,
+            timestamp: entry.at_unix_seconds,
+        })
+        .collect();
+
+    Ok(StatsDto {
+        cleaned_gigabytes: gigabytes,
+        task_count: stats.operations,
+        history,
+    })
+}
+
+#[tauri::command]
+pub async fn get_statistics() -> Result<StatsDto, String> {
+    let home = super::get_verified_home()
+        .map_err(|error| format!("İstatistik deposu açılamadı: {error}"))?;
+    get_statistics_at(&home).map_err(|error| error.to_string())
+}

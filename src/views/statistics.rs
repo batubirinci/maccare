@@ -21,14 +21,17 @@ pub fn equivalence(bytes: u64) -> (u64, u64) {
 pub fn category_breakdown(history: &[HistoryEntry]) -> Vec<(StatsCategory, u64, usize)> {
     let mut totals: Vec<(StatsCategory, u64, usize)> = Vec::new();
     for entry in history {
-        if let Some(slot) = totals.iter_mut().find(|(category, _, _)| *category == entry.category) {
+        if let Some(slot) = totals
+            .iter_mut()
+            .find(|(category, _, _)| *category == entry.category)
+        {
             slot.1 = slot.1.saturating_add(entry.logical_bytes);
             slot.2 += 1;
         } else {
             totals.push((entry.category, entry.logical_bytes, 1));
         }
     }
-    totals.sort_by(|a, b| b.1.cmp(&a.1));
+    totals.sort_by_key(|b| std::cmp::Reverse(b.1));
     totals
 }
 
@@ -112,13 +115,62 @@ impl StatisticsView {
         }
 
         ui.add_space(14.0);
+        // Time filter chips (CCleaner: ALL TIME / last 30 days).
+        ui.horizontal(|ui| {
+            for (label, active) in [
+                ("Tüm Zamanlar", !self.last_30_days_only),
+                ("Son 30 Gün", self.last_30_days_only),
+            ] {
+                let button =
+                    egui::Button::new(RichText::new(label).size(12.0).strong().color(if active {
+                        egui::Color32::WHITE
+                    } else {
+                        theme::text()
+                    }))
+                    .fill(if active {
+                        theme::accent()
+                    } else {
+                        theme::palette().card
+                    })
+                    .stroke(egui::Stroke::new(1.5, theme::palette().border))
+                    .min_size(egui::vec2(0.0, 28.0));
+                let response = ui.add(button);
+                response.widget_info(|| {
+                    egui::WidgetInfo::labeled(
+                        egui::WidgetType::Button,
+                        ui.is_enabled(),
+                        format!("İstatistik aralığı: {label}"),
+                    )
+                });
+                if response.clicked() {
+                    self.last_30_days_only = label == "Son 30 Gün";
+                }
+            }
+        });
+        ui.add_space(8.0);
+
+        let now_unix = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|value| value.as_secs())
+            .unwrap_or(0);
+        let filtered: Vec<&HistoryEntry> = self
+            .statistics
+            .history
+            .iter()
+            .filter(|entry| {
+                !self.last_30_days_only || within_last_days(now_unix, 30, entry.at_unix_seconds)
+            })
+            .collect();
+        let filtered_bytes: u64 = filtered.iter().map(|entry| entry.logical_bytes).sum();
+        let filtered_operations: u64 = filtered.len() as u64;
+
         let is_compact = ui.available_width() < 560.0;
         let cols = if is_compact { 1 } else { 3 };
         ui.columns(cols, |col_uis| {
             common::kpi_card(
                 &mut col_uis[0],
                 "KAZANILAN ALAN",
-                &crate::charts::format_bytes(self.statistics.logical_bytes),
+                &crate::charts::format_bytes(filtered_bytes),
                 "Geri kazanılan disk alanı",
                 egui::Color32::from_rgb(255, 107, 107),
             );
@@ -133,7 +185,7 @@ impl StatisticsView {
             common::kpi_card(
                 col1,
                 "BAŞARILI İŞLEM",
-                &format!("{}", self.statistics.operations),
+                &format!("{filtered_operations}"),
                 "Tamamlanan bakım işlemi",
                 egui::Color32::from_rgb(255, 195, 56),
             );
@@ -157,6 +209,57 @@ impl StatisticsView {
                 egui::Color32::from_rgb(78, 205, 196),
             );
         });
+
+        // Category breakdown card (CCleaner: cleaned clutter/browsers breakdown).
+        let breakdown =
+            category_breakdown(&filtered.into_iter().cloned().collect::<Vec<HistoryEntry>>());
+        if !breakdown.is_empty() {
+            ui.add_space(12.0);
+            theme::card_show(ui, |ui| {
+                ui.label(RichText::new("Kategori Kırılımı").strong().size(15.0));
+                ui.add_space(6.0);
+                for (category, bytes, count) in breakdown {
+                    let response = ui.label(format!(
+                        "{} · {} · {} işlem",
+                        category.title(),
+                        crate::charts::format_bytes(bytes),
+                        count
+                    ));
+                    response.widget_info(|| {
+                        egui::WidgetInfo::labeled(
+                            egui::WidgetType::Label,
+                            ui.is_enabled(),
+                            format!("Kategori: {}", category.title()),
+                        )
+                    });
+                }
+            });
+        }
+
+        // Equivalence card: what the reclaimed space is worth.
+        if filtered_bytes > 0 {
+            ui.add_space(12.0);
+            let (photos, minutes) = equivalence(filtered_bytes);
+            theme::card_show(ui, |ui| {
+                ui.label(RichText::new("Bu Alan Ne Demek?").strong().size(15.0));
+                ui.add_space(6.0);
+                let text = if minutes > 0 {
+                    format!(
+                        "Kazanılan alan, yaklaşık {photos} fotoğrafa veya {minutes} dakikalık videoya denk."
+                    )
+                } else {
+                    format!("Kazanılan alan, yaklaşık {photos} fotoğrafa denk.")
+                };
+                let response = ui.label(text);
+                response.widget_info(|| {
+                    egui::WidgetInfo::labeled(
+                        egui::WidgetType::Label,
+                        ui.is_enabled(),
+                        "Eşdeğerlik kartı".to_string(),
+                    )
+                });
+            });
+        }
 
         ui.add_space(8.0);
         ui.horizontal(|ui| {

@@ -346,7 +346,11 @@ impl FolderView {
         confirm: &mut bool,
     ) {
         theme::card_show(ui, |ui| {
-            ui.label(egui::RichText::new("Yinelenen Kontrolleri").strong().size(14.0));
+            ui.label(
+                egui::RichText::new("Yinelenen Kontrolleri")
+                    .strong()
+                    .size(14.0),
+            );
             ui.add_space(6.0);
             ui.horizontal(|ui| {
                 let all_active = filter.is_none();
@@ -376,14 +380,13 @@ impl FolderView {
                     let active = *filter == Some(kind);
                     if ui
                         .add(egui::Button::new(
-                            egui::RichText::new(kind.title())
-                                .size(12.0)
-                                .strong()
-                                .color(if active {
+                            egui::RichText::new(kind.title()).size(12.0).strong().color(
+                                if active {
                                     egui::Color32::WHITE
                                 } else {
                                     theme::text()
-                                }),
+                                },
+                            ),
                         ))
                         .clicked()
                     {
@@ -963,10 +966,9 @@ fn rebuild_duplicate_rows(
     let mut group_order: Vec<usize> = (0..result.groups.len())
         .filter(|group_index| {
             filter.is_none_or(|kind| {
-                result.groups[*group_index]
-                    .files
-                    .iter()
-                    .any(|file| scanner::duplicates::FileKindGroup::of_path(&file.relative_path) == kind)
+                result.groups[*group_index].files.iter().any(|file| {
+                    scanner::duplicates::FileKindGroup::of_path(&file.relative_path) == kind
+                })
             })
         })
         .collect();

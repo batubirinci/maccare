@@ -118,6 +118,108 @@ impl SettingsView {
             });
         });
 
+        // Full-width scan scope card (CCleaner: Scanning preferences).
+        ui.add_space(10.0);
+        theme::card_show(ui, |ui| {
+            ui.label(RichText::new("Tarama Kapsamı").strong().size(15.0));
+            ui.add_space(8.0);
+            ui.add_enabled(
+                enabled,
+                egui::Checkbox::new(
+                    &mut self.preferences.ignore_hidden_files,
+                    "Gizli dosyaları yok say (yinelenen taramasında)",
+                ),
+            );
+            ui.add_space(6.0);
+            let mut duplicate_mb =
+                (self.preferences.duplicate_minimum_bytes / (1024 * 1024)).clamp(0, 1024) as f64;
+            let duplicate_row = egui::DragValue::new(&mut duplicate_mb)
+                .range(0.0..=1024.0)
+                .suffix(" MB");
+            let response = ui.add_enabled(enabled, duplicate_row);
+            response.widget_info(|| {
+                egui::WidgetInfo::labeled(
+                    egui::WidgetType::DragValue,
+                    ui.is_enabled() && enabled,
+                    "Yinelenen min boyut (MB)".to_string(),
+                )
+            });
+            ui.label(
+                RichText::new("Yinelenen aramasında daha küçük dosyalar yok sayılır.")
+                    .size(12.0)
+                    .color(theme::muted()),
+            );
+            if response.changed() {
+                self.preferences.duplicate_minimum_bytes = (duplicate_mb * 1024.0 * 1024.0) as u64;
+            }
+            ui.add_space(6.0);
+            let mut large_gb =
+                (self.preferences.large_app_bytes / (1024 * 1024 * 1024)).clamp(0, 512) as f64;
+            let large_row = egui::DragValue::new(&mut large_gb)
+                .range(0.0..=512.0)
+                .suffix(" GB");
+            let response = ui.add_enabled(enabled, large_row);
+            response.widget_info(|| {
+                egui::WidgetInfo::labeled(
+                    egui::WidgetType::DragValue,
+                    ui.is_enabled() && enabled,
+                    "Büyük uygulama eşiği (GB)".to_string(),
+                )
+            });
+            ui.label(
+                RichText::new("\"Büyük uygulamalar\" filtresi bu eşik üstünü gösterir.")
+                    .size(12.0)
+                    .color(theme::muted()),
+            );
+            if response.changed() {
+                self.preferences.large_app_bytes = (large_gb * 1024.0 * 1024.0 * 1024.0) as u64;
+            }
+            ui.add_space(6.0);
+            let mut warning_percent = self.preferences.disk_warning_percent;
+            let warning_row = egui::DragValue::new(&mut warning_percent)
+                .range(50..=99)
+                .suffix(" %");
+            let response = ui.add_enabled(enabled, warning_row);
+            response.widget_info(|| {
+                egui::WidgetInfo::labeled(
+                    egui::WidgetType::DragValue,
+                    ui.is_enabled() && enabled,
+                    "Disk doluluk uyarı eşiği (%)".to_string(),
+                )
+            });
+            ui.label(
+                RichText::new(
+                    "Genel Bakış pasif uyarısı bu doluluk yüzdesinin üstünde gösterilir; hiçbir tarama başlatılmaz.",
+                )
+                .size(12.0)
+                .color(theme::muted()),
+            );
+            if response.changed() {
+                self.preferences.disk_warning_percent = warning_percent;
+            }
+            ui.add_space(6.0);
+            let mut cookie_domains = self.preferences.protected_cookie_domains.join("\\n");
+            let editor = egui::TextEdit::multiline(&mut cookie_domains)
+                .desired_rows(3)
+                .hint_text("ornek.com\\nbaska-site.org");
+            let response = ui.add_enabled(enabled, editor);
+            response.widget_info(|| {
+                egui::WidgetInfo::labeled(
+                    egui::WidgetType::TextEdit,
+                    ui.is_enabled() && enabled,
+                    "Çerez koruma listesi (satır başına etki alanı)".to_string(),
+                )
+            });
+            if response.changed() {
+                self.preferences.protected_cookie_domains = cookie_domains
+                    .lines()
+                    .map(str::trim)
+                    .filter(|line| !line.is_empty())
+                    .map(ToString::to_string)
+                    .collect();
+            }
+        });
+
         // Action row
         ui.add_space(14.0);
         theme::card_show(ui, |ui| {

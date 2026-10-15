@@ -152,10 +152,7 @@ fn similar_groups(images: &[ImageResult]) -> Vec<Vec<usize>> {
     for (position, (index, _)) in hashed.iter().enumerate() {
         groups[find(&mut parent, position)].push(*index);
     }
-    groups
-        .into_iter()
-        .filter(|group| group.len() > 1)
-        .collect()
+    groups.into_iter().filter(|group| group.len() > 1).collect()
 }
 
 /// Decode supported images individually with input, dimension and allocation limits.

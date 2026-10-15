@@ -18,12 +18,16 @@ use crate::{
     icons::Glyph,
     model::Destination,
     persistence::{LocalStore, OperationKind, StatsCategory},
-    scanner::{self, browser::{self, BrowserCategory, BrowserEntry, BrowserKind, BrowserScanResult}},
+    scanner::{
+        self,
+        browser::{self, BrowserCategory, BrowserEntry, BrowserKind, BrowserScanResult},
+    },
     theme,
     views::common::{self, PresetKind, SelectionPreset, SortKey},
 };
 
 /// Full browser cleaning flow: Idle → Scanning → Review → Confirmed → Moving → Done.
+#[allow(clippy::type_complexity)]
 pub struct BrowserView {
     pub(crate) receiver: Option<Receiver<BrowserScanResult>>,
     pub(crate) result: Option<BrowserScanResult>,
@@ -79,7 +83,8 @@ impl BrowserView {
 
         if self.move_receiver.is_some() {
             ui.label("Seçili tarayıcı dosyaları Çöp Sepeti'ne taşınıyor…");
-            ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(100));
             return None;
         }
         if let Some(error) = &self.move_error {
@@ -131,7 +136,11 @@ impl BrowserView {
         ui.add_space(10.0);
 
         let order = sorted_order(&result.entries, self.sort);
-        for browser_kind in [BrowserKind::Safari, BrowserKind::Chrome, BrowserKind::Firefox] {
+        for browser_kind in [
+            BrowserKind::Safari,
+            BrowserKind::Chrome,
+            BrowserKind::Firefox,
+        ] {
             let indices: Vec<usize> = order
                 .iter()
                 .copied()
@@ -140,7 +149,14 @@ impl BrowserView {
             if indices.is_empty() {
                 continue;
             }
-            Self::draw_browser_card(ui, browser_kind, &indices, &result, &mut self.selected, &mut self.confirm);
+            Self::draw_browser_card(
+                ui,
+                browser_kind,
+                &indices,
+                &result,
+                &mut self.selected,
+                &mut self.confirm,
+            );
             ui.add_space(10.0);
         }
 
@@ -161,7 +177,13 @@ impl BrowserView {
         let protected_count = self
             .statistics_store
             .as_ref()
-            .map(|store| store.load_preferences().value.protected_cookie_domains.len())
+            .map(|store| {
+                store
+                    .load_preferences()
+                    .value
+                    .protected_cookie_domains
+                    .len()
+            })
             .unwrap_or(0);
         let mut start_move = false;
         theme::card_show(ui, |ui| {
@@ -371,42 +393,33 @@ impl BrowserView {
             egui::ScrollArea::vertical()
                 .id_salt(format!("browser-entries-{}", browser_kind.title()))
                 .max_height(240.0)
-                .show_rows(
-                    ui,
-                    26.0,
-                    indices.len(),
-                    |ui, visible| {
-                        for row in visible {
-                            let index = indices[row];
-                            let entry = &result.entries[index];
-                            let mut row_selected = selected[index];
-                            let locked = entry.locked_hint;
-                            let label = format!(
-                                "{} · {} · {}{}",
-                                entry.category.title(),
-                                entry.profile,
-                                charts::format_bytes(entry.size),
-                                if locked { " · KİLİTLİ" } else { "" }
-                            );
-                            let response = ui.add(egui::Checkbox::new(&mut row_selected, label));
-                            response.widget_info(|| {
-                                egui::WidgetInfo::labeled(
-                                    egui::WidgetType::Checkbox,
-                                    ui.is_enabled(),
-                                    format!(
-                                        "{} · {}",
-                                        browser_kind.title(),
-                                        entry.category.title()
-                                    ),
-                                )
-                            });
-                            if response.changed() {
-                                selected[index] = row_selected;
-                                *confirm = false;
-                            }
+                .show_rows(ui, 26.0, indices.len(), |ui, visible| {
+                    for row in visible {
+                        let index = indices[row];
+                        let entry = &result.entries[index];
+                        let mut row_selected = selected[index];
+                        let locked = entry.locked_hint;
+                        let label = format!(
+                            "{} · {} · {}{}",
+                            entry.category.title(),
+                            entry.profile,
+                            charts::format_bytes(entry.size),
+                            if locked { " · KİLİTLİ" } else { "" }
+                        );
+                        let response = ui.add(egui::Checkbox::new(&mut row_selected, label));
+                        response.widget_info(|| {
+                            egui::WidgetInfo::labeled(
+                                egui::WidgetType::Checkbox,
+                                ui.is_enabled(),
+                                format!("{} · {}", browser_kind.title(), entry.category.title()),
+                            )
+                        });
+                        if response.changed() {
+                            selected[index] = row_selected;
+                            *confirm = false;
                         }
-                    },
-                );
+                    }
+                });
         });
     }
 
@@ -429,8 +442,7 @@ impl BrowserView {
             self.selected = vec![false; result.entries.len()];
             // Önerilen ön seçim: yalnızca önbellekler.
             for (index, entry) in result.entries.iter().enumerate() {
-                self.selected[index] =
-                    preset_kind(entry.category) == PresetKind::CacheLike;
+                self.selected[index] = preset_kind(entry.category) == PresetKind::CacheLike;
             }
             self.result = Some(result);
             self.receiver = None;
@@ -531,7 +543,9 @@ fn preset_kind(category: BrowserCategory) -> PresetKind {
 fn sorted_order(entries: &[BrowserEntry], sort: SortKey) -> Vec<usize> {
     let mut order: Vec<usize> = (0..entries.len()).collect();
     match sort {
-        SortKey::Name => order.sort_by(|a, b| entries[*a].relative_path.cmp(&entries[*b].relative_path)),
+        SortKey::Name => {
+            order.sort_by(|a, b| entries[*a].relative_path.cmp(&entries[*b].relative_path))
+        }
         SortKey::Size => order.sort_by(|a, b| entries[*b].size.cmp(&entries[*a].size)),
         SortKey::Modified => order.sort_by(|a, b| entries[*b].modified.cmp(&entries[*a].modified)),
     }

@@ -1,0 +1,121 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 300" width="480" height="300">
+  <defs>
+    <linearGradient id="shieldGradLight" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#4ECDC4" />
+      <stop offset="100%" stop-color="#36B3A8" />
+    </linearGradient>
+    <linearGradient id="diskCleanedGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="100%" stop-color="#EAF1F8" />
+    </linearGradient>
+  </defs>
+
+  <g id="background">
+    <rect width="480" height="300" fill="#FFF8EC" />
+    <circle cx="210" cy="155" r="135" fill="#F4ECE1" opacity="0.6" />
+    <ellipse cx="205" cy="235" rx="110" ry="22" fill="#EAE0D2" />
+  </g>
+
+  <g id="subject">
+    <!-- Disk Cylinder Body (Bottom Tier) -->
+    <path d="M 125 145 v 40 a 65 20 0 0 0 130 0 v -40 a 65 20 0 0 1 -130 0 Z" fill="#DEE7F0" stroke="#2C3442" stroke-width="3" stroke-linejoin="round" />
+    <path d="M 125 185 a 65 20 0 0 0 130 0" fill="none" stroke="#2C3442" stroke-width="3" stroke-linecap="round" />
+
+    <!-- Gleaming Status LEDs (All bright green/mint) -->
+    <circle cx="170" cy="179" r="3.5" fill="#4ECDC4" stroke="#2C3442" stroke-width="1.8" />
+    <circle cx="190" cy="180" r="3.5" fill="#4ECDC4" stroke="#2C3442" stroke-width="1.8" />
+    <circle cx="210" cy="179" r="3.5" fill="#4ECDC4" stroke="#2C3442" stroke-width="1.8" />
+
+    <!-- Disk Cylinder Body (Top Tier) -->
+    <path d="M 125 105 v 40 a 65 20 0 0 0 130 0 v -40 a 65 20 0 0 1 -130 0 Z" fill="#FFFFFF" stroke="#2C3442" stroke-width="3" stroke-linejoin="round" />
+    <path d="M 135 108 v 36 a 55 16 0 0 0 20 2 v -36 a 55 16 0 0 1 -20 -2 Z" fill="#FFFFFF" opacity="0.6" />
+
+    <!-- Joyful Face (Happy eyes ^ ^ and broad grin) -->
+    <g>
+      <ellipse cx="165" cy="133" rx="6" ry="4" fill="#FF8A80" opacity="0.6" />
+      <ellipse cx="215" cy="133" rx="6" ry="4" fill="#FF8A80" opacity="0.6" />
+      <!-- Joyful closed curved eyes -->
+      <path d="M 168 126 Q 173 120 178 126" fill="none" stroke="#2C3442" stroke-width="3" stroke-linecap="round" />
+      <path d="M 202 126 Q 207 120 212 126" fill="none" stroke="#2C3442" stroke-width="3" stroke-linecap="round" />
+      <!-- Broad laughing mouth with tongue -->
+      <path d="M 183 130 Q 190 144 197 130 Z" fill="#2C3442" />
+      <path d="M 185 136 Q 190 132 195 136 Q 190 143 185 136 Z" fill="#FF6B6B" />
+    </g>
+
+    <!-- Platter Top -->
+    <ellipse cx="190" cy="105" rx="65" ry="20" fill="url(#diskCleanedGrad)" stroke="#2C3442" stroke-width="3" />
+    <ellipse cx="190" cy="105" rx="46" ry="14" fill="#E6EEF6" stroke="#D1DEE9" stroke-width="2" />
+    <ellipse cx="190" cy="105" rx="18" ry="6" fill="#4ECDC4" stroke="#2C3442" stroke-width="2.5" />
+    <circle cx="190" cy="105" r="4" fill="#FFC338" />
+
+    <!-- Gleam arc across platter -->
+    <path d="M 148 102 C 165 92 185 91 205 93" fill="none" stroke="#FFFFFF" stroke-width="3.5" stroke-linecap="round" />
+
+    <!-- Golden Clean Victory Shield held high -->
+    <g transform="translate(100, 75)">
+      <path d="M 0 0 C 18 0 32 10 32 24 C 32 44 16 58 0 66 C -16 58 -32 44 -32 24 C -32 10 -18 0 0 0 Z" fill="url(#shieldGradLight)" stroke="#2C3442" stroke-width="2.8" />
+      <!-- Inner star / check emblem -->
+      <polyline points="-10,24 -2,32 12,18" fill="none" stroke="#FFFFFF" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" />
+    </g>
+  </g>
+
+  <g id="actor">
+    <!-- Joyful Broom jumping celebrating on right -->
+    <g transform="translate(325, 125) rotate(15)">
+      <!-- Handle -->
+      <line x1="0" y1="-15" x2="0" y2="-90" stroke="#2C3442" stroke-width="8" stroke-linecap="round" />
+      <line x1="0" y1="-15" x2="0" y2="-90" stroke="#FFA770" stroke-width="4.5" stroke-linecap="round" />
+      <circle cx="0" cy="-92" r="6" fill="#FF6B6B" stroke="#2C3442" stroke-width="2.5" />
+
+      <!-- Collar Band -->
+      <rect x="-12" y="-15" width="24" height="12" rx="3.5" fill="#FF6B6B" stroke="#2C3442" stroke-width="2.5" />
+
+      <!-- Bristles / Skirt -->
+      <path d="M -10 -4 L -22 38 C -22 42 -15 46 -10 43 L -5 37 L 0 43 L 5 37 L 10 43 C 15 46 22 42 22 38 L 10 -4 Z" fill="#FFC338" stroke="#2C3442" stroke-width="2.8" stroke-linejoin="round" />
+
+      <!-- Cheering Broom Face -->
+      <circle cx="-9" cy="18" r="2.5" fill="#FF8A80" opacity="0.65" />
+      <circle cx="9" cy="18" r="2.5" fill="#FF8A80" opacity="0.65" />
+      <path d="M -7 13 Q -5 9 -3 13" fill="none" stroke="#2C3442" stroke-width="2" stroke-linecap="round" />
+      <path d="M 3 13 Q 5 9 7 13" fill="none" stroke="#2C3442" stroke-width="2" stroke-linecap="round" />
+      <circle cx="0" cy="19" r="2.5" fill="#FF6B6B" stroke="#2C3442" stroke-width="1.5" />
+    </g>
+
+    <!-- Celebration Jump Energy arcs under broom -->
+    <path d="M 295 210 C 315 220 345 220 365 210" fill="none" stroke="#FFC338" stroke-width="3" stroke-linecap="round" />
+    <path d="M 305 220 C 320 228 340 228 355 220" fill="none" stroke="#4ECDC4" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="4 4" />
+  </g>
+
+  <g id="particles">
+    <!-- Confetti Streamers and Polka Dots -->
+    <rect x="75" y="145" width="8" height="8" rx="2" transform="rotate(30 79 149)" fill="#FF6B6B" stroke="#2C3442" stroke-width="1.8" />
+    <rect x="65" y="70" width="7" height="7" rx="1.5" transform="rotate(-20 68.5 73.5)" fill="#4ECDC4" stroke="#2C3442" stroke-width="1.8" />
+    <rect x="235" y="45" width="9" height="9" rx="2" transform="rotate(45 239.5 49.5)" fill="#FFC338" stroke="#2C3442" stroke-width="2" />
+    <rect x="375" y="65" width="8" height="8" rx="2" transform="rotate(15 379 69)" fill="#4ECDC4" stroke="#2C3442" stroke-width="1.8" />
+    <rect x="390" y="160" width="8" height="8" rx="2" transform="rotate(-35 394 164)" fill="#FF6B6B" stroke="#2C3442" stroke-width="1.8" />
+
+    <circle cx="130" cy="45" r="4.5" fill="#FFC338" stroke="#2C3442" stroke-width="1.5" />
+    <circle cx="275" cy="65" r="5" fill="#4ECDC4" stroke="#2C3442" stroke-width="1.8" />
+    <circle cx="395" cy="115" r="4" fill="#FFA770" />
+    <circle cx="75" cy="205" r="5.5" fill="#4ECDC4" stroke="#2C3442" stroke-width="1.8" />
+  </g>
+
+  <g id="sparkles">
+    <!-- Big radiant sparkles celebrating clean state -->
+    <g transform="translate(100, 35)">
+      <path d="M 0 -15 C 0 -3.5 3.5 0 15 0 C 3.5 0 0 3.5 0 15 C 0 3.5 -3.5 0 -15 0 C -3.5 0 0 -3.5 0 -15 Z" fill="#FFC338" stroke="#2C3442" stroke-width="2" stroke-linejoin="round" />
+    </g>
+    <g transform="translate(200, 40)">
+      <path d="M 0 -13 C 0 -3 3 0 13 0 C 3 0 0 3 0 13 C 0 3 -3 0 -13 0 C -3 0 0 -3 0 -13 Z" fill="#4ECDC4" stroke="#2C3442" stroke-width="2" stroke-linejoin="round" />
+    </g>
+    <g transform="translate(390, 45)">
+      <path d="M 0 -14 C 0 -3 3 0 14 0 C 3 0 0 3 0 14 C 0 3 -3 0 -14 0 C -3 0 0 -3 0 -14 Z" fill="#FF6B6B" stroke="#2C3442" stroke-width="2" stroke-linejoin="round" />
+    </g>
+    <g transform="translate(420, 185)">
+      <path d="M 0 -11 C 0 -2.5 2.5 0 11 0 C 2.5 0 0 2.5 0 11 C 0 2.5 -2.5 0 -11 0 C -2.5 0 0 -2.5 0 -11 Z" fill="#FFC338" stroke="#2C3442" stroke-width="1.8" stroke-linejoin="round" />
+    </g>
+    <g transform="translate(55, 120)">
+      <path d="M 0 -10 C 0 -2.5 2.5 0 10 0 C 2.5 0 0 2.5 0 10 C 0 2.5 -2.5 0 -10 0 C -2.5 0 0 -2.5 0 -10 Z" fill="#4ECDC4" stroke="#2C3442" stroke-width="1.8" stroke-linejoin="round" />
+    </g>
+  </g>
+</svg>

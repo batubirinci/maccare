@@ -1,10 +1,4 @@
 #[allow(dead_code)]
-#[path = "../src/model.rs"]
-mod model;
-#[allow(dead_code)]
-#[path = "../src/motion.rs"]
-mod motion;
-#[allow(dead_code)]
 #[path = "../src/charts.rs"]
 mod charts;
 #[allow(dead_code)]
@@ -120,10 +114,6 @@ fn new_preferences_survive_toml_round_trip() {
     assert_eq!(reloaded, prefs);
 }
 
-#[allow(dead_code)]
-#[path = "../src/views/mod.rs"]
-mod views;
-
 #[test]
 fn equivalence_converts_bytes_to_photos_and_video_minutes() {
     let (photos, minutes) = views::statistics::equivalence(350_000_000);
@@ -156,6 +146,14 @@ fn category_breakdown_aggregates_and_sorts() {
 fn thirty_day_filter_keeps_only_recent_entries() {
     let day = 86_400_u64;
     assert!(views::statistics::within_last_days(100 * day, 30, 80 * day));
-    assert!(!views::statistics::within_last_days(100 * day, 30, 40 * day));
-    assert!(!views::statistics::within_last_days(100 * day, 30, 120 * day));
+    assert!(!views::statistics::within_last_days(
+        100 * day,
+        30,
+        40 * day
+    ));
+    assert!(!views::statistics::within_last_days(
+        100 * day,
+        30,
+        120 * day
+    ));
 }

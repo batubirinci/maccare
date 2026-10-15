@@ -1,0 +1,168 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 300" width="480" height="300">
+  <defs>
+    <linearGradient id="ringGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#4ECDC4" />
+      <stop offset="50%" stop-color="#FFC338" />
+      <stop offset="100%" stop-color="#FF6B6B" />
+    </linearGradient>
+    <linearGradient id="diskTopGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="100%" stop-color="#EAF1F8" />
+    </linearGradient>
+    <linearGradient id="diskSideGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#DEE7F0" />
+      <stop offset="25%" stop-color="#F4F8FB" />
+      <stop offset="85%" stop-color="#FFFFFF" />
+      <stop offset="100%" stop-color="#D7E1EC" />
+    </linearGradient>
+  </defs>
+
+  <g id="background">
+    <rect width="480" height="300" fill="#FFF8EC" />
+    <circle cx="205" cy="155" r="135" fill="#F4ECE1" opacity="0.6" />
+    <ellipse cx="205" cy="235" rx="105" ry="22" fill="#EAE0D2" />
+    <ellipse cx="205" cy="230" rx="80" ry="16" fill="#DECDB8" opacity="0.6" />
+  </g>
+
+  <g id="progress">
+    <circle cx="205" cy="155" r="108" fill="none" stroke="#4ECDC4" stroke-width="2" stroke-dasharray="4 8" opacity="0.35" />
+    <circle cx="205" cy="155" r="96" fill="none" stroke="#E6DDD0" stroke-width="8" stroke-linecap="round" />
+    <g>
+      <circle cx="205" cy="155" r="96" fill="none" stroke="url(#ringGrad)" stroke-width="8" stroke-linecap="round" stroke-dasharray="410 603" stroke-dashoffset="90" />
+      <circle cx="301" cy="155" r="7" fill="#FFFFFF" stroke="#2C3442" stroke-width="2.5" />
+      <circle cx="301" cy="155" r="3.5" fill="#4ECDC4" />
+    </g>
+  </g>
+
+  <g id="subject">
+    <!-- Bottom Tier Body -->
+    <path d="M 135 145 v 40 a 70 22 0 0 0 140 0 v -40 a 70 22 0 0 1 -140 0 Z" fill="url(#diskSideGrad)" stroke="#2C3442" stroke-width="3" stroke-linejoin="round" />
+    <!-- Bottom Tier Base Cap -->
+    <path d="M 135 185 a 70 22 0 0 0 140 0" fill="none" stroke="#2C3442" stroke-width="3" stroke-linecap="round" />
+    <!-- Bottom Tier Specular Reflection -->
+    <path d="M 145 148 v 36 a 60 18 0 0 0 20 2 v -36 a 60 18 0 0 1 -20 -2 Z" fill="#FFFFFF" opacity="0.45" />
+
+    <!-- Status Indicators on Lower Tier -->
+    <circle cx="188" cy="179" r="3.5" fill="#4ECDC4" stroke="#2C3442" stroke-width="1.8" />
+    <circle cx="205" cy="180" r="3.5" fill="#FFC338" stroke="#2C3442" stroke-width="1.8" />
+    <circle cx="222" cy="179" r="3.5" fill="#FF6B6B" stroke="#2C3442" stroke-width="1.8" />
+
+    <!-- Top Tier Body -->
+    <path d="M 135 105 v 40 a 70 22 0 0 0 140 0 v -40 a 70 22 0 0 1 -140 0 Z" fill="url(#diskSideGrad)" stroke="#2C3442" stroke-width="3" stroke-linejoin="round" />
+    <path d="M 145 108 v 36 a 60 18 0 0 0 20 2 v -36 a 60 18 0 0 1 -20 -2 Z" fill="#FFFFFF" opacity="0.55" />
+
+    <!-- Disk Character Cute Face -->
+    <g id="disk-face">
+      <!-- Cheeks -->
+      <ellipse cx="178" cy="133" rx="6.5" ry="4" fill="#FF8A80" opacity="0.55" />
+      <ellipse cx="232" cy="133" rx="6.5" ry="4" fill="#FF8A80" opacity="0.55" />
+      <!-- Left Eye -->
+      <circle cx="190" cy="127" r="4.5" fill="#2C3442" />
+      <circle cx="188.5" cy="125.5" r="1.5" fill="#FFFFFF" />
+      <!-- Right Eye -->
+      <circle cx="220" cy="127" r="4.5" fill="#2C3442" />
+      <circle cx="218.5" cy="125.5" r="1.5" fill="#FFFFFF" />
+      <!-- Happy Open Smile -->
+      <path d="M 200 132 Q 205 141 210 132 Z" fill="#2C3442" />
+      <path d="M 202 136 Q 205 133 208 136 Q 205 140 202 136 Z" fill="#FF6B6B" />
+    </g>
+
+    <!-- Top Face / Disk Platter -->
+    <ellipse cx="205" cy="105" rx="70" ry="22" fill="url(#diskTopGrad)" stroke="#2C3442" stroke-width="3" />
+    <ellipse cx="205" cy="105" rx="52" ry="16" fill="#E6EEF6" stroke="#D1DEE9" stroke-width="2" />
+    <path d="M 160 102 C 175 92 195 90 215 92" fill="none" stroke="#FFFFFF" stroke-width="3.5" stroke-linecap="round" />
+    <!-- Platter Center Spindle Hub -->
+    <ellipse cx="205" cy="105" rx="22" ry="7" fill="#4ECDC4" stroke="#2C3442" stroke-width="2.5" />
+    <ellipse cx="205" cy="105" rx="8" ry="2.8" fill="#FFC338" stroke="#2C3442" stroke-width="2" />
+  </g>
+
+  <!-- Layer: actor (Broom Character) -->
+  <g id="actor">
+    <!-- Broom Character Sweeping -->
+    <g transform="translate(285, 142) rotate(-34)">
+      <!-- Handle -->
+      <line x1="0" y1="-20" x2="0" y2="-98" stroke="#2C3442" stroke-width="8" stroke-linecap="round" />
+      <line x1="0" y1="-20" x2="0" y2="-98" stroke="#FFA770" stroke-width="4.5" stroke-linecap="round" />
+      <circle cx="0" cy="-101" r="6" fill="#FF6B6B" stroke="#2C3442" stroke-width="2.5" />
+
+      <!-- Collar Band -->
+      <rect x="-12" y="-20" width="24" height="12" rx="3.5" fill="#FF6B6B" stroke="#2C3442" stroke-width="2.5" />
+
+      <!-- Bristles / Skirt -->
+      <path d="M -10 -9 L -24 35 C -24 39 -17 43 -12 40 L -6 34 L 0 40 L 6 34 L 12 40 C 17 43 24 39 24 35 L 10 -9 Z" fill="#FFC338" stroke="#2C3442" stroke-width="2.8" stroke-linejoin="round" />
+      <line x1="-10" y1="18" x2="-14" y2="34" stroke="#2C3442" stroke-width="2" stroke-linecap="round" />
+      <line x1="0" y1="16" x2="0" y2="34" stroke="#2C3442" stroke-width="2" stroke-linecap="round" />
+      <line x1="10" y1="18" x2="14" y2="34" stroke="#2C3442" stroke-width="2" stroke-linecap="round" />
+
+      <!-- Smiling Broom Face -->
+      <circle cx="-10" cy="13" r="2.5" fill="#FF8A80" opacity="0.65" />
+      <circle cx="10" cy="13" r="2.5" fill="#FF8A80" opacity="0.65" />
+      <path d="M -7 9 Q -5 6 -3 9" fill="none" stroke="#2C3442" stroke-width="2" stroke-linecap="round" />
+      <path d="M 3 9 Q 5 6 7 9" fill="none" stroke="#2C3442" stroke-width="2" stroke-linecap="round" />
+      <path d="M -3 14 Q 0 19 3 14 Z" fill="#FF6B6B" stroke="#2C3442" stroke-width="1.8" stroke-linejoin="round" />
+    </g>
+
+    <!-- Broom Sweep Wind/Motion Arcs -->
+    <path d="M 255 174 C 275 188 305 188 325 180" fill="none" stroke="#4ECDC4" stroke-width="3" stroke-linecap="round" stroke-dasharray="6 6" />
+    <path d="M 245 158 C 265 170 285 172 305 166" fill="none" stroke="#FFFFFF" stroke-width="3.5" stroke-linecap="round" />
+    <path d="M 235 142 C 255 146 270 144 285 137" fill="none" stroke="#FFC338" stroke-width="2.5" stroke-linecap="round" />
+  </g>
+
+  <!-- Layer: particles -->
+  <g id="particles">
+    <circle cx="120" cy="85" r="5" fill="#4ECDC4" stroke="#2C3442" stroke-width="2" />
+    <circle cx="95" cy="135" r="6" fill="#FF6B6B" stroke="#2C3442" stroke-width="2" />
+    <circle cx="110" cy="190" r="5.5" fill="#FFC338" stroke="#2C3442" stroke-width="2" />
+    <circle cx="75" cy="160" r="3.5" fill="#4ECDC4" />
+    <circle cx="140" cy="65" r="4" fill="#FF6B6B" />
+    <circle cx="165" cy="50" r="5" fill="#FFC338" stroke="#2C3442" stroke-width="2" />
+
+    <circle cx="260" cy="190" r="4.5" fill="#FFFFFF" stroke="#2C3442" stroke-width="1.8" />
+    <circle cx="276" cy="198" r="3.5" fill="#FFFFFF" stroke="#2C3442" stroke-width="1.8" />
+    <circle cx="240" cy="182" r="3" fill="#FFFFFF" />
+
+    <rect x="135" y="165" width="7" height="7" rx="1.5" transform="rotate(45 138.5 168.5)" fill="#4ECDC4" stroke="#2C3442" stroke-width="1.8" />
+    <rect x="345" y="145" width="6" height="6" rx="1.5" transform="rotate(45 348 148)" fill="#FFC338" stroke="#2C3442" stroke-width="1.8" />
+    <rect x="330" y="210" width="8" height="8" rx="2" transform="rotate(45 334 214)" fill="#FF6B6B" stroke="#2C3442" stroke-width="2" />
+    <circle cx="345" cy="98" r="3.5" fill="#4ECDC4" />
+    <circle cx="370" cy="130" r="4" fill="#FFA770" />
+  </g>
+
+  <!-- Layer: sparkles -->
+  <g id="sparkles">
+    <!-- Top-Left Sparkle (Mint) -->
+    <g transform="translate(85, 95)">
+      <path d="M 0 -13 C 0 -3 3 0 13 0 C 3 0 0 3 0 13 C 0 3 -3 0 -13 0 C -3 0 0 -3 0 -13 Z" fill="#4ECDC4" stroke="#2C3442" stroke-width="2" stroke-linejoin="round" />
+    </g>
+
+    <!-- Top-Mid Sparkle (Sunflower) -->
+    <g transform="translate(205, 45)">
+      <path d="M 0 -14 C 0 -3 3 0 14 0 C 3 0 0 3 0 14 C 0 3 -3 0 -14 0 C -3 0 0 -3 0 -14 Z" fill="#FFC338" stroke="#2C3442" stroke-width="2" stroke-linejoin="round" />
+    </g>
+
+    <!-- Top-Right Sparkle near Broom (Coral) -->
+    <g transform="translate(395, 75)">
+      <path d="M 0 -13 C 0 -3 3 0 13 0 C 3 0 0 3 0 13 C 0 3 -3 0 -13 0 C -3 0 0 -3 0 -13 Z" fill="#FF6B6B" stroke="#2C3442" stroke-width="2" stroke-linejoin="round" />
+    </g>
+
+    <!-- Mid-Right Sparkle (Sunflower) -->
+    <g transform="translate(385, 185)">
+      <path d="M 0 -12 C 0 -3 3 0 12 0 C 3 0 0 3 0 12 C 0 3 -3 0 -12 0 C -3 0 0 -3 0 -12 Z" fill="#FFC338" stroke="#2C3442" stroke-width="2" stroke-linejoin="round" />
+    </g>
+
+    <!-- Bottom-Left Sparkle (Coral) -->
+    <g transform="translate(125, 235)">
+      <path d="M 0 -11 C 0 -2.5 2.5 0 11 0 C 2.5 0 0 2.5 0 11 C 0 2.5 -2.5 0 -11 0 C -2.5 0 0 -2.5 0 -11 Z" fill="#FF6B6B" stroke="#2C3442" stroke-width="1.8" stroke-linejoin="round" />
+    </g>
+
+    <!-- Disk Lid Sparkle (Mint) -->
+    <g transform="translate(290, 95)">
+      <path d="M 0 -10 C 0 -2.5 2.5 0 10 0 C 2.5 0 0 2.5 0 10 C 0 2.5 -2.5 0 -10 0 C -2.5 0 0 -2.5 0 -10 Z" fill="#4ECDC4" stroke="#2C3442" stroke-width="1.8" stroke-linejoin="round" />
+    </g>
+
+    <!-- Mini Starburst Glint -->
+    <g transform="translate(165, 115) scale(0.6)">
+      <path d="M 0 -10 C 0 -2 2 0 10 0 C 2 0 0 2 0 10 C 0 2 -2 0 -10 0 C -2 0 0 -2 0 -10 Z" fill="#FFFFFF" stroke="#2C3442" stroke-width="2" stroke-linejoin="round" />
+    </g>
+  </g>
+</svg>

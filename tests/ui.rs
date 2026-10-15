@@ -5,6 +5,7 @@ mod app;
 #[path = "../src/charts.rs"]
 mod charts;
 #[path = "../src/cleanup.rs"]
+#[allow(dead_code)]
 mod cleanup;
 #[allow(dead_code)]
 #[path = "../src/icons.rs"]

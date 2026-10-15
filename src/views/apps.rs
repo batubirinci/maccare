@@ -509,7 +509,11 @@ impl AppsView {
             ui.label(issue);
         }
         theme::card_show(ui, |ui| {
-            ui.label(egui::RichText::new("Uygulama Filtreleri").strong().size(14.0));
+            ui.label(
+                egui::RichText::new("Uygulama Filtreleri")
+                    .strong()
+                    .size(14.0),
+            );
             ui.add_space(6.0);
             ui.horizontal(|ui| {
                 for filter in [AppFilter::All, AppFilter::Large] {
@@ -535,7 +539,12 @@ impl AppsView {
             common::sort_selector(ui, &mut self.app_sort);
         });
         ui.add_space(10.0);
-        let order = app_order(&result.bundles, self.app_filter, self.large_app_bytes, self.app_sort);
+        let order = app_order(
+            &result.bundles,
+            self.app_filter,
+            self.large_app_bytes,
+            self.app_sort,
+        );
         if order.is_empty() {
             ui.label("Bu filtrede uygulama yok.");
         }

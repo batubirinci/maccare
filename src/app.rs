@@ -116,8 +116,7 @@ impl MacCareApp {
         self.quick_clean.age_days = self.settings.preferences.quick_clean_age_days;
         self.clutter.clutter_minimum_bytes = self.settings.preferences.clutter_minimum_bytes;
         self.clutter.clutter_minimum_age_days = self.settings.preferences.clutter_minimum_age_days;
-        self.clutter.duplicate_minimum_bytes =
-            self.settings.preferences.duplicate_minimum_bytes;
+        self.clutter.duplicate_minimum_bytes = self.settings.preferences.duplicate_minimum_bytes;
         self.clutter.ignore_hidden_files = self.settings.preferences.ignore_hidden_files;
         self.apps.large_app_bytes = self.settings.preferences.large_app_bytes;
         self.appearance = self.settings.preferences.appearance;
@@ -547,8 +546,13 @@ impl MacCareApp {
     ) {
         ui.add_space(20.0);
         if self.selected == Destination::Overview {
-            if let Some(destination) = views::overview::show(ui, icons, time_seconds, reduce_motion)
-            {
+            if let Some(destination) = views::overview::show(
+                ui,
+                icons,
+                time_seconds,
+                reduce_motion,
+                self.settings.preferences.disk_warning_percent,
+            ) {
                 self.selected = destination;
             }
             return;

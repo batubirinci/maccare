@@ -1,33 +1,52 @@
+#[allow(dead_code)]
 mod app;
 #[allow(dead_code)]
 mod charts;
 mod cleanup;
+#[allow(dead_code)]
 mod icons;
 #[allow(dead_code)]
 mod illustration;
 mod model;
+#[allow(dead_code)]
 mod motion;
 mod persistence;
 mod scanner;
+#[allow(dead_code)]
 mod startup;
 mod system_metrics;
+mod tauri_commands;
+#[allow(dead_code)]
 mod theme;
+#[allow(dead_code)]
 mod vector;
+#[allow(dead_code)]
 mod views;
 
-use eframe::egui;
-
-fn main() -> eframe::Result {
-    let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_title("MacCare")
-            .with_inner_size([1060.0, 760.0])
-            .with_min_inner_size([360.0, 460.0]),
-        ..Default::default()
-    };
-    eframe::run_native(
-        "MacCare",
-        options,
-        Box::new(|context| Ok(Box::new(app::MacCareApp::new(context)))),
-    )
+fn main() {
+    tauri::Builder::default()
+        .invoke_handler(tauri::generate_handler![
+            tauri_commands::quick::get_system_metrics,
+            tauri_commands::quick::start_quick_scan,
+            tauri_commands::quick::perform_quick_clean,
+            tauri_commands::quick::get_statistics,
+            tauri_commands::browser::scan_browser,
+            tauri_commands::browser::clean_browser,
+            tauri_commands::folders::scan_duplicates,
+            tauri_commands::folders::clean_duplicates,
+            tauri_commands::folders::scan_photos,
+            tauri_commands::folders::clean_photos,
+            tauri_commands::folders::pick_folder,
+            tauri_commands::apps::scan_apps,
+            tauri_commands::apps::uninstall_apps,
+            tauri_commands::system::scan_startup,
+            tauri_commands::system::get_trash_size,
+            tauri_commands::system::open_in_finder,
+            tauri_commands::system::get_battery,
+            tauri_commands::system::get_system_info,
+            tauri_commands::prefs::get_preferences,
+            tauri_commands::prefs::save_preferences,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running tauri application");
 }

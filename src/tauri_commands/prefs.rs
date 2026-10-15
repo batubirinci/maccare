@@ -1,0 +1,103 @@
+//! Preference read/write commands shared with the Settings screen.
+
+use std::path::Path;
+
+use serde::{Deserialize, Serialize};
+
+use crate::persistence::{LocalStore, Preferences};
+
+/// camelCase mirror of `Preferences` for the JS frontend.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PreferencesDto {
+    pub quick_clean_age_days: u32,
+    pub clutter_minimum_bytes: u64,
+    pub clutter_minimum_age_days: u32,
+    pub keep_local_statistics: bool,
+    pub reduce_motion: bool,
+    pub duplicate_minimum_bytes: u64,
+    pub large_app_bytes: u64,
+    pub disk_warning_percent: u8,
+    pub ignore_hidden_files: bool,
+    pub protected_cookie_domains: Vec<String>,
+    pub appearance: String,
+}
+
+impl From<&Preferences> for PreferencesDto {
+    fn from(value: &Preferences) -> Self {
+        Self {
+            quick_clean_age_days: value.quick_clean_age_days,
+            clutter_minimum_bytes: value.clutter_minimum_bytes,
+            clutter_minimum_age_days: value.clutter_minimum_age_days,
+            keep_local_statistics: value.keep_local_statistics,
+            reduce_motion: value.reduce_motion,
+            duplicate_minimum_bytes: value.duplicate_minimum_bytes,
+            large_app_bytes: value.large_app_bytes,
+            disk_warning_percent: value.disk_warning_percent,
+            ignore_hidden_files: value.ignore_hidden_files,
+            protected_cookie_domains: value.protected_cookie_domains.clone(),
+            appearance: value.appearance.title().to_string(),
+        }
+    }
+}
+
+fn appearance_from(text: &str) -> crate::theme::Appearance {
+    match text {
+        "Dark" | "Koyu" => crate::theme::Appearance::Dark,
+        "System" | "Sistem" => crate::theme::Appearance::System,
+        _ => crate::theme::Appearance::Light,
+    }
+}
+
+fn to_preferences(dto: &PreferencesDto) -> Preferences {
+    Preferences {
+        quick_clean_age_days: dto.quick_clean_age_days,
+        clutter_minimum_bytes: dto.clutter_minimum_bytes,
+        clutter_minimum_age_days: dto.clutter_minimum_age_days,
+        keep_local_statistics: dto.keep_local_statistics,
+        duplicate_minimum_bytes: dto.duplicate_minimum_bytes,
+        large_app_bytes: dto.large_app_bytes,
+        disk_warning_percent: dto.disk_warning_percent,
+        ignore_hidden_files: dto.ignore_hidden_files,
+        protected_cookie_domains: dto
+            .protected_cookie_domains
+            .iter()
+            .map(|domain| domain.trim().to_string())
+            .filter(|domain| !domain.is_empty())
+            .collect(),
+        appearance: appearance_from(&dto.appearance),
+        reduce_motion: dto.reduce_motion,
+    }
+}
+
+pub(crate) fn get_preferences_at(home: &Path) -> std::io::Result<PreferencesDto> {
+    let store = LocalStore::for_home(home)?;
+    Ok(PreferencesDto::from(&store.load_preferences().value))
+}
+
+pub(crate) fn save_preferences_at(home: &Path, dto: &PreferencesDto) -> std::io::Result<()> {
+    let preferences = to_preferences(dto);
+    preferences.validate()?;
+    let store = LocalStore::for_home(home)?;
+    store.save_preferences(&preferences)
+}
+
+#[tauri::command(async)]
+pub fn get_preferences() -> Result<PreferencesDto, String> {
+    let home = super::get_verified_home()?;
+    get_preferences_at(&home).map_err(|error| error.to_string())
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveResultDto {
+    pub ok: bool,
+}
+
+#[tauri::command(async)]
+pub fn save_preferences(preferences: PreferencesDto) -> Result<SaveResultDto, String> {
+    let home = super::get_verified_home()?;
+    save_preferences_at(&home, &preferences)
+        .map(|_| SaveResultDto { ok: true })
+        .map_err(|error| error.to_string())
+}

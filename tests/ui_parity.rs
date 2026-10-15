@@ -115,9 +115,7 @@ fn reveal_in_finder_fails_safely_for_missing_paths() {
 }
 
 fn fake_browser_result() -> views::browser::BrowserView {
-    use scanner::browser::{
-        BrowserCategory, BrowserEntry, BrowserKind, BrowserScanResult,
-    };
+    use scanner::browser::{BrowserCategory, BrowserEntry, BrowserKind, BrowserScanResult};
     use scanner::roots::RootKind;
     use std::time::SystemTime;
 
@@ -174,9 +172,7 @@ fn browser_cookie_selection_shows_whole_file_warning() {
         view.show(ui);
     });
     harness.run();
-    harness.get_by_label(
-        "Uyarı: Çerez temizliği seçilen tarayıcının TÜM çerez dosyasını kapsar.",
-    );
+    harness.get_by_label("Uyarı: Çerez temizliği seçilen tarayıcının TÜM çerez dosyasını kapsar.");
 }
 
 #[test]
@@ -192,7 +188,7 @@ fn presets_have_turkish_titles() {
 #[test]
 fn app_order_filters_large_apps_and_sorts() {
     use scanner::apps::AppBundle;
-    use views::apps::{app_order, AppFilter};
+    use views::apps::{AppFilter, app_order};
 
     let bundle = |name: &str, bytes: u64| AppBundle {
         relative_path: name.into(),
@@ -211,7 +207,12 @@ fn app_order_filters_large_apps_and_sorts() {
     let all = app_order(&bundles, AppFilter::All, 1024 * 1024 * 1024, SortKey::Name);
     assert_eq!(all.len(), 3);
     // Name sort is ascending.
-    assert!(bundles[all[0]].relative_path.to_string_lossy().contains("Dev"));
+    assert!(
+        bundles[all[0]]
+            .relative_path
+            .to_string_lossy()
+            .contains("Dev")
+    );
 
     let large = app_order(
         &bundles,

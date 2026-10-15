@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <!-- macOS 13+ TCC: başka bir .app paketinin Çöp Sepeti'ne taşınması için
+         App Management (kTCCServiceSystemPolicyAppBundles) izni. -->
+    <key>NSAppBundlesUsageDescription</key>
+    <string>MacCare, seçtiğiniz uygulamaları yalnızca Çöp Sepeti'ne taşımak için bu izne ihtiyaç duyar. Hiçbir şey kalıcı olarak silinmez.</string>
+    <!-- Native recycle fallback'i Finder üzerinden yürür (osascript); Finder
+         automation için AppleEvents izni. -->
+    <key>NSAppleEventsUsageDescription</key>
+    <string>MacCare, kaldırdığınız uygulamaları Çöp Sepeti'ne taşımak üzere Finder ile çalışır. Bu izin yalnızca seçtiğiniz paketleri Çöp Sepeti'ne taşımak için kullanılır.</string>
+</dict>
+</plist>

@@ -23,6 +23,7 @@ pub fn show(
     _icons: &icons::IconSet,
     _time_seconds: f32,
     _reduce_motion: bool,
+    disk_warning_percent: u8,
 ) -> Option<Destination> {
     let is_dark = ui.visuals().dark_mode;
     let mut selected = None;
@@ -48,7 +49,7 @@ pub fn show(
     if let Some((total, available)) = snapshot
         && let Some(used_percent) =
             crate::system_metrics::disk_used_percent(Some(*total), Some(*available))
-        && used_percent >= 85
+        && used_percent >= disk_warning_percent
     {
         common::info_box(
             ui,

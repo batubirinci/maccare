@@ -110,14 +110,22 @@ pub struct BatteryInfo {
 /// Returns `None` when the document is unreadable or carries no battery keys.
 pub fn parse_battery_plist(xml: &str) -> Option<BatteryInfo> {
     let value = plist::Value::from_reader_xml(xml.as_bytes()).ok()?;
-    let dict = value.as_dictionary()?;
-    let integer = |key: &str| -> Option<i64> {
-        dict.get(key).and_then(plist::Value::as_signed_integer)
+    // `ioreg -a` bazen kökü <array> olarak döndürür; ilk sözlüğü al.
+    let dict = match value.as_dictionary() {
+        Some(dict) => dict,
+        None => value.as_array()?.first()?.as_dictionary()?,
     };
+    let integer =
+        |key: &str| -> Option<i64> { dict.get(key).and_then(plist::Value::as_signed_integer) };
     let cycle_count = integer("CycleCount").and_then(|v| u32::try_from(v).ok());
-    let health_percent = match (integer("MaxCapacity"), integer("DesignCapacity")) {
-        (Some(max), Some(design)) if design > 0 => u8::try_from(max * 100 / design).ok(),
-        _ => None,
+    // Bazı donanımlarda MaxCapacity yüzde (100) gelir; mutlak değer AppleRaw'da.
+    // Sağlık önce AppleRawMax/Design ile; o yoksa MaxCapacity yalnız mutlak
+    // ölçekte (>200 mAh) anlamlı olduğunda kullanılır.
+    let health_percent = match integer("DesignCapacity").filter(|design| *design > 0) {
+        Some(design) => integer("AppleRawMaxCapacity")
+            .or_else(|| integer("MaxCapacity").filter(|max| *max > 200))
+            .and_then(|max| u8::try_from(max * 100 / design).ok()),
+        None => None,
     };
     let level_percent = match (
         integer("AppleRawCurrentCapacity"),
@@ -127,9 +135,8 @@ pub fn parse_battery_plist(xml: &str) -> Option<BatteryInfo> {
         _ => None,
     };
     // AppleSmartBattery reports tenths of Kelvin (e.g. 3030 ≈ 29.85 °C).
-    let temperature_c = integer("Temperature").map(|kelvin_tenths| {
-        kelvin_tenths as f32 / 10.0 - 273.15
-    });
+    let temperature_c =
+        integer("Temperature").map(|kelvin_tenths| kelvin_tenths as f32 / 10.0 - 273.15);
     let battery = BatteryInfo {
         level_percent,
         cycle_count,

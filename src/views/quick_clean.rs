@@ -266,6 +266,14 @@ impl QuickCleanView {
                                         egui::Color32::from_rgb(78, 205, 196),
                                         egui::Color32::from_rgb(20, 50, 45),
                                     );
+                                    if crate::views::common::secondary_button(ui, "Finder'da Aç")
+                                        .clicked()
+                                        && let Some(home) =
+                                            std::env::var_os("HOME").map(PathBuf::from)
+                                        && common::reveal_in_finder(&home.join(".Trash"))
+                                    {
+                                        self.trash_state = TrashState::Measured(*bytes);
+                                    }
                                 }
                                 TrashState::Failed(error) => {
                                     ui.label(

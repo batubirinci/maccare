@@ -1,0 +1,190 @@
+//! Browser discovery and confirmed Trash-move commands.
+
+use std::{
+    path::{Path, PathBuf},
+    sync::Mutex,
+    time::SystemTime,
+};
+
+use serde::{Deserialize, Serialize};
+
+use crate::{
+    cleanup::SystemTrash,
+    persistence::{OperationKind, StatsCategory},
+    scanner::browser::{self, BrowserCategory, BrowserEntry, BrowserKind},
+};
+
+#[derive(Clone, Debug, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserEntryDto {
+    pub browser: String,
+    pub profile: String,
+    pub category: String,
+    pub path: String,
+    pub size_bytes: u64,
+    pub locked_hint: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserScanDto {
+    pub entries: Vec<BrowserEntryDto>,
+    pub issues: Vec<String>,
+    pub inspected: usize,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserSelectionDto {
+    pub browser: String,
+    pub profile: String,
+    pub category: String,
+    pub path: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct CleanReportDto {
+    pub moved_count: usize,
+    pub failed_count: usize,
+    pub freed_bytes: u64,
+    pub issues: Vec<String>,
+}
+
+pub(crate) fn browser_kind_title(kind: BrowserKind) -> String {
+    match kind {
+        BrowserKind::Safari => "Safari",
+        BrowserKind::Chrome => "Chrome",
+        BrowserKind::Firefox => "Firefox",
+    }
+    .to_string()
+}
+
+pub(crate) fn category_title(category: BrowserCategory) -> String {
+    match category {
+        BrowserCategory::Cache => "Cache",
+        BrowserCategory::History => "History",
+        BrowserCategory::Cookies => "Cookies",
+        BrowserCategory::Autofill => "Autofill",
+    }
+    .to_string()
+}
+
+fn relative_display(entry: &BrowserEntry) -> String {
+    Path::new(entry.root.label())
+        .join(&entry.relative_path)
+        .to_string_lossy()
+        .into_owned()
+}
+
+/// Inventory browser data files (read-only) and cache them for the clean step.
+pub(crate) fn scan_browser_at(home: &Path) -> std::io::Result<BrowserScanDto> {
+    let result = browser::scan(home, SystemTime::now());
+    let entries = result
+        .entries
+        .iter()
+        .map(|entry| BrowserEntryDto {
+            browser: browser_kind_title(entry.browser),
+            profile: entry.profile.clone(),
+            category: category_title(entry.category),
+            path: relative_display(entry),
+            size_bytes: entry.size,
+            locked_hint: entry.locked_hint,
+        })
+        .collect();
+    store_state(home.to_path_buf(), result.entries);
+    Ok(BrowserScanDto {
+        entries,
+        issues: result.issues,
+        inspected: result.inspected,
+    })
+}
+
+/// Move the explicitly selected browser files to Trash after revalidation.
+pub(crate) fn clean_browser_at(
+    home: &Path,
+    selection: &[BrowserSelectionDto],
+) -> std::io::Result<CleanReportDto> {
+    let cached = cached_entries().ok_or_else(|| {
+        std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            "Önce tarayıcı taraması gerekli",
+        )
+    })?;
+    let home_dir = crate::scanner::open_verified_home(home)?;
+    let mut trash = SystemTrash::default();
+    let mut report = CleanReportDto::default();
+    let mut recorded: std::collections::BTreeMap<StatsCategory, Vec<u64>> = Default::default();
+
+    for chosen in selection {
+        let Some(entry) = cached.iter().find(|entry| {
+            browser_kind_title(entry.browser) == chosen.browser
+                && entry.profile == chosen.profile
+                && category_title(entry.category) == chosen.category
+                && relative_display(entry) == chosen.path
+        }) else {
+            report.failed_count += 1;
+            report
+                .issues
+                .push(format!("Seçim eşleşmedi: {}", chosen.path));
+            continue;
+        };
+        let display = relative_display(entry);
+        match browser::revalidate(home, entry)
+            .and_then(|()| trash.move_to_trash_with_hook(&home_dir, &entry.to_candidate(), || {}))
+        {
+            Ok(()) => {
+                report.moved_count += 1;
+                report.freed_bytes += entry.size;
+                recorded
+                    .entry(StatsCategory::Browser)
+                    .or_default()
+                    .push(entry.size);
+            }
+            Err(error) => {
+                report.failed_count += 1;
+                report.issues.push(format!("{display}: {error}"));
+            }
+        }
+    }
+
+    for (category, sizes) in recorded {
+        super::record_stats_or_issue(
+            home,
+            OperationKind::QuickClean,
+            category,
+            &sizes,
+            &mut report.issues,
+        );
+    }
+    Ok(report)
+}
+
+static CACHE: Mutex<Option<(PathBuf, Vec<BrowserEntry>)>> = Mutex::new(None);
+
+fn store_state(home: PathBuf, entries: Vec<BrowserEntry>) {
+    if let Ok(mut cache) = CACHE.lock() {
+        *cache = Some((home, entries));
+    }
+}
+
+fn cached_entries() -> Option<Vec<BrowserEntry>> {
+    CACHE
+        .lock()
+        .ok()
+        .and_then(|cache| cache.clone().map(|(_, entries)| entries))
+}
+
+/// FE entry point: scan browsers under the current HOME.
+#[tauri::command]
+pub fn scan_browser() -> Result<BrowserScanDto, String> {
+    let home = super::get_verified_home()?;
+    scan_browser_at(&home).map_err(|error| error.to_string())
+}
+
+/// FE entry point: move the confirmed browser selection to Trash.
+#[tauri::command]
+pub fn clean_browser(selection: Vec<BrowserSelectionDto>) -> Result<CleanReportDto, String> {
+    let home = super::get_verified_home()?;
+    clean_browser_at(&home, &selection).map_err(|error| error.to_string())
+}

@@ -208,6 +208,70 @@ impl AppTrashBackend for SystemTrash {
     }
 }
 
+/// Native recycle (Finder) katmanı: primary rename yolu macOS App Management
+/// (TCC `kTCCServiceSystemPolicyAppBundles`) tarafından reddedilen `.app`
+/// paketleri için tek başına Çöp Sepeti'ne taşıma yapar — kalıcı silme yok.
+pub trait RecycleBackend {
+    fn recycle(&mut self, path: &Path) -> io::Result<()>;
+}
+
+/// `trash` crate sarmalı. macOS varsayılanı `DeleteMethod::Finder`dır: Finder
+/// kendi TCC haklarıyla taşır, "Put Back" çalışır, yalnız Çöp'e taşır.
+pub struct TrashRecycle;
+
+impl RecycleBackend for TrashRecycle {
+    fn recycle(&mut self, path: &Path) -> io::Result<()> {
+        trash::delete(path).map_err(|error| match error {
+            // osascript çıkış kodu EPERM ile çakışan 1: Finder izin reddi.
+            trash::Error::Os { code, description } if code == libc::EPERM => io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                format!("native recycle reddedildi: {description}"),
+            ),
+            other => io::Error::other(format!("native recycle başarısız: {other}")),
+        })
+    }
+}
+
+const APP_MANAGEMENT_GUIDANCE: &str = "macOS bu uygulamayı koruyor. System Settings → Privacy & Security → App Management altından MacCare'e izin verin ya da uygulamayı Finder'dan Çöp Sepeti'ne elle taşıyın.";
+
+fn is_permission_denial(error: &io::Error) -> bool {
+    error.raw_os_error() == Some(libc::EPERM) || error.kind() == io::ErrorKind::PermissionDenied
+}
+
+/// Primary rename yolunu deneyen, EPERM/izin reddinde native recycle'a
+/// düşen `AppTrashBackend` impl'i. Onay ve aygıt kapıları `move_app_plan`
+/// içinde bu katmandan ÖNCE çalışmaya devam eder.
+pub struct FallbackAppTrash<P: AppTrashBackend, R: RecycleBackend> {
+    primary: P,
+    recycle: R,
+}
+
+impl<P: AppTrashBackend, R: RecycleBackend> FallbackAppTrash<P, R> {
+    pub fn new(primary: P, recycle: R) -> Self {
+        Self { primary, recycle }
+    }
+}
+
+impl<P: AppTrashBackend, R: RecycleBackend> AppTrashBackend for FallbackAppTrash<P, R> {
+    fn move_app(&mut self, home: &Dir, root: &SelectedRoot, bundle: &AppBundle) -> io::Result<()> {
+        if let Err(error) = self.primary.move_app(home, root, bundle) {
+            if !is_permission_denial(&error) {
+                return Err(error);
+            }
+            let absolute = root.path.join(&bundle.relative_path);
+            return match self.recycle.recycle(&absolute) {
+                Ok(()) => Ok(()),
+                Err(recycle_error) if is_permission_denial(&recycle_error) => Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    format!("{APP_MANAGEMENT_GUIDANCE} ({recycle_error})"),
+                )),
+                Err(recycle_error) => Err(recycle_error),
+            };
+        }
+        Ok(())
+    }
+}
+
 /// Confirmed, default-off selection frozen before cleanup starts.
 #[derive(Clone, Debug)]
 pub struct AppCleanupPlan {

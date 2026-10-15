@@ -48,19 +48,10 @@ impl FileKindGroup {
 }
 
 /// User preferences applied while scanning for duplicates.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Default)]
 pub struct DuplicateOptions {
     pub minimum_bytes: u64,
     pub ignore_hidden: bool,
-}
-
-impl Default for DuplicateOptions {
-    fn default() -> Self {
-        Self {
-            minimum_bytes: 0,
-            ignore_hidden: false,
-        }
-    }
 }
 
 /// Mark the newest copy of each group as the keeper and select the rest.
@@ -80,7 +71,8 @@ fn protect_by_mtime(groups: &mut [DuplicateGroup], keep_newest: bool) {
         }
         let mut keeper = 0;
         for index in 1..group.files.len() {
-            let newer = group.files[index].identity.modified > group.files[keeper].identity.modified;
+            let newer =
+                group.files[index].identity.modified > group.files[keeper].identity.modified;
             if newer == keep_newest {
                 keeper = index;
             }
@@ -153,10 +145,12 @@ pub fn scan(
             continue;
         }
         if options.ignore_hidden
-            && file
-                .relative_path
-                .components()
-                .any(|component| component.as_os_str().to_str().is_some_and(|name| name.starts_with('.')))
+            && file.relative_path.components().any(|component| {
+                component
+                    .as_os_str()
+                    .to_str()
+                    .is_some_and(|name| name.starts_with('.'))
+            })
         {
             continue;
         }

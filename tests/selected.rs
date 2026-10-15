@@ -206,7 +206,12 @@ fn duplicate_scan_hashes_same_size_files_and_skips_packages_and_links() {
     fs::write(folder.path().join("Hidden.app/c"), b"same").unwrap();
     std::os::unix::fs::symlink(folder.path().join("a"), folder.path().join("linked")).unwrap();
     let root = selected::SelectedRoot::open(&folder.path().canonicalize().unwrap()).unwrap();
-    let result = duplicates::scan(root, &duplicates::DuplicateOptions::default(), &AtomicBool::new(false), |_| {});
+    let result = duplicates::scan(
+        root,
+        &duplicates::DuplicateOptions::default(),
+        &AtomicBool::new(false),
+        |_| {},
+    );
     assert_eq!(result.groups.len(), 1);
     assert_eq!(result.groups[0].files.len(), 2);
     assert!(result.groups[0].keep.is_none());
@@ -219,7 +224,12 @@ fn duplicate_review_requires_keep_and_separate_move_selection() {
     fs::write(folder.path().join("a"), b"same").unwrap();
     fs::write(folder.path().join("b"), b"same").unwrap();
     let root = selected::SelectedRoot::open(&folder.path().canonicalize().unwrap()).unwrap();
-    let mut result = duplicates::scan(root, &duplicates::DuplicateOptions::default(), &AtomicBool::new(false), |_| {});
+    let mut result = duplicates::scan(
+        root,
+        &duplicates::DuplicateOptions::default(),
+        &AtomicBool::new(false),
+        |_| {},
+    );
     result.groups[0].selected[1] = true;
     assert!(result.reviewed_files().is_err());
     result.groups[0].keep = Some(0);

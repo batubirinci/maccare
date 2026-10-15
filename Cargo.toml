@@ -19,6 +19,16 @@ sysinfo = "=0.39.6"
 toml = "=1.1.6"
 usvg = { version = "=0.48.1", default-features = false }
 lyon_tessellation = "=1.0.22"
+serde_json = "1.0"
+# protocol-asset: tauri.conf.json assetProtocol ayarının zorunlu kıldığı özellik
+# (fotoğraf lightbox'ı yalnızca salt-okunur asset protocol üzerinden okur).
+tauri = { version = "2", features = ["protocol-asset"] }
+# macOS native recycle fallback: Finder metodu yalnız Çöp Sepeti'ne taşır
+# (kalıcı silme yok); EPERM'de SystemTrash rename yolu korunur (spec madde 6).
+trash = "=5.2.9"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
 
 [dev-dependencies]
 egui_kittest = { version = "=0.36.2", features = ["eframe"] }
