@@ -211,3 +211,49 @@ fn remove_subtracts_from_every_ancestor() {
             .is_none()
     );
 }
+
+#[test]
+fn move_directory_moves_whole_folder_into_trash() {
+    let (_guard, home) = home();
+    let root = home.join("Downloads");
+    write(&root.join("old/a.bin"), 10);
+    write(&root.join("old/b/c.bin"), 20);
+    write(&root.join("keep.bin"), 5);
+    let selected = SelectedRoot::open(&root).unwrap();
+    let meta = std::fs::metadata(root.join("old")).unwrap();
+    use std::os::unix::fs::MetadataExt as _;
+    let home_dir = scanner::open_verified_home(&home).unwrap();
+    let mut backend = cleanup::SystemTrash::default();
+    backend
+        .move_directory(
+            &home_dir,
+            &selected,
+            Path::new("old"),
+            meta.dev(),
+            meta.ino(),
+        )
+        .unwrap();
+    assert!(!root.join("old").exists());
+    assert!(root.join("keep.bin").exists());
+    let moved: Vec<_> = std::fs::read_dir(home.join(".Trash"))
+        .unwrap()
+        .flatten()
+        .collect();
+    assert_eq!(moved.len(), 1);
+    assert!(
+        moved[0].path().join("b/c.bin").exists(),
+        "alt ağaç bütün taşınır"
+    );
+    // Yanlış inode ile ikinci deneme reddedilir, Çöp'e yeni öğe eklenmez.
+    assert!(
+        backend
+            .move_directory(
+                &home_dir,
+                &selected,
+                Path::new("keep.bin"),
+                meta.dev(),
+                meta.ino()
+            )
+            .is_err()
+    );
+}

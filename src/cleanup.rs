@@ -4,12 +4,13 @@ use std::{
     os::{fd::AsRawFd, unix::ffi::OsStrExt},
     path::Path,
     sync::atomic::{AtomicBool, AtomicU64, Ordering},
+    time::SystemTime,
 };
 
 use crate::{
     model::ReviewState,
     scanner::{
-        self, FileCandidate,
+        self, FileCandidate, FileIdentity,
         apps::{self, AppBundle},
         selected::{SelectedFile, SelectedRoot},
     },
@@ -83,6 +84,50 @@ impl SystemTrash {
                     return Err(io::Error::new(
                         io::ErrorKind::InvalidData,
                         "kalıntı taramadan sonra değişti",
+                    ));
+                }
+                Ok(())
+            },
+            (|| {}, &mut || {}),
+        )
+    }
+
+    /// Move a reviewed directory or package through the same verified Trash
+    /// rename. Identity is dev/ino only: a directory's mtime changes whenever a
+    /// child changes, so it cannot be part of the check.
+    pub fn move_directory(
+        &mut self,
+        home: &Dir,
+        root: &SelectedRoot,
+        relative_path: &Path,
+        device: u64,
+        inode: u64,
+    ) -> io::Result<()> {
+        let probe = SelectedFile {
+            relative_path: relative_path.to_path_buf(),
+            identity: FileIdentity {
+                size: 0,
+                modified: SystemTime::UNIX_EPOCH,
+                device,
+                inode,
+            },
+        };
+        let (parent, name) = root.open_parent(&probe)?;
+        self.move_verified(
+            home,
+            &parent,
+            &name,
+            device,
+            |directory, leaf| {
+                let meta = directory.symlink_metadata(leaf)?;
+                if meta.file_type().is_symlink()
+                    || !meta.is_dir()
+                    || meta.dev() != device
+                    || meta.ino() != inode
+                {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "klasör taramadan sonra değişti",
                     ));
                 }
                 Ok(())
