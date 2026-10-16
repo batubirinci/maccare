@@ -5,6 +5,7 @@
 
 pub mod apps;
 pub mod browser;
+pub mod disk_map;
 pub mod folders;
 pub mod prefs;
 pub mod quick;

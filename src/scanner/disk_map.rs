@@ -4,6 +4,9 @@
 //! Güvenlik: yetenek-göreli gezinme (`cap_std`), symlink izlenmez, aygıt sınırı
 //! geçilmez, paketler (`.app` vb.) yalnız boyut için salt-okunur gezilir ve
 //! yaprak olur. Hiçbir şey yazılmaz.
+// Yalnız Disk Haritası komutları kullanır; `#[path]` ile dahil eden UI test
+// crate'leri bu modülü hiç çağırmaz (bkz. `scanner::browser`).
+#![allow(dead_code)]
 
 use std::{
     cmp::Reverse,

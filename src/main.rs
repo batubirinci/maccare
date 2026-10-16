@@ -50,6 +50,10 @@ fn main() {
             tauri_commands::system::get_system_info,
             tauri_commands::prefs::get_preferences,
             tauri_commands::prefs::save_preferences,
+            tauri_commands::disk_map::start_disk_map_scan,
+            tauri_commands::disk_map::cancel_disk_map_scan,
+            tauri_commands::disk_map::get_disk_map_children,
+            tauri_commands::disk_map::trash_disk_map_items,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

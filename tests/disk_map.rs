@@ -257,3 +257,109 @@ fn move_directory_moves_whole_folder_into_trash() {
             .is_err()
     );
 }
+
+use tauri_commands::disk_map as cmd;
+
+#[test]
+fn scan_command_returns_root_with_children_top_files_and_kinds() {
+    let (_guard, home) = home();
+    write(&home.join("Downloads/movie.mp4"), 5000);
+    write(&home.join("Downloads/docs/a.pdf"), 100);
+    let dto = cmd::scan_disk_map_at(
+        &home,
+        Path::new("Downloads"),
+        &AtomicBool::new(false),
+        |_| {},
+    )
+    .unwrap();
+    assert!(dto.scan_id > 0);
+    assert_eq!(dto.display_root, "~/Downloads");
+    assert!(!dto.root_is_home);
+    assert_eq!(dto.root.children.len(), 2);
+    assert_eq!(dto.root.children[0].name, "movie.mp4");
+    assert_eq!(dto.top_files[0].path, vec!["movie.mp4".to_string()]);
+    assert!(dto.kinds.iter().any(|k| k.title == "Video"));
+    assert!(dto.writable);
+    let docs = cmd::get_disk_map_children_at(dto.scan_id, &["docs".to_string()], 1, 0).unwrap();
+    assert_eq!(docs.children.len(), 1);
+    assert_eq!(docs.children[0].name, "a.pdf");
+}
+
+#[test]
+fn home_scan_marks_protected_entries() {
+    let (_guard, home) = home();
+    write(&home.join("Library/Caches/x.bin"), 10);
+    write(&home.join(".ssh/id"), 1);
+    write(&home.join("Documents/d.txt"), 1);
+    let dto = cmd::scan_disk_map_at(&home, Path::new(""), &AtomicBool::new(false), |_| {}).unwrap();
+    assert!(dto.root_is_home);
+    assert_eq!(dto.display_root, "~");
+    let by_name = |name: &str| dto.root.children.iter().find(|c| c.name == name).unwrap();
+    assert!(by_name("Library").protected);
+    assert!(by_name(".ssh").protected);
+    assert!(!by_name("Documents").protected);
+    assert!(by_name(".Trash").protected);
+}
+
+#[test]
+fn children_dto_folds_beyond_limit_and_limit_zero_shows_all() {
+    let (_guard, home) = home();
+    for index in 0..(cmd::MAX_CHILDREN + 10) {
+        write(&home.join(format!("Many/f{index:03}.bin")), 1 + index);
+    }
+    let dto =
+        cmd::scan_disk_map_at(&home, Path::new("Many"), &AtomicBool::new(false), |_| {}).unwrap();
+    assert_eq!(dto.root.children.len(), cmd::MAX_CHILDREN + 1);
+    let last = dto.root.children.last().unwrap();
+    assert_eq!(last.kind, NodeKind::Folded);
+    assert!(last.name.contains("10"));
+    let all = cmd::get_disk_map_children_at(dto.scan_id, &[], 1, 0).unwrap();
+    assert_eq!(all.children.len(), cmd::MAX_CHILDREN + 10);
+}
+
+#[test]
+fn trash_command_moves_files_and_folders_updates_tree_and_refuses_protected() {
+    let (_guard, home) = home();
+    write(&home.join("Downloads/big.bin"), 4000);
+    write(&home.join("Downloads/sub/x.bin"), 300);
+    write(&home.join("Downloads/sub/y.bin"), 200);
+    write(&home.join("Downloads/keep.txt"), 7);
+    let dto = cmd::scan_disk_map_at(
+        &home,
+        Path::new("Downloads"),
+        &AtomicBool::new(false),
+        |_| {},
+    )
+    .unwrap();
+    let report = cmd::trash_disk_map_items_at(
+        &home,
+        dto.scan_id,
+        &[vec!["big.bin".to_string()], vec!["sub".to_string()], vec![]],
+    )
+    .unwrap();
+    assert_eq!(report.moved_count, 2);
+    assert_eq!(report.freed_bytes, 4500);
+    assert_eq!(report.issues.len(), 1, "kök korunur: {:?}", report.issues);
+    assert!(!home.join("Downloads/big.bin").exists());
+    assert!(!home.join("Downloads/sub").exists());
+    assert!(home.join("Downloads/keep.txt").exists());
+    assert_eq!(std::fs::read_dir(home.join(".Trash")).unwrap().count(), 2);
+    let root = report.root.unwrap();
+    assert_eq!(root.children.len(), 1);
+    assert_eq!(root.logical, 7);
+    // Taşınan öğe ikinci kez istenirse ağaçta bulunmaz, hata olarak raporlanır.
+    let again =
+        cmd::trash_disk_map_items_at(&home, dto.scan_id, &[vec!["big.bin".to_string()]]).unwrap();
+    assert_eq!(again.moved_count, 0);
+    assert_eq!(again.issues.len(), 1);
+}
+
+#[test]
+fn cancelled_scan_command_returns_interrupted() {
+    let (_guard, home) = home();
+    write(&home.join("Downloads/a.bin"), 1);
+    let cancelled = AtomicBool::new(true);
+    let error =
+        cmd::scan_disk_map_at(&home, Path::new("Downloads"), &cancelled, |_| {}).unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::Interrupted);
+}
