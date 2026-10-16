@@ -201,22 +201,26 @@ fn assert_sticky_bottom(html: &str, bar_id: &str) {
     );
 }
 
+/// L3/L5: Header pencereyi sürükler; pane başındaki ölü `h-10` şerit yok;
+/// sahte kabuk metinleri ("Canlı Koruma", "v3.4", "Sistem Harika") kaldırıldı.
 #[test]
-fn drag_regions_present_in_every_view_pane() {
-    let panes = view_pane_ids(INDEX_HTML);
-    assert_eq!(panes.len(), 10, "10 ekran pane'i beklenirdi: {panes:?}");
-    for pane in &panes {
-        let body = pane_body(INDEX_HTML, pane);
-        let strip = first_child_tag(body);
-        assert!(
-            strip.contains("data-tauri-drag-region"),
-            "{pane} ilk çocuğu sürükleme şeridi olmalı: {strip}"
-        );
-        assert!(
-            strip.contains("aria-hidden=\"true\""),
-            "{pane} şeridi aria-hidden olmalı: {strip}"
-        );
+fn header_is_the_drag_region_and_panes_have_no_dead_strip() {
+    let header_start = INDEX_HTML.find("<header").expect("header var");
+    let header_tag = &INDEX_HTML
+        [header_start..header_start + INDEX_HTML[header_start..].find('>').unwrap()];
+    assert!(
+        header_tag.contains("data-tauri-drag-region"),
+        "header sürükleme bölgesi olmalı"
+    );
+    assert!(
+        !INDEX_HTML.contains("class=\"h-10 shrink-0\" data-tauri-drag-region"),
+        "pane başındaki ölü sürükleme şeridi kaldırılmalı"
+    );
+    require_id(INDEX_HTML, "headerViewTitle");
+    for fake in ["Canlı Koruma", "v3.4", "Sistem Harika"] {
+        assert!(!INDEX_HTML.contains(fake), "sahte kabuk metni kaldırılmalı: {fake}");
     }
+    require_id(INDEX_HTML, "appVersionLabel");
 }
 
 #[test]

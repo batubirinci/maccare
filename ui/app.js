@@ -3380,6 +3380,13 @@
    * markup keeps its defaults. Elements missing from the DOM are skipped.
    */
   async function initStaticDeviceInfo() {
+    // L5: kenar çubuğundaki sürüm Cargo'dan okunur (web önizlemede v0.1.0 kalır).
+    const versionLabel = document.getElementById('appVersionLabel');
+    const appApi = window.__TAURI__ && window.__TAURI__.app;
+    if (versionLabel && appApi && typeof appApi.getVersion === 'function') {
+      try { versionLabel.textContent = `v${await appApi.getVersion()}`; } catch (_) { /* web önizleme */ }
+    }
+
     const sysInfo = await invokeTauri('get_system_info');
     if (!sysInfo) return;
 

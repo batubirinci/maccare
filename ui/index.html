@@ -664,7 +664,7 @@
         <img alt="MacCare Robot Maskot Logo" class="h-8 w-8 object-contain" src="assets/icons/overview.svg">
         <div class="flex flex-col">
           <span class="font-label-lg text-label-lg tracking-tight text-on-surface font-bold leading-none">MacCare</span>
-          <span class="font-label-sm text-label-sm text-secondary font-semibold uppercase mt-0.5">v3.4 Yardımcı</span>
+          <span id="appVersionLabel" class="font-label-sm text-label-sm text-secondary font-semibold uppercase mt-0.5">v0.1.0</span>
         </div>
       </div>
 
@@ -738,29 +738,21 @@
     <div class="p-3 mx-3 mt-4 mb-4 rounded-xl bg-surface-container-lowest border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442]">
       <div class="flex items-center gap-2">
         <span class="inline-block w-2.5 h-2.5 rounded-full bg-secondary-fixed-dim border border-[#2C3442]"></span>
-        <span class="font-label-sm text-label-sm text-on-surface uppercase">Sistem Harika</span>
+        <span class="font-label-sm text-label-sm text-on-surface uppercase">Bu Mac</span>
       </div>
-      <p class="font-body-sm text-body-sm text-on-surface-variant mt-1.5 leading-snug"><span id="sysDeviceLine">Mac • Bellek Bilgisi Bekleniyor</span></p>
+      <p class="font-body-sm text-body-sm text-on-surface-variant mt-1.5 leading-snug"><span id="sysDeviceLine">Donanım bilgisi bekleniyor</span></p>
     </div>
   </aside>
 
   <!-- MAIN APP CONTAINER -->
   <div class="pl-60 min-h-screen flex flex-col bg-[#FFF8EC]">
     <!-- Top Header Bar -->
-    <header class="fixed top-0 left-60 right-0 h-12 bg-[#FFF8EC]/90 backdrop-blur-md border-b-2 border-[#2C3442] z-40 flex items-center justify-between gap-2 px-6">
-      <div class="flex items-center gap-3 min-w-0">
-        <img alt="MacCare Robot Maskot Logo" class="h-8 w-8 object-contain shrink-0" src="assets/icons/overview.svg">
-        <span class="font-label-md text-label-md uppercase tracking-wider text-on-surface-variant font-bold min-w-0 truncate">MacCare — Sistem Bakımı</span>
-      </div>
-      <div class="flex items-center gap-2">
-        <div class="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface-container-lowest border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] shrink-0">
-          <span class="material-symbols-outlined text-secondary text-[16px]" aria-hidden="true">shield</span>
-          <span class="font-label-sm text-label-sm text-on-surface uppercase">Canlı Koruma</span>
-        </div>
-        <div class="w-8 h-8 rounded-full bg-primary flex items-center justify-center border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] shrink-0">
-          <span class="material-symbols-outlined text-on-primary text-[18px]" aria-hidden="true">person</span>
-        </div>
-      </div>
+    <header data-tauri-drag-region class="fixed top-0 left-60 right-0 h-12 bg-[#FFF8EC]/90 backdrop-blur-md border-b-2 border-[#2C3442] z-40 flex items-center justify-between gap-2 px-6 select-none">
+      <span id="headerViewTitle" class="font-label-md text-label-md uppercase tracking-wider text-on-surface-variant font-bold min-w-0 truncate pointer-events-none">Genel Bakış</span>
+      <span class="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface-container-lowest border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] shrink-0 pointer-events-none" title="MacCare ağa bağlanmaz; her şey bu Mac'te kalır">
+        <span class="material-symbols-outlined text-secondary text-[16px]" aria-hidden="true">lock</span>
+        <span class="font-label-sm text-label-sm text-on-surface uppercase">Yalnız Yerel</span>
+      </span>
     </header>
 
     <!-- overflow-x-clip: yatay taşmayı keser AMA scroll container oluşturmaz
@@ -778,8 +770,6 @@
       <!-- VIEW 1: GENEL BAKIŞ (ORIGINAL STITCH PIXEL-PERFECT SPECIFICATION) -->
       <!-- =================================================================== -->
       <div id="view-genel-bakis" class="view-pane flex flex-col w-full gap-6">
-        <!-- Pencere sürükleme şeridi (titleBarStyle: Overlay — trafik ışıkları alanı) -->
-        <div class="h-10 shrink-0" data-tauri-drag-region aria-hidden="true"></div>
         <!-- TOP HERO STATUS STAGE -->
         <section class="w-full bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-6 lg:p-8 shadow-[4px_4px_0px_#2C3442] relative overflow-hidden">
           <!-- Hero sürükleme zemini: kartın boş alanları pencereyi taşır; içerik z-10 ile üstte kalır -->
@@ -988,8 +978,6 @@
       <!-- VIEW 2: HIZLI TEMİZLİK (QUICK CLEAN) -->
       <!-- =================================================================== -->
       <div id="view-hizli-temizlik" class="view-pane hidden flex-col w-full gap-6">
-        <!-- Pencere sürükleme şeridi (titleBarStyle: Overlay — trafik ışıkları alanı) -->
-        <div class="h-10 shrink-0" data-tauri-drag-region aria-hidden="true"></div>
         <!-- Hero Header -->
         <section class="w-full bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-6 lg:p-8 shadow-[4px_4px_0px_#2C3442] relative overflow-hidden flex flex-col sm:flex-row flex-wrap items-center justify-between gap-6">
           <!-- Hero sürükleme zemini: kartın boş alanları pencereyi taşır; içerik z-10 ile üstte kalır -->
@@ -1145,8 +1133,6 @@
       <!-- VIEW 3: TARAYICI TEMİZLİĞİ (BROWSER CLEANUP) -->
       <!-- =================================================================== -->
       <div id="view-tarayici-temizligi" class="view-pane hidden flex-col w-full gap-6">
-        <!-- Pencere sürükleme şeridi (titleBarStyle: Overlay — trafik ışıkları alanı) -->
-        <div class="h-10 shrink-0" data-tauri-drag-region aria-hidden="true"></div>
         <!-- Hero Header -->
         <section class="w-full bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-6 lg:p-8 shadow-[4px_4px_0px_#2C3442] relative overflow-hidden flex flex-col sm:flex-row flex-wrap items-center justify-between gap-6">
           <!-- Hero sürükleme zemini: kartın boş alanları pencereyi taşır; içerik z-10 ile üstte kalır -->
@@ -1372,8 +1358,6 @@
       <!-- VIEW 4: ÇİFT DOSYALAR (DUPLICATE FINDER) -->
       <!-- =================================================================== -->
       <div id="view-cift-dosyalar" class="view-pane hidden flex-col w-full gap-6">
-        <!-- Pencere sürükleme şeridi (titleBarStyle: Overlay — trafik ışıkları alanı) -->
-        <div class="h-10 shrink-0" data-tauri-drag-region aria-hidden="true"></div>
         <!-- Hero Header -->
         <section class="w-full bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-6 lg:p-8 shadow-[4px_4px_0px_#2C3442] relative overflow-hidden flex flex-col sm:flex-row flex-wrap items-center justify-between gap-6">
           <!-- Hero sürükleme zemini: kartın boş alanları pencereyi taşır; içerik z-10 ile üstte kalır -->
@@ -1538,8 +1522,6 @@
       <!-- VIEW 5: FOTOĞRAFLAR (PHOTOS CLEANUP) -->
       <!-- =================================================================== -->
       <div id="view-fotograflar" class="view-pane hidden flex-col w-full gap-6">
-        <!-- Pencere sürükleme şeridi (titleBarStyle: Overlay — trafik ışıkları alanı) -->
-        <div class="h-10 shrink-0" data-tauri-drag-region aria-hidden="true"></div>
         <!-- Hero Header -->
         <section class="w-full bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-6 lg:p-8 shadow-[4px_4px_0px_#2C3442] relative overflow-hidden flex flex-col sm:flex-row flex-wrap items-center justify-between gap-6">
           <!-- Hero sürükleme zemini: kartın boş alanları pencereyi taşır; içerik z-10 ile üstte kalır -->
@@ -1688,8 +1670,6 @@
       <!-- VIEW 6: UYGULAMALAR (APPLICATIONS MANAGER) -->
       <!-- =================================================================== -->
       <div id="view-uygulamalar" class="view-pane hidden flex-col w-full gap-6">
-        <!-- Pencere sürükleme şeridi (titleBarStyle: Overlay — trafik ışıkları alanı) -->
-        <div class="h-10 shrink-0" data-tauri-drag-region aria-hidden="true"></div>
         <!-- Hero Header -->
         <section class="w-full bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-6 lg:p-8 shadow-[4px_4px_0px_#2C3442] relative overflow-hidden flex flex-col sm:flex-row flex-wrap items-center justify-between gap-6">
           <!-- Hero sürükleme zemini: kartın boş alanları pencereyi taşır; içerik z-10 ile üstte kalır -->
@@ -1766,8 +1746,6 @@
       <!-- VIEW 7: BAŞLANGIÇ (STARTUP MANAGER) -->
       <!-- =================================================================== -->
       <div id="view-baslangic" class="view-pane hidden flex-col w-full gap-6">
-        <!-- Pencere sürükleme şeridi (titleBarStyle: Overlay — trafik ışıkları alanı) -->
-        <div class="h-10 shrink-0" data-tauri-drag-region aria-hidden="true"></div>
         <!-- Hero Header -->
         <section class="w-full bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-6 lg:p-8 shadow-[4px_4px_0px_#2C3442] relative overflow-hidden flex flex-col sm:flex-row flex-wrap items-center justify-between gap-6">
           <!-- Hero sürükleme zemini: kartın boş alanları pencereyi taşır; içerik z-10 ile üstte kalır -->
@@ -1836,8 +1814,6 @@
       <!-- VIEW 8: SİSTEM İZLEME (SYSTEM MONITOR & TELEMETRY) -->
       <!-- =================================================================== -->
       <div id="view-sistem-izleme" class="view-pane hidden flex-col w-full gap-6">
-        <!-- Pencere sürükleme şeridi (titleBarStyle: Overlay — trafik ışıkları alanı) -->
-        <div class="h-10 shrink-0" data-tauri-drag-region aria-hidden="true"></div>
         <!-- Hero Header -->
         <section class="w-full bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-6 lg:p-8 shadow-[4px_4px_0px_#2C3442] relative overflow-hidden flex flex-col sm:flex-row flex-wrap items-center justify-between gap-6">
           <!-- Hero sürükleme zemini: kartın boş alanları pencereyi taşır; içerik z-10 ile üstte kalır -->
@@ -2009,8 +1985,6 @@
       <!-- VIEW 9: İSTATİSTİKLER (STATISTICS & LOGS) -->
       <!-- =================================================================== -->
       <div id="view-istatistikler" class="view-pane hidden flex-col w-full gap-6">
-        <!-- Pencere sürükleme şeridi (titleBarStyle: Overlay — trafik ışıkları alanı) -->
-        <div class="h-10 shrink-0" data-tauri-drag-region aria-hidden="true"></div>
         <!-- Hero Header -->
         <section class="w-full bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-6 lg:p-8 shadow-[4px_4px_0px_#2C3442] relative overflow-hidden flex flex-col sm:flex-row flex-wrap items-center justify-between gap-6">
           <!-- Hero sürükleme zemini: kartın boş alanları pencereyi taşır; içerik z-10 ile üstte kalır -->
@@ -2132,8 +2106,6 @@
       <!-- VIEW 10: AYARLAR (SETTINGS & PREFERENCES) -->
       <!-- =================================================================== -->
       <div id="view-ayarlar" class="view-pane hidden flex-col w-full gap-6">
-        <!-- Pencere sürükleme şeridi (titleBarStyle: Overlay — trafik ışıkları alanı) -->
-        <div class="h-10 shrink-0" data-tauri-drag-region aria-hidden="true"></div>
         <!-- Hero Header -->
         <section class="w-full bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-6 lg:p-8 shadow-[4px_4px_0px_#2C3442] relative overflow-hidden flex flex-col sm:flex-row flex-wrap items-center justify-between gap-6">
           <!-- Hero sürükleme zemini: kartın boş alanları pencereyi taşır; içerik z-10 ile üstte kalır -->
