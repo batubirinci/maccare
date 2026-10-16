@@ -206,8 +206,8 @@ fn assert_sticky_bottom(html: &str, bar_id: &str) {
 #[test]
 fn header_is_the_drag_region_and_panes_have_no_dead_strip() {
     let header_start = INDEX_HTML.find("<header").expect("header var");
-    let header_tag = &INDEX_HTML
-        [header_start..header_start + INDEX_HTML[header_start..].find('>').unwrap()];
+    let header_tag =
+        &INDEX_HTML[header_start..header_start + INDEX_HTML[header_start..].find('>').unwrap()];
     assert!(
         header_tag.contains("data-tauri-drag-region"),
         "header sürükleme bölgesi olmalı"
@@ -218,7 +218,10 @@ fn header_is_the_drag_region_and_panes_have_no_dead_strip() {
     );
     require_id(INDEX_HTML, "headerViewTitle");
     for fake in ["Canlı Koruma", "v3.4", "Sistem Harika"] {
-        assert!(!INDEX_HTML.contains(fake), "sahte kabuk metni kaldırılmalı: {fake}");
+        assert!(
+            !INDEX_HTML.contains(fake),
+            "sahte kabuk metni kaldırılmalı: {fake}"
+        );
     }
     require_id(INDEX_HTML, "appVersionLabel");
 }
@@ -981,6 +984,23 @@ fn byte_sizes_use_turkish_decimal_format() {
 fn switch_view_resets_scroll_and_focuses_heading() {
     let start = APP_JS.find("function switchView(").expect("switchView var");
     let body = &APP_JS[start..start + 2500];
-    assert!(body.contains("window.scrollTo("), "switchView kaydırmayı sıfırlamalı");
-    assert!(body.contains("querySelector('h1')"), "switchView hedef başlığa odaklanmalı");
+    assert!(
+        body.contains("window.scrollTo("),
+        "switchView kaydırmayı sıfırlamalı"
+    );
+    assert!(
+        body.contains("querySelector('h1')"),
+        "switchView hedef başlığa odaklanmalı"
+    );
+}
+
+/// L7: Sistem İzleme veri gelmeden "%0 Yük" gibi sahte sıfırlar göstermez.
+#[test]
+fn system_monitor_starts_with_placeholders_not_zero() {
+    let pane = pane_body(INDEX_HTML, "view-sistem-izleme");
+    for id in ["sysCpuVal", "sysRamVal", "sysSsdVal"] {
+        let tag_start = pane.find(&format!("id=\"{id}\"")).unwrap();
+        let after = &pane[tag_start..tag_start + 200];
+        assert!(after.contains(">— <span"), "{id} veri gelmeden — göstermeli");
+    }
 }
