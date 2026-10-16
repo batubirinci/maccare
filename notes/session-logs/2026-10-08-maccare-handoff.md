@@ -88,3 +88,7 @@ Rust crate/API araştırmasında kullanılan kaynaklar: [sysinfo 0.39.6](https:/
 ## 2026-10-16 — UX denetimi, Derin Analiz, kalıntılar, başlangıç aç/kapa
 
 Ayrıntılar: `AGENTS.md` → "Current handoff" (2026-10-16 maddesi) ve plan `docs/superpowers/plans/2026-10-15-ux-audit-derin-analiz-kalintilar.md`. Değişiklikler commit edilmedi; kapılar yeşil (558 test). Yerel pencerede görsel doğrulama (CSP, küçük resimler, koyu mod, kompakt genişlik) bekliyor.
+
+## 2026-10-17 — Layout denetimi (L1–L10) ve Disk Haritası
+
+Ayrıntı: `AGENTS.md` → "Current handoff" (2026-10-17 maddesi), spec ve plan dosyaları (plan sonunda SDD kararları). Çalışma `claude/ui-audit-disk-size-ff5329` dalında; eski egui `/Applications/MacCare.app` Çöp Sepeti'ne taşındı, yerine Tauri release paketi kuruldu. Gerçek pencerede görsel doğrulama (ekran kaydı izni) ve gerçek bir klasörde harita taraması kullanıcıya bırakıldı; tarama yalnız kullanıcı tıklamasıyla başlar.
