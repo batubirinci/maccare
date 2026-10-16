@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "ui-preview",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": ["-m", "http.server", "8765", "--directory", "/Users/batuhan/Desktop/Projeler/ccleaner-pro-rebuild/ui", "--bind", "127.0.0.1"],
+      "port": 8765
+    },
+    {
+      "name": "ui-preview-worktree",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": ["-m", "http.server", "8766", "--directory", "/Users/batuhan/Desktop/Projeler/ccleaner-pro-rebuild/.claude/worktrees/ui-audit-disk-size-ff5329/ui", "--bind", "127.0.0.1"],
+      "port": 8766
+    }
+  ]
+}
