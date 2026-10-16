@@ -1419,7 +1419,7 @@
         <!-- Boş durum: kapsam seçimi + tarama düğmesi (kapsam çipleri taramayı başlatmaz) -->
         <div data-scan-idle class="flex flex-col gap-4">
           <section aria-label="Tarama kapsamı" class="w-full bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-4 shadow-[3px_3px_0px_#2C3442] flex flex-col gap-4">
-            <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="flex flex-wrap items-center gap-3">
               <div class="flex items-center gap-2 flex-wrap min-w-0">
                 <span class="font-label-sm text-label-sm uppercase text-on-surface-variant font-bold tracking-wider flex items-center gap-1.5 mr-1 shrink-0">
                   <span class="material-symbols-outlined text-[16px]" aria-hidden="true">folder_supervised</span>
@@ -1438,13 +1438,15 @@
                   <span>Masaüstü (~/Desktop)</span>
                 </button>
               </div>
-              <button id="dupSelectFolderBtn" type="button" class="flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-secondary-fixed text-on-surface border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-sm text-label-sm uppercase font-bold hover:opacity-90 transition-all active:translate-x-[1px] active:translate-y-[1px] cursor-pointer whitespace-nowrap shrink-0">
-                <span class="material-symbols-outlined text-[16px]" aria-hidden="true">drive_folder_upload</span>
-                <span>Klasör Seç... (Finder)</span>
-              </button>
             </div>
             <div class="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[#2C3442]/10">
-              <p class="font-body-md text-body-md text-on-surface">Seçili konum: <strong id="dupScopeLabel">~/Downloads</strong></p>
+              <div class="flex items-center gap-2 flex-wrap">
+                <p class="font-body-md text-body-md text-on-surface">Seçili konum: <strong id="dupScopeLabel">~/Downloads</strong></p>
+                <button id="dupSelectFolderBtn" type="button" class="flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-secondary-fixed text-on-surface border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-sm text-label-sm uppercase font-bold hover:opacity-90 transition-all active:translate-x-[1px] active:translate-y-[1px] cursor-pointer whitespace-nowrap shrink-0">
+                  <span class="material-symbols-outlined text-[16px]" aria-hidden="true">drive_folder_upload</span>
+                  <span>Klasör Seç... (Finder)</span>
+                  </button>
+              </div>
               <button id="dupScanBtn" type="button" aria-label="Seçili konumda aynı içerikli dosyaları bul" class="maccare-disableable flex items-center justify-center gap-2.5 px-7 py-3.5 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] hover:shadow-[1px_1px_0px_#2C3442] hover:translate-x-[2px] hover:translate-y-[2px] transition-all cursor-pointer whitespace-nowrap">
                 <span class="material-symbols-outlined text-[20px]" aria-hidden="true">content_copy</span>
                 <span>Kopyaları Bul</span>
@@ -1602,7 +1604,7 @@
           <!-- Tarama Kapsamı Çubuğu: hazır konum çipleri + Finder klasör seçici
                (egui paritesi: ~/Pictures birincil konum + özel klasör seçici) -->
           <section aria-label="Tarama kapsamı" class="w-full bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-4 shadow-[3px_3px_0px_#2C3442] flex flex-col gap-4">
-            <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="flex flex-wrap items-center gap-3">
             <div class="flex items-center gap-2 flex-wrap min-w-0">
               <span class="font-label-sm text-label-sm uppercase text-on-surface-variant font-bold tracking-wider flex items-center gap-1.5 mr-1 shrink-0">
                 <span class="material-symbols-outlined text-[16px]" aria-hidden="true">folder_supervised</span>
@@ -1625,13 +1627,15 @@
                 <span>Masaüstü (~/Desktop)</span>
               </button>
             </div>
-            <button id="photosSelectFolderBtn" type="button" class="flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-secondary-fixed text-on-surface border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-sm text-label-sm uppercase font-bold hover:opacity-90 transition-all active:translate-x-[1px] active:translate-y-[1px] cursor-pointer whitespace-nowrap shrink-0">
-              <span class="material-symbols-outlined text-[16px]" aria-hidden="true">drive_folder_upload</span>
-              <span>Klasör Seç... (Finder)</span>
-            </button>
             </div>
             <div class="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[#2C3442]/10">
-              <p class="font-body-md text-body-md text-on-surface">Seçili konum: <strong id="photosScopeLabel">~/Pictures</strong></p>
+              <div class="flex items-center gap-2 flex-wrap">
+                <p class="font-body-md text-body-md text-on-surface">Seçili konum: <strong id="photosScopeLabel">~/Pictures</strong></p>
+                <button id="photosSelectFolderBtn" type="button" class="flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-secondary-fixed text-on-surface border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-sm text-label-sm uppercase font-bold hover:opacity-90 transition-all active:translate-x-[1px] active:translate-y-[1px] cursor-pointer whitespace-nowrap shrink-0">
+                  <span class="material-symbols-outlined text-[16px]" aria-hidden="true">drive_folder_upload</span>
+                  <span>Klasör Seç... (Finder)</span>
+                  </button>
+              </div>
               <button id="photosScanBtn" type="button" aria-label="Seçili konumdaki fotoğrafları tara" class="maccare-disableable flex items-center gap-2 px-6 py-3 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] cursor-pointer whitespace-nowrap">
                 <span class="material-symbols-outlined text-[20px]" aria-hidden="true">photo_library</span>
                 <span>Kütüphaneyi Tara</span>
