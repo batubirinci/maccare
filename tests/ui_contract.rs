@@ -1028,3 +1028,14 @@ fn idle_states_explain_what_is_scanned() {
         assert!(!idle.contains("<h1"), "{pane_id} başlığı idle dışında");
     }
 }
+
+/// L9: Büyük dosya eşiği MB cinsinden girilir; dekoratif devre dışı onay
+/// kutusu yerine durum rozeti vardır.
+#[test]
+fn settings_use_mb_and_no_fake_controls() {
+    assert!(INDEX_HTML.contains("id=\"prefClutterMinimumMb\""));
+    assert!(!INDEX_HTML.contains("id=\"prefClutterMinimumBytes\""));
+    assert!(!INDEX_HTML.contains("checked disabled"));
+    assert!(APP_JS.contains("getElementById('prefClutterMinimumMb')"));
+    assert!(!APP_JS.contains("prefClutterMinimumBytes"));
+}

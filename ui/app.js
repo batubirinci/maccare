@@ -3677,10 +3677,9 @@
     const keepStatsCb = document.getElementById('prefKeepStats');
     const ignoreHiddenCb = document.getElementById('prefIgnoreHidden');
     const quickCleanAgeInput = document.getElementById('prefQuickCleanAgeDays');
-    const clutterMinimumInput = document.getElementById('prefClutterMinimumBytes');
-    // Yeni eşik girdileri (HTML ajanı ekliyor): gün ve MB — null-check'li
+    // L9: eşik MB cinsinden girilir; tercih alanı (clutterMinimumBytes) bayt kalır.
+    const clutterMinMbInput = document.getElementById('prefClutterMinimumMb');
     const clutterAgeDaysInput = document.getElementById('prefClutterAgeDays');
-    const clutterMinMbInput = document.getElementById('prefClutterMinMb');
 
     const res = await invokeTauriDetailed('get_preferences');
     if (res.ok && res.data) {
@@ -3709,11 +3708,8 @@
       if (quickCleanAgeInput) {
         quickCleanAgeInput.value = String(currentPrefs.quickCleanAgeDays ?? currentPrefs.quick_clean_age_days ?? 30);
       }
-      if (clutterMinimumInput) {
-        clutterMinimumInput.value = String(currentPrefs.clutterMinimumBytes ?? currentPrefs.clutter_minimum_bytes ?? 524288000);
-      }
-      // Yeni girdiler: tercihler bayt cinsinden tutulur; MB alanı bayt
-      // değerinden, gün alanı doğrudan clutterMinimumAgeDays'ten türetilir.
+      // Tercihler bayt cinsinden tutulur; MB alanı bayt değerinden, gün alanı
+      // doğrudan clutterMinimumAgeDays'ten türetilir.
       if (clutterAgeDaysInput) {
         clutterAgeDaysInput.value = String(currentPrefs.clutterMinimumAgeDays ?? currentPrefs.clutter_minimum_age_days ?? 30);
       }
@@ -3790,13 +3786,10 @@
         // önbelleği, o da yoksa bilinen sabit varsayılanlar kullanılır.
         const quickCleanAgeDays = parseBoundedInt(quickCleanAgeInput?.value, 1, 3650,
           currentPrefs.quickCleanAgeDays ?? currentPrefs.quick_clean_age_days ?? 30);
-        // clutterMinimumBytes: yeni MB girdisi (prefClutterMinMb) önceliklidir
-        // (MB * 1024 * 1024); o DOM'da yoksa eski bayt girdisine düşülür.
+        // clutterMinimumBytes: MB girdisi * 1024 * 1024; geçersiz girişte kayıtlı değer.
         const clutterBytesFallback = currentPrefs.clutterMinimumBytes ?? currentPrefs.clutter_minimum_bytes ?? 524288000;
-        const clutterMinimumBytes = clutterMinMbInput
-          ? parseBoundedInt(clutterMinMbInput.value, 1, 10240,
-              Math.max(1, Math.round(clutterBytesFallback / (1024 * 1024)))) * 1024 * 1024
-          : parseBoundedInt(clutterMinimumInput?.value, 1, 10 * 1024 * 1024 * 1024, clutterBytesFallback);
+        const clutterMinimumBytes = parseBoundedInt(clutterMinMbInput?.value, 1, 10240,
+          Math.max(1, Math.round(clutterBytesFallback / (1024 * 1024)))) * 1024 * 1024;
         // clutterMinimumAgeDays: yeni gün girdisi (prefClutterAgeDays)
         const clutterMinimumAgeDays = parseBoundedInt(clutterAgeDaysInput?.value, 1, 3650,
           currentPrefs.clutterMinimumAgeDays ?? currentPrefs.clutter_minimum_age_days ?? 30);
