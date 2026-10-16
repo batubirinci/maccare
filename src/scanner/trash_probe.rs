@@ -4,7 +4,42 @@ use cap_std::fs::{Dir, MetadataExt};
 
 pub const TRASH_ACCESS_GUIDANCE: &str = "MacCare Çöp Sepeti'ne erişemiyor. Sistem Ayarları → Gizlilik ve Güvenlik → Tam Disk Erişimi'nden MacCare'i açın ve yeniden deneyin.";
 
-/// Open `~/.Trash` as a verified real directory. A permission denial (macOS
+pub const TRASH_WRITE_DENIED: &str = "Çöp Sepeti'ne yazılamıyor (~/.Trash izinleri). Finder'da Çöp Sepeti'nin sahibinin siz olduğunu kontrol edin.";
+
+/// Check `~/.Trash` for a move WITHOUT opening it: macOS TCC blocks reading
+/// the Trash without Full Disk Access but allows renaming into it. `lstat`
+/// plus `faccessat(W_OK|X_OK)` never read the directory's contents.
+pub fn check_trash(home: &Dir) -> io::Result<cap_std::fs::Metadata> {
+    let meta = home.symlink_metadata(".Trash")?;
+    if meta.file_type().is_symlink() || !meta.is_dir() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "Trash is not a verified same-volume directory",
+        ));
+    }
+    let name = c".Trash";
+    // SAFETY: `home` is a live directory descriptor and `name` is NUL-terminated.
+    let result = unsafe {
+        libc::faccessat(
+            std::os::fd::AsRawFd::as_raw_fd(home),
+            name.as_ptr(),
+            libc::W_OK | libc::X_OK,
+            libc::AT_SYMLINK_NOFOLLOW,
+        )
+    };
+    if result != 0 {
+        let error = io::Error::last_os_error();
+        return Err(match error.kind() {
+            io::ErrorKind::PermissionDenied => {
+                io::Error::new(io::ErrorKind::PermissionDenied, TRASH_WRITE_DENIED)
+            }
+            _ => error,
+        });
+    }
+    Ok(meta)
+}
+
+/// Open `~/.Trash` for READING (size probe only). A permission denial (macOS
 /// TCC without Full Disk Access) becomes one actionable Turkish message.
 pub fn open_trash(home: &Dir) -> io::Result<(Dir, cap_std::fs::Metadata)> {
     let before = home.symlink_metadata(".Trash")?;

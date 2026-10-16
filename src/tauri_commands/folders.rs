@@ -227,7 +227,7 @@ pub(crate) fn clean_duplicates_at(
     selection: &[DuplicateCleanSelection],
 ) -> std::io::Result<FolderCleanReportDto> {
     let home_dir = scanner::open_verified_home(home)?;
-    scanner::trash_probe::open_trash(&home_dir)?;
+    scanner::trash_probe::check_trash(&home_dir)?;
     let FolderState::Duplicates { root, mut groups } = take_state(state_id).ok_or_else(|| {
         std::io::Error::new(std::io::ErrorKind::NotFound, "Tarama durumu bulunamadı")
     })?
@@ -340,7 +340,7 @@ pub(crate) fn clean_photos_at(
     selection: &[usize],
 ) -> std::io::Result<FolderCleanReportDto> {
     let home_dir = scanner::open_verified_home(home)?;
-    scanner::trash_probe::open_trash(&home_dir)?;
+    scanner::trash_probe::check_trash(&home_dir)?;
     let FolderState::Photos { root, files } = take_state(state_id).ok_or_else(|| {
         std::io::Error::new(std::io::ErrorKind::NotFound, "Tarama durumu bulunamadı")
     })?

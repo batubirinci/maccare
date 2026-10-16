@@ -331,7 +331,7 @@ pub async fn perform_quick_clean(categories: Vec<String>) -> Result<CleanReportD
         let home_dir = scanner::open_verified_home(&home_path)
             .map_err(|e| format!("Kullanıcı klasörü açılamadı: {e}"))?;
         // İzin hatası tarama durumunu tüketmemeli: önce Çöp Sepeti kontrolü.
-        scanner::trash_probe::open_trash(&home_dir).map_err(|error| error.to_string())?;
+        scanner::trash_probe::check_trash(&home_dir).map_err(|error| error.to_string())?;
         // Seçili kategori yoksa hiçbir şey tüketilmez.
         let (selected, rest) = if allowed_categories.is_empty() {
             (Vec::new(), None)

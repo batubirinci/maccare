@@ -156,8 +156,8 @@
   }
 
   /**
-   * Çöp Sepeti'ne taşıma TCC (Tam Disk Erişimi) yüzünden düştüyse üst bandı aç.
-   * Backend bu durumda iletide "Tam Disk Erişimi" ifadesini taşır.
+   * Çöp Sepeti'ni OKUMAK (boyut ölçümü) TCC (Tam Disk Erişimi) gerektirir; taşıma
+   * gerektirmez. Backend bu durumda iletide "Tam Disk Erişimi" ifadesini taşır.
    */
   function maybeShowTrashAccessHelp(message) {
     if (String(message || '').includes('Tam Disk Erişimi')) {
@@ -241,8 +241,15 @@
   function formatBytes(bytes) {
     if (!bytes || bytes <= 0) return '0 B';
     const units = ['B', 'KB', 'MB', 'GB', 'TB'];
-    const i = Math.floor(Math.log(bytes) / Math.log(1024));
-    return `${(bytes / Math.pow(1024, i)).toFixed(1)} ${units[i]}`;
+    const i = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1);
+    if (i === 0) return `${Math.round(bytes)} B`;
+    const value = (bytes / Math.pow(1024, i)).toLocaleString('tr-TR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+    return `${value} ${units[i]}`;
+  }
+
+  /** Tek ondalıklı Türkçe sayı: 9,2 */
+  function formatDecimal(value) {
+    return Number(value).toLocaleString('tr-TR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
   }
 
   function escapeHtml(str) {
@@ -382,7 +389,7 @@
         if (formatFn) {
           element.innerHTML = formatFn(end);
         } else {
-          const displayed = isFloating ? Number(end).toFixed(1) : String(Math.round(end));
+          const displayed = isFloating ? formatDecimal(end) : String(Math.round(end));
           element.innerHTML = `${displayed} <span class="font-headline-sm text-headline-sm text-on-surface-variant">${suffix}</span>`;
         }
       }
@@ -402,7 +409,7 @@
         if (formatFn) {
           element.innerHTML = formatFn(current);
         } else {
-          const displayed = isFloating ? current.toFixed(1) : String(Math.round(current));
+          const displayed = isFloating ? formatDecimal(current) : String(Math.round(current));
           element.innerHTML = `${displayed} <span class="font-headline-sm text-headline-sm text-on-surface-variant">${suffix}</span>`;
         }
         requestAnimationFrame(update);
@@ -421,7 +428,7 @@
 
       const stamp = document.createElement('span');
       stamp.className = 'maccare-stamp-badge' + (_cachedReduceMotion ? '' : ' animate-stamp-slam');
-      stamp.innerHTML = `<span class="material-symbols-outlined" style="font-size:14px;">verified</span> ${escapeHtml(stampText)}`;
+      stamp.innerHTML = `<span class="material-symbols-outlined" style="font-size:14px;" aria-hidden="true">verified</span> ${escapeHtml(stampText)}`;
 
       targetElement.insertAdjacentElement('afterend', stamp);
 
@@ -502,7 +509,7 @@
         const originalHtml = cleanButton.innerHTML;
         cleanButton.classList.add('btn-status-success');
         cleanButton.innerHTML = `
-          <span class="material-symbols-outlined text-[18px]">check_circle</span>
+          <span class="material-symbols-outlined text-[18px]" aria-hidden="true">check_circle</span>
           <span>${escapeHtml(options.successLabel || 'Temizlendi ✓')}</span>
         `;
         setTimeout(() => {
@@ -615,7 +622,10 @@
      * ebeveynine eklenir.
      */
     function showInlineAlert(anchorElement, message, type = 'error', autoDismissMs = 4500) {
-      const mount = (anchorElement && (anchorElement.closest('section') || anchorElement.parentElement))
+      // Yapışkan çubuk ya da bölüm: rastgele bir flex satırı (ör. `shrink-0`) uyarıyı
+      // metin genişliğine büyütüp pencereyi taşırıyordu.
+      const mount = (anchorElement
+        && (anchorElement.closest('.maccare-sticky-bar') || anchorElement.closest('section')))
         || activePaneAnchor()
         || document.querySelector('main')
         || document.body;
@@ -635,11 +645,11 @@
 
       banner.innerHTML = `
         <div class="flex items-center gap-2.5 min-w-0">
-          <span class="material-symbols-outlined shrink-0" style="font-size:20px;">${iconName}</span>
+          <span class="material-symbols-outlined shrink-0" style="font-size:20px;" aria-hidden="true">${iconName}</span>
           <span class="font-bold break-words">${escapeHtml(message)}</span>
         </div>
         <button type="button" class="maccare-inline-alert-dismiss" aria-label="Uyarıyı Kapat">
-          <span class="material-symbols-outlined" style="font-size:16px;">close</span>
+          <span class="material-symbols-outlined" style="font-size:16px;" aria-hidden="true">close</span>
         </button>
         <div class="maccare-inline-alert-timer"></div>
       `;
@@ -1032,7 +1042,7 @@
       const kpi1 = document.getElementById('kpi1_val');
       const cleanedGb = stats.cleanedGigabytes ?? stats.cleaned_gigabytes;
       if (kpi1 && cleanedGb !== undefined) {
-        kpi1.innerHTML = `${cleanedGb.toFixed(1)} <span class="font-headline-sm text-headline-sm text-on-surface-variant">GB</span>`;
+        kpi1.innerHTML = `${formatDecimal(cleanedGb)} <span class="font-headline-sm text-headline-sm text-on-surface-variant">GB</span>`;
       }
       const kpi2 = document.getElementById('kpi2_val');
       const taskCount = stats.taskCount ?? stats.task_count;
@@ -1072,10 +1082,10 @@
 
     const ramUsedPct = ramTotal > 0 ? (ramUsed / ramTotal) * 100 : 0;
     const ramVal = document.getElementById('sysRamVal');
-    if (ramVal) ramVal.innerHTML = `${ramUsed.toFixed(1)} <span class="font-headline-sm text-headline-sm text-on-surface-variant">GB</span>`;
+    if (ramVal) ramVal.innerHTML = `${formatDecimal(ramUsed)} <span class="font-headline-sm text-headline-sm text-on-surface-variant">GB</span>`;
     const ramSub = document.getElementById('sysRamSub');
     if (ramSub) {
-      ramSub.textContent = `${ramUsed.toFixed(1)} / ${ramTotal.toFixed(0)} GB Kullanılıyor • ${Math.max(0, ramTotal - ramUsed).toFixed(1)} GB Serbest`;
+      ramSub.textContent = `${formatDecimal(ramUsed)} / ${ramTotal.toFixed(0)} GB Kullanılıyor • ${formatDecimal(Math.max(0, ramTotal - ramUsed))} GB Serbest`;
     }
     const ramBar = document.getElementById('sysRamBar');
     if (ramBar) ramBar.style.width = `${Math.min(100, Math.max(5, ramUsedPct))}%`;
@@ -1109,7 +1119,7 @@
         const ramMeter = document.getElementById('ramMeter');
         if (ramMeter) {
           const valEl = ramMeter.querySelector('.font-body-sm.font-bold');
-          if (valEl) valEl.textContent = `${ramUsed.toFixed(1)} / ${ramTotal.toFixed(0)} GB`;
+          if (valEl) valEl.textContent = `${formatDecimal(ramUsed)} / ${ramTotal.toFixed(0)} GB`;
           const bar = ramMeter.querySelector('.bg-secondary-fixed-dim');
           if (bar) {
             const pct = Math.min(100, Math.max(5, (ramUsed / ramTotal) * 100));
@@ -1278,7 +1288,7 @@
     if (!confirmed) return;
 
     const originalHtml = cleanBtn.innerHTML;
-    cleanBtn.innerHTML = '<span class="material-symbols-outlined text-[16px] animate-spin">refresh</span> Taşınıyor...';
+    cleanBtn.innerHTML = '<span class="material-symbols-outlined text-[16px] animate-spin" aria-hidden="true">refresh</span> Taşınıyor...';
     setOverviewBusy(true);
     let res;
     try {
@@ -1451,7 +1461,7 @@
       trashMeasureBtn.addEventListener('click', async () => {
         const origHtml = trashMeasureBtn.innerHTML;
         trashMeasureBtn.disabled = true;
-        trashMeasureBtn.innerHTML = '<span class="material-symbols-outlined text-[18px] animate-spin">refresh</span><span>Ölçülüyor...</span>';
+        trashMeasureBtn.innerHTML = '<span class="material-symbols-outlined text-[18px] animate-spin" aria-hidden="true">refresh</span><span>Ölçülüyor...</span>';
 
         const res = await invokeTauriDetailed('get_trash_size');
         trashMeasureBtn.disabled = false;
@@ -1474,7 +1484,7 @@
       trashOpenBtn.addEventListener('click', async () => {
         const origHtml = trashOpenBtn.innerHTML;
         trashOpenBtn.disabled = true;
-        trashOpenBtn.innerHTML = '<span class="material-symbols-outlined text-[18px] animate-spin">refresh</span><span>Açılıyor...</span>';
+        trashOpenBtn.innerHTML = '<span class="material-symbols-outlined text-[18px] animate-spin" aria-hidden="true">refresh</span><span>Açılıyor...</span>';
 
         const res = await invokeTauriDetailed('open_in_finder', { path: '~/.Trash' });
         trashOpenBtn.disabled = false;
@@ -1532,7 +1542,7 @@
       if (!confirmed) return;
 
       const origHtml = cleanBtn.innerHTML;
-      cleanBtn.innerHTML = '<span class="material-symbols-outlined text-[18px] animate-spin">refresh</span><span>Taşınıyor...</span>';
+      cleanBtn.innerHTML = '<span class="material-symbols-outlined text-[18px] animate-spin" aria-hidden="true">refresh</span><span>Taşınıyor...</span>';
       setQcBusy(true);
       let res;
       try {
@@ -1662,7 +1672,7 @@
     function setBrowserBusy(busy) {
       browserBusy = busy;
       [scanBtn, document.getElementById('browserRescanBtn')].forEach((el) => { if (el) el.disabled = busy; });
-      browserBoxes().forEach((cb) => { cb.disabled = busy; });
+      browserBoxes().forEach((cb) => { cb.disabled = busy || cb.dataset.empty === '1'; });
       updateBrowserSelection();
     }
 
@@ -1694,6 +1704,13 @@
       document.querySelectorAll('.browser-locked-badge').forEach((el) => {
         const data = categoryMap[`${el.getAttribute('data-browser')}:${el.getAttribute('data-category')}`];
         el.classList.toggle('hidden', !(data && data.locked));
+      });
+      // Boş kategori seçilemez; açık tarayıcının kilitli dosyaları varsayılan olarak seçilmez.
+      browserBoxes().forEach((cb) => {
+        const data = categoryMap[`${cb.getAttribute('data-browser')}:${cb.getAttribute('data-category')}`];
+        cb.dataset.empty = data ? '0' : '1';
+        cb.disabled = browserBusy || !data;
+        if (!data || data.locked) cb.checked = false;
       });
       const totalBytes = entries.reduce((acc, e) => acc + (e.sizeBytes ?? e.size_bytes ?? 0), 0);
       const summary = document.getElementById('browserScanSummary');
@@ -1756,14 +1773,23 @@
         title: 'Tarayıcı Temizliğini Onaylayın',
         description: `Seçili tarayıcı verileri (${selection.length} dosya) Çöp Sepeti'ne taşınacak. Tarayıcıyı kapatman önerilir.`,
         warningText,
-        details: selectedFilters.map((f) => `${f.browser} - ${f.category}`),
+        // Onay, gerçekten taşınacak dosyaları tarayıcı/kategori bazında sayar.
+        details: Object.values(selection.reduce((groups, item) => {
+          const label = { Cache: 'Önbellek', Cookies: 'Çerezler', History: 'Geçmiş' }[item.category] || item.category;
+          const key = `${item.browser} · ${label}`;
+          const entry = lastScannedBrowserEntries.find((e) => e.path === item.path);
+          groups[key] = groups[key] || { key, count: 0, bytes: 0 };
+          groups[key].count += 1;
+          groups[key].bytes += entry ? (entry.sizeBytes ?? entry.size_bytes ?? 0) : 0;
+          return groups;
+        }, {})).map((g) => `${g.key}: ${g.count} dosya (${formatBytes(g.bytes)})`),
         confirmText: 'Onayla ve Çöpe Taşı',
         cancelText: 'Vazgeç'
       });
       if (!confirmed) return;
 
       const origHtml = cleanBtn.innerHTML;
-      cleanBtn.innerHTML = '<span class="material-symbols-outlined text-[18px] animate-spin">refresh</span><span>Taşınıyor...</span>';
+      cleanBtn.innerHTML = '<span class="material-symbols-outlined text-[18px] animate-spin" aria-hidden="true">refresh</span><span>Taşınıyor...</span>';
       setBrowserBusy(true);
       let res;
       try {
@@ -1934,7 +1960,7 @@
           const nameLine = fileName !== name ? `<span class="block truncate font-label-md text-label-md text-on-surface">${escapeHtml(fileName)}</span>` : '';
           return `<li class="flex flex-wrap items-center gap-3 p-3 rounded-xl border-2 ${keep ? 'border-[#2C3442] bg-[#FFF8EC]' : 'border-[#2C3442]/20'}">
             <label class="flex items-center gap-2 cursor-pointer"><input type="radio" name="dupKeep${g.index}" data-group="${g.index}" data-keep="${i}" aria-label="${where} konumundaki kopyayı sakla" ${keep ? 'checked' : ''}${dis} class="w-5 h-5 accent-[#4ECDC4] cursor-pointer"> <span class="font-label-md text-label-md uppercase text-on-surface" aria-hidden="true">Bunu sakla</span></label>
-            <span class="flex-1 min-w-0">${nameLine}<span class="block truncate font-body-md text-body-md text-on-surface" title="${escapeAttr(f.path)}">${escapeHtml(f.displayFolder || f.path)}</span><span class="font-body-sm text-body-sm text-on-surface-variant">${escapeHtml(dupDate(f.modifiedUnixSeconds))} · ${formatBytes(f.sizeBytes)}</span></span>
+            <span class="flex-1 min-w-0" style="min-width:12rem">${nameLine}<span class="block break-words font-body-md text-body-md text-on-surface" title="${escapeAttr(f.path)}">${escapeHtml(f.displayFolder || f.path)}</span><span class="font-body-sm text-body-sm text-on-surface-variant">${escapeHtml(dupDate(f.modifiedUnixSeconds))} · ${formatBytes(f.sizeBytes)}</span></span>
             <span class="px-2 py-0.5 rounded-full border border-[#2C3442] font-label-sm text-label-sm uppercase ${keep ? 'bg-secondary-fixed text-on-surface' : (removing ? 'bg-tertiary-fixed text-on-surface' : 'text-on-surface-variant')}">${badge}</span>
             ${keep ? '' : `<label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" data-group="${g.index}" data-remove="${i}" aria-label="${where} konumundaki kopyayı çöpe taşı" ${removing ? 'checked' : ''}${g.included ? dis : ' disabled'} class="w-5 h-5 accent-[#4ECDC4] cursor-pointer"> <span class="font-label-md text-label-md uppercase text-on-surface" aria-hidden="true">Çöpe taşı</span></label>`}
             <button type="button" data-reveal="${escapeAttr(f.path)}" aria-label="${where} konumunu Finder'da göster"${dis} class="font-label-sm text-label-sm uppercase text-secondary hover:underline font-bold cursor-pointer">Finder'da göster</button>
@@ -2032,7 +2058,7 @@
     if (!confirmed) return;
 
     const origHtml = cleanBtn.innerHTML;
-    cleanBtn.innerHTML = '<span class="material-symbols-outlined text-[18px] animate-spin">refresh</span><span>Taşınıyor...</span>';
+    cleanBtn.innerHTML = '<span class="material-symbols-outlined text-[18px] animate-spin" aria-hidden="true">refresh</span><span>Taşınıyor...</span>';
     setDupBusy(true);
     let res;
     try {
@@ -2378,7 +2404,7 @@
         placeholder.id = 'photoLightboxPlaceholder';
         placeholder.className = 'hidden w-full max-w-2xl aspect-[4/3] rounded-xl bg-[#FFF8EC] border-2 border-[#2C3442] flex flex-col items-center justify-center gap-2 text-on-surface-variant';
         placeholder.innerHTML = `
-          <span class="material-symbols-outlined" style="font-size:44px;">image_not_supported</span>
+          <span class="material-symbols-outlined" style="font-size:44px;" aria-hidden="true">image_not_supported</span>
           <span class="font-body-sm text-body-sm">Büyük önizleme uygulama penceresinde görüntülenir</span>
         `;
         const img = document.getElementById('photoLightboxImg');
@@ -2517,7 +2543,7 @@
       const headerHtml = `
         <div class="flex items-center justify-between border-b-2 border-[#2C3442]/10 pb-3">
           <div class="flex items-center gap-2.5">
-            <span class="material-symbols-outlined text-secondary text-[22px]">fact_check</span>
+            <span class="material-symbols-outlined text-secondary text-[22px]" aria-hidden="true">fact_check</span>
             <div>
               <h2 class="font-headline-sm text-headline-sm text-on-surface">İnceleme Listesi</h2>
               <p class="font-body-sm text-body-sm text-on-surface-variant">Bulanık, karanlık, ekran görüntüsü ve benzer kopya adayları</p>
@@ -2554,7 +2580,7 @@
           <label class="flex items-center justify-between p-3 rounded-xl bg-[#FFF8EC] border border-[#2C3442]/20 cursor-pointer hover:bg-[#FFF4DC] transition-colors gap-3">
             <div class="flex items-center gap-2.5 min-w-0">
               <input type="checkbox" class="photo-select-cb w-4 h-4 accent-[#4ECDC4] border border-[#2C3442] cursor-pointer shrink-0" data-index="${index}" ${photoSelection.has(index) ? 'checked' : ''}>
-              <span class="material-symbols-outlined text-[20px] text-secondary shrink-0">photo</span>
+              <span class="material-symbols-outlined text-[20px] text-secondary shrink-0" aria-hidden="true">photo</span>
               <div class="min-w-0 cursor-pointer photo-lightbox-trigger" data-lightbox-index="${index}" title="Büyük önizleme için tıklayın">
                 <span class="font-label-md text-label-md text-on-surface font-bold block truncate" title="${escapeAttr(photo.path)}">${escapeHtml(fileName)}</span>
                 <span class="font-body-sm text-body-sm text-on-surface-variant">${size}</span>
@@ -2656,7 +2682,7 @@
 
         const origHtml = cleanBtn.innerHTML;
         syncCtaPulse(cleanBtn, false);
-        cleanBtn.innerHTML = '<span class="material-symbols-outlined text-[20px] animate-spin">refresh</span><span>Taşınıyor...</span>';
+        cleanBtn.innerHTML = '<span class="material-symbols-outlined text-[20px] animate-spin" aria-hidden="true">refresh</span><span>Taşınıyor...</span>';
         setPhotosBusy(true);
         let res;
         try {
@@ -2802,7 +2828,7 @@
 
     const origBtnHtml = triggerButton.innerHTML;
     triggerButton.disabled = true;
-    triggerButton.innerHTML = '<span class="material-symbols-outlined text-[16px] animate-spin">refresh</span><span>Kaldırılıyor...</span>';
+    triggerButton.innerHTML = '<span class="material-symbols-outlined text-[16px] animate-spin" aria-hidden="true">refresh</span><span>Kaldırılıyor...</span>';
     const removed = await invokeTauriDetailed('uninstall_apps', { selection: [app.path] });
     const report = removed.ok ? readCleanReport(removed.data || {}) : null;
     if (!report || report.moved === 0) {
@@ -2912,16 +2938,16 @@
         return `
           <div data-app-row class="flex items-center justify-between p-3.5 rounded-xl bg-[#FFF8EC] border-2 border-[#2C3442] shadow-[1px_1px_0px_#2C3442]">
             <div class="flex items-center gap-3 min-w-0 pr-2">
-              <span class="material-symbols-outlined text-secondary text-[28px] shrink-0">apps</span>
+              <span class="material-symbols-outlined text-secondary text-[28px] shrink-0" aria-hidden="true">apps</span>
               <div class="truncate">
-                <span class="font-label-lg text-label-lg text-on-surface font-bold block truncate">${escapeHtml(app.name)}</span>
+                <span class="font-label-lg text-label-lg text-on-surface font-bold block truncate" title="${escapeAttr(app.name)}">${escapeHtml(app.name)}</span>
                 <span class="font-body-sm text-body-sm text-on-surface-variant truncate block">${escapeHtml(app.path)} • Paket: ${size}</span>
               </div>
             </div>
             <div class="flex items-center gap-2 shrink-0">
               <span class="px-2.5 py-1 rounded-lg ${shared ? 'bg-surface-container-high text-on-surface' : 'bg-secondary-fixed text-on-surface'} font-label-sm text-label-sm uppercase font-bold border border-[#2C3442]/30">${shared ? 'Uygulamalar klasörü' : 'Kişisel'}</span>
               <button type="button" class="app-uninstall-btn flex items-center gap-1 px-4 py-1.5 rounded-lg bg-surface-container-lowest text-primary border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-md text-label-md uppercase font-bold hover:bg-error-container cursor-pointer" data-path="${escapeAttr(app.path)}" aria-label="${escapeAttr(app.name)} uygulamasını kaldır">
-                <span class="material-symbols-outlined text-[16px]">delete</span>
+                <span class="material-symbols-outlined text-[16px]" aria-hidden="true">delete</span>
                 <span>Kaldır</span>
               </button>
             </div>
@@ -2989,7 +3015,7 @@
   let startupScanIssues = [];
   let startupSearchQuery = '';
   let startupBusy = false;
-  const STARTUP_NOISE = new Set(['com', 'org', 'net', 'io', 'de', 'app', 'agent', 'helper', 'daemon', 'launcher', 'plist', 'service', 'xpc']);
+  const STARTUP_NOISE = new Set(['com', 'org', 'net', 'io', 'de', 'app', 'agent', 'helper', 'daemon', 'launcher', 'plist', 'service', 'xpc', 'homebrew', 'mxcl']);
 
   /** `com.google.keystone.agent` → "Google Keystone". */
   function friendlyStartupName(label) {
@@ -3207,7 +3233,7 @@
   async function refreshSystemMonitorTelemetry(triggerBtn = null) {
     if (triggerBtn) {
       triggerBtn.disabled = true;
-      triggerBtn.innerHTML = '<span class="material-symbols-outlined text-[20px] animate-spin">refresh</span><span>Güncelleniyor...</span>';
+      triggerBtn.innerHTML = '<span class="material-symbols-outlined text-[20px] animate-spin" aria-hidden="true">refresh</span><span>Güncelleniyor...</span>';
       // Yenile: ibre ve bar göstergeleri mekanik döner + parlama kayar
       MacCareMotion.applyOperationMotion('refresh_gauge', triggerBtn, {
         gauges: ['sysCpuBar', 'sysRamBar', 'sysSsdBar', 'thermalBar']
@@ -3225,7 +3251,7 @@
 
     if (triggerBtn) {
       triggerBtn.disabled = false;
-      triggerBtn.innerHTML = '<span class="material-symbols-outlined text-[20px]">refresh</span><span>Verileri Güncelle</span>';
+      triggerBtn.innerHTML = '<span class="material-symbols-outlined text-[20px]" aria-hidden="true">refresh</span><span>Verileri Güncelle</span>';
     }
 
     const anyBackendError = [metricsRes, batteryRes, sysInfoRes].some((r) => !r.ok && r.reason === 'backend');
@@ -3268,7 +3294,7 @@
       if (batteryLevel) batteryLevel.textContent = level !== null && level !== undefined ? `%${level}` : 'Desteklenmiyor';
       if (batteryCycles) batteryCycles.textContent = cycles !== null && cycles !== undefined ? `${cycles}` : 'Desteklenmiyor';
       if (batteryHealth) batteryHealth.textContent = health !== null && health !== undefined ? `%${health}` : 'Desteklenmiyor';
-      if (batteryTemp) batteryTemp.textContent = temp !== null && temp !== undefined ? `${temp.toFixed(1)}°C` : 'Desteklenmiyor';
+      if (batteryTemp) batteryTemp.textContent = temp !== null && temp !== undefined ? `${formatDecimal(temp)}°C` : 'Desteklenmiyor';
 
       // Pil doluluk göstergesi: 8 nötr segment gerçek seviyeye göre dolar
       updateBatteryGauge(level);
@@ -3301,7 +3327,7 @@
     if (thermalVal) {
       const temp = battery ? (battery.temperatureC ?? battery.temperature_c) : null;
       if (temp !== null && temp !== undefined) {
-        thermalVal.innerHTML = `${temp.toFixed(1)}<span class="font-headline-sm text-headline-sm text-on-surface-variant">°C</span>`;
+        thermalVal.innerHTML = `${formatDecimal(temp)}<span class="font-headline-sm text-headline-sm text-on-surface-variant">°C</span>`;
         if (thermalBar) thermalBar.style.width = `${Math.min(100, Math.max(5, temp))}%`;
       } else {
         thermalVal.innerHTML = '<span class="font-headline-sm text-headline-sm text-on-surface-variant">Desteklenmiyor</span>';
@@ -3427,7 +3453,7 @@
 
     const cleanedEl = document.getElementById('statsCleanedDisplay');
     if (cleanedEl) {
-      cleanedEl.innerHTML = `${(totalBytes / (1024 * 1024 * 1024)).toFixed(1)} <span class="font-headline-sm text-headline-sm text-on-surface-variant">GB</span>`;
+      cleanedEl.innerHTML = `${formatDecimal(totalBytes / (1024 * 1024 * 1024))} <span class="font-headline-sm text-headline-sm text-on-surface-variant">GB</span>`;
     }
     const tasksEl = document.getElementById('statsTasksDisplay');
     if (tasksEl) {
@@ -3735,7 +3761,7 @@
 
         const origHtml = saveBtn.innerHTML;
         saveBtn.disabled = true;
-        saveBtn.innerHTML = '<span class="material-symbols-outlined text-[20px] animate-spin">refresh</span><span>Kaydediliyor...</span>';
+        saveBtn.innerHTML = '<span class="material-symbols-outlined text-[20px] animate-spin" aria-hidden="true">refresh</span><span>Kaydediliyor...</span>';
 
         // Read the full DTO from the form; carry the remaining fields over from the prefs cache
         const appearanceFromForm = themeDarkRadio?.checked

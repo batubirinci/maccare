@@ -921,3 +921,52 @@ fn remaining_scan_screens_reveal_results_after_scan() {
         "sahte ilerleme silinmeli"
     );
 }
+
+/// Kullanıcı hatası: uzun hata iletisi yapışkan çubuktaki düğmeden açıldığında
+/// `shrink-0` flex satırına eklenip pencereyi taşırıyordu. Uyarı, çubuğun ya da
+/// bölümün içine eklenmeli ve metin satır sarmalı.
+#[test]
+fn inline_alert_mounts_in_bar_or_section_and_wraps() {
+    let start = APP_JS
+        .find("function showInlineAlert(")
+        .expect("showInlineAlert olmalı");
+    let body = &APP_JS[start..start + 900];
+    assert!(
+        body.contains("closest('.maccare-sticky-bar')"),
+        "yapışkan çubuk önce denenmeli"
+    );
+    assert!(
+        !body.contains("anchorElement.parentElement"),
+        "rastgele üst öğeye eklenmemeli"
+    );
+    assert!(INDEX_HTML.contains("overflow-wrap: anywhere"));
+    assert!(INDEX_HTML.contains(".maccare-inline-alert > :first-child"));
+}
+
+/// Material ikon ligatürleri ("error", "close", "refresh") ekran okuyucuya
+/// okunmamalı: her ikon `aria-hidden="true"` taşır.
+#[test]
+fn material_icons_are_hidden_from_screen_readers() {
+    for (file, text) in [("index.html", INDEX_HTML), ("app.js", APP_JS)] {
+        for tag in text.split("<span").skip(1) {
+            let open = &tag[..tag.find('>').unwrap_or(tag.len())];
+            if open.contains("material-symbols-outlined") {
+                assert!(
+                    open.contains("aria-hidden"),
+                    "{file}: aria-hidden eksik: <span{open}>"
+                );
+            }
+        }
+    }
+}
+
+/// Türkçe sayı biçimi: "1,5 GB" (ondalık virgül), baytlar ondalıksız.
+#[test]
+fn byte_sizes_use_turkish_decimal_format() {
+    let start = APP_JS
+        .find("function formatBytes(")
+        .expect("formatBytes olmalı");
+    let body = &APP_JS[start..start + 500];
+    assert!(body.contains("toLocaleString('tr-TR'"), "{body}");
+    assert!(!body.contains(".toFixed(1)"), "{body}");
+}

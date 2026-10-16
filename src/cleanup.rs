@@ -101,13 +101,18 @@ impl SystemTrash {
         hooks: (impl FnOnce(), &mut impl FnMut()),
     ) -> io::Result<()> {
         let (after_revalidation, before_rename) = hooks;
-        let (trash, trash_meta) = scanner::trash_probe::open_trash(home)?;
+        // `~/.Trash` is never opened: macOS TCC blocks reading it without Full
+        // Disk Access but allows renaming into it. The destination is resolved
+        // relative to the verified home descriptor and checked with lstat-style
+        // `fstatat` before and after the exclusive rename.
+        let trash_meta = scanner::trash_probe::check_trash(home)?;
         if trash_meta.dev() != source_device {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
                 "Trash is not a verified same-volume directory",
             ));
         }
+        let trash_identity = (trash_meta.dev(), trash_meta.ino());
         after_revalidation();
         verify(parent, name)?;
         let leaf = Path::new(&name)
@@ -115,15 +120,18 @@ impl SystemTrash {
             .unwrap_or_default()
             .to_string_lossy();
         let mut destination = None;
+        let mut source_identity = (0, 0);
         for _ in 0..128 {
             let unique = format!(
-                "maccare-{}-{}-{leaf}",
+                ".Trash/maccare-{}-{}-{leaf}",
                 std::process::id(),
                 self.next_name.fetch_add(1, Ordering::Relaxed),
             );
             verify(parent, name)?;
+            let source = parent.symlink_metadata(name)?;
+            source_identity = (source.dev(), source.ino());
             before_rename();
-            match rename_exclusive(parent, name, &trash, unique.as_ref()) {
+            match rename_exclusive(parent, name, home, unique.as_ref()) {
                 Ok(()) => {
                     destination = Some(unique);
                     break;
@@ -138,14 +146,21 @@ impl SystemTrash {
                 "could not reserve a unique Trash name",
             )
         })?;
-        if let Err(error) = verify(&trash, std::ffi::OsStr::new(&destination)) {
-            return match rename_exclusive(&trash, std::ffi::OsStr::new(&destination), parent, name)
-            {
-                Ok(()) => Err(io::Error::other(format!(
-                    "moved item identity mismatch; restored to source: {error}"
-                ))),
+        let destination = std::ffi::OsStr::new(&destination);
+        let trash_unchanged = lstat_identity(home, std::ffi::OsStr::new(".Trash"))
+            .is_ok_and(|(identity, is_dir)| is_dir && identity == trash_identity);
+        let moved_identity = lstat_identity(home, destination).map(|(identity, _)| identity);
+        if !trash_unchanged || moved_identity.as_ref().ok() != Some(&source_identity) {
+            let reason = if trash_unchanged {
+                "moved item identity mismatch"
+            } else {
+                "Trash changed during move"
+            };
+            return match rename_exclusive(home, destination, parent, name) {
+                Ok(()) => Err(io::Error::other(format!("{reason}; restored to source"))),
                 Err(restore_error) => Err(io::Error::other(format!(
-                    "moved item identity mismatch; restore failed; item remains at .Trash/{destination}: {error}; {restore_error}"
+                    "{reason}; restore failed; item remains at {}: {restore_error}",
+                    destination.to_string_lossy()
                 ))),
             };
         }
@@ -419,6 +434,33 @@ pub fn move_selected_plan(
         }
     }
     Ok(report)
+}
+
+/// `((dev, ino), is_dir)` of `path` relative to `directory` without following
+/// a final symlink and without opening any intermediate directory as a handle
+/// (kernel path lookup only, so a TCC-protected `.Trash` stays unread).
+fn lstat_identity(directory: &Dir, path: &std::ffi::OsStr) -> io::Result<((u64, u64), bool)> {
+    let path = CString::new(path.as_bytes())
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "path contains NUL"))?;
+    let mut stat = std::mem::MaybeUninit::<libc::stat>::uninit();
+    // SAFETY: live directory descriptor, NUL-terminated path, valid out pointer.
+    let result = unsafe {
+        libc::fstatat(
+            directory.as_raw_fd(),
+            path.as_ptr(),
+            stat.as_mut_ptr(),
+            libc::AT_SYMLINK_NOFOLLOW,
+        )
+    };
+    if result != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: fstatat succeeded and initialized the buffer.
+    let stat = unsafe { stat.assume_init() };
+    Ok((
+        (stat.st_dev as u64, stat.st_ino),
+        (stat.st_mode & libc::S_IFMT) == libc::S_IFDIR,
+    ))
 }
 
 fn rename_exclusive(

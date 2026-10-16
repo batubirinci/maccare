@@ -187,12 +187,45 @@ fn clean_duplicates_permission_denied_keeps_scan_state() {
     let denied = folders_cmd::clean_duplicates_at(&home, &downloads, scan.state_id, &selection);
     std::fs::set_permissions(&trash, std::fs::Permissions::from_mode(0o755)).unwrap();
     let error = denied.unwrap_err();
-    assert!(error.to_string().contains("Tam Disk Erişimi"), "{error}");
+    assert!(
+        error.to_string().contains("Çöp Sepeti'ne yazılamıyor"),
+        "{error}"
+    );
 
     // Aynı state_id hâlâ geçerli olmalı: izin hatası tarama durumunu tüketmedi.
     let report =
         folders_cmd::clean_duplicates_at(&home, &downloads, scan.state_id, &selection).unwrap();
     assert_eq!(report.moved_count, 1);
+}
+
+/// Kullanıcı hatası: Tam Disk Erişimi yokken (TCC `~/.Trash` okumayı engeller)
+/// Çift Dosyalar taşıması çalışmalı. `0o300` = yazılabilir, okunamaz.
+#[test]
+fn clean_duplicates_works_when_trash_is_unreadable() {
+    use std::os::unix::fs::PermissionsExt;
+    if unsafe { libc::geteuid() } == 0 {
+        return;
+    }
+    let guard = tempfile::tempdir().unwrap();
+    let home = canonical(&guard);
+    let downloads = home.join("Downloads");
+    write(&downloads.join("a.bin"), &[7_u8; 1_100_000]);
+    write(&downloads.join("b.bin"), &[7_u8; 1_100_000]);
+    make_trash(&home);
+    let scan = folders_cmd::scan_duplicates_at(&home, &downloads).unwrap();
+    let selection = vec![folders_cmd::DuplicateCleanSelection {
+        group_index: 0,
+        keep_index: 0,
+        remove_indexes: vec![1],
+    }];
+
+    let trash = home.join(".Trash");
+    std::fs::set_permissions(&trash, std::fs::Permissions::from_mode(0o300)).unwrap();
+    let result = folders_cmd::clean_duplicates_at(&home, &downloads, scan.state_id, &selection);
+    std::fs::set_permissions(&trash, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let report = result.unwrap();
+    assert_eq!(report.moved_count, 1, "{:?}", report.issues);
+    assert_eq!(std::fs::read_dir(&trash).unwrap().count(), 1);
 }
 
 #[test]

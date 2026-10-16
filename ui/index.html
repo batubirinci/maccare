@@ -483,6 +483,9 @@
       box-sizing: border-box;
       margin-top: 0.75rem;
     }
+    .maccare-inline-alert { box-sizing: border-box; max-width: 100%; min-width: 0; flex-basis: 100%; }
+    .maccare-inline-alert > :first-child { flex: 1 1 auto; min-width: 0; }
+    .maccare-inline-alert > :first-child > span:last-child { overflow-wrap: anywhere; }
     html.dark .maccare-inline-alert {
       background-color: #5C2A2A;
       color: #FFB4AB;
@@ -671,27 +674,27 @@
         <nav id="sidebarNav" class="flex flex-col gap-1">
           <!-- 1. Genel Bakış -->
           <a class="nav-item flex items-center gap-2.5 px-3 py-2 rounded-lg text-on-surface font-bold shadow-[3px_3px_0px_#2C3442] border-2 border-[#2C3442] bg-primary-container transition-all font-body-sm text-body-sm" data-view="genel-bakis" href="#genel-bakis">
-            <span class="material-symbols-outlined text-[18px]">space_dashboard</span>
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">space_dashboard</span>
             <span>Genel Bakış</span>
           </a>
           <!-- 2. Hızlı Temizlik -->
           <a class="nav-item flex items-center gap-2.5 px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all font-body-sm text-body-sm border border-transparent" data-view="hizli-temizlik" href="#hizli-temizlik">
-            <span class="material-symbols-outlined text-[18px]">mop</span>
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">mop</span>
             <span>Hızlı Temizlik</span>
           </a>
           <!-- 3. Tarayıcı Temizliği -->
           <a class="nav-item flex items-center gap-2.5 px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all font-body-sm text-body-sm border border-transparent" data-view="tarayici-temizligi" href="#tarayici-temizligi">
-            <span class="material-symbols-outlined text-[18px]">travel_explore</span>
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">travel_explore</span>
             <span>Tarayıcı Temizliği</span>
           </a>
           <!-- 4. Çift Dosyalar -->
           <a class="nav-item flex items-center gap-2.5 px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all font-body-sm text-body-sm border border-transparent" data-view="cift-dosyalar" href="#cift-dosyalar">
-            <span class="material-symbols-outlined text-[18px]">content_copy</span>
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">content_copy</span>
             <span>Çift Dosyalar</span>
           </a>
           <!-- 5. Fotoğraflar -->
           <a class="nav-item flex items-center gap-2.5 px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all font-body-sm text-body-sm border border-transparent" data-view="fotograflar" href="#fotograflar">
-            <span class="material-symbols-outlined text-[18px]">photo_library</span>
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">photo_library</span>
             <span>Fotoğraflar</span>
           </a>
         </nav>
@@ -700,12 +703,12 @@
         <nav class="flex flex-col gap-1">
           <!-- 6. Uygulamalar -->
           <a class="nav-item flex items-center gap-2.5 px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all font-body-sm text-body-sm border border-transparent" data-view="uygulamalar" href="#uygulamalar">
-            <span class="material-symbols-outlined text-[18px]">apps</span>
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">apps</span>
             <span>Uygulamalar</span>
           </a>
           <!-- 7. Başlangıç -->
           <a class="nav-item flex items-center gap-2.5 px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all font-body-sm text-body-sm border border-transparent" data-view="baslangic" href="#baslangic">
-            <span class="material-symbols-outlined text-[18px]">rocket_launch</span>
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">rocket_launch</span>
             <span>Başlangıç</span>
           </a>
         </nav>
@@ -714,17 +717,17 @@
         <nav class="flex flex-col gap-1">
           <!-- 8. Sistem İzleme -->
           <a class="nav-item flex items-center gap-2.5 px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all font-body-sm text-body-sm border border-transparent" data-view="sistem-izleme" href="#sistem-izleme">
-            <span class="material-symbols-outlined text-[18px]">monitoring</span>
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">monitoring</span>
             <span>Sistem İzleme</span>
           </a>
           <!-- 9. İstatistikler -->
           <a class="nav-item flex items-center gap-2.5 px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all font-body-sm text-body-sm border border-transparent" data-view="istatistikler" href="#istatistikler">
-            <span class="material-symbols-outlined text-[18px]">insights</span>
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">insights</span>
             <span>İstatistikler</span>
           </a>
           <!-- 10. Ayarlar -->
           <a class="nav-item flex items-center gap-2.5 px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all font-body-sm text-body-sm border border-transparent" data-view="ayarlar" href="#ayarlar">
-            <span class="material-symbols-outlined text-[18px]">settings</span>
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">settings</span>
             <span>Ayarlar</span>
           </a>
         </nav>
@@ -751,11 +754,11 @@
       </div>
       <div class="flex items-center gap-2">
         <div class="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface-container-lowest border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] shrink-0">
-          <span class="material-symbols-outlined text-secondary text-[16px]">shield</span>
+          <span class="material-symbols-outlined text-secondary text-[16px]" aria-hidden="true">shield</span>
           <span class="font-label-sm text-label-sm text-on-surface uppercase">Canlı Koruma</span>
         </div>
         <div class="w-8 h-8 rounded-full bg-primary flex items-center justify-center border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] shrink-0">
-          <span class="material-symbols-outlined text-on-primary text-[18px]">person</span>
+          <span class="material-symbols-outlined text-on-primary text-[18px]" aria-hidden="true">person</span>
         </div>
       </div>
     </header>
@@ -767,7 +770,7 @@
       <!-- Tam Disk Erişimi bandı: Çöp Sepeti'ne taşıma TCC izni yüzünden düştüğünde görünür -->
       <div id="fdaBanner" hidden role="alert"
            class="mb-4 flex flex-wrap items-center justify-between gap-3 p-4 rounded-2xl border-2 border-[#2C3442] bg-tertiary-fixed text-on-surface shadow-[3px_3px_0px_#2C3442]">
-        <p class="font-body-md text-body-md text-on-surface"><strong>İzin gerekiyor:</strong> MacCare'in dosyaları Çöp Sepeti'ne taşıyabilmesi için Tam Disk Erişimi'ne izin verin, sonra işlemi yeniden deneyin.</p>
+        <p class="font-body-md text-body-md text-on-surface"><strong>İzin gerekiyor:</strong> Çöp Sepeti'nin boyutunu ölçmek için MacCare'e Tam Disk Erişimi verin. Dosyaları Çöp Sepeti'ne taşımak bu izin olmadan da çalışır.</p>
         <button id="fdaOpenSettingsBtn" type="button" aria-label="Sistem Ayarları'nda Tam Disk Erişimi bölümünü aç" class="px-4 py-2 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] cursor-pointer">Ayarları Aç</button>
       </div>
 
@@ -810,11 +813,11 @@
             <div data-scan-idle class="flex flex-col gap-3 w-full lg:w-auto shrink-0">
               <div class="flex flex-col sm:flex-row lg:flex-col xl:flex-row items-stretch sm:items-center gap-3.5">
                 <button class="flex items-center justify-center gap-2.5 px-7 py-3.5 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] hover:shadow-[1px_1px_0px_#2C3442] hover:translate-x-[2px] hover:translate-y-[2px] active:shadow-none active:translate-x-[3px] active:translate-y-[3px] transition-all cursor-pointer whitespace-nowrap shrink-0" id="quickScanBtn" type="button" aria-label="Hızlı Tarama: önbellek, günlük ve geliştirici artıklarını tara">
-                  <span class="material-symbols-outlined text-[20px]">bolt</span>
+                  <span class="material-symbols-outlined text-[20px]" aria-hidden="true">bolt</span>
                   <span>Hızlı Tarama</span>
                 </button>
                 <button id="deepScanBtn" type="button" aria-label="Derin Analiz: hızlı taramaya ek olarak seçili kişisel klasörleri de incele" class="flex items-center justify-center gap-2 px-5 py-3.5 rounded-xl bg-surface-container-lowest text-on-surface font-label-lg text-label-lg uppercase border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] hover:shadow-[1px_1px_0px_#2C3442] hover:translate-x-[2px] hover:translate-y-[2px] transition-all cursor-pointer whitespace-nowrap shrink-0">
-                  <span class="material-symbols-outlined text-[18px]">manage_search</span>
+                  <span class="material-symbols-outlined text-[18px]" aria-hidden="true">manage_search</span>
                   <span>Derin Analiz</span>
                 </button>
               </div>
@@ -837,7 +840,7 @@
         <!-- Tarama sonuçları: yalnız tarama tamamlanınca görünür -->
         <section data-scan-results hidden aria-label="Genel Bakış tarama sonuçları" class="flex flex-col gap-4 bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-6 shadow-[3px_3px_0px_#2C3442]">
           <div class="flex items-center gap-2.5 border-b-2 border-[#2C3442]/10 pb-3">
-            <span class="material-symbols-outlined text-secondary text-[22px]">cleaning_services</span>
+            <span class="material-symbols-outlined text-secondary text-[22px]" aria-hidden="true">cleaning_services</span>
             <div>
               <h2 tabindex="-1" class="font-headline-sm text-headline-sm text-on-surface">Tarama Sonuçları</h2>
               <p class="font-body-sm text-body-sm text-on-surface-variant">Çöp Sepeti'ne taşımak istediğin grupları seç.</p>
@@ -848,7 +851,7 @@
             <span class="font-body-sm text-body-sm text-on-surface-variant">Tarayıcı verisi bu taramaya dahil değildir.</span>
             <button id="goBrowserCleanBtn" type="button" class="flex items-center gap-1 font-label-sm text-label-sm text-secondary hover:underline uppercase font-bold cursor-pointer shrink-0">
               <span>Tarayıcı Temizliği'ne Git</span>
-              <span class="material-symbols-outlined text-[16px]">chevron_right</span>
+              <span class="material-symbols-outlined text-[16px]" aria-hidden="true">chevron_right</span>
             </button>
           </div>
           <div class="flex flex-wrap items-center justify-between gap-3">
@@ -866,7 +869,7 @@
           <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-5 shadow-[3px_3px_0px_#2C3442] flex flex-col justify-between gap-4">
             <div class="flex items-start justify-between">
               <div class="w-11 h-11 rounded-xl bg-primary-container/30 border-2 border-[#2C3442] flex items-center justify-center text-primary">
-                <span class="material-symbols-outlined text-[24px]">save</span>
+                <span class="material-symbols-outlined text-[24px]" aria-hidden="true">save</span>
               </div>
             </div>
             <div>
@@ -880,7 +883,7 @@
           <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-5 shadow-[3px_3px_0px_#2C3442] flex flex-col justify-between gap-4">
             <div class="flex items-start justify-between">
               <div class="w-11 h-11 rounded-xl bg-secondary-container/40 border-2 border-[#2C3442] flex items-center justify-center text-secondary">
-                <span class="material-symbols-outlined text-[24px]">verified_user</span>
+                <span class="material-symbols-outlined text-[24px]" aria-hidden="true">verified_user</span>
               </div>
             </div>
             <div>
@@ -894,7 +897,7 @@
           <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-5 shadow-[3px_3px_0px_#2C3442] flex flex-col justify-between gap-4">
             <div class="flex items-start justify-between">
               <div class="w-11 h-11 rounded-xl bg-tertiary-fixed border-2 border-[#2C3442] flex items-center justify-center text-on-surface">
-                <span class="material-symbols-outlined text-[24px]">lock</span>
+                <span class="material-symbols-outlined text-[24px]" aria-hidden="true">lock</span>
               </div>
             </div>
             <div>
@@ -911,7 +914,7 @@
           <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-6 shadow-[3px_3px_0px_#2C3442] flex flex-col gap-5">
             <div class="flex items-center justify-between border-b-2 border-[#2C3442]/10 pb-3">
               <div class="flex items-center gap-2.5">
-                <span class="material-symbols-outlined text-secondary text-[22px]">developer_board</span>
+                <span class="material-symbols-outlined text-secondary text-[22px]" aria-hidden="true">developer_board</span>
                 <div>
                   <h2 class="font-headline-sm text-headline-sm text-on-surface">Canlı Sistem Durumu</h2>
                   <p class="font-body-sm text-body-sm text-on-surface-variant"><span id="sysInfoSubLine">Donanım Bilgisi Bekleniyor</span></p>
@@ -926,7 +929,7 @@
               <div id="ramMeter" class="p-3.5 rounded-xl bg-[#FFF8EC] border-2 border-[#2C3442] flex flex-col gap-2">
                 <div class="flex items-center justify-between">
                   <span class="font-label-md text-label-md uppercase text-on-surface font-bold flex items-center gap-1.5">
-                    <span class="material-symbols-outlined text-[16px]">memory_alt</span>
+                    <span class="material-symbols-outlined text-[16px]" aria-hidden="true">memory_alt</span>
                     Bellek (RAM)
                   </span>
                   <div class="flex items-center gap-2">
@@ -943,7 +946,7 @@
               <div id="cpuMeter" class="p-3.5 rounded-xl bg-[#FFF8EC] border-2 border-[#2C3442] flex flex-col gap-2">
                 <div class="flex items-center justify-between">
                   <span class="font-label-md text-label-md uppercase text-on-surface font-bold flex items-center gap-1.5">
-                    <span class="material-symbols-outlined text-[16px]">speed</span>
+                    <span class="material-symbols-outlined text-[16px]" aria-hidden="true">speed</span>
                     İşlemci (CPU)
                   </span>
                   <div class="flex items-center gap-2">
@@ -960,7 +963,7 @@
               <div id="ssdMeter" class="p-3.5 rounded-xl bg-[#FFF8EC] border-2 border-[#2C3442] flex flex-col gap-2">
                 <div class="flex items-center justify-between">
                   <span class="font-label-md text-label-md uppercase text-on-surface font-bold flex items-center gap-1.5">
-                    <span class="material-symbols-outlined text-[16px]">hard_drive</span>
+                    <span class="material-symbols-outlined text-[16px]" aria-hidden="true">hard_drive</span>
                     Macintosh HD (SSD)
                   </span>
                   <div class="flex items-center gap-2">
@@ -1009,7 +1012,7 @@
         <section data-scan-idle aria-label="Hızlı tarama" class="w-full bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-6 shadow-[3px_3px_0px_#2C3442] flex flex-col sm:flex-row items-center justify-between gap-4">
           <p class="font-body-md text-body-md text-on-surface">Uygulama önbelleklerini, eski günlükleri ve geliştirici artıklarını tarar. Tarayıcı verisi bu taramaya dahil değildir.</p>
           <button id="qcScanBtn" type="button" aria-label="Hızlı taramayı başlat" class="maccare-disableable flex items-center gap-2 px-6 py-3 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] hover:translate-x-[1px] hover:translate-y-[1px] cursor-pointer whitespace-nowrap shrink-0">
-            <span class="material-symbols-outlined text-[20px]">bolt</span>
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">bolt</span>
             <span>Taramayı Başlat</span>
           </button>
         </section>
@@ -1031,7 +1034,7 @@
             <div class="flex flex-wrap items-center gap-3">
               <button id="qcRescanBtn" type="button" aria-label="Sonuçları kapat ve yeniden tara" class="px-4 py-2 rounded-xl bg-surface-container-lowest text-on-surface border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-lg text-label-lg uppercase cursor-pointer">Yeniden Tara</button>
               <button id="qcCleanBtn" type="button" disabled aria-label="Seçili kategorileri Çöp Sepeti'ne taşı" class="maccare-disableable flex items-center gap-2 px-5 py-2 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] cursor-pointer whitespace-nowrap">
-                <span class="material-symbols-outlined text-[18px]">delete_sweep</span>
+                <span class="material-symbols-outlined text-[18px]" aria-hidden="true">delete_sweep</span>
                 <span>Seçilenleri Çöp Sepeti'ne Taşı</span>
               </button>
             </div>
@@ -1042,7 +1045,7 @@
             <div id="qcCardCaches" class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-5 shadow-[3px_3px_0px_#2C3442] flex flex-col justify-between gap-4">
               <div class="flex items-center justify-between">
                 <span class="font-label-md text-label-md text-on-surface uppercase font-bold flex items-center gap-2">
-                  <span class="material-symbols-outlined text-primary text-[20px]">folder_zip</span>
+                  <span class="material-symbols-outlined text-primary text-[20px]" aria-hidden="true">folder_zip</span>
                   Sistem Önbellekleri
                 </span>
                 <input id="qcCheckCaches" aria-label="Sistem önbelleklerini seç" checked data-category="Caches" class="w-5 h-5 rounded accent-[#4ECDC4] border-2 border-[#2C3442] cursor-pointer" type="checkbox">
@@ -1059,7 +1062,7 @@
             <div id="qcCardLogs" class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-5 shadow-[3px_3px_0px_#2C3442] flex flex-col justify-between gap-4">
               <div class="flex items-center justify-between">
                 <span class="font-label-md text-label-md text-on-surface uppercase font-bold flex items-center gap-2">
-                  <span class="material-symbols-outlined text-secondary text-[20px]">description</span>
+                  <span class="material-symbols-outlined text-secondary text-[20px]" aria-hidden="true">description</span>
                   Sistem Günlükleri
                 </span>
                 <input id="qcCheckLogs" aria-label="Sistem günlüklerini seç" checked data-category="Logs" class="w-5 h-5 rounded accent-[#4ECDC4] border-2 border-[#2C3442] cursor-pointer" type="checkbox">
@@ -1076,7 +1079,7 @@
             <div id="qcCardDev" class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-5 shadow-[3px_3px_0px_#2C3442] flex flex-col justify-between gap-4">
               <div class="flex items-center justify-between">
                 <span class="font-label-md text-label-md text-on-surface uppercase font-bold flex items-center gap-2">
-                  <span class="material-symbols-outlined text-tertiary-container text-[20px]">code</span>
+                  <span class="material-symbols-outlined text-tertiary-container text-[20px]" aria-hidden="true">code</span>
                   Geliştirme Artıkları
                 </span>
                 <input id="qcCheckDev" aria-label="Geliştirme artıklarını seç" checked data-category="Development" class="w-5 h-5 rounded accent-[#4ECDC4] border-2 border-[#2C3442] cursor-pointer" type="checkbox">
@@ -1094,7 +1097,7 @@
           <!-- Geliştirme Artıkları Bilgi Kartı (start_quick_scan sonrası gösterilir) -->
           <section id="qcDevInfoCard" hidden class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-5 shadow-[3px_3px_0px_#2C3442] flex items-center gap-4">
             <div class="w-11 h-11 rounded-xl bg-tertiary-fixed/60 border-2 border-[#2C3442] flex items-center justify-center text-on-surface shrink-0 shadow-[2px_2px_0px_#2C3442]">
-              <span class="material-symbols-outlined text-[24px]">terminal</span>
+              <span class="material-symbols-outlined text-[24px]" aria-hidden="true">terminal</span>
             </div>
             <div class="flex-1 min-w-0">
               <div class="flex items-center gap-2">
@@ -1110,7 +1113,7 @@
             <div class="flex items-center justify-between border-b-2 border-[#2C3442]/10 pb-3">
               <div class="flex items-center gap-3">
                 <div class="w-11 h-11 rounded-xl bg-error-container/40 border-2 border-[#2C3442] flex items-center justify-center text-error shrink-0 shadow-[2px_2px_0px_#2C3442]">
-                  <span class="material-symbols-outlined text-[24px]">delete</span>
+                  <span class="material-symbols-outlined text-[24px]" aria-hidden="true">delete</span>
                 </div>
                 <div>
                   <span class="font-headline-sm text-headline-sm text-on-surface">macOS Çöp Sepeti</span>
@@ -1125,11 +1128,11 @@
               </div>
               <div class="flex items-center gap-3 shrink-0">
                 <button id="trashMeasureBtn" type="button" class="flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-surface-container-lowest text-on-surface font-label-md uppercase border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] hover:bg-[#FFF8EC] cursor-pointer">
-                  <span class="material-symbols-outlined text-[18px]">straighten</span>
+                  <span class="material-symbols-outlined text-[18px]" aria-hidden="true">straighten</span>
                   <span>Boyutu Ölç</span>
                 </button>
                 <button id="trashOpenBtn" type="button" class="flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-primary-container text-on-surface font-label-md uppercase font-bold border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] hover:translate-x-[1px] hover:translate-y-[1px] cursor-pointer">
-                  <span class="material-symbols-outlined text-[18px]">folder_open</span>
+                  <span class="material-symbols-outlined text-[18px]" aria-hidden="true">folder_open</span>
                   <span>Finder'da Aç</span>
                 </button>
               </div>
@@ -1166,7 +1169,7 @@
         <section data-scan-idle aria-label="Tarayıcı taraması" class="w-full bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-6 shadow-[3px_3px_0px_#2C3442] flex flex-col sm:flex-row items-center justify-between gap-4">
           <p class="font-body-md text-body-md text-on-surface">Safari, Chrome ve Firefox'un önbellek, çerez ve geçmiş dosyalarını bulur. Çerezler varsayılan olarak seçilmez.</p>
           <button id="browserScanBtn" type="button" aria-label="Tarayıcı verilerini tara" class="maccare-disableable flex items-center gap-2 px-6 py-3 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] cursor-pointer whitespace-nowrap shrink-0">
-            <span class="material-symbols-outlined text-[20px]">travel_explore</span>
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">travel_explore</span>
             <span>Tarayıcıları Tara</span>
           </button>
         </section>
@@ -1188,7 +1191,7 @@
             <div class="flex flex-wrap items-center gap-3">
               <button id="browserRescanBtn" type="button" aria-label="Sonuçları kapat ve yeniden tara" class="px-4 py-2 rounded-xl bg-surface-container-lowest text-on-surface border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-lg text-label-lg uppercase cursor-pointer">Yeniden Tara</button>
               <button id="browserCleanBtn" type="button" aria-label="Seçili tarayıcı verilerini Çöp Sepeti'ne taşı" class="maccare-disableable flex items-center gap-2 px-5 py-2 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] cursor-pointer whitespace-nowrap">
-                <span class="material-symbols-outlined text-[18px]">cleaning_services</span>
+                <span class="material-symbols-outlined text-[18px]" aria-hidden="true">cleaning_services</span>
                 <span>Seçilenleri Çöp Sepeti'ne Taşı</span>
               </button>
             </div>
@@ -1196,7 +1199,7 @@
 
           <!-- Privacy Guidance Banner -->
           <div class="p-4 rounded-xl bg-[#FFF8EC] border-2 border-[#2C3442] flex items-center gap-3">
-            <span class="material-symbols-outlined text-secondary text-[24px]">verified_user</span>
+            <span class="material-symbols-outlined text-secondary text-[24px]" aria-hidden="true">verified_user</span>
             <div>
               <span class="font-label-md text-label-md text-on-surface font-bold uppercase block">Gizlilik &amp; Oturum Güvenliği Bildirimi:</span>
               <p class="font-body-sm text-body-sm text-on-surface-variant">Tarayıcı çerezleri silindiğinde web sitelerindeki aktif oturumlarınız kapanabilir. Bu nedenle çerez temizliği MacCare'de her zaman isteğe bağlıdır ve varsayılan olarak seçilmez.</p>
@@ -1207,7 +1210,7 @@
           <section class="w-full bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-4 shadow-[3px_3px_0px_#2C3442] flex flex-wrap items-center gap-x-6 gap-y-3">
             <div class="flex items-center gap-2 flex-wrap">
               <span class="font-label-sm text-label-sm uppercase text-on-surface-variant font-bold tracking-wider flex items-center gap-1.5 shrink-0">
-                <span class="material-symbols-outlined text-[16px]">travel_explore</span>
+                <span class="material-symbols-outlined text-[16px]" aria-hidden="true">travel_explore</span>
                 Tarayıcı:
               </span>
               <div id="browserFilterChips" role="group" aria-label="Tarayıcı filtresi" class="flex items-center gap-2 flex-wrap">
@@ -1219,7 +1222,7 @@
             </div>
             <div class="flex items-center gap-2 flex-wrap">
               <span class="font-label-sm text-label-sm uppercase text-on-surface-variant font-bold tracking-wider flex items-center gap-1.5 shrink-0">
-                <span class="material-symbols-outlined text-[16px]">category</span>
+                <span class="material-symbols-outlined text-[16px]" aria-hidden="true">category</span>
                 Kategori:
               </span>
               <div id="browserCategoryFilter" role="group" aria-label="Kategori filtresi" class="flex items-center gap-2 flex-wrap">
@@ -1237,7 +1240,7 @@
             <div id="browserSafariCard" class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-5 shadow-[3px_3px_0px_#2C3442] flex flex-col gap-4">
               <div class="flex items-center justify-between border-b-2 border-[#2C3442]/10 pb-3">
                 <div class="flex items-center gap-2.5">
-                  <span class="material-symbols-outlined text-secondary text-[24px]">explore</span>
+                  <span class="material-symbols-outlined text-secondary text-[24px]" aria-hidden="true">explore</span>
                   <span class="font-headline-sm text-headline-sm text-on-surface">Safari</span>
                 </div>
                 <span id="safariTotalBadge" class="px-2 py-0.5 rounded-full bg-secondary-fixed text-on-surface font-label-sm text-label-sm uppercase border border-[#2C3442]">0 B</span>
@@ -1280,7 +1283,7 @@
             <div id="browserChromeCard" class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-5 shadow-[3px_3px_0px_#2C3442] flex flex-col gap-4">
               <div class="flex items-center justify-between border-b-2 border-[#2C3442]/10 pb-3">
                 <div class="flex items-center gap-2.5">
-                  <span class="material-symbols-outlined text-primary text-[24px]">language</span>
+                  <span class="material-symbols-outlined text-primary text-[24px]" aria-hidden="true">language</span>
                   <span class="font-headline-sm text-headline-sm text-on-surface">Google Chrome</span>
                 </div>
                 <span id="chromeTotalBadge" class="px-2 py-0.5 rounded-full bg-secondary-fixed text-on-surface font-label-sm text-label-sm uppercase border border-[#2C3442]">0 B</span>
@@ -1323,7 +1326,7 @@
             <div id="browserFirefoxCard" class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-5 shadow-[3px_3px_0px_#2C3442] flex flex-col gap-4">
               <div class="flex items-center justify-between border-b-2 border-[#2C3442]/10 pb-3">
                 <div class="flex items-center gap-2.5">
-                  <span class="material-symbols-outlined text-tertiary-container text-[24px]">travel_explore</span>
+                  <span class="material-symbols-outlined text-tertiary-container text-[24px]" aria-hidden="true">travel_explore</span>
                   <span class="font-headline-sm text-headline-sm text-on-surface">Mozilla Firefox</span>
                 </div>
                 <span id="firefoxTotalBadge" class="px-2 py-0.5 rounded-full bg-secondary-fixed text-on-surface font-label-sm text-label-sm uppercase border border-[#2C3442]">0 B</span>
@@ -1332,7 +1335,7 @@
                 <label for="firefoxCheckCache" class="flex items-center justify-between p-2.5 rounded-lg bg-[#FFF8EC] border border-[#2C3442]/20 cursor-pointer hover:bg-[#FFF4DC] transition-colors">
                   <div class="flex items-center gap-2.5">
                     <input type="checkbox" id="firefoxCheckCache" data-browser="Firefox" data-category="Cache" checked class="w-4 h-4 accent-[#4ECDC4] border border-[#2C3442] cursor-pointer">
-                    <span>Startup Cache &amp; Scriptler</span>
+                    <span>Başlangıç Önbelleği ve Betikler</span>
                   </div>
                   <div class="flex items-center gap-2">
                     <span class="browser-size-label font-bold text-primary" data-browser="Firefox" data-category="Cache">0 B</span>
@@ -1395,31 +1398,31 @@
             <div class="flex flex-wrap items-center justify-between gap-3">
               <div class="flex items-center gap-2 flex-wrap min-w-0">
                 <span class="font-label-sm text-label-sm uppercase text-on-surface-variant font-bold tracking-wider flex items-center gap-1.5 mr-1 shrink-0">
-                  <span class="material-symbols-outlined text-[16px]">folder_supervised</span>
+                  <span class="material-symbols-outlined text-[16px]" aria-hidden="true">folder_supervised</span>
                   Nerede arayalım?
                 </span>
                 <button id="dupPresetDownloads" data-folder="Downloads" type="button" aria-pressed="true" class="flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-primary-container border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-sm text-label-sm uppercase text-on-surface transition-all active:translate-x-[1px] active:translate-y-[1px] cursor-pointer whitespace-nowrap">
-                  <span class="material-symbols-outlined text-[16px]">download</span>
+                  <span class="material-symbols-outlined text-[16px]" aria-hidden="true">download</span>
                   <span>İndirilenler (~/Downloads)</span>
                 </button>
                 <button id="dupPresetDocuments" data-folder="Documents" type="button" aria-pressed="false" class="flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-surface-container-lowest border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-sm text-label-sm uppercase text-on-surface hover:bg-surface-container-low transition-all active:translate-x-[1px] active:translate-y-[1px] cursor-pointer whitespace-nowrap">
-                  <span class="material-symbols-outlined text-[16px]">description</span>
+                  <span class="material-symbols-outlined text-[16px]" aria-hidden="true">description</span>
                   <span>Belgeler (~/Documents)</span>
                 </button>
                 <button id="dupPresetDesktop" data-folder="Desktop" type="button" aria-pressed="false" class="flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-surface-container-lowest border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-sm text-label-sm uppercase text-on-surface hover:bg-surface-container-low transition-all active:translate-x-[1px] active:translate-y-[1px] cursor-pointer whitespace-nowrap">
-                  <span class="material-symbols-outlined text-[16px]">desktop_mac</span>
+                  <span class="material-symbols-outlined text-[16px]" aria-hidden="true">desktop_mac</span>
                   <span>Masaüstü (~/Desktop)</span>
                 </button>
               </div>
               <button id="dupSelectFolderBtn" type="button" class="flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-secondary-fixed text-on-surface border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-sm text-label-sm uppercase font-bold hover:opacity-90 transition-all active:translate-x-[1px] active:translate-y-[1px] cursor-pointer whitespace-nowrap shrink-0">
-                <span class="material-symbols-outlined text-[16px]">drive_folder_upload</span>
+                <span class="material-symbols-outlined text-[16px]" aria-hidden="true">drive_folder_upload</span>
                 <span>Klasör Seç... (Finder)</span>
               </button>
             </div>
             <div class="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[#2C3442]/10">
               <p class="font-body-md text-body-md text-on-surface">Seçili konum: <strong id="dupScopeLabel">~/Downloads</strong></p>
               <button id="dupScanBtn" type="button" aria-label="Seçili konumda aynı içerikli dosyaları bul" class="maccare-disableable flex items-center justify-center gap-2.5 px-7 py-3.5 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] hover:shadow-[1px_1px_0px_#2C3442] hover:translate-x-[2px] hover:translate-y-[2px] transition-all cursor-pointer whitespace-nowrap">
-                <span class="material-symbols-outlined text-[20px]">content_copy</span>
+                <span class="material-symbols-outlined text-[20px]" aria-hidden="true">content_copy</span>
                 <span>Kopyaları Bul</span>
               </button>
             </div>
@@ -1448,7 +1451,7 @@
                 <span id="dupKpiGroups" class="font-headline-md text-headline-md text-on-surface font-extrabold mt-0.5 block">—</span>
               </div>
               <div class="w-10 h-10 rounded-xl bg-surface-container border-2 border-[#2C3442] flex items-center justify-center text-on-surface shrink-0">
-                <span class="material-symbols-outlined text-[20px]">dataset</span>
+                <span class="material-symbols-outlined text-[20px]" aria-hidden="true">dataset</span>
               </div>
             </div>
             <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-4 shadow-[3px_3px_0px_#2C3442] flex items-center justify-between gap-3">
@@ -1457,7 +1460,7 @@
                 <span id="dupKpiCopies" class="font-headline-md text-headline-md text-on-surface font-extrabold mt-0.5 block">—</span>
               </div>
               <div class="w-10 h-10 rounded-xl bg-surface-container border-2 border-[#2C3442] flex items-center justify-center text-on-surface shrink-0">
-                <span class="material-symbols-outlined text-[20px]">filter_none</span>
+                <span class="material-symbols-outlined text-[20px]" aria-hidden="true">filter_none</span>
               </div>
             </div>
             <div class="bg-tertiary-fixed text-on-surface border-2 border-[#2C3442] rounded-2xl p-4 shadow-[3px_3px_0px_#2C3442] flex items-center justify-between gap-3">
@@ -1466,7 +1469,7 @@
                 <span id="dupKpiReclaim" class="font-headline-md text-headline-md font-extrabold mt-0.5 block">—</span>
               </div>
               <div class="w-10 h-10 rounded-xl bg-[#FFF8EC] border-2 border-[#2C3442] flex items-center justify-center text-on-surface shrink-0">
-                <span class="material-symbols-outlined text-[20px]">cleaning_services</span>
+                <span class="material-symbols-outlined text-[20px]" aria-hidden="true">cleaning_services</span>
               </div>
             </div>
           </section>
@@ -1476,7 +1479,7 @@
             <div class="flex items-center justify-between gap-2 flex-wrap">
               <div class="flex items-center gap-2 flex-wrap">
                 <span class="font-label-sm text-label-sm uppercase text-on-surface-variant font-bold flex items-center gap-1.5">
-                  <span class="material-symbols-outlined text-[16px]">filter_alt</span>
+                  <span class="material-symbols-outlined text-[16px]" aria-hidden="true">filter_alt</span>
                   Tür:
                 </span>
                 <div id="dupTypeFilterChips" role="group" aria-label="Kopya türü filtresi" class="flex items-center gap-1.5 flex-wrap">
@@ -1489,7 +1492,7 @@
                 </div>
               </div>
               <div class="flex items-center gap-1.5">
-                <span class="material-symbols-outlined text-[16px] text-on-surface-variant">swap_vert</span>
+                <span class="material-symbols-outlined text-[16px] text-on-surface-variant" aria-hidden="true">swap_vert</span>
                 <label for="dupSortSelect" class="font-label-sm text-label-sm uppercase text-on-surface-variant font-bold">Sıralama:</label>
                 <select id="dupSortSelect" class="bg-[#FFF8EC] border-2 border-[#2C3442] rounded-lg py-1.5 pl-2.5 pr-7 font-label-sm text-label-sm uppercase text-on-surface focus:outline-none cursor-pointer">
                   <option value="size" selected>En çok yer kaplayan</option>
@@ -1514,7 +1517,7 @@
           <footer id="dupStickyBar" data-dup-when-found class="maccare-sticky-bar w-full bg-[#FFF8EC]/90 backdrop-blur-md border-2 border-[#2C3442] rounded-2xl shadow-[3px_3px_0px_#2C3442] p-4 flex flex-col sm:flex-row flex-wrap items-center justify-between gap-4 select-none">
             <div class="flex items-center gap-2.5 max-w-xl min-w-0">
               <div class="w-8 h-8 rounded-full bg-secondary-fixed border border-[#2C3442] flex items-center justify-center text-on-surface shrink-0">
-                <span class="material-symbols-outlined text-[16px]">verified</span>
+                <span class="material-symbols-outlined text-[16px]" aria-hidden="true">verified</span>
               </div>
               <p class="font-body-sm text-body-sm text-on-surface-variant font-medium">
                 <strong class="text-on-surface font-bold">GÜVENLİ TEMİZLİK:</strong> Kalıcı silme yapılmaz; dosyalar macOS Çöp Sepeti'ne taşınır ve geri alınabilir.
@@ -1523,7 +1526,7 @@
             <div class="flex items-center gap-3 flex-wrap shrink-0">
               <span id="dupStickySummary" aria-live="polite" class="font-label-sm text-label-sm uppercase text-secondary font-bold whitespace-nowrap">Seçili kopya yok</span>
               <button id="dupCleanBtn" type="button" disabled class="maccare-disableable flex items-center gap-2 px-5 py-2.5 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase font-bold border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] hover:translate-x-[1px] hover:translate-y-[1px] transition-all cursor-pointer whitespace-nowrap shrink-0">
-                <span class="material-symbols-outlined text-[18px]">delete_sweep</span>
+                <span class="material-symbols-outlined text-[18px]" aria-hidden="true">delete_sweep</span>
                 <span>Seçili Kopyaları Çöp Sepeti'ne Taşı</span>
               </button>
             </div>
@@ -1563,35 +1566,35 @@
             <div class="flex flex-wrap items-center justify-between gap-3">
             <div class="flex items-center gap-2 flex-wrap min-w-0">
               <span class="font-label-sm text-label-sm uppercase text-on-surface-variant font-bold tracking-wider flex items-center gap-1.5 mr-1 shrink-0">
-                <span class="material-symbols-outlined text-[16px]">folder_supervised</span>
+                <span class="material-symbols-outlined text-[16px]" aria-hidden="true">folder_supervised</span>
                 Nerede arayalım?
               </span>
               <button id="photosPresetPictures" data-folder="Pictures" type="button" class="photos-preset-chip flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-surface-container-lowest border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-sm text-label-sm uppercase text-on-surface hover:bg-surface-container-low transition-all active:translate-x-[1px] active:translate-y-[1px] cursor-pointer whitespace-nowrap" aria-pressed="true">
-                <span class="material-symbols-outlined text-[16px]">photo_library</span>
+                <span class="material-symbols-outlined text-[16px]" aria-hidden="true">photo_library</span>
                 <span>Fotoğraflar (~/Pictures)</span>
               </button>
               <button id="photosPresetDownloads" data-folder="Downloads" type="button" class="photos-preset-chip flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-surface-container-lowest border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-sm text-label-sm uppercase text-on-surface hover:bg-surface-container-low transition-all active:translate-x-[1px] active:translate-y-[1px] cursor-pointer whitespace-nowrap" aria-pressed="false">
-                <span class="material-symbols-outlined text-[16px]">download</span>
+                <span class="material-symbols-outlined text-[16px]" aria-hidden="true">download</span>
                 <span>İndirilenler (~/Downloads)</span>
               </button>
               <button id="photosPresetDocuments" data-folder="Documents" type="button" class="photos-preset-chip flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-surface-container-lowest border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-sm text-label-sm uppercase text-on-surface hover:bg-surface-container-low transition-all active:translate-x-[1px] active:translate-y-[1px] cursor-pointer whitespace-nowrap" aria-pressed="false">
-                <span class="material-symbols-outlined text-[16px]">description</span>
+                <span class="material-symbols-outlined text-[16px]" aria-hidden="true">description</span>
                 <span>Belgeler (~/Documents)</span>
               </button>
               <button id="photosPresetDesktop" data-folder="Desktop" type="button" class="photos-preset-chip flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-surface-container-lowest border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-sm text-label-sm uppercase text-on-surface hover:bg-surface-container-low transition-all active:translate-x-[1px] active:translate-y-[1px] cursor-pointer whitespace-nowrap" aria-pressed="false">
-                <span class="material-symbols-outlined text-[16px]">desktop_mac</span>
+                <span class="material-symbols-outlined text-[16px]" aria-hidden="true">desktop_mac</span>
                 <span>Masaüstü (~/Desktop)</span>
               </button>
             </div>
             <button id="photosSelectFolderBtn" type="button" class="flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-secondary-fixed text-on-surface border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-sm text-label-sm uppercase font-bold hover:opacity-90 transition-all active:translate-x-[1px] active:translate-y-[1px] cursor-pointer whitespace-nowrap shrink-0">
-              <span class="material-symbols-outlined text-[16px]">drive_folder_upload</span>
+              <span class="material-symbols-outlined text-[16px]" aria-hidden="true">drive_folder_upload</span>
               <span>Klasör Seç... (Finder)</span>
             </button>
             </div>
             <div class="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[#2C3442]/10">
               <p class="font-body-md text-body-md text-on-surface">Seçili konum: <strong id="photosScopeLabel">~/Pictures</strong></p>
               <button id="photosScanBtn" type="button" aria-label="Seçili konumdaki fotoğrafları tara" class="maccare-disableable flex items-center gap-2 px-6 py-3 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] cursor-pointer whitespace-nowrap">
-                <span class="material-symbols-outlined text-[20px]">photo_library</span>
+                <span class="material-symbols-outlined text-[20px]" aria-hidden="true">photo_library</span>
                 <span>Kütüphaneyi Tara</span>
               </button>
             </div>
@@ -1644,7 +1647,7 @@
                sayaçlar app.js tarafından aday listesinden doldurulur (data-count-for) -->
           <section class="w-full bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-4 shadow-[3px_3px_0px_#2C3442] flex flex-wrap items-center gap-3">
             <span class="font-label-sm text-label-sm uppercase text-on-surface-variant font-bold tracking-wider flex items-center gap-1.5 shrink-0">
-              <span class="material-symbols-outlined text-[16px]">filter_alt</span>
+              <span class="material-symbols-outlined text-[16px]" aria-hidden="true">filter_alt</span>
               Bulgu:
             </span>
             <div id="photosFilterChips" role="group" aria-label="Fotoğraf bulgu filtresi" class="flex items-center gap-2 flex-wrap">
@@ -1664,7 +1667,7 @@
           <footer id="photosStickyBar" class="maccare-sticky-bar w-full bg-[#FFF8EC]/90 backdrop-blur-md border-2 border-[#2C3442] rounded-2xl shadow-[3px_3px_0px_#2C3442] p-4 flex flex-col sm:flex-row flex-wrap items-center justify-between gap-4 select-none">
             <div class="flex items-center gap-2.5 max-w-xl min-w-0">
               <div class="w-8 h-8 rounded-full bg-secondary-fixed border border-[#2C3442] flex items-center justify-center text-on-surface shrink-0">
-                <span class="material-symbols-outlined text-[16px]">verified</span>
+                <span class="material-symbols-outlined text-[16px]" aria-hidden="true">verified</span>
               </div>
               <p class="font-body-sm text-body-sm text-on-surface-variant font-medium">
                 <strong class="text-on-surface font-bold">GÜVENLİ TEMİZLİK:</strong> Seçili fotoğraflar kalıcı silinmeden macOS Çöp Sepeti'ne taşınır ve dilediğiniz an geri alınabilir.
@@ -1673,7 +1676,7 @@
             <div class="flex items-center gap-3 flex-wrap shrink-0">
               <span id="photosStickySummary" aria-live="polite" class="font-label-sm text-label-sm uppercase text-secondary font-bold whitespace-nowrap">0 Fotoğraf Seçildi</span>
               <button id="photosCleanBtn" disabled type="button" aria-label="Seçili fotoğrafları Çöp Sepeti'ne taşı" class="maccare-disableable flex items-center gap-2 px-5 py-2.5 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase font-bold border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] cursor-pointer whitespace-nowrap">
-                <span class="material-symbols-outlined text-[18px]">delete_sweep</span>
+                <span class="material-symbols-outlined text-[18px]" aria-hidden="true">delete_sweep</span>
                 <span>Çöpe Taşı</span>
               </button>
             </div>
@@ -1712,7 +1715,7 @@
             <p class="font-body-md text-body-md text-on-surface">Uygulamalar klasöründeki ve kişisel Uygulamalar klasöründeki paketleri listeler. Kaldırırken ardında kalan dosyaları da gösterir.</p>
           </div>
           <button id="appsScanBtn" type="button" aria-label="Yüklü uygulamaları tara" class="maccare-disableable flex items-center gap-2 px-6 py-3 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] cursor-pointer whitespace-nowrap shrink-0">
-            <span class="material-symbols-outlined text-[20px]">apps</span>
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">apps</span>
             <span>Uygulamaları Tara</span>
           </button>
         </section>
@@ -1732,7 +1735,7 @@
           </div>
 
           <!-- Arama, kaynak filtresi ve sıralama -->
-          <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-4 shadow-[3px_3px_0px_#2C3442] flex flex-col sm:flex-row items-center justify-between gap-4">
+          <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-4 shadow-[3px_3px_0px_#2C3442] flex flex-col sm:flex-row flex-wrap items-center justify-between gap-4">
             <div role="group" aria-label="Uygulama konumu filtresi" class="flex items-center gap-2 w-full sm:w-auto flex-wrap">
               <button id="appsFilterAll" type="button" class="px-3 py-1.5 rounded-lg bg-primary-container font-label-sm text-label-sm uppercase font-bold border border-[#2C3442]">Tümü (<span id="appsCountAll"></span>)</button>
               <button id="appsFilterSystem" type="button" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border border-[#2C3442]/30 hover:bg-[#FFF8EC]">Uygulamalar klasörü (<span id="appsCountSystem"></span>)</button>
@@ -1740,7 +1743,7 @@
             </div>
             <input id="appSearchInput" aria-label="Uygulama ara" class="w-full sm:w-72 px-3.5 py-2 rounded-xl bg-[#FFF8EC] border-2 border-[#2C3442] font-body-sm text-body-sm outline-none" placeholder="Uygulama ara..." type="text">
             <div class="flex items-center gap-1.5 shrink-0">
-              <span class="material-symbols-outlined text-[16px] text-on-surface-variant">swap_vert</span>
+              <span class="material-symbols-outlined text-[16px] text-on-surface-variant" aria-hidden="true">swap_vert</span>
               <select id="appsSortSelect" aria-label="Uygulama listesi sıralama ölçütü" class="bg-[#FFF8EC] border-2 border-[#2C3442] rounded-lg py-2 pl-2.5 pr-7 font-label-sm text-label-sm uppercase text-on-surface focus:outline-none cursor-pointer">
                 <option value="size-desc" selected>Boyut (Büyük→Küçük)</option>
                 <option value="name-asc">Ad (A-Z)</option>
@@ -1752,7 +1755,7 @@
           <!-- Uygulama listesi -->
           <div id="appsListContainer" class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-6 shadow-[3px_3px_0px_#2C3442] flex flex-col gap-3">
             <div id="appsEmptyState" class="p-6 rounded-xl bg-[#FFF8EC] border border-[#2C3442]/20 flex flex-col items-center justify-center gap-2 text-center">
-              <span class="material-symbols-outlined text-secondary text-[32px]">apps</span>
+              <span class="material-symbols-outlined text-secondary text-[32px]" aria-hidden="true">apps</span>
               <span class="font-body-sm text-body-sm text-on-surface-variant">Uygulama bulunamadı.</span>
             </div>
           </div>
@@ -1787,7 +1790,7 @@
         <section data-scan-idle aria-label="Başlangıç taraması" class="w-full bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-6 shadow-[3px_3px_0px_#2C3442] flex flex-col sm:flex-row items-center justify-between gap-4">
           <p class="font-body-md text-body-md text-on-surface">MacCare yalnız LaunchAgent/Daemon alt kümesini gösterir; kapattığın öğe bir sonraki oturum açılışında başlamaz.</p>
           <button id="startupScanBtn" type="button" aria-label="Başlangıç öğelerini tara" class="maccare-disableable flex items-center gap-2 px-6 py-3 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] hover:translate-x-[1px] hover:translate-y-[1px] cursor-pointer whitespace-nowrap shrink-0">
-            <span class="material-symbols-outlined text-[20px]">rocket_launch</span>
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">rocket_launch</span>
             <span>Öğeleri Tara</span>
           </button>
         </section>
@@ -1852,7 +1855,7 @@
             </div>
           </div>
           <button id="sysMonitorRefreshBtn" class="relative z-10 flex items-center gap-2 px-6 py-3 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] cursor-pointer whitespace-nowrap shrink-0">
-            <span class="material-symbols-outlined text-[20px]">refresh</span>
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">refresh</span>
             <span>Yenile</span>
           </button>
         </section>
@@ -1862,7 +1865,7 @@
           <!-- CPU Status -->
           <div id="sysCpuCard" class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-5 shadow-[3px_3px_0px_#2C3442] flex flex-col justify-between gap-4">
             <span class="font-label-md text-label-md uppercase text-on-surface font-bold flex items-center gap-1.5">
-              <span class="material-symbols-outlined text-primary text-[20px]">speed</span>
+              <span class="material-symbols-outlined text-primary text-[20px]" aria-hidden="true">speed</span>
               İşlemci (CPU)
             </span>
             <div>
@@ -1877,7 +1880,7 @@
           <!-- RAM Status -->
           <div id="sysRamCard" class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-5 shadow-[3px_3px_0px_#2C3442] flex flex-col justify-between gap-4">
             <span class="font-label-md text-label-md uppercase text-on-surface font-bold flex items-center gap-1.5">
-              <span class="material-symbols-outlined text-secondary text-[20px]">memory</span>
+              <span class="material-symbols-outlined text-secondary text-[20px]" aria-hidden="true">memory</span>
               Fiziksel Bellek (RAM)
             </span>
             <div>
@@ -1892,7 +1895,7 @@
           <!-- SSD Health -->
           <div id="sysSsdCard" class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-5 shadow-[3px_3px_0px_#2C3442] flex flex-col justify-between gap-4">
             <span class="font-label-md text-label-md uppercase text-on-surface font-bold flex items-center gap-1.5">
-              <span class="material-symbols-outlined text-tertiary-container text-[20px]">hard_drive</span>
+              <span class="material-symbols-outlined text-tertiary-container text-[20px]" aria-hidden="true">hard_drive</span>
               Depolama Alanı
             </span>
             <div>
@@ -1907,7 +1910,7 @@
           <!-- Thermal & Power -->
           <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-5 shadow-[3px_3px_0px_#2C3442] flex flex-col justify-between gap-4">
             <span class="font-label-md text-label-md uppercase text-on-surface font-bold flex items-center gap-1.5">
-              <span class="material-symbols-outlined text-secondary text-[20px]">thermostat</span>
+              <span class="material-symbols-outlined text-secondary text-[20px]" aria-hidden="true">thermostat</span>
               Termal &amp; Güç
             </span>
             <div>
@@ -1926,7 +1929,7 @@
           <div id="batteryCard" class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-6 shadow-[3px_3px_0px_#2C3442] flex flex-col gap-4">
             <div class="flex items-center justify-between border-b-2 border-[#2C3442]/10 pb-3">
               <div class="flex items-center gap-2.5">
-                <span class="material-symbols-outlined text-secondary text-[24px]">battery_charging_full</span>
+                <span class="material-symbols-outlined text-secondary text-[24px]" aria-hidden="true">battery_charging_full</span>
                 <span class="font-headline-sm text-headline-sm text-on-surface">Pil Durumu &amp; Sağlığı</span>
               </div>
               <span id="batteryStatusBadge" class="px-2 py-0.5 rounded-full bg-secondary-fixed text-on-surface font-label-sm text-label-sm uppercase border border-[#2C3442]">Canlı</span>
@@ -1979,7 +1982,7 @@
           <div id="sysInfoCard" class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-6 shadow-[3px_3px_0px_#2C3442] flex flex-col gap-4">
             <div class="flex items-center justify-between border-b-2 border-[#2C3442]/10 pb-3">
               <div class="flex items-center gap-2.5">
-                <span class="material-symbols-outlined text-primary text-[24px]">laptop_mac</span>
+                <span class="material-symbols-outlined text-primary text-[24px]" aria-hidden="true">laptop_mac</span>
                 <span class="font-headline-sm text-headline-sm text-on-surface">Sistem Bilgisi</span>
               </div>
               <span class="px-2 py-0.5 rounded-full bg-secondary-fixed text-on-surface font-label-sm text-label-sm uppercase border border-[#2C3442]">Donanım</span>
@@ -2025,7 +2028,7 @@
             </div>
           </div>
           <button id="statsRefreshBtn" type="button" class="relative z-10 flex items-center gap-2 px-5 py-2.5 rounded-xl bg-surface-container-lowest text-on-surface font-label-md uppercase border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] hover:bg-[#FFF8EC] cursor-pointer whitespace-nowrap shrink-0">
-            <span class="material-symbols-outlined text-[18px]">refresh</span>
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">refresh</span>
             <span>Yenile</span>
           </button>
         </section>
@@ -2077,7 +2080,7 @@
         <!-- Eşdeğerlik Kartı -->
         <section class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-5 shadow-[3px_3px_0px_#2C3442] flex items-center gap-4">
           <div class="w-12 h-12 rounded-xl bg-secondary-fixed/50 border-2 border-[#2C3442] flex items-center justify-center text-secondary shadow-[2px_2px_0px_#2C3442] shrink-0">
-            <span class="material-symbols-outlined text-[26px]">auto_awesome</span>
+            <span class="material-symbols-outlined text-[26px]" aria-hidden="true">auto_awesome</span>
           </div>
           <div>
             <span class="font-label-sm text-label-sm uppercase text-secondary font-bold">Geri Kazanım Eşdeğeri</span>
@@ -2091,7 +2094,7 @@
         <section class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-6 shadow-[3px_3px_0px_#2C3442] flex flex-col gap-4">
           <div class="flex items-center justify-between border-b-2 border-[#2C3442]/10 pb-3">
             <div class="flex items-center gap-2">
-              <span class="material-symbols-outlined text-secondary text-[22px]">pie_chart</span>
+              <span class="material-symbols-outlined text-secondary text-[22px]" aria-hidden="true">pie_chart</span>
               <span class="font-headline-sm text-headline-sm text-on-surface">Kategori Kırılımı</span>
             </div>
             <span id="statsBreakdownTotal" class="font-label-sm text-label-sm uppercase text-primary font-bold">0 B</span>
@@ -2148,7 +2151,7 @@
             </div>
           </div>
           <button id="settingsSaveBtn" class="relative z-10 flex items-center gap-2 px-6 py-3 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] cursor-pointer whitespace-nowrap shrink-0">
-            <span class="material-symbols-outlined text-[20px]">save</span>
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">save</span>
             <span>Ayarları Kaydet</span>
           </button>
         </section>
@@ -2157,7 +2160,7 @@
         <section class="grid grid-cols-1 md:grid-cols-2 gap-6">
           <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-6 shadow-[3px_3px_0px_#2C3442] flex flex-col gap-4">
             <span class="font-headline-sm text-headline-sm text-on-surface flex items-center gap-2">
-              <span class="material-symbols-outlined text-primary text-[22px]">palette</span>
+              <span class="material-symbols-outlined text-primary text-[22px]" aria-hidden="true">palette</span>
               Görünüm &amp; Tema
             </span>
             <div class="flex flex-col gap-3 font-body-sm text-body-sm">
@@ -2178,7 +2181,7 @@
 
           <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-6 shadow-[3px_3px_0px_#2C3442] flex flex-col gap-4">
             <span class="font-headline-sm text-headline-sm text-on-surface flex items-center gap-2">
-              <span class="material-symbols-outlined text-secondary text-[22px]">animation</span>
+              <span class="material-symbols-outlined text-secondary text-[22px]" aria-hidden="true">animation</span>
               Hareket &amp; Görseller
             </span>
             <div class="flex flex-col gap-3 font-body-sm text-body-sm">
@@ -2186,20 +2189,14 @@
                 <span>Hareketi Azalt (Reduce Motion)</span>
                 <input id="prefReduceMotion" class="w-4 h-4 accent-[#4ECDC4]" type="checkbox">
               </label>
-              <label title="Bu tercih henüz uygulama çekirdeğine bağlı değil" class="flex items-center justify-between p-3 rounded-xl bg-[#FFF8EC] border border-[#2C3442]/20 cursor-not-allowed opacity-60">
-                <span>Robot Maskot Canlandırmaları</span>
-                <input checked disabled class="w-4 h-4 accent-[#4ECDC4]" type="checkbox">
-              </label>
-              <label title="Bu tercih henüz uygulama çekirdeğine bağlı değil" class="flex items-center justify-between p-3 rounded-xl bg-[#FFF8EC] border border-[#2C3442]/20 cursor-not-allowed opacity-60">
-                <span>Canlı Gösterge Titreşimleri</span>
-                <input checked disabled class="w-4 h-4 accent-[#4ECDC4]" type="checkbox">
-              </label>
+              
+              
             </div>
           </div>
 
           <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-6 shadow-[3px_3px_0px_#2C3442] flex flex-col gap-4">
             <span class="font-headline-sm text-headline-sm text-on-surface flex items-center gap-2">
-              <span class="material-symbols-outlined text-tertiary-container text-[22px]">tune</span>
+              <span class="material-symbols-outlined text-tertiary-container text-[22px]" aria-hidden="true">tune</span>
               Temizlik Eşikleri
             </span>
             <div class="flex flex-col gap-3 font-body-sm text-body-sm">
@@ -2220,7 +2217,7 @@
 
           <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-6 shadow-[3px_3px_0px_#2C3442] flex flex-col gap-4">
             <span class="font-headline-sm text-headline-sm text-on-surface flex items-center gap-2">
-              <span class="material-symbols-outlined text-secondary text-[22px]">shield</span>
+              <span class="material-symbols-outlined text-secondary text-[22px]" aria-hidden="true">shield</span>
               Gizlilik &amp; Depolama
             </span>
             <div class="flex flex-col gap-3 font-body-sm text-body-sm">
@@ -2260,7 +2257,7 @@
       <!-- Modal Başlık Çubuğu -->
       <div class="flex items-center gap-3 border-b-2 border-[#2C3442]/10 pb-3">
         <div class="w-10 h-10 rounded-xl bg-primary-container border-2 border-[#2C3442] flex items-center justify-center shrink-0 shadow-[2px_2px_0px_#2C3442]">
-          <span class="material-symbols-outlined text-[22px] text-on-surface">warning</span>
+          <span class="material-symbols-outlined text-[22px] text-on-surface" aria-hidden="true">warning</span>
         </div>
         <div>
           <h3 id="modalTitle" class="font-headline-sm text-headline-sm text-on-surface font-bold">İşlemi Onaylayın</h3>
@@ -2293,14 +2290,14 @@
       <!-- Lightbox Başlık Çubuğu -->
       <div class="flex items-center gap-3 border-b-2 border-[#2C3442]/10 pb-3">
         <div class="w-10 h-10 rounded-xl bg-secondary-container/40 border-2 border-[#2C3442] flex items-center justify-center shrink-0 shadow-[2px_2px_0px_#2C3442]">
-          <span class="material-symbols-outlined text-[22px] text-secondary">image</span>
+          <span class="material-symbols-outlined text-[22px] text-secondary" aria-hidden="true">image</span>
         </div>
         <div class="min-w-0 flex-1">
           <h3 id="photoLightboxName" class="font-headline-sm text-headline-sm text-on-surface font-bold truncate">Fotoğraf Önizleme</h3>
           <span class="font-label-sm text-label-sm text-secondary uppercase font-bold tracking-wider">Salt-Okunur Büyük Önizleme</span>
         </div>
         <button id="photoLightboxClose" type="button" aria-label="Önizlemeyi kapat" class="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-surface-container-lowest text-on-surface font-label-md text-label-md uppercase font-bold border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] hover:bg-surface-container-high transition-all cursor-pointer shrink-0">
-          <span class="material-symbols-outlined text-[18px]">close</span>
+          <span class="material-symbols-outlined text-[18px]" aria-hidden="true">close</span>
           <span>Kapat</span>
         </button>
       </div>

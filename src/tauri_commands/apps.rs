@@ -404,7 +404,7 @@ pub(crate) fn clean_app_leftovers_at(
         return Err(invalid_input("geçersiz veya yinelenen kalıntı indeksi"));
     }
     let home_dir = scanner::open_verified_home(&home)?;
-    scanner::trash_probe::open_trash(&home_dir)?;
+    scanner::trash_probe::check_trash(&home_dir)?;
     let mut trash = SystemTrash::default();
     let mut dto = AppCleanReportDto::default();
     let mut sizes = Vec::new();
