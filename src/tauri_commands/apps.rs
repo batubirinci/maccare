@@ -336,7 +336,8 @@ pub(crate) fn scan_app_leftovers_at(
     }
     let identity = scanner::leftovers::read_identity(&root.dir.open_dir(&relative)?)?;
     let home_dir = scanner::open_verified_home(home)?;
-    let (items, issues) = scanner::leftovers::find(&home_dir, &identity);
+    let (items, issues) =
+        scanner::leftovers::find(&home_dir, &identity, &root_path.join(&relative));
     let state_id = super::next_state_id();
     let dto = LeftoverScanDto {
         state_id,

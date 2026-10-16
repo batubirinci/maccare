@@ -225,6 +225,105 @@ fn common_vendor_names_never_match_by_name() {
     assert_eq!(paths, vec!["~/Library/Application Support/us.zoom.xos"]);
 }
 
+fn sorted_paths(home: &std::path::Path, app: &str) -> Vec<String> {
+    let mut paths: Vec<_> = scan(home, app)
+        .unwrap()
+        .items
+        .into_iter()
+        .map(|item| item.path)
+        .collect();
+    paths.sort();
+    paths
+}
+
+/// CCleaner `CommonAppScout.getPrivateLoginItems` also matches the bundle ids
+/// of login-item helpers embedded in the app (notes/audit/ccleaner-kalinti-rea.md).
+#[test]
+fn embedded_login_item_helper_ids_are_matched() {
+    let _serial = serial();
+    let guard = tempfile::tempdir().unwrap();
+    let home = guard.path().canonicalize().unwrap();
+    let app_path = fake_app(&home);
+    let login_items = std::path::Path::new(&app_path).join("Contents/Library/LoginItems");
+    app_at(
+        &login_items.join("FooBar Helper.app"),
+        "com.vendor.FooBar.Helper",
+        "FooBar Helper",
+    );
+    app_at(
+        &login_items.join("Sneaky.app"),
+        "com.apple.Sneaky",
+        "Sneaky",
+    );
+    write(
+        &home.join("Library/Caches/com.vendor.foobar.helper/c.bin"),
+        b"1",
+    );
+    write(
+        &home.join("Library/Preferences/com.vendor.FooBar.Helper.plist"),
+        b"1",
+    );
+    write(&home.join("Library/Caches/com.apple.Sneaky/keep.bin"), b"1");
+
+    assert_eq!(
+        sorted_paths(&home, &app_path),
+        vec![
+            "~/Library/Caches/com.vendor.foobar.helper",
+            "~/Library/Preferences/com.vendor.FooBar.Helper.plist",
+        ],
+        "yardımcı kimlikleri eşleşmeli, Apple yardımcıları atlanmalı"
+    );
+}
+
+/// CCleaner ties launchd jobs to an app by where their program lives, not by
+/// the plist's file name.
+#[test]
+fn launch_agents_running_from_the_app_are_matched() {
+    let _serial = serial();
+    let guard = tempfile::tempdir().unwrap();
+    let home = guard.path().canonicalize().unwrap();
+    let app_path = fake_app(&home);
+    let agent = |file: &str, program_key: &str, program: &str| {
+        let value = if program_key == "ProgramArguments" {
+            format!("<array><string>{program}</string><string>--run</string></array>")
+        } else {
+            format!("<string>{program}</string>")
+        };
+        write(
+            &home.join("Library/LaunchAgents").join(file),
+            format!(
+                r#"<?xml version="1.0"?><plist version="1.0"><dict><key>Label</key><string>{file}</string><key>{program_key}</key>{value}</dict></plist>"#
+            )
+            .as_bytes(),
+        );
+    };
+    agent(
+        "org.thirdparty.updater.plist",
+        "Program",
+        &format!("{app_path}/Contents/MacOS/updater"),
+    );
+    agent(
+        "net.other.daemon.plist",
+        "ProgramArguments",
+        &format!("{app_path}/Contents/Resources/daemon"),
+    );
+    agent("org.unrelated.tool.plist", "Program", "/usr/local/bin/tool");
+    agent(
+        "org.escape.plist",
+        "Program",
+        &format!("{app_path}/../../../usr/bin/evil"),
+    );
+
+    assert_eq!(
+        sorted_paths(&home, &app_path),
+        vec![
+            "~/Library/LaunchAgents/net.other.daemon.plist",
+            "~/Library/LaunchAgents/org.thirdparty.updater.plist",
+        ],
+        "programı uygulama içinde olan plist'ler eşleşmeli; '..' içeren yol reddedilmeli"
+    );
+}
+
 #[test]
 fn duplicate_indexes_are_rejected() {
     let _serial = serial();

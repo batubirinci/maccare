@@ -4,7 +4,13 @@
 // Only the Tauri app commands use this; egui-only test crates include the scanner without them.
 #![allow(dead_code)]
 
-use std::{ffi::OsString, io, path::PathBuf, sync::atomic::AtomicBool, time::SystemTime};
+use std::{
+    ffi::OsString,
+    io,
+    path::{Path, PathBuf},
+    sync::atomic::AtomicBool,
+    time::SystemTime,
+};
 
 use cap_std::fs::{Dir, MetadataExt};
 
@@ -88,7 +94,12 @@ const LOCATIONS: &[Location] = &[
 pub struct AppIdentity {
     pub bundle_id: String,
     pub name: String,
+    /// Bundle ids of helper apps under `Contents/Library/LoginItems`; CCleaner
+    /// (`CommonAppScout.getPrivateLoginItems`) matches these as well.
+    pub helper_ids: Vec<String>,
 }
+
+const MAX_HELPERS: usize = 16;
 
 #[derive(Clone, Debug)]
 pub struct Leftover {
@@ -111,37 +122,76 @@ impl Leftover {
     }
 }
 
-/// Read the bundle id and display name from `<app>/Contents/Info.plist`.
+/// Read the bundle id, display name and embedded login-item helper ids.
 pub fn read_identity(app: &Dir) -> io::Result<AppIdentity> {
-    let contents = app.open_dir("Contents")?;
-    let meta = contents.symlink_metadata("Info.plist")?;
-    if meta.file_type().is_symlink() || !meta.is_file() {
-        return Err(invalid("Info.plist gerçek bir dosya değil"));
-    }
-    if meta.len() > MAX_INFO_PLIST_BYTES {
-        return Err(invalid("Info.plist çok büyük"));
-    }
-    let file = io::Read::take(
-        contents.open("Info.plist")?.into_std(),
-        MAX_INFO_PLIST_BYTES,
-    );
-    let value = plist::Value::from_reader(io::BufReader::new(file))
-        .map_err(|error| invalid(&error.to_string()))?;
-    let dictionary = value
-        .as_dictionary()
-        .ok_or_else(|| invalid("Info.plist sözlük değil"))?;
+    let (bundle_id, name) = read_info(app)?;
+    Ok(AppIdentity {
+        bundle_id,
+        name,
+        helper_ids: read_helper_ids(app),
+    })
+}
+
+/// `(CFBundleIdentifier, display name)` from `<bundle>/Contents/Info.plist`.
+fn read_info(bundle: &Dir) -> io::Result<(String, String)> {
+    let contents = bundle.open_dir("Contents")?;
+    let dictionary = read_plist_dictionary(&contents, std::ffi::OsStr::new("Info.plist"))?;
     let text = |key: &str| {
         dictionary
             .get(key)
             .and_then(plist::Value::as_string)
             .map(str::to_owned)
     };
-    Ok(AppIdentity {
-        bundle_id: text("CFBundleIdentifier").ok_or_else(|| invalid("CFBundleIdentifier yok"))?,
-        name: text("CFBundleDisplayName")
+    Ok((
+        text("CFBundleIdentifier").ok_or_else(|| invalid("CFBundleIdentifier yok"))?,
+        text("CFBundleDisplayName")
             .or_else(|| text("CFBundleName"))
             .unwrap_or_default(),
-    })
+    ))
+}
+
+/// A bounded, non-symlink plist file parsed into its root dictionary.
+fn read_plist_dictionary(directory: &Dir, name: &std::ffi::OsStr) -> io::Result<plist::Dictionary> {
+    let meta = directory.symlink_metadata(name)?;
+    if meta.file_type().is_symlink() || !meta.is_file() {
+        return Err(invalid("plist gerçek bir dosya değil"));
+    }
+    if meta.len() > MAX_INFO_PLIST_BYTES {
+        return Err(invalid("plist çok büyük"));
+    }
+    let file = io::Read::take(directory.open(name)?.into_std(), MAX_INFO_PLIST_BYTES);
+    plist::Value::from_reader(io::BufReader::new(file))
+        .map_err(|error| invalid(&error.to_string()))?
+        .into_dictionary()
+        .ok_or_else(|| invalid("plist sözlük değil"))
+}
+
+/// Bundle ids of `Contents/Library/LoginItems/*.app` helpers inside the
+/// selected bundle. Unreadable or symlinked helpers are skipped.
+fn read_helper_ids(app: &Dir) -> Vec<String> {
+    let Ok(Some(login_items)) = open_components(app, &["Contents", "Library", "LoginItems"]) else {
+        return Vec::new();
+    };
+    let Ok(entries) = login_items.read_dir(".") else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.file_name();
+            if Path::new(&name).extension()? != "app" {
+                return None;
+            }
+            let meta = login_items.symlink_metadata(&name).ok()?;
+            if meta.file_type().is_symlink() || !meta.is_dir() {
+                return None;
+            }
+            read_info(&login_items.open_dir(&name).ok()?)
+                .ok()
+                .map(|(bundle_id, _)| bundle_id)
+        })
+        .take(MAX_HELPERS)
+        .collect()
 }
 
 /// A reverse-DNS id worth matching on: ASCII `[A-Za-z0-9.-]`, 2+ non-empty
@@ -162,8 +212,9 @@ fn is_apple_entry(entry: &str) -> bool {
     entry.starts_with("com.apple.") || entry.contains(".com.apple.")
 }
 
-/// List leftovers for `identity`. Apple and malformed bundle ids yield nothing.
-pub fn find(home: &Dir, identity: &AppIdentity) -> (Vec<Leftover>, Vec<String>) {
+/// List leftovers for `identity`, whose bundle lives at `app_path`. Apple and
+/// malformed bundle ids yield nothing; helper ids follow the same rules.
+pub fn find(home: &Dir, identity: &AppIdentity, app_path: &Path) -> (Vec<Leftover>, Vec<String>) {
     let bundle_id = identity.bundle_id.to_lowercase();
     let name = identity.name.to_lowercase();
     let mut found = Vec::new();
@@ -171,6 +222,15 @@ pub fn find(home: &Dir, identity: &AppIdentity) -> (Vec<Leftover>, Vec<String>) 
     if !is_matchable_bundle_id(&bundle_id) {
         return (found, issues);
     }
+    let mut ids: Vec<String> = identity
+        .helper_ids
+        .iter()
+        .map(|id| id.to_lowercase())
+        .filter(|id| is_matchable_bundle_id(id))
+        .chain(std::iter::once(bundle_id))
+        .collect();
+    ids.sort();
+    ids.dedup();
     for &(location, category, rule) in LOCATIONS {
         let directory = match open_components(home, location) {
             Ok(Some(directory)) => directory,
@@ -193,7 +253,11 @@ pub fn find(home: &Dir, identity: &AppIdentity) -> (Vec<Leftover>, Vec<String>) 
         for entry in entries.flatten() {
             let file_name = entry.file_name();
             let lowered = file_name.to_string_lossy().to_lowercase();
-            if is_apple_entry(&lowered) || !matches(rule, &lowered, &bundle_id, &name) {
+            let matched = ids.iter().any(|id| matches(rule, &lowered, id, &name))
+                || (matches!(rule, Rule::PlistPrefix)
+                    && lowered.ends_with(".plist")
+                    && launch_agent_runs_from(&directory, &file_name, app_path));
+            if is_apple_entry(&lowered) || !matched {
                 continue;
             }
             let Ok(meta) = directory.symlink_metadata(&file_name) else {
@@ -230,6 +294,31 @@ pub fn find(home: &Dir, identity: &AppIdentity) -> (Vec<Leftover>, Vec<String>) 
         }
     }
     (found, issues)
+}
+
+/// CCleaner ties a launchd job to an app by where its program lives, not by
+/// the plist's name: `Program` / `ProgramArguments[0]` inside `app_path`.
+fn launch_agent_runs_from(directory: &Dir, name: &std::ffi::OsStr, app_path: &Path) -> bool {
+    let Ok(dictionary) = read_plist_dictionary(directory, name) else {
+        return false;
+    };
+    let program = dictionary
+        .get("Program")
+        .and_then(plist::Value::as_string)
+        .or_else(|| {
+            dictionary
+                .get("ProgramArguments")
+                .and_then(plist::Value::as_array)
+                .and_then(|arguments| arguments.first())
+                .and_then(plist::Value::as_string)
+        });
+    program.is_some_and(|program| {
+        let program = Path::new(program);
+        !program
+            .components()
+            .any(|part| part == std::path::Component::ParentDir)
+            && program.starts_with(app_path)
+    })
 }
 
 fn matches(rule: Rule, entry: &str, bundle_id: &str, name: &str) -> bool {
