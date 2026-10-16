@@ -970,3 +970,13 @@ fn byte_sizes_use_turkish_decimal_format() {
     assert!(body.contains("toLocaleString('tr-TR'"), "{body}");
     assert!(!body.contains(".toFixed(1)"), "{body}");
 }
+
+/// L2: Ekran geçişinde önceki ekranın kaydırma konumu taşınmaz; hedef
+/// başlık odaklanır (ekran okuyucu duyurusu).
+#[test]
+fn switch_view_resets_scroll_and_focuses_heading() {
+    let start = APP_JS.find("function switchView(").expect("switchView var");
+    let body = &APP_JS[start..start + 2500];
+    assert!(body.contains("window.scrollTo("), "switchView kaydırmayı sıfırlamalı");
+    assert!(body.contains("querySelector('h1')"), "switchView hedef başlığa odaklanmalı");
+}

@@ -944,6 +944,17 @@
 
     if (targetPaneFound) {
       window.location.hash = viewId;
+      // L2: önceki ekranın kaydırma konumu taşınmasın; başlık ekran okuyucuya duyurulsun.
+      window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+      const pane = document.getElementById(`view-${viewId}`);
+      const heading = pane ? pane.querySelector('h1') : null;
+      if (heading) {
+        if (!heading.hasAttribute('tabindex')) heading.setAttribute('tabindex', '-1');
+        heading.focus({ preventScroll: true });
+      }
+      const headerTitle = document.getElementById('headerViewTitle');
+      const navLabel = document.querySelector(`.nav-item[data-view="${viewId}"] span:last-child`);
+      if (headerTitle && navLabel) headerTitle.textContent = navLabel.textContent;
     }
   }
 
