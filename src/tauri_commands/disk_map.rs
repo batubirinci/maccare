@@ -95,6 +95,7 @@ pub struct DiskTrashReportDto {
     pub freed_bytes: u64,
     pub issues: Vec<String>,
     pub root: Option<DiskNodeDto>,
+    pub kinds: Vec<KindTotalDto>,
 }
 
 /// Where the scanned root sits relative to the home folder; drives the
@@ -200,6 +201,18 @@ fn unix_seconds(time: Option<SystemTime>) -> u64 {
         .map_or(0, |d| d.as_secs())
 }
 
+fn kind_totals(root: &DiskNode) -> Vec<KindTotalDto> {
+    disk_map::kind_breakdown(root)
+        .into_iter()
+        .map(|(kind, allocated, count)| KindTotalDto {
+            kind,
+            title: kind.title().to_owned(),
+            allocated,
+            count,
+        })
+        .collect()
+}
+
 /// Depth-limited DTO; children sorted largest first, folded beyond `limit`
 /// (`limit == 0` → hepsi).
 fn to_dto(node: &DiskNode, scope: &Scope, path: &[String], depth: u8, limit: usize) -> DiskNodeDto {
@@ -210,7 +223,7 @@ fn to_dto(node: &DiskNode, scope: &Scope, path: &[String], depth: u8, limit: usi
             if limit == 0 || index < limit {
                 let mut child_path = path.to_vec();
                 child_path.push(child.name.clone());
-                children.push(to_dto(child, scope, &child_path, depth - 1, limit));
+                children.push(to_dto(child, scope, &child_path, depth - 1, MAX_CHILDREN));
             } else {
                 rest.logical += child.logical;
                 rest.allocated += child.allocated;
@@ -274,15 +287,7 @@ pub(crate) fn scan_disk_map_at(
             logical: node.logical,
         })
         .collect();
-    let kinds = disk_map::kind_breakdown(&tree.root)
-        .into_iter()
-        .map(|(kind, allocated, count)| KindTotalDto {
-            kind,
-            title: kind.title().to_owned(),
-            allocated,
-            count,
-        })
-        .collect();
+    let kinds = kind_totals(&tree.root);
     let dto_root = to_dto(&tree.root, &scope, &[], 1, MAX_CHILDREN);
     let issues = tree.issues.clone();
     let entries = tree.entries;
@@ -407,6 +412,7 @@ pub(crate) fn trash_disk_map_items_at(
         &mut report.issues,
     );
     report.root = Some(to_dto(&state.tree.root, &state.scope, &[], 1, MAX_CHILDREN));
+    report.kinds = kind_totals(&state.tree.root);
     Ok(report)
 }
 

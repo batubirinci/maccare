@@ -352,8 +352,8 @@
       const children = state.node.children || [];
       const total = state.node.allocated || 0;
       html = children.map((child, index) => rowHtml(child, state.path.concat(child.name), index, total)).join('');
-      const folded = children.find((child) => child.kind === 'folded' && child.name.includes('öğe'));
-      if (folded && !state.showAll) {
+      // DTO katlaması: sunucu çocuk sayısı gelen listeden büyükse "tümünü göster" sun.
+      if ((state.node.childCount || 0) > children.filter((child) => child.kind !== 'folded').length && !state.showAll) {
         html += '<button type="button" data-show-all="1" class="mt-1 px-3 py-2 rounded-xl bg-surface-container-lowest text-on-surface border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-sm text-label-sm uppercase font-bold cursor-pointer">Tüm öğeleri göster</button>';
       }
       if (!children.length) html = '<p class="p-4 text-center font-body-sm text-body-sm text-on-surface-variant">Bu klasörde yer kaplayan öğe yok.</p>';
@@ -434,7 +434,7 @@
     const entry = currentChildren()[index];
     if (!entry || !selectable(entry.node)) return;
     const key = keyOf(entry.segments);
-    if (checked) state.selection.set(key, { segments: entry.segments, name: entry.node.name, bytes: entry.node.logical || entry.node.allocated || 0, isDir: entry.node.kind === 'dir' || entry.node.kind === 'package' });
+    if (checked) state.selection.set(key, { segments: entry.segments, name: entry.node.name, bytes: entry.node.allocated || entry.node.logical || 0, isDir: entry.node.kind === 'dir' || entry.node.kind === 'package' });
     else state.selection.delete(key);
     renderSelection();
     draw();
@@ -550,6 +550,7 @@
       const report = res.data || {};
       state.selection = new Map();
       if (report.root) state.root = report.root;
+      if (Array.isArray(report.kinds)) state.kinds = report.kinds;
       if (Array.isArray(report.issues) && report.issues.length) {
         report.issues.forEach((issue) => ui().maybeShowTrashAccessHelp(issue));
         ui().showToast(`${report.issues.length} öğe taşınamadı: ${report.issues[0]}`, 'error');
@@ -630,6 +631,14 @@
     $('dmRescanBtn')?.addEventListener('click', () => {
       if (state.busy) return;
       state.selection = new Map();
+      state.node = null;
+      state.root = null;
+      state.scanId = null;
+      state.path = [];
+      state.topFiles = [];
+      state.kinds = [];
+      state.rects = [];
+      state.hover = -1;
       ui().resetScanFlow(PANE);
     });
     $('dmRevealBtn')?.addEventListener('click', () => reveal(state.path, $('dmRevealBtn')));

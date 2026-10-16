@@ -145,6 +145,29 @@ fn protected_paths_cover_home_root_library_and_dotfiles() {
     ));
     assert!(disk_map::is_protected(true, &seg(&[".ssh"])));
     assert!(!disk_map::is_protected(true, &seg(&["Library", "Caches"])));
+    assert!(
+        disk_map::is_protected(true, &seg(&["Library", "Keychains", "login.keychain-db"])),
+        "korunan ağacın altı da korunur"
+    );
+    assert!(disk_map::is_protected(true, &seg(&[".ssh", "id_rsa"])));
+    assert!(disk_map::is_protected(true, &seg(&[".cargo"])));
+    assert!(
+        !disk_map::is_protected(true, &seg(&[".cargo", "registry"])),
+        "gizli önbellek içi temizlenebilir"
+    );
+    assert!(disk_map::is_protected(
+        true,
+        &seg(&[
+            "Library",
+            "Mobile Documents",
+            "com~apple~CloudDocs",
+            "x.pdf"
+        ])
+    ));
+    assert!(!disk_map::is_protected(
+        true,
+        &seg(&["Library", "Caches", "com.vendor", "x.bin"])
+    ));
     assert!(!disk_map::is_protected(
         true,
         &seg(&["Downloads", ".hidden"])
@@ -379,4 +402,29 @@ fn library_scanned_directly_still_protects_keychains() {
         cmd::trash_disk_map_items_at(&home, dto.scan_id, &[vec!["Keychains".to_string()]]).unwrap();
     assert_eq!(report.moved_count, 0);
     assert!(home.join("Library/Keychains/login.keychain-db").exists());
+}
+
+#[test]
+fn nested_children_are_capped_even_when_the_requested_level_shows_all() {
+    let (_guard, home) = home();
+    for parent in 0..3 {
+        for index in 0..(cmd::MAX_CHILDREN + 5) {
+            write(
+                &home.join(format!("Deep/p{parent}/f{index:03}.bin")),
+                1 + index,
+            );
+        }
+    }
+    let dto =
+        cmd::scan_disk_map_at(&home, Path::new("Deep"), &AtomicBool::new(false), |_| {}).unwrap();
+    let all = cmd::get_disk_map_children_at(dto.scan_id, &[], 2, 0).unwrap();
+    assert_eq!(all.children.len(), 3);
+    for child in &all.children {
+        assert_eq!(
+            child.children.len(),
+            cmd::MAX_CHILDREN + 1,
+            "alt seviye katlanır"
+        );
+        assert_eq!(child.children.last().unwrap().kind, NodeKind::Folded);
+    }
 }

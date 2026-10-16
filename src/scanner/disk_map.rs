@@ -579,8 +579,10 @@ pub fn kind_breakdown(root: &DiskNode) -> Vec<(DiskKind, u64, u64)> {
 }
 
 /// Home-relative locations that are never offered for moving to Trash.
-pub const HOME_PROTECTED: [&str; 7] = [
-    "Library",
+/// Home-relative trees that are never offered for moving to Trash (the entry
+/// itself and everything below it). `Library` is protected only as a whole so
+/// `Library/Caches` and similar stay cleanable.
+pub const HOME_PROTECTED_TREES: [&str; 6] = [
     "Library/Keychains",
     "Library/Application Support/MacCare",
     "Library/Mobile Documents",
@@ -589,8 +591,9 @@ pub const HOME_PROTECTED: [&str; 7] = [
     ".gnupg",
 ];
 
-/// The scan root itself is always protected; under the home folder the fixed
-/// list plus every top-level dot entry are protected as well.
+/// The scan root itself is always protected; under the home folder the
+/// `Library` root, the fixed trees (with all descendants) and every top-level
+/// dot entry (itself only) are protected as well.
 pub fn is_protected(root_is_home: bool, segments: &[String]) -> bool {
     if segments.is_empty() {
         return true;
@@ -599,8 +602,16 @@ pub fn is_protected(root_is_home: bool, segments: &[String]) -> bool {
         return false;
     }
     let joined = segments.join("/");
-    if HOME_PROTECTED.contains(&joined.as_str()) {
+    if joined == "Library" {
         return true;
     }
+    if HOME_PROTECTED_TREES
+        .iter()
+        .any(|tree| joined == *tree || joined.starts_with(&format!("{tree}/")))
+    {
+        return true;
+    }
+    // A top-level dot entry (`.cargo`, `.npm`, …) is never moved wholesale, but
+    // its contents stay cleanable: hidden caches are classic space hogs.
     segments.len() == 1 && segments[0].starts_with('.')
 }
