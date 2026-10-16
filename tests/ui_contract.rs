@@ -1001,6 +1001,30 @@ fn system_monitor_starts_with_placeholders_not_zero() {
     for id in ["sysCpuVal", "sysRamVal", "sysSsdVal"] {
         let tag_start = pane.find(&format!("id=\"{id}\"")).unwrap();
         let after = &pane[tag_start..tag_start + 200];
-        assert!(after.contains(">— <span"), "{id} veri gelmeden — göstermeli");
+        assert!(
+            after.contains(">— <span"),
+            "{id} veri gelmeden — göstermeli"
+        );
+    }
+}
+
+/// L1: Her tarama ekranının boş durumu "Ne taranır" bilgi ızgarası taşır;
+/// başlık idle bölgesinin dışında kalır.
+#[test]
+fn idle_states_explain_what_is_scanned() {
+    for pane_id in [
+        "view-hizli-temizlik",
+        "view-tarayici-temizligi",
+        "view-cift-dosyalar",
+        "view-fotograflar",
+        "view-uygulamalar",
+        "view-baslangic",
+    ] {
+        let idle = element_with_attr(pane_body(INDEX_HTML, pane_id), "data-scan-idle");
+        assert!(
+            idle.contains("aria-label=\"Ne taranır\""),
+            "{pane_id} boş durumu bilgi ızgarası taşımalı"
+        );
+        assert!(!idle.contains("<h1"), "{pane_id} başlığı idle dışında");
     }
 }

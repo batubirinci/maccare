@@ -991,13 +991,36 @@
         </section>
 
         <!-- Boş durum: tarama düğmesi (tarama yalnız kullanıcı tıklamasıyla başlar) -->
-        <section data-scan-idle aria-label="Hızlı tarama" class="w-full bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-6 shadow-[3px_3px_0px_#2C3442] flex flex-col sm:flex-row items-center justify-between gap-4">
-          <p class="font-body-md text-body-md text-on-surface">Uygulama önbelleklerini, eski günlükleri ve geliştirici artıklarını tarar. Tarayıcı verisi bu taramaya dahil değildir.</p>
-          <button id="qcScanBtn" type="button" aria-label="Hızlı taramayı başlat" class="maccare-disableable flex items-center gap-2 px-6 py-3 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] hover:translate-x-[1px] hover:translate-y-[1px] cursor-pointer whitespace-nowrap shrink-0">
-            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">bolt</span>
-            <span>Taramayı Başlat</span>
-          </button>
-        </section>
+        <div data-scan-idle class="flex flex-col gap-4">
+          <section aria-label="Hızlı tarama" class="w-full bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-6 shadow-[3px_3px_0px_#2C3442] flex flex-col sm:flex-row items-center justify-between gap-4">
+            <p class="font-body-md text-body-md text-on-surface">Uygulama önbelleklerini, eski günlükleri ve geliştirici artıklarını tarar. Tarayıcı verisi bu taramaya dahil değildir.</p>
+            <button id="qcScanBtn" type="button" aria-label="Hızlı taramayı başlat" class="maccare-disableable flex items-center gap-2 px-6 py-3 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] hover:translate-x-[1px] hover:translate-y-[1px] cursor-pointer whitespace-nowrap shrink-0">
+              <span class="material-symbols-outlined text-[20px]" aria-hidden="true">bolt</span>
+              <span>Taramayı Başlat</span>
+            </button>
+          </section>
+          <section aria-label="Ne taranır" class="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-4 shadow-[2px_2px_0px_#2C3442] flex flex-col gap-2">
+              <span class="material-symbols-outlined text-primary text-[24px]" aria-hidden="true">folder_zip</span>
+              <span class="font-label-lg text-label-lg uppercase text-on-surface font-bold">Önbellekler</span>
+              <p class="font-body-sm text-body-sm text-on-surface-variant">~/Library/Caches — uygulamalar gerektiğinde yeniden üretir.</p>
+            </div>
+            <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-4 shadow-[2px_2px_0px_#2C3442] flex flex-col gap-2">
+              <span class="material-symbols-outlined text-primary text-[24px]" aria-hidden="true">description</span>
+              <span class="font-label-lg text-label-lg uppercase text-on-surface font-bold">Günlükler</span>
+              <p class="font-body-sm text-body-sm text-on-surface-variant">~/Library/Logs — eski tanı ve kilitlenme kayıtları.</p>
+            </div>
+            <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-4 shadow-[2px_2px_0px_#2C3442] flex flex-col gap-2">
+              <span class="material-symbols-outlined text-primary text-[24px]" aria-hidden="true">code</span>
+              <span class="font-label-lg text-label-lg uppercase text-on-surface font-bold">Geliştirme artıkları</span>
+              <p class="font-body-sm text-body-sm text-on-surface-variant">Xcode DerivedData, simülatör ve derleme önbellekleri.</p>
+            </div>
+          </section>
+          <p class="font-body-sm text-body-sm text-on-surface-variant px-4 py-3 rounded-xl bg-[#FFF8EC] border border-[#2C3442]/20 flex items-start gap-2">
+            <span class="material-symbols-outlined text-secondary text-[18px] shrink-0" aria-hidden="true">info</span>
+            <span>Tarayıcı önbellekleri (Safari, Chrome, Firefox) bu taramada atlanır; Tarayıcı Temizliği ekranından yönetilir.</span>
+          </p>
+        </div>
 
         <!-- Tarama ilerlemesi (runScanFlow yönetir) -->
         <div data-scan-progress hidden role="status" aria-live="polite"
@@ -1146,13 +1169,36 @@
         </section>
 
         <!-- Boş durum: tarama düğmesi (tarama yalnız kullanıcı tıklamasıyla başlar) -->
-        <section data-scan-idle aria-label="Tarayıcı taraması" class="w-full bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-6 shadow-[3px_3px_0px_#2C3442] flex flex-col sm:flex-row items-center justify-between gap-4">
-          <p class="font-body-md text-body-md text-on-surface">Safari, Chrome ve Firefox'un önbellek, çerez ve geçmiş dosyalarını bulur. Çerezler varsayılan olarak seçilmez.</p>
-          <button id="browserScanBtn" type="button" aria-label="Tarayıcı verilerini tara" class="maccare-disableable flex items-center gap-2 px-6 py-3 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] cursor-pointer whitespace-nowrap shrink-0">
-            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">travel_explore</span>
-            <span>Tarayıcıları Tara</span>
-          </button>
-        </section>
+        <div data-scan-idle class="flex flex-col gap-4">
+          <section aria-label="Tarayıcı taraması" class="w-full bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-6 shadow-[3px_3px_0px_#2C3442] flex flex-col sm:flex-row items-center justify-between gap-4">
+            <p class="font-body-md text-body-md text-on-surface">Safari, Chrome ve Firefox'un önbellek, çerez ve geçmiş dosyalarını bulur. Çerezler varsayılan olarak seçilmez.</p>
+            <button id="browserScanBtn" type="button" aria-label="Tarayıcı verilerini tara" class="maccare-disableable flex items-center gap-2 px-6 py-3 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] cursor-pointer whitespace-nowrap shrink-0">
+              <span class="material-symbols-outlined text-[20px]" aria-hidden="true">travel_explore</span>
+              <span>Tarayıcıları Tara</span>
+            </button>
+          </section>
+          <section aria-label="Ne taranır" class="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-4 shadow-[2px_2px_0px_#2C3442] flex flex-col gap-2">
+              <span class="material-symbols-outlined text-primary text-[24px]" aria-hidden="true">explore</span>
+              <span class="font-label-lg text-label-lg uppercase text-on-surface font-bold">Safari</span>
+              <p class="font-body-sm text-body-sm text-on-surface-variant">Önbellek, geçmiş ve çerez dosyaları salt-okunur bulunur.</p>
+            </div>
+            <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-4 shadow-[2px_2px_0px_#2C3442] flex flex-col gap-2">
+              <span class="material-symbols-outlined text-primary text-[24px]" aria-hidden="true">language</span>
+              <span class="font-label-lg text-label-lg uppercase text-on-surface font-bold">Chrome</span>
+              <p class="font-body-sm text-body-sm text-on-surface-variant">Profil başına önbellek ve veri dosyaları.</p>
+            </div>
+            <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-4 shadow-[2px_2px_0px_#2C3442] flex flex-col gap-2">
+              <span class="material-symbols-outlined text-primary text-[24px]" aria-hidden="true">travel_explore</span>
+              <span class="font-label-lg text-label-lg uppercase text-on-surface font-bold">Firefox</span>
+              <p class="font-body-sm text-body-sm text-on-surface-variant">Profil önbelleği ve veritabanları.</p>
+            </div>
+          </section>
+          <p class="font-body-sm text-body-sm text-on-surface-variant px-4 py-3 rounded-xl bg-[#FFF8EC] border border-[#2C3442]/20 flex items-start gap-2">
+            <span class="material-symbols-outlined text-secondary text-[18px] shrink-0" aria-hidden="true">info</span>
+            <span>Çerezler varsayılan seçilmez; açık oturumlar kapanmaz.</span>
+          </p>
+        </div>
 
         <!-- Tarama ilerlemesi (runScanFlow yönetir) -->
         <div data-scan-progress hidden role="status" aria-live="polite"
@@ -1405,6 +1451,23 @@
               </button>
             </div>
           </section>
+          <section aria-label="Ne taranır" class="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-4 shadow-[2px_2px_0px_#2C3442] flex flex-col gap-2">
+              <span class="material-symbols-outlined text-primary text-[24px]" aria-hidden="true">difference</span>
+              <span class="font-label-lg text-label-lg uppercase text-on-surface font-bold">İçerik karşılaştırması</span>
+              <p class="font-body-sm text-body-sm text-on-surface-variant">Dosyalar bayt bayt karşılaştırılır; ad benzerliği yetmez.</p>
+            </div>
+            <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-4 shadow-[2px_2px_0px_#2C3442] flex flex-col gap-2">
+              <span class="material-symbols-outlined text-primary text-[24px]" aria-hidden="true">shield</span>
+              <span class="font-label-lg text-label-lg uppercase text-on-surface font-bold">En eski korunur</span>
+              <p class="font-body-sm text-body-sm text-on-surface-variant">Her grupta en eski kopya önerilen 'tutulacak' olur.</p>
+            </div>
+            <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-4 shadow-[2px_2px_0px_#2C3442] flex flex-col gap-2">
+              <span class="material-symbols-outlined text-primary text-[24px]" aria-hidden="true">rule</span>
+              <span class="font-label-lg text-label-lg uppercase text-on-surface font-bold">Kapsam</span>
+              <p class="font-body-sm text-body-sm text-on-surface-variant">Paketler atlanır; gizli dosya ve en küçük boyut Ayarlar'dan.</p>
+            </div>
+          </section>
         </div>
 
         <!-- Tarama ilerlemesi (runScanFlow yönetir) -->
@@ -1575,6 +1638,23 @@
               </button>
             </div>
           </section>
+          <section aria-label="Ne taranır" class="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-4 shadow-[2px_2px_0px_#2C3442] flex flex-col gap-2">
+              <span class="material-symbols-outlined text-primary text-[24px]" aria-hidden="true">burst_mode</span>
+              <span class="font-label-lg text-label-lg uppercase text-on-surface font-bold">Benzer seri</span>
+              <p class="font-body-sm text-body-sm text-on-surface-variant">Görsel parmak izi ile neredeyse aynı kareler gruplanır.</p>
+            </div>
+            <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-4 shadow-[2px_2px_0px_#2C3442] flex flex-col gap-2">
+              <span class="material-symbols-outlined text-primary text-[24px]" aria-hidden="true">blur_on</span>
+              <span class="font-label-lg text-label-lg uppercase text-on-surface font-bold">Bulanık/karanlık</span>
+              <p class="font-body-sm text-body-sm text-on-surface-variant">Netlik ve parlaklık ölçümüyle zayıf kareler işaretlenir.</p>
+            </div>
+            <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-4 shadow-[2px_2px_0px_#2C3442] flex flex-col gap-2">
+              <span class="material-symbols-outlined text-primary text-[24px]" aria-hidden="true">screenshot</span>
+              <span class="font-label-lg text-label-lg uppercase text-on-surface font-bold">Ekran görüntüleri</span>
+              <p class="font-body-sm text-body-sm text-on-surface-variant">Ekran görüntüsü dosyaları ayrı bir süzgeçte toplanır.</p>
+            </div>
+          </section>
         </div>
 
         <!-- Tarama ilerlemesi (runScanFlow yönetir) -->
@@ -1683,16 +1763,35 @@
         </section>
 
         <!-- Boş durum: tarama düğmesi (tarama yalnız kullanıcı tıklamasıyla başlar) -->
-        <section data-scan-idle aria-label="Uygulama taraması" class="w-full bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-6 shadow-[3px_3px_0px_#2C3442] flex flex-col sm:flex-row items-center justify-between gap-4">
-          <div class="flex items-center gap-3 min-w-0">
-            <span class="material-symbols-outlined text-secondary text-[32px] shrink-0" aria-hidden="true">apps</span>
-            <p class="font-body-md text-body-md text-on-surface">Uygulamalar klasöründeki ve kişisel Uygulamalar klasöründeki paketleri listeler. Kaldırırken ardında kalan dosyaları da gösterir.</p>
-          </div>
-          <button id="appsScanBtn" type="button" aria-label="Yüklü uygulamaları tara" class="maccare-disableable flex items-center gap-2 px-6 py-3 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] cursor-pointer whitespace-nowrap shrink-0">
-            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">apps</span>
-            <span>Uygulamaları Tara</span>
-          </button>
-        </section>
+        <div data-scan-idle class="flex flex-col gap-4">
+          <section aria-label="Uygulama taraması" class="w-full bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-6 shadow-[3px_3px_0px_#2C3442] flex flex-col sm:flex-row items-center justify-between gap-4">
+            <div class="flex items-center gap-3 min-w-0">
+              <span class="material-symbols-outlined text-secondary text-[32px] shrink-0" aria-hidden="true">apps</span>
+              <p class="font-body-md text-body-md text-on-surface">Uygulamalar klasöründeki ve kişisel Uygulamalar klasöründeki paketleri listeler. Kaldırırken ardında kalan dosyaları da gösterir.</p>
+            </div>
+            <button id="appsScanBtn" type="button" aria-label="Yüklü uygulamaları tara" class="maccare-disableable flex items-center gap-2 px-6 py-3 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] cursor-pointer whitespace-nowrap shrink-0">
+              <span class="material-symbols-outlined text-[20px]" aria-hidden="true">apps</span>
+              <span>Uygulamaları Tara</span>
+            </button>
+          </section>
+          <section aria-label="Ne taranır" class="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-4 shadow-[2px_2px_0px_#2C3442] flex flex-col gap-2">
+              <span class="material-symbols-outlined text-primary text-[24px]" aria-hidden="true">apps</span>
+              <span class="font-label-lg text-label-lg uppercase text-on-surface font-bold">Konumlar</span>
+              <p class="font-body-sm text-body-sm text-on-surface-variant">/Applications ve ~/Applications paketleri.</p>
+            </div>
+            <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-4 shadow-[2px_2px_0px_#2C3442] flex flex-col gap-2">
+              <span class="material-symbols-outlined text-primary text-[24px]" aria-hidden="true">inventory_2</span>
+              <span class="font-label-lg text-label-lg uppercase text-on-surface font-bold">Kalıntılar</span>
+              <p class="font-body-sm text-body-sm text-on-surface-variant">~/Library altında bundle kimliği eşleşen kalıntılar listelenir.</p>
+            </div>
+            <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-4 shadow-[2px_2px_0px_#2C3442] flex flex-col gap-2">
+              <span class="material-symbols-outlined text-primary text-[24px]" aria-hidden="true">restore_from_trash</span>
+              <span class="font-label-lg text-label-lg uppercase text-on-surface font-bold">Geri alınabilir</span>
+              <p class="font-body-sm text-body-sm text-on-surface-variant">Her şey Çöp Sepeti'ne gider; Finder'dan geri alınır.</p>
+            </div>
+          </section>
+        </div>
 
         <!-- Tarama ilerlemesi (runScanFlow yönetir) -->
         <div data-scan-progress hidden role="status" aria-live="polite"
@@ -1759,13 +1858,32 @@
         </section>
 
         <!-- Boş durum: tek satır açıklama + tarama düğmesi (tarama yalnız kullanıcı tıklamasıyla başlar) -->
-        <section data-scan-idle aria-label="Başlangıç taraması" class="w-full bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-6 shadow-[3px_3px_0px_#2C3442] flex flex-col sm:flex-row items-center justify-between gap-4">
-          <p class="font-body-md text-body-md text-on-surface">MacCare yalnız LaunchAgent/Daemon alt kümesini gösterir; kapattığın öğe bir sonraki oturum açılışında başlamaz.</p>
-          <button id="startupScanBtn" type="button" aria-label="Başlangıç öğelerini tara" class="maccare-disableable flex items-center gap-2 px-6 py-3 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] hover:translate-x-[1px] hover:translate-y-[1px] cursor-pointer whitespace-nowrap shrink-0">
-            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">rocket_launch</span>
-            <span>Öğeleri Tara</span>
-          </button>
-        </section>
+        <div data-scan-idle class="flex flex-col gap-4">
+          <section aria-label="Başlangıç taraması" class="w-full bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-6 shadow-[3px_3px_0px_#2C3442] flex flex-col sm:flex-row items-center justify-between gap-4">
+            <p class="font-body-md text-body-md text-on-surface">MacCare yalnız LaunchAgent/Daemon alt kümesini gösterir; kapattığın öğe bir sonraki oturum açılışında başlamaz.</p>
+            <button id="startupScanBtn" type="button" aria-label="Başlangıç öğelerini tara" class="maccare-disableable flex items-center gap-2 px-6 py-3 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] hover:translate-x-[1px] hover:translate-y-[1px] cursor-pointer whitespace-nowrap shrink-0">
+              <span class="material-symbols-outlined text-[20px]" aria-hidden="true">rocket_launch</span>
+              <span>Öğeleri Tara</span>
+            </button>
+          </section>
+          <section aria-label="Ne taranır" class="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-4 shadow-[2px_2px_0px_#2C3442] flex flex-col gap-2">
+              <span class="material-symbols-outlined text-primary text-[24px]" aria-hidden="true">rocket_launch</span>
+              <span class="font-label-lg text-label-lg uppercase text-on-surface font-bold">LaunchAgent'lar</span>
+              <p class="font-body-sm text-body-sm text-on-surface-variant">Kullanıcı ve sistem LaunchAgent listesi.</p>
+            </div>
+            <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-4 shadow-[2px_2px_0px_#2C3442] flex flex-col gap-2">
+              <span class="material-symbols-outlined text-primary text-[24px]" aria-hidden="true">toggle_on</span>
+              <span class="font-label-lg text-label-lg uppercase text-on-surface font-bold">Aç/Kapat</span>
+              <p class="font-body-sm text-body-sm text-on-surface-variant">launchctl ile; dosya silinmez, düzenlenmez.</p>
+            </div>
+            <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-4 shadow-[2px_2px_0px_#2C3442] flex flex-col gap-2">
+              <span class="material-symbols-outlined text-primary text-[24px]" aria-hidden="true">lock</span>
+              <span class="font-label-lg text-label-lg uppercase text-on-surface font-bold">Apple öğeleri</span>
+              <p class="font-body-sm text-body-sm text-on-surface-variant">Apple servisleri yalnız listelenir.</p>
+            </div>
+          </section>
+        </div>
 
         <!-- Tarama ilerlemesi (runScanFlow yönetir) -->
         <div data-scan-progress hidden role="status" aria-live="polite"
