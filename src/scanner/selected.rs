@@ -308,7 +308,7 @@ fn verify_metadata(metadata: &cap_std::fs::Metadata, file: &SelectedFile) -> io:
     Ok(())
 }
 
-fn is_package(name: &OsStr) -> bool {
+pub(crate) fn is_package(name: &OsStr) -> bool {
     Path::new(name).extension().is_some_and(|extension| {
         matches!(
             extension

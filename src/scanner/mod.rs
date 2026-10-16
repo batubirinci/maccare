@@ -1,5 +1,6 @@
 pub mod apps;
 pub mod browser;
+pub mod disk_map;
 pub mod duplicates;
 pub mod leftovers;
 pub mod photos;

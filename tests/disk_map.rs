@@ -1,0 +1,213 @@
+//! Disk Haritası tarayıcı ve komut testleri. Yalnız tempdir; gerçek kullanıcı
+//! dosyalarına dokunulmaz; sahte HOME altında kendi `.Trash` dizini kullanılır.
+#![allow(dead_code)]
+
+#[path = "../src/cleanup.rs"]
+mod cleanup;
+#[path = "../src/model.rs"]
+mod model;
+#[path = "../src/motion.rs"]
+mod motion;
+#[path = "../src/persistence.rs"]
+mod persistence;
+#[path = "../src/scanner/mod.rs"]
+mod scanner;
+#[path = "../src/startup.rs"]
+mod startup;
+#[path = "../src/system_metrics.rs"]
+mod system_metrics;
+#[path = "../src/tauri_commands/mod.rs"]
+mod tauri_commands;
+#[path = "../src/theme.rs"]
+mod theme;
+
+use std::{
+    path::{Path, PathBuf},
+    sync::atomic::AtomicBool,
+};
+
+use scanner::disk_map::{self, NodeKind};
+use scanner::selected::SelectedRoot;
+
+fn write(path: &Path, bytes: usize) {
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, vec![b'x'; bytes]).unwrap();
+}
+
+fn home() -> (tempfile::TempDir, PathBuf) {
+    let guard = tempfile::tempdir().unwrap();
+    let home = guard.path().canonicalize().unwrap();
+    std::fs::create_dir_all(home.join(".Trash")).unwrap();
+    (guard, home)
+}
+
+#[test]
+fn tree_aggregates_sizes_counts_hardlinks_once_and_skips_symlinks() {
+    let (_guard, home) = home();
+    let root = home.join("Downloads");
+    write(&root.join("a/big.bin"), 4096);
+    write(&root.join("a/small.txt"), 10);
+    write(&root.join("b/clip.mov"), 2048);
+    std::fs::hard_link(root.join("a/big.bin"), root.join("b/big-link.bin")).unwrap();
+    std::os::unix::fs::symlink(root.join("a"), root.join("link-to-a")).unwrap();
+    write(&root.join("Tool.app/Contents/MacOS/tool"), 8192);
+    let tree = disk_map::scan_tree(
+        &SelectedRoot::open(&root).unwrap(),
+        &AtomicBool::new(false),
+        |_| {},
+    );
+    assert!(!tree.cancelled);
+    assert_eq!(
+        tree.root.logical,
+        4096 + 10 + 2048 + 8192,
+        "hard link bir kez, symlink hiç"
+    );
+    assert_eq!(tree.root.files, 4);
+    assert_eq!(tree.root.dirs, 3, "a, b ve paket");
+    let names: Vec<&str> = tree.root.children.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(names[0], "Tool.app", "en büyük önce");
+    let package = &tree.root.children[0];
+    assert_eq!(package.kind, NodeKind::Package);
+    assert!(package.children.is_empty(), "paket yaprak kalır");
+    assert!(!names.contains(&"link-to-a"));
+    let a = tree.root.find(&["a".to_string()]).unwrap();
+    assert_eq!(a.kind, NodeKind::Dir);
+    assert_eq!(a.children[0].name, "big.bin");
+    assert!(
+        tree.root.allocated >= tree.root.logical.min(4096),
+        "ayrılmış boyut blok bazlı"
+    );
+}
+
+#[test]
+fn files_beyond_limit_fold_into_one_node() {
+    let (_guard, home) = home();
+    let root = home.join("Many");
+    for index in 0..(disk_map::FILES_PER_DIR + 5) {
+        write(&root.join(format!("f{index:04}.bin")), 1 + index);
+    }
+    let tree = disk_map::scan_tree(
+        &SelectedRoot::open(&root).unwrap(),
+        &AtomicBool::new(false),
+        |_| {},
+    );
+    let folded: Vec<_> = tree
+        .root
+        .children
+        .iter()
+        .filter(|c| c.kind == NodeKind::Folded)
+        .collect();
+    assert_eq!(folded.len(), 1);
+    assert_eq!(folded[0].folded_count, 5);
+    assert_eq!(tree.root.children.len(), disk_map::FILES_PER_DIR + 1);
+    assert_eq!(tree.root.files, (disk_map::FILES_PER_DIR + 5) as u64);
+}
+
+#[test]
+fn cancelled_scan_is_flagged() {
+    let (_guard, home) = home();
+    let root = home.join("Big");
+    for index in 0..600 {
+        write(&root.join(format!("d{}/f{index}.bin", index % 20)), 1);
+    }
+    let cancelled = AtomicBool::new(true);
+    let tree = disk_map::scan_tree(&SelectedRoot::open(&root).unwrap(), &cancelled, |_| {});
+    assert!(tree.cancelled);
+}
+
+#[test]
+fn progress_is_reported_during_scan() {
+    let (_guard, home) = home();
+    let root = home.join("Prog");
+    for index in 0..(disk_map::PROGRESS_EVERY as usize * 2 + 3) {
+        write(&root.join(format!("f{index}.bin")), 1);
+    }
+    let mut calls = 0;
+    let _ = disk_map::scan_tree(
+        &SelectedRoot::open(&root).unwrap(),
+        &AtomicBool::new(false),
+        |p| {
+            calls += 1;
+            assert!(p.entries > 0);
+        },
+    );
+    assert!(calls >= 2);
+}
+
+#[test]
+fn protected_paths_cover_home_root_library_and_dotfiles() {
+    let seg = |parts: &[&str]| parts.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    assert!(disk_map::is_protected(true, &seg(&[])), "kökün kendisi");
+    assert!(disk_map::is_protected(true, &seg(&["Library"])));
+    assert!(disk_map::is_protected(
+        true,
+        &seg(&["Library", "Keychains"])
+    ));
+    assert!(disk_map::is_protected(true, &seg(&[".ssh"])));
+    assert!(!disk_map::is_protected(true, &seg(&["Library", "Caches"])));
+    assert!(!disk_map::is_protected(
+        true,
+        &seg(&["Downloads", ".hidden"])
+    ));
+    assert!(
+        !disk_map::is_protected(false, &seg(&["Library"])),
+        "ev dışı kökte kural yok"
+    );
+    assert!(disk_map::is_protected(false, &seg(&[])));
+}
+
+#[test]
+fn top_files_and_kind_breakdown() {
+    let (_guard, home) = home();
+    let root = home.join("Mix");
+    write(&root.join("x/photo.JPG"), 300);
+    write(&root.join("film.mp4"), 900);
+    write(&root.join("notes.txt"), 100);
+    write(&root.join("y/z/archive.zip"), 500);
+    let tree = disk_map::scan_tree(
+        &SelectedRoot::open(&root).unwrap(),
+        &AtomicBool::new(false),
+        |_| {},
+    );
+    let top = disk_map::top_files(&tree.root, 2);
+    assert_eq!(top.len(), 2);
+    assert_eq!(top[0].0, vec!["film.mp4".to_string()]);
+    assert_eq!(
+        top[1].0,
+        vec!["y".to_string(), "z".to_string(), "archive.zip".to_string()]
+    );
+    let kinds = disk_map::kind_breakdown(&tree.root);
+    let video = kinds
+        .iter()
+        .find(|k| k.0 == disk_map::DiskKind::Video)
+        .unwrap();
+    assert_eq!(video.2, 1);
+    assert!(kinds.iter().any(|k| k.0 == disk_map::DiskKind::Image));
+    assert!(kinds.iter().any(|k| k.0 == disk_map::DiskKind::Archive));
+}
+
+#[test]
+fn remove_subtracts_from_every_ancestor() {
+    let (_guard, home) = home();
+    let root = home.join("R");
+    write(&root.join("a/b/c.bin"), 100);
+    write(&root.join("a/d.bin"), 50);
+    let mut tree = disk_map::scan_tree(
+        &SelectedRoot::open(&root).unwrap(),
+        &AtomicBool::new(false),
+        |_| {},
+    );
+    let removed = tree
+        .root
+        .remove(&["a".to_string(), "b".to_string()])
+        .unwrap();
+    assert_eq!(removed.logical, 100);
+    assert_eq!(tree.root.logical, 50);
+    assert_eq!(tree.root.files, 1);
+    assert_eq!(tree.root.dirs, 1);
+    assert!(
+        tree.root
+            .find(&["a".to_string(), "b".to_string()])
+            .is_none()
+    );
+}
