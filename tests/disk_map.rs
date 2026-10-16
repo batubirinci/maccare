@@ -363,3 +363,20 @@ fn cancelled_scan_command_returns_interrupted() {
         cmd::scan_disk_map_at(&home, Path::new("Downloads"), &cancelled, |_| {}).unwrap_err();
     assert_eq!(error.kind(), std::io::ErrorKind::Interrupted);
 }
+
+#[test]
+fn library_scanned_directly_still_protects_keychains() {
+    let (_guard, home) = home();
+    write(&home.join("Library/Keychains/login.keychain-db"), 10);
+    write(&home.join("Library/Caches/x.bin"), 10);
+    let dto = cmd::scan_disk_map_at(&home, Path::new("Library"), &AtomicBool::new(false), |_| {})
+        .unwrap();
+    assert!(!dto.root_is_home);
+    let by_name = |name: &str| dto.root.children.iter().find(|c| c.name == name).unwrap();
+    assert!(by_name("Keychains").protected, "ev altı önek korunur");
+    assert!(!by_name("Caches").protected);
+    let report =
+        cmd::trash_disk_map_items_at(&home, dto.scan_id, &[vec!["Keychains".to_string()]]).unwrap();
+    assert_eq!(report.moved_count, 0);
+    assert!(home.join("Library/Keychains/login.keychain-db").exists());
+}

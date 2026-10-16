@@ -3851,4 +3851,21 @@
     applyAppearance,
     MacCareMotion
   };
+
+  /* Disk Haritası (diskmap.js) için dışa açılan küçük API; CSP 'self' korunur. */
+  window.MacCareUI = {
+    invokeTauri,
+    invokeTauriDetailed,
+    showInvokeError,
+    showResultMotion,
+    showToast,
+    showConfirmModal,
+    runScanFlow,
+    resetScanFlow,
+    formatBytes,
+    escapeHtml,
+    syncChipGroupActive,
+    maybeShowTrashAccessHelp,
+    motion: MacCareMotion,
+  };
 })();

@@ -97,10 +97,47 @@ pub struct DiskTrashReportDto {
     pub root: Option<DiskNodeDto>,
 }
 
+/// Where the scanned root sits relative to the home folder; drives the
+/// protected-path rules so `~/Library` scanned directly still locks
+/// `Keychains`, and a root outside home only protects itself.
+#[derive(Clone, Debug)]
+struct Scope {
+    home_prefix: Option<Vec<String>>,
+}
+
+impl Scope {
+    fn new(home: &Path, path: &Path, root_is_home: bool) -> Self {
+        let home_prefix = if root_is_home {
+            Some(Vec::new())
+        } else {
+            path.strip_prefix(home).ok().map(|rest| {
+                rest.components()
+                    .map(|c| c.as_os_str().to_string_lossy().into_owned())
+                    .collect()
+            })
+        };
+        Self { home_prefix }
+    }
+
+    fn is_protected(&self, segments: &[String]) -> bool {
+        if segments.is_empty() {
+            return true;
+        }
+        match &self.home_prefix {
+            Some(prefix) => {
+                let mut full = prefix.clone();
+                full.extend_from_slice(segments);
+                disk_map::is_protected(true, &full)
+            }
+            None => false,
+        }
+    }
+}
+
 struct DiskState {
     root: SelectedRoot,
     tree: DiskTree,
-    root_is_home: bool,
+    scope: Scope,
 }
 
 static STATES: Mutex<Option<HashMap<u64, DiskState>>> = Mutex::new(None);
@@ -165,13 +202,7 @@ fn unix_seconds(time: Option<SystemTime>) -> u64 {
 
 /// Depth-limited DTO; children sorted largest first, folded beyond `limit`
 /// (`limit == 0` → hepsi).
-fn to_dto(
-    node: &DiskNode,
-    root_is_home: bool,
-    path: &[String],
-    depth: u8,
-    limit: usize,
-) -> DiskNodeDto {
+fn to_dto(node: &DiskNode, scope: &Scope, path: &[String], depth: u8, limit: usize) -> DiskNodeDto {
     let mut children = Vec::new();
     if depth > 0 {
         let mut rest = DiskNode::new(String::new(), NodeKind::Folded, node.device, 0);
@@ -179,7 +210,7 @@ fn to_dto(
             if limit == 0 || index < limit {
                 let mut child_path = path.to_vec();
                 child_path.push(child.name.clone());
-                children.push(to_dto(child, root_is_home, &child_path, depth - 1, limit));
+                children.push(to_dto(child, scope, &child_path, depth - 1, limit));
             } else {
                 rest.logical += child.logical;
                 rest.allocated += child.allocated;
@@ -190,7 +221,7 @@ fn to_dto(
         }
         if rest.folded_count > 0 {
             rest.name = format!("… diğer {} öğe", rest.folded_count);
-            children.push(to_dto(&rest, root_is_home, path, 0, limit));
+            children.push(to_dto(&rest, scope, path, 0, limit));
         }
     }
     DiskNodeDto {
@@ -201,7 +232,7 @@ fn to_dto(
         files: node.files,
         dirs: node.dirs,
         modified_unix_seconds: unix_seconds(node.modified),
-        protected: node.kind != NodeKind::Folded && disk_map::is_protected(root_is_home, path),
+        protected: node.kind != NodeKind::Folded && scope.is_protected(path),
         child_count: node.children.len(),
         children,
     }
@@ -215,8 +246,9 @@ pub(crate) fn scan_disk_map_at(
 ) -> io::Result<DiskMapScanDto> {
     let path = resolve_folder(home, folder)?;
     let root = SelectedRoot::open(&path)?;
-    let home_device = scanner::open_verified_home(home)?.metadata(".")?;
-    let home_device = cap_std::fs::MetadataExt::dev(&home_device);
+    let home_meta = scanner::open_verified_home(home)?.metadata(".")?;
+    let home_device = cap_std::fs::MetadataExt::dev(&home_meta);
+    let home_inode = cap_std::fs::MetadataExt::ino(&home_meta);
     let started = Instant::now();
     let tree = disk_map::scan_tree(&root, cancelled, progress);
     if tree.cancelled {
@@ -225,11 +257,13 @@ pub(crate) fn scan_disk_map_at(
             "Tarama iptal edildi",
         ));
     }
-    let root_is_home = path == home;
+    // Identity, not spelling: `~` reached through any path form is still home.
+    let root_is_home = root.device == home_device && root.inode == home_inode;
+    let scope = Scope::new(home, &path, root_is_home);
     let top_files = disk_map::top_files(&tree.root, TOP_FILES)
         .into_iter()
         .map(|(segments, node)| TopFileDto {
-            protected: disk_map::is_protected(root_is_home, &segments),
+            protected: scope.is_protected(&segments),
             kind: if node.kind == NodeKind::Package {
                 DiskKind::Package
             } else {
@@ -249,15 +283,11 @@ pub(crate) fn scan_disk_map_at(
             count,
         })
         .collect();
-    let dto_root = to_dto(&tree.root, root_is_home, &[], 1, MAX_CHILDREN);
+    let dto_root = to_dto(&tree.root, &scope, &[], 1, MAX_CHILDREN);
     let issues = tree.issues.clone();
     let entries = tree.entries;
     let writable = root.device == home_device;
-    let scan_id = store_state(DiskState {
-        root,
-        tree,
-        root_is_home,
-    });
+    let scan_id = store_state(DiskState { root, tree, scope });
     Ok(DiskMapScanDto {
         scan_id,
         root_path: path.display().to_string(),
@@ -291,13 +321,7 @@ pub(crate) fn get_disk_map_children_at(
         .root
         .find(path)
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "klasör ağaçta yok"))?;
-    Ok(to_dto(
-        node,
-        state.root_is_home,
-        path,
-        depth.clamp(1, 2),
-        limit,
-    ))
+    Ok(to_dto(node, &state.scope, path, depth.clamp(1, 2), limit))
 }
 
 pub(crate) fn trash_disk_map_items_at(
@@ -331,7 +355,7 @@ pub(crate) fn trash_disk_map_items_at(
         } else {
             segments.join("/")
         };
-        if disk_map::is_protected(state.root_is_home, segments) {
+        if state.scope.is_protected(segments) {
             report
                 .issues
                 .push(format!("{display}: korunan konum, taşınmadı"));
@@ -382,13 +406,7 @@ pub(crate) fn trash_disk_map_items_at(
         &moved_sizes,
         &mut report.issues,
     );
-    report.root = Some(to_dto(
-        &state.tree.root,
-        state.root_is_home,
-        &[],
-        1,
-        MAX_CHILDREN,
-    ));
+    report.root = Some(to_dto(&state.tree.root, &state.scope, &[], 1, MAX_CHILDREN));
     Ok(report)
 }
 

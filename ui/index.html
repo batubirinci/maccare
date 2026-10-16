@@ -650,6 +650,13 @@
     .maccare-switch.is-on .maccare-switch-knob { transform: translateX(24px); }
     .maccare-switch:focus-visible { outline: 3px solid #FF6B6B; outline-offset: 2px; }
     .maccare-switch:disabled { opacity: 0.6; cursor: progress; }
+    /* Disk Haritası (diskmap.js) */
+    .dm-canvas-wrap { position: relative; min-height: 320px; }
+    #dmCanvas { display: block; width: 100%; height: 100%; border-radius: 12px; cursor: pointer; }
+    #dmTooltip { position: absolute; pointer-events: none; z-index: 20; max-width: 320px; }
+    .dm-bar { display: inline-block; height: 6px; border-radius: 9999px; background: #2C3442; opacity: .85; min-width: 2px; max-width: 45%; }
+    .dm-row.is-hover { background: #FFF4DC; }
+    @media (max-width: 1100px) { .dm-split { grid-template-columns: minmax(0, 1fr) !important; } }
   </style>
 </head>
 <body class="bg-[#FFF8EC] font-body-md text-body-md text-on-surface antialiased min-h-screen">
@@ -681,6 +688,11 @@
           <a class="nav-item flex items-center gap-2.5 px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all font-body-sm text-body-sm border border-transparent" data-view="hizli-temizlik" href="#hizli-temizlik">
             <span class="material-symbols-outlined text-[18px]" aria-hidden="true">mop</span>
             <span>Hızlı Temizlik</span>
+          </a>
+          <!-- 2b. Disk Haritası -->
+          <a class="nav-item flex items-center gap-2.5 px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all font-body-sm text-body-sm border border-transparent" data-view="disk-haritasi" href="#disk-haritasi">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">pie_chart</span>
+            <span>Disk Haritası</span>
           </a>
           <!-- 3. Tarayıcı Temizliği -->
           <a class="nav-item flex items-center gap-2.5 px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all font-body-sm text-body-sm border border-transparent" data-view="tarayici-temizligi" href="#tarayici-temizligi">
@@ -757,7 +769,7 @@
 
     <!-- overflow-x-clip: yatay taşmayı keser AMA scroll container oluşturmaz
          (overflow-x-hidden sticky bottom-0 barlarını viewport'a değil main'e bağlardı) -->
-    <main class="relative pt-12 flex-1 w-full p-6 lg:p-8 pb-10 lg:pb-10 overflow-x-clip bg-[#FFF8EC]">
+    <main class="relative flex-1 w-full p-6 lg:p-8 pt-16 lg:pt-16 pb-10 lg:pb-10 overflow-x-clip bg-[#FFF8EC]">
 
       <!-- Tam Disk Erişimi bandı: Çöp Sepeti'ne taşıma TCC izni yüzünden düştüğünde görünür -->
       <div id="fdaBanner" hidden role="alert"
@@ -1143,6 +1155,124 @@
               </div>
             </div>
           </section>
+        </div>
+      </div>
+
+      <!-- =================================================================== -->
+      <!-- VIEW 2b: DİSK HARİTASI (DISK MAP) — diskmap.js -->
+      <!-- =================================================================== -->
+      <div id="view-disk-haritasi" class="view-pane hidden flex-col w-full gap-6">
+        <section class="w-full bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-6 lg:p-8 shadow-[4px_4px_0px_#2C3442] relative overflow-hidden flex flex-col sm:flex-row flex-wrap items-center justify-between gap-6">
+          <div class="absolute inset-0 z-0" data-tauri-drag-region aria-hidden="true"></div>
+          <div class="flex items-center gap-5 min-w-0 relative z-10 flex-1">
+            <div class="w-20 h-20 rounded-2xl bg-[#FFF8EC] border-2 border-[#2C3442] p-2 flex items-center justify-center shadow-[3px_3px_0px_#2C3442] shrink-0">
+              <img alt="Disk Haritası Maskotu" class="w-full h-full object-contain" src="assets/icons/system_monitor.svg">
+            </div>
+            <div class="min-w-0">
+              <div class="flex items-center gap-2 flex-wrap">
+                <h1 class="font-headline-lg text-headline-lg text-on-surface tracking-tight">Disk Haritası</h1>
+                <span class="px-2 py-0.5 rounded-full bg-secondary-fixed text-on-surface font-label-sm text-label-sm uppercase border border-[#2C3442]">Ne nerede yer kaplıyor</span>
+              </div>
+              <p class="font-body-md text-body-md text-on-surface-variant mt-1">Klasörlerin ağırlığını haritada gör, içine in, büyük öğeleri seçip Çöp Sepeti'ne taşı.</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- Boş durum: kapsam seçimi + tarama düğmesi (tarama yalnız kullanıcı tıklamasıyla başlar) -->
+        <div data-scan-idle class="flex flex-col gap-4">
+          <section aria-label="Tarama kapsamı" class="w-full bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-4 shadow-[3px_3px_0px_#2C3442] flex flex-col gap-4">
+            <div class="flex items-center gap-2 flex-wrap">
+              <span class="font-label-sm text-label-sm uppercase text-on-surface-variant font-bold tracking-wider flex items-center gap-1.5 mr-1 shrink-0">
+                <span class="material-symbols-outlined text-[16px]" aria-hidden="true">folder_supervised</span>
+                Nereyi haritalayalım?
+              </span>
+              <div id="dmScopeChips" role="group" aria-label="Harita kapsamı" class="flex items-center gap-2 flex-wrap">
+                <button type="button" data-folder="" aria-pressed="true" class="flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-primary-container border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-sm text-label-sm uppercase text-on-surface cursor-pointer whitespace-nowrap"><span class="material-symbols-outlined text-[16px]" aria-hidden="true">home</span><span>Ev klasörü (~)</span></button>
+                <button type="button" data-folder="Downloads" aria-pressed="false" class="flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-surface-container-lowest border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-sm text-label-sm uppercase text-on-surface hover:bg-surface-container-low cursor-pointer whitespace-nowrap"><span class="material-symbols-outlined text-[16px]" aria-hidden="true">download</span><span>İndirilenler</span></button>
+                <button type="button" data-folder="Documents" aria-pressed="false" class="flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-surface-container-lowest border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-sm text-label-sm uppercase text-on-surface hover:bg-surface-container-low cursor-pointer whitespace-nowrap"><span class="material-symbols-outlined text-[16px]" aria-hidden="true">description</span><span>Belgeler</span></button>
+                <button type="button" data-folder="Desktop" aria-pressed="false" class="flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-surface-container-lowest border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-sm text-label-sm uppercase text-on-surface hover:bg-surface-container-low cursor-pointer whitespace-nowrap"><span class="material-symbols-outlined text-[16px]" aria-hidden="true">desktop_mac</span><span>Masaüstü</span></button>
+                <button type="button" data-folder="Movies" aria-pressed="false" class="flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-surface-container-lowest border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-sm text-label-sm uppercase text-on-surface hover:bg-surface-container-low cursor-pointer whitespace-nowrap"><span class="material-symbols-outlined text-[16px]" aria-hidden="true">movie</span><span>Filmler</span></button>
+                <button type="button" data-folder="Pictures" aria-pressed="false" class="flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-surface-container-lowest border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-sm text-label-sm uppercase text-on-surface hover:bg-surface-container-low cursor-pointer whitespace-nowrap"><span class="material-symbols-outlined text-[16px]" aria-hidden="true">photo_library</span><span>Resimler</span></button>
+              </div>
+            </div>
+            <div class="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[#2C3442]/10">
+              <p class="font-body-md text-body-md text-on-surface">Seçili konum: <strong id="dmScopeLabel">~</strong></p>
+              <div class="flex items-center gap-2 flex-wrap">
+                <button id="dmSelectFolderBtn" type="button" class="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-secondary-fixed text-on-surface border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-sm text-label-sm uppercase font-bold cursor-pointer whitespace-nowrap"><span class="material-symbols-outlined text-[16px]" aria-hidden="true">drive_folder_upload</span><span>Klasör Seç... (Finder)</span></button>
+                <button id="dmScanBtn" type="button" aria-label="Seçili konumun disk haritasını çıkar" class="maccare-disableable flex items-center justify-center gap-2.5 px-7 py-3 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] hover:translate-x-[1px] hover:translate-y-[1px] cursor-pointer whitespace-nowrap"><span class="material-symbols-outlined text-[20px]" aria-hidden="true">pie_chart</span><span>Haritayı Çıkar</span></button>
+              </div>
+            </div>
+          </section>
+          <section aria-label="Disk durumu ve kapsam notları" class="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-4 shadow-[2px_2px_0px_#2C3442] flex items-center gap-4">
+              <svg id="dmDiskRing" viewBox="0 0 80 80" width="72" height="72" role="img" aria-label="Macintosh HD doluluk oranı" class="shrink-0">
+                <circle cx="40" cy="40" r="32" fill="none" stroke="#FFE9C7" stroke-width="12"></circle>
+                <circle id="dmDiskRingFill" cx="40" cy="40" r="32" fill="none" stroke="#FF6B6B" stroke-width="12" stroke-linecap="round" stroke-dasharray="0 201" transform="rotate(-90 40 40)"></circle>
+                <text id="dmDiskRingText" x="40" y="45" text-anchor="middle" font-size="16" font-weight="700" fill="#2C3442">—</text>
+              </svg>
+              <div class="min-w-0">
+                <span class="font-label-sm text-label-sm uppercase text-on-surface-variant font-bold block">Macintosh HD</span>
+                <span id="dmDiskRingDetail" class="font-body-sm text-body-sm text-on-surface block">Disk bilgisi bekleniyor</span>
+              </div>
+            </div>
+            <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-4 shadow-[2px_2px_0px_#2C3442] flex flex-col gap-2">
+              <span class="material-symbols-outlined text-primary text-[24px]" aria-hidden="true">account_tree</span>
+              <span class="font-label-lg text-label-lg uppercase text-on-surface font-bold">Ne yapar</span>
+              <p class="font-body-sm text-body-sm text-on-surface-variant">Her klasörün gerçek ağırlığını ölçer; sabit bağlantılar bir kez sayılır, uygulama paketleri tek parça görünür.</p>
+            </div>
+            <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-4 shadow-[2px_2px_0px_#2C3442] flex flex-col gap-2">
+              <span class="material-symbols-outlined text-secondary text-[24px]" aria-hidden="true">shield</span>
+              <span class="font-label-lg text-label-lg uppercase text-on-surface font-bold">Ne yapmaz</span>
+              <p class="font-body-sm text-body-sm text-on-surface-variant">Symlink izlemez, başka diske geçmez, kalıcı silmez. Library kökü, anahtar zinciri ve iCloud klasörü kilitlidir.</p>
+            </div>
+          </section>
+        </div>
+
+        <!-- Tarama ilerlemesi: gerçek sayaçlar (Channel), sahte aşama metni yok -->
+        <div data-scan-progress hidden role="status" aria-live="polite" class="flex flex-col items-center justify-center gap-4 p-6 rounded-2xl border-2 border-[#2C3442] bg-surface-container-lowest shadow-[4px_4px_0px_#2C3442]">
+          <div class="scan-orb" aria-hidden="true"></div>
+          <div class="grid grid-cols-2 gap-x-8 gap-y-1 text-center">
+            <span class="font-label-sm text-label-sm uppercase text-on-surface-variant font-bold">Taranan öğe</span>
+            <span class="font-label-sm text-label-sm uppercase text-on-surface-variant font-bold">Toplanan</span>
+            <span id="dmProgEntries" class="font-headline-sm text-headline-sm text-on-surface font-extrabold">0</span>
+            <span id="dmProgBytes" class="font-headline-sm text-headline-sm text-on-surface font-extrabold">0 B</span>
+          </div>
+          <p id="dmProgCurrent" class="font-body-sm text-body-sm text-on-surface-variant font-mono truncate max-w-full">~</p>
+          <button id="dmCancelBtn" type="button" class="px-4 py-2 rounded-xl bg-surface-container-lowest text-on-surface border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-md text-label-md uppercase cursor-pointer">İptal</button>
+        </div>
+
+        <!-- Tarama sonuçları: yalnız tarama tamamlanınca görünür -->
+        <div data-scan-results hidden class="flex flex-col gap-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <nav id="dmBreadcrumb" aria-label="Klasör yolu" class="flex items-center gap-1 flex-wrap font-label-md text-label-md text-on-surface min-w-0"></nav>
+            <div class="flex items-center gap-2 flex-wrap">
+              <span id="dmTotalLabel" class="font-label-sm text-label-sm uppercase text-secondary font-bold">—</span>
+              <button id="dmRevealBtn" type="button" aria-label="Geçerli klasörü Finder'da göster" class="px-3 py-2 rounded-xl bg-surface-container-lowest text-on-surface border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-md text-label-md uppercase cursor-pointer">Finder</button>
+              <button id="dmRescanBtn" type="button" aria-label="Sonuçları kapat ve yeniden tara" class="px-4 py-2 rounded-xl bg-surface-container-lowest text-on-surface border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-md text-label-md uppercase cursor-pointer">Yeniden Tara</button>
+            </div>
+          </div>
+          <p id="dmIssuesNote" hidden class="font-body-sm text-body-sm text-on-surface-variant"></p>
+          <div class="dm-split grid gap-4" style="grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);">
+            <section aria-label="Klasör ağırlık haritası" class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-3 shadow-[3px_3px_0px_#2C3442] dm-canvas-wrap" style="height: 440px;">
+              <canvas id="dmCanvas" role="img" aria-label="Klasör ağırlık haritası: tıkla içine gir, sağ tık yukarı çık"></canvas>
+              <div id="dmTooltip" hidden class="px-2.5 py-1.5 rounded-lg bg-[#2C3442] text-[#FFF8EC] font-body-sm text-body-sm shadow"></div>
+            </section>
+            <section aria-label="Öğe listesi" class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-3 shadow-[3px_3px_0px_#2C3442] flex flex-col gap-3 min-w-0" style="max-height: 440px;">
+              <div id="dmTabs" role="tablist" aria-label="Liste görünümü" class="flex items-center gap-1.5 flex-wrap">
+                <button type="button" role="tab" data-tab="folders" aria-selected="true" class="px-3 py-1.5 rounded-lg bg-primary-container font-label-sm text-label-sm uppercase font-bold border border-[#2C3442] cursor-pointer">Klasörler</button>
+                <button type="button" role="tab" data-tab="top" aria-selected="false" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">En Büyük Dosyalar</button>
+                <button type="button" role="tab" data-tab="kinds" aria-selected="false" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Türe Göre</button>
+              </div>
+              <div id="dmList" role="list" class="flex flex-col gap-1.5 overflow-y-auto min-h-0 pr-1"></div>
+            </section>
+          </div>
+          <footer id="dmStickyBar" class="maccare-sticky-bar w-full bg-[#FFF8EC]/90 backdrop-blur-md border-2 border-[#2C3442] rounded-2xl shadow-[3px_3px_0px_#2C3442] p-4 flex flex-col sm:flex-row flex-wrap items-center justify-between gap-4 select-none">
+            <p class="font-body-sm text-body-sm text-on-surface-variant font-medium"><strong class="text-on-surface font-bold">GÜVENLİ TAŞIMA:</strong> Seçtiklerin macOS Çöp Sepeti'ne gider; Finder'dan geri alınabilir. Kalıcı silme yok.</p>
+            <div class="flex items-center gap-3 flex-wrap shrink-0">
+              <span id="dmSelectionSummary" aria-live="polite" class="font-label-sm text-label-sm uppercase text-secondary font-bold whitespace-nowrap">Seçili öğe yok</span>
+              <button id="dmTrashBtn" type="button" disabled aria-label="Seçili öğeleri Çöp Sepeti'ne taşı" class="maccare-disableable flex items-center gap-2 px-5 py-2.5 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase font-bold border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] cursor-pointer whitespace-nowrap"><span class="material-symbols-outlined text-[18px]" aria-hidden="true">delete_sweep</span><span>Seçilenleri Çöp Sepeti'ne Taşı</span></button>
+            </div>
+          </footer>
         </div>
       </div>
 
@@ -2422,6 +2552,7 @@
 
   <!-- Application script linked at the bottom -->
   <script src="app.js"></script>
+  <script src="diskmap.js"></script>
 
 </body>
 </html>

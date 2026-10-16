@@ -1783,3 +1783,13 @@ fn disk_map_pane_contract() {
 - Spec kapsamı: L1→A5, L2→A1, L3/L5→A2, L4/L6→A3, L7/L8→A4, L9→A6, L10→A7; Disk Haritası mimari→B1–B3, arayüz→C1, hata/FDA→B3+C1, testler→B1–C1, kapılar→A8/C2. Spec'teki "Canlı izle" anahtarı: mevcut 2,5 sn `initLiveSystemMetrics` zaten Sistem İzleme metrelerini besliyor; anahtar eklenmez (spec L7 bu yönde düzeltilir).
 - Tip tutarlılığı: `DiskNode::{find, remove}`, `disk_map::{scan_tree, top_files, kind_breakdown, is_protected, FILES_PER_DIR, PROGRESS_EVERY}`, `cmd::{scan_disk_map_at, get_disk_map_children_at, trash_disk_map_items_at, MAX_CHILDREN}` testlerle birebir.
 - Yer tutucu yok; C1 Step 7 `diskmap.js` davranış sözleşmesi madde madde verilmiştir (kod uzunluğu nedeniyle uygulayıcı yazar, sözleşme testi denetler).
+
+## SDD kararları (inceleme bulguları — nonblocking)
+
+Spec uyum incelemesi (2026-10-17) şu üç sapmayı bildirdi; aşağıdaki gerekçelerle **kapsam dışı/nonblocking** sayıldı:
+
+1. **L7 "Canlı izle" anahtarı eklenmedi.** Sistem İzleme ekranının CPU/RAM/Disk metreleri zaten `initLiveSystemMetrics` ile 2,5 sn'de bir güncelleniyor (`updateSysMonitorMeters`); "Canlı" ifadesi bu metreler için doğrudur. Elle "Yenile" yalnız pil ve sistem bilgisi kartları içindir. Spec'teki bulgu web önizlemede (IPC yok) gözlemlendiği için yanlış pozitifti.
+2. **L1 "Son tarama özeti" eklenmedi.** Ekran başına istatistik eşlemesi gerektirir (OperationKind/kategori → ekran); boş durum sorunu 3'lü bilgi kartlarıyla çözüldü. YAGNI; istenirse ayrı görev.
+3. **L6 Çift Dosyalar KPI kartları değiştirilmedi.** Yatay kart dili zaten Çift Dosyalar'daki bileşendir; Genel Bakış ve İstatistikler ona hizalandı.
+
+Rust incelemesinin "ev altı önek koruması" notu (ör. `~/Library` kökü) uygulandı: `tauri_commands::disk_map::Scope` + `library_scanned_directly_still_protects_keychains` testi; kök kimliği dev/ino ile karşılaştırılıyor.

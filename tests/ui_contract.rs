@@ -5,6 +5,7 @@
 use std::collections::HashSet;
 
 const APP_JS: &str = include_str!("../ui/app.js");
+const DISKMAP_JS: &str = include_str!("../ui/diskmap.js");
 const MAIN_RS: &str = include_str!("../src/main.rs");
 const INDEX_HTML: &str = include_str!("../ui/index.html");
 const TAURI_CONF: &str = include_str!("../tauri.conf.json");
@@ -14,12 +15,14 @@ const INFO_PLIST: &str = include_str!("../Info.plist");
 /// `invokeTauriDetailed('...')`.
 fn frontend_invoked_commands() -> HashSet<String> {
     let mut names = HashSet::new();
-    for marker in ["invokeTauri('", "invokeTauriDetailed('"] {
-        let mut rest = APP_JS;
-        while let Some(position) = rest.find(marker) {
-            rest = &rest[position + marker.len()..];
-            if let Some(end) = rest.find('\'') {
-                names.insert(rest[..end].to_string());
+    for source in [APP_JS, DISKMAP_JS] {
+        for marker in ["invokeTauri('", "invokeTauriDetailed('"] {
+            let mut rest = source;
+            while let Some(position) = rest.find(marker) {
+                rest = &rest[position + marker.len()..];
+                if let Some(end) = rest.find('\'') {
+                    names.insert(rest[..end].to_string());
+                }
             }
         }
     }
@@ -98,6 +101,10 @@ fn parity_command_surface_is_fully_registered() {
         "get_system_info",
         "get_preferences",
         "save_preferences",
+        "start_disk_map_scan",
+        "cancel_disk_map_scan",
+        "get_disk_map_children",
+        "trash_disk_map_items",
     ] {
         assert!(
             registered.contains(expected),
@@ -596,9 +603,10 @@ fn info_plist_declares_app_management_usage() {
     }
 }
 
-const SCAN_PANES: [&str; 7] = [
+const SCAN_PANES: [&str; 8] = [
     "view-genel-bakis",
     "view-hizli-temizlik",
+    "view-disk-haritasi",
     "view-tarayici-temizligi",
     "view-cift-dosyalar",
     "view-fotograflar",
@@ -780,7 +788,7 @@ fn duplicate_results_are_plain_language_single_renderer() {
     }
     assert_eq!(
         INDEX_HTML.matches("<script").count(),
-        1,
+        INDEX_HTML.matches("<script src=").count(),
         "inline script kaldırılmalı"
     );
     // Backend argümanı `groups` (DuplicateCleanSelection listesi): tüm seçili gruplar tek çağrıda.
@@ -851,8 +859,14 @@ fn csp_script_src_forbids_inline_scripts() {
         "script-src 'unsafe-inline' içermemeli: {directive}"
     );
     // Satır içi betik ve olay işleyici özniteliği olmadan CSP sıkı kalabilir.
-    assert_eq!(INDEX_HTML.matches("<script").count(), 1);
+    assert_eq!(
+        INDEX_HTML.matches("<script").count(),
+        2,
+        "app.js + diskmap.js"
+    );
+    assert_eq!(INDEX_HTML.matches("<script src=").count(), 2);
     assert!(INDEX_HTML.contains("<script src=\"app.js\"></script>"));
+    assert!(INDEX_HTML.contains("<script src=\"diskmap.js\"></script>"));
     for handler in ["onclick=", "onerror=", "onload=", "onchange=", "oninput="] {
         assert!(
             !INDEX_HTML.contains(handler),
@@ -1038,4 +1052,87 @@ fn settings_use_mb_and_no_fake_controls() {
     assert!(!INDEX_HTML.contains("checked disabled"));
     assert!(APP_JS.contains("getElementById('prefClutterMinimumMb')"));
     assert!(!APP_JS.contains("prefClutterMinimumBytes"));
+}
+
+// --- Disk Haritası sözleşmesi (plan 2026-10-17 Task C1) ---
+#[test]
+fn disk_map_pane_contract() {
+    let panes = view_pane_ids(INDEX_HTML);
+    assert_eq!(panes.len(), 11, "Disk Haritası ile 11 pane: {panes:?}");
+    assert_eq!(
+        panes[2], "view-disk-haritasi",
+        "Hızlı Temizlik'ten sonra gelir"
+    );
+    assert!(INDEX_HTML.contains("data-view=\"disk-haritasi\""));
+    let pane = pane_body(INDEX_HTML, "view-disk-haritasi");
+    let idle = element_with_attr(pane, "data-scan-idle");
+    for id in [
+        "dmScanBtn",
+        "dmScopeChips",
+        "dmSelectFolderBtn",
+        "dmDiskRing",
+    ] {
+        assert!(idle.contains(&format!("id=\"{id}\"")), "{id} idle içinde");
+    }
+    assert!(!idle.contains("<h1"), "başlık idle dışında");
+    let progress = element_with_attr(pane, "data-scan-progress");
+    for id in [
+        "dmProgEntries",
+        "dmProgBytes",
+        "dmProgCurrent",
+        "dmCancelBtn",
+    ] {
+        assert!(
+            progress.contains(&format!("id=\"{id}\"")),
+            "{id} ilerleme içinde"
+        );
+    }
+    assert!(
+        !progress.contains("data-scan-stage"),
+        "sahte aşama metni yok; gerçek sayaçlar var"
+    );
+    let results = element_with_attr(pane, "data-scan-results");
+    for id in [
+        "dmBreadcrumb",
+        "dmCanvas",
+        "dmList",
+        "dmTabs",
+        "dmStickyBar",
+        "dmTrashBtn",
+        "dmRescanBtn",
+        "dmSelectionSummary",
+        "dmTooltip",
+    ] {
+        assert!(
+            results.contains(&format!("id=\"{id}\"")),
+            "{id} sonuç içinde"
+        );
+    }
+    assert_sticky_bottom(INDEX_HTML, "dmStickyBar");
+    assert!(INDEX_HTML.contains("<script src=\"diskmap.js\"></script>"));
+    assert!(APP_JS.contains("window.MacCareUI = {"));
+    for command in [
+        "start_disk_map_scan",
+        "cancel_disk_map_scan",
+        "get_disk_map_children",
+        "trash_disk_map_items",
+    ] {
+        assert!(
+            DISKMAP_JS.contains(&format!("'{command}'")),
+            "diskmap.js {command} çağırmalı"
+        );
+    }
+    assert!(
+        DISKMAP_JS.contains("core.Channel"),
+        "ilerleme Channel ile gelir"
+    );
+    assert!(
+        !DISKMAP_JS.contains("innerHTML = `${"),
+        "ham şablon innerHTML yok; escapeHtml kullan"
+    );
+    let tw = include_str!("../ui/tw.config.js");
+    assert!(
+        tw.contains("\"ui/diskmap.js\""),
+        "Tailwind içerik taraması diskmap.js'i kapsamalı"
+    );
 }

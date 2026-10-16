@@ -2,7 +2,7 @@
  *  Statik derleme: npx tailwindcss@3.4.17 -c ui/tw.config.js -i ui/tw-input.css -o ui/assets/vendor/tailwind.css --minify */
 module.exports = {
   darkMode: "class",
-  content: ["ui/index.html", "ui/app.js"],
+  content: ["ui/index.html", "ui/app.js", "ui/diskmap.js"],
   theme: {
     extend: {
       colors: {
