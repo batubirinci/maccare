@@ -2847,7 +2847,7 @@ Beklenen: ui_contract 36 test geçer.
 
 ## Faz 3 — Buton sonrası yanıt animasyonları (G2)
 
-**Kabul:** başarıda düğme mint dolgu + "N öğe · X ✓" sayacı gösterir ve `RESULT_HOLD_MS` sonra özgün içeriğine **birebir** döner; hatada başarı asla gösterilmez; geç gelen `busy=false` sonucu bozmaz; eski `btn-status-success` kaldırıldı; envanterdeki her uzun eylem için geri bildirim var ya da gerekçeli "gerekmez" kaydı.
+**Kabul:** başarıda düğme mint dolgu + "N öğe · X ✓" sayacı gösterir ve `RESULT_HOLD_MS` sonra özgün içeriğine **birebir** döner; hatada başarı asla gösterilmez; geç gelen `busy=false` sonucu bozmaz; eski `btn-status-success` kaldırıldı; envanterdeki her uzun eylem için geri bildirim var ya da gerekçeli "gerekmez" kaydı; satır içi bant yatay kartta bile kendi satırında açılır (dar pencerede dikey şeride sıkışmaz).
 
 ### Task 3.1: Düğme geri bildirim envanteri
 
@@ -2957,7 +2957,7 @@ Beklenen: `ui/app.js:57` ve `ui/diskmap.js:11` (toplam 68 = envanterin kaynağı
 ```diff
 --- a/tests/ui_contract.rs
 +++ b/tests/ui_contract.rs
-@@ -1367,5 +1367,87 @@
+@@ -1367,5 +1367,89 @@
      assert!(
          trash.contains("state.busy"),
          "çalışırken ikinci tıklama taşımayı yeniden başlatmaz"
@@ -3001,6 +3001,8 @@ Beklenen: `ui/app.js:57` ve `ui/diskmap.js:11` (toplam 68 = envanterin kaynağı
 +        "button[data-state=\"success\"] {",
 +        "@keyframes btnFillSweep",
 +        ".maccare-btn-label {",
++        "section:has(> .maccare-inline-alert), .maccare-sticky-bar:has(> .maccare-inline-alert) { flex-wrap: wrap; }",
++        ".maccare-inline-alert { grid-column: 1 / -1; }",
 +    ] {
 +        assert!(INDEX_HTML.contains(needle), "index.html {needle} içermeli");
 +    }
@@ -3057,7 +3059,7 @@ Beklenen: `result_feedback_uses_the_button_state_machine` ve `clean_flows_report
 
 ### Task 3.3: `buttonResult`, sayaç ve `showResultMotion` genişlemesi
 
-**Dosyalar:** Değiştir: `ui/app.js` (süre sabitleri, `buttonResult`, `showResultMotion`, `motionClean`), `ui/index.html` ((15) SONUÇ YANITI; eski `btn-status-success` silinir), `ui/diskmap.js` (metrik)
+**Dosyalar:** Değiştir: `ui/app.js` (süre sabitleri, `buttonResult`, `showResultMotion`, `motionClean`), `ui/index.html` ((15) SONUÇ YANITI; eski `btn-status-success` silinir; yatay kartta bandın kendi satırında açılması için `flex-wrap` kuralı), `ui/diskmap.js` (metrik)
 
 - [ ] **Adım 1: Yamayı uygula**
 
@@ -3317,18 +3319,19 @@ Beklenen: `result_feedback_uses_the_button_state_machine` ve `clean_flows_report
      if (typeof fetchStatisticsDetailed === 'function') fetchStatisticsDetailed();
 --- a/ui/index.html
 +++ b/ui/index.html
-@@ -345,28 +345,12 @@
+@@ -344,11 +344,6 @@
+       35% { transform: scale(1.18) rotate(-4deg); }
        70% { transform: scale(0.92) rotate(2deg); }
        100% { transform: scale(1) rotate(0deg); }
-     }
+-    }
 -    @keyframes buttonSuccessPop {
 -      0% { transform: scale(0.95); background-color: #FF6B6B; }
 -      50% { transform: scale(1.05); background-color: #4ECDC4; box-shadow: 4px 4px 0px #2C3442; }
 -      100% { transform: scale(1); background-color: #7CF6EC; color: #141C29; }
--    }
+     }
      .animate-card-fly {
        pointer-events: none;
-       animation: cardFlyToTrash 620ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
+@@ -356,17 +351,6 @@
        will-change: transform, opacity;
      }
      .animate-trash-swallow { animation: trashSwallow 450ms var(--ease-spring); }
@@ -3346,10 +3349,11 @@ Beklenen: `result_feedback_uses_the_button_state_machine` ve `clean_flows_report
 
      /* (4) KLASÖR SEÇME: Çip Yaylanması & Seçim Pulu Belirmesi */
      @keyframes chipSelectSpring {
-@@ -720,6 +704,27 @@
+@@ -719,7 +703,31 @@
+       align-items: center;
        justify-content: center;
        gap: 0.5rem;
-     }
++    }
 +
 +    /* (15) SONUÇ YANITI (spec Faz 3): başarıda mint dolgu soldan süpürür, etiket dönüşür.
 +            Hata sarsıntısı + satır içi bant mevcut sistemden gelir (Sıfır Toast). */
@@ -3357,7 +3361,7 @@ Beklenen: `result_feedback_uses_the_button_state_machine` ve `clean_flows_report
 +      0% { background-size: 0% 100%; transform: scale(0.96); }
 +      60% { transform: scale(1.04); }
 +      100% { background-size: 100% 100%; transform: scale(1); }
-+    }
+     }
 +    @keyframes btnLabelIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 +    button[data-state="success"] {
 +      background-image: linear-gradient(#7CF6EC, #7CF6EC);
@@ -3370,6 +3374,9 @@ Beklenen: `result_feedback_uses_the_button_state_machine` ve `clean_flows_report
 +    html.dark button[data-state="success"] { border-color: #F2EDE3; }
 +    /* Temizlik sonrası seçim boşalınca düğme devre dışı kalır; sonuç yine de canlı görünmeli */
 +    button[data-state="success"]:disabled { opacity: 1; }
++    /* Satır içi bant, yatay (flex satırı) kartta bile kendi satırında açılır; yoksa dar pencerede dikey şeride sıkışırdı */
++    section:has(> .maccare-inline-alert), .maccare-sticky-bar:has(> .maccare-inline-alert) { flex-wrap: wrap; }
++    .maccare-inline-alert { grid-column: 1 / -1; }
 +    .maccare-btn-label { display: inline-block; animation: btnLabelIn 150ms var(--ease-smooth) both; }
    </style>
  </head>
@@ -3391,9 +3398,9 @@ Bütünlük — uygulamadan sonra `shasum -a 256 ui/app.js ui/index.html ui/disk
 
 ```text
 7af81f54e8a1493dbd3be9d8786f031e58c7ba2f3d532b198b65aab4228cde80  ui/app.js
-23bedc64dddab8604f5571a41529d668ec7d2fa487cea4bd4b41bf2007045ce1  ui/index.html
+c46a272bf0be4e24c20776cb3d68f4a4da0b326529f406e82d43722279d3f007  ui/index.html
 610861ed9681ba13bbfbe8d00a033c1ea5271513e24f3afe8e894be011e0304c  ui/diskmap.js
-9def03bff7dabdd4d0fae3f7c80a2a919a190c4a0e51ca45e900f39b8326d872  tests/ui_contract.rs
+a83c29dbaebf6f6738906cd57bf67d701ede41f4e175fd0571cd056038630852  tests/ui_contract.rs
 ```
 
 - [ ] **Adım 2: Yeşili gör**
@@ -3487,6 +3494,21 @@ async (page) => {
   });
   await page.emulateMedia({ reducedMotion: 'no-preference' });
 
+  // 4) Dar pencerede bant kendi satırında açılır (dikey şeride sıkışmaz): düğmenin altında ve kartı doldurur
+  await page.setViewportSize({ width: 800, height: 600 });
+  await load();
+  out.band = await page.evaluate(async () => {
+    const b = document.getElementById('qcScanBtn');
+    window.MacCareUI.showResultMotion(b, true, 'Temizlik tamamlandı: 12 öğe', { metrics: { items: 12, bytes: 3 * 1024 ** 3 } });
+    await new Promise((r) => setTimeout(r, 700));
+    const band = document.querySelector('.maccare-inline-alert');
+    const rb = b.getBoundingClientRect();
+    const r = band.getBoundingClientRect();
+    const card = band.parentElement.getBoundingClientRect();
+    return { width: Math.round(r.width), cardWidth: Math.round(card.width), height: Math.round(r.height), below: r.top >= rb.bottom - 1 };
+  });
+  await page.setViewportSize({ width: 1280, height: 800 });
+
   const checks = {
     successState: out.success.state0 === 'success' && out.success.busyAfter === null,
     successMetricsLabel: out.success.mid.label === '12 öğe · 3,0 GB ✓' && out.success.mid.icon === 'check_circle',
@@ -3497,12 +3519,13 @@ async (page) => {
     errorNeverShowsSuccess: out.error.state === null && out.error.ariaBusy === null && out.error.html,
     errorShakesAndAlerts: out.error.shake && out.error.bandRole === 'alert',
     reducedMotionNoCountUp: out.reduced.labelNow === '12 öğe · 3,0 GB ✓' && out.reduced.state === 'success',
+    bandOwnRowCompact: out.band.below && out.band.width >= out.band.cardWidth - 80 && out.band.height < 90,
   };
   return { allPassed: Object.values(checks).every(Boolean), failed: Object.entries(checks).filter(([, ok]) => !ok).map(([name]) => name), checks, details: out };
 }
 ```
 
-Beklenen: `allPassed: true` (etiket `12 öğe · 3,0 GB ✓`, mint gradyan, bant `role="status"` / hatada `alert`, 2,4 sn sonra DOM eşitliği).
+Beklenen: `allPassed: true` (etiket `12 öğe · 3,0 GB ✓`, mint gradyan, bant `role="status"` / hatada `alert`, 2,4 sn sonra DOM eşitliği; 800 px genişlikte bant düğmenin altında ve kartı dolduran tek satır: `band` ≈ `{ width: 460, height: 52, below: true }`).
 
 - [ ] **Adım 4: Kapılar** — Bölüm 0.3. Beklenen toplam: `600 passed (29 suites)`.
 
@@ -3557,10 +3580,12 @@ Beklenen: `allPassed: true` (etiket `12 öğe · 3,0 GB ✓`, mint gradyan, bant
  .animate-card-fly {
    pointer-events: none;
    animation: cardFlyToTrash 620ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
-@@ -244,19 +228,6 @@
-   animation: trashSwallow 450ms var(--ease-spring);
- }
+@@ -242,19 +226,6 @@
 
+ .animate-trash-swallow {
+   animation: trashSwallow 450ms var(--ease-spring);
+-}
+-
 -.btn-status-success {
 -  animation: buttonSuccessPop 380ms var(--ease-spring) forwards !important;
 -  background-color: #7CF6EC !important;
@@ -3572,11 +3597,9 @@ Beklenen: `allPassed: true` (etiket `12 öğe · 3,0 GB ✓`, mint gradyan, bant
 -  background-color: #7CF6EC !important;
 -  color: #141C29 !important;
 -  border-color: #F2EDE3 !important;
--}
--
+ }
+
  /* --------------------------------------------------------------------------
-    (4) KLASÖR SEÇME: Çip Yaylanması & Seçim Pulu Belirmesi
-    -------------------------------------------------------------------------- */
 @@ -801,19 +772,8 @@
        cards.forEach((card) => card.remove());
      }
@@ -3599,7 +3622,7 @@ Beklenen: `allPassed: true` (etiket `12 öğe · 3,0 GB ✓`, mint gradyan, bant
    }
 
    // --------------------------------------------------------------------------
-@@ -1236,3 +1196,12 @@
+@@ -1236,3 +1196,13 @@
  | CTA nabzı | `button.btn-pulse:active` → `animation: none`: nabız basma dönüşümünü ezmez |
 
  JS: `MacCareMotion.setButtonBusy(button, busy, label)` — `busy=true` özgün içeriği bir kez saklar (`WeakMap`), genişliğini küçülmeyecek biçimde kilitler (`min-width`; etiket daha genişse düğme büyür), `aria-busy="true"` verir ve etiket verilirse dönen `refresh` ikonu + etiket yazar; `busy=false` (ya da `buttonReset`) özgün içeriği ve genişliği birebir geri yazar. Temizleme/taşıma akışlarının (Genel Bakış, Hızlı Temizlik, Tarayıcı, Çift Dosyalar, Fotoğraflar, Uygulamalar kaldırma, Disk Haritası taşıma) hepsi bu tek durum makinesinden geçer.
@@ -3612,6 +3635,7 @@ Beklenen: `allPassed: true` (etiket `12 öğe · 3,0 GB ✓`, mint gradyan, bant
 +- Süre sabitleri `MacCareMotion` tepesinde tek yerde: `RESULT_HOLD_MS`, `BAND_SUCCESS_MS` (4000), `BAND_ERROR_MS` (4500), `COUNT_UP_MS`.
 +- Eski `btn-status-success` / `buttonSuccessPop` kaldırıldı; `motionClean` düğme kısmını `buttonResult`'a devreder (kart uçuşu aynen kalır).
 +- Envanter: `notes/motion/button-feedback-inventory.md` — tüm tıklama işleyicileri için süre sınıfı ve geri bildirim kararı. Kalan elle yazılmış döndürücü değişimleri (Çöp ölçme/açma, Sistem İzleme/İstatistik yenileme, Ayarlar kaydet) orada "Faz 6 adayı" diye kayıtlıdır.
++- Satır içi bant, yatay (flex satırı) kartta bile kendi satırında açılır: `section:has(> .maccare-inline-alert)` ve `.maccare-sticky-bar:has(> .maccare-inline-alert)` `flex-wrap: wrap` alır, bant `grid-column: 1 / -1` ile tüm satırı kaplar. (Önceden vardı: Hızlı Temizlik kartında 800 px genişlikte bant 108 × 140 px dikey şeride sıkışıyor, mesaj harf harfe bölünüyordu; Faz 3 görsel kontrolünde bulundu.)
 ```
 
 - [ ] **Adım 2: Commit**
@@ -4016,7 +4040,7 @@ Beklenen: `ℹ tests 11`, `ℹ pass 11`, `ℹ fail 0`; `ui_logic` testi geçer.
          "dmList",
          "dmTabs",
          "dmStickyBar",
-@@ -1450,4 +1453,111 @@
+@@ -1452,4 +1455,111 @@
      let label = js_function_body(APP_JS, "function metricsLabel(");
      assert!(label.contains("toLocaleString('tr-TR')"));
      assert!(label.contains("öğe") && label.contains('✓'));
@@ -4180,7 +4204,7 @@ Beklenen: 4 test başarısız — `compiled_tailwind_covers_disk_map_markup`, `c
      #dmTooltip { position: absolute; pointer-events: none; z-index: 20; max-width: 320px; }
      .dm-bar { display: inline-block; height: 6px; border-radius: 9999px; background: #2C3442; opacity: .85; min-width: 2px; max-width: 45%; }
      .dm-row.is-hover { background: #FFF4DC; }
-@@ -728,6 +749,23 @@
+@@ -731,6 +752,23 @@
    </style>
  </head>
  <body class="bg-[#FFF8EC] font-body-md text-body-md text-on-surface antialiased min-h-screen">
@@ -4204,7 +4228,7 @@ Beklenen: 4 test başarısız — `compiled_tailwind_covers_disk_map_markup`, `c
    <!-- SIDEBAR NAVIGATION -->
    <aside class="fixed left-0 top-0 h-full w-60 bg-[#FFF8EC] border-r-2 border-[#2C3442] z-50 flex flex-col select-none">
      <div class="flex flex-col">
-@@ -1234,7 +1272,7 @@
+@@ -1237,7 +1275,7 @@
            <div class="absolute inset-0 z-0" data-tauri-drag-region aria-hidden="true"></div>
            <div class="flex items-center gap-5 min-w-0 relative z-10 flex-1">
              <div class="w-20 h-20 rounded-2xl bg-[#FFF8EC] border-2 border-[#2C3442] p-2 flex items-center justify-center shadow-[3px_3px_0px_#2C3442] shrink-0">
@@ -4213,7 +4237,7 @@ Beklenen: 4 test başarısız — `compiled_tailwind_covers_disk_map_markup`, `c
              </div>
              <div class="min-w-0">
                <div class="flex items-center gap-2 flex-wrap">
-@@ -1298,7 +1336,14 @@
+@@ -1301,7 +1339,14 @@
 
          <!-- Tarama ilerlemesi: gerçek sayaçlar (Channel), sahte aşama metni yok -->
          <div data-scan-progress hidden role="status" aria-live="polite" class="flex flex-col items-center justify-center gap-4 p-6 rounded-2xl border-2 border-[#2C3442] bg-surface-container-lowest shadow-[4px_4px_0px_#2C3442]">
@@ -4229,7 +4253,7 @@ Beklenen: 4 test başarısız — `compiled_tailwind_covers_disk_map_markup`, `c
            <div class="grid grid-cols-2 gap-x-8 gap-y-1 text-center">
              <span class="font-label-sm text-label-sm uppercase text-on-surface-variant font-bold">Taranan öğe</span>
              <span class="font-label-sm text-label-sm uppercase text-on-surface-variant font-bold">Toplanan</span>
-@@ -1322,7 +1367,11 @@
+@@ -1325,7 +1370,11 @@
            <p id="dmIssuesNote" hidden class="font-body-sm text-body-sm text-on-surface-variant"></p>
            <div class="dm-split grid gap-4" style="grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);">
              <section aria-label="Klasör ağırlık haritası" class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-3 shadow-[3px_3px_0px_#2C3442] dm-canvas-wrap" style="height: 440px;">
@@ -4242,7 +4266,7 @@ Beklenen: 4 test başarısız — `compiled_tailwind_covers_disk_map_markup`, `c
                <div id="dmTooltip" hidden class="px-2.5 py-1.5 rounded-lg bg-[#2C3442] text-[#FFF8EC] font-body-sm text-body-sm shadow"></div>
              </section>
              <section aria-label="Öğe listesi" class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-3 shadow-[3px_3px_0px_#2C3442] flex flex-col gap-3 min-w-0" style="max-height: 440px;">
-@@ -2620,6 +2669,7 @@
+@@ -2623,6 +2672,7 @@
 
    <!-- Application script linked at the bottom -->
    <script src="app.js"></script>
@@ -4818,7 +4842,7 @@ Beklenen: `Done in …ms`. Sonuç taban CSS'ten yalnız şu kuralla ayrılır: e
 Bütünlük — uygulamadan sonra `shasum -a 256 ui/index.html ui/diskmap.js ui/assets/icons/disk_map.svg ui/assets/illustrations/disk_map_empty.svg ui/assets/vendor/tailwind.css` şunu vermeli:
 
 ```text
-a46f21f70ce0fdd7d7475344977fc0877f66cfd919196cd873d5a5129f1fc7d8  ui/index.html
+74e6c55059e7be1c22cc38008230801ca2df9e30246e695ca588f4c781069a63  ui/index.html
 a3d668b7cb1ed0f4481ff98bc0293b77de9c7628bc516bdb5fe7d820e7cee092  ui/diskmap.js
 b7c60861ed9f532bca9db8567e965907aeae45351bdb6b7b24cefe26f1980ff2  ui/assets/icons/disk_map.svg
 b055537d5703a8f8fdb9881f3cc5465e6ec7762edbd83dad4d7dc5a8962e0846  ui/assets/illustrations/disk_map_empty.svg
@@ -4972,10 +4996,10 @@ Beklenen: `allPassed: true` (çizim 0,1–2,5 ms; derin senaryoda 12 karo, ~2,3 
 
  ---
 
-@@ -1205,3 +1206,10 @@
- - Süre sabitleri `MacCareMotion` tepesinde tek yerde: `RESULT_HOLD_MS`, `BAND_SUCCESS_MS` (4000), `BAND_ERROR_MS` (4500), `COUNT_UP_MS`.
+@@ -1206,3 +1207,10 @@
  - Eski `btn-status-success` / `buttonSuccessPop` kaldırıldı; `motionClean` düğme kısmını `buttonResult`'a devreder (kart uçuşu aynen kalır).
  - Envanter: `notes/motion/button-feedback-inventory.md` — tüm tıklama işleyicileri için süre sınıfı ve geri bildirim kararı. Kalan elle yazılmış döndürücü değişimleri (Çöp ölçme/açma, Sistem İzleme/İstatistik yenileme, Ayarlar kaydet) orada "Faz 6 adayı" diye kayıtlıdır.
+ - Satır içi bant, yatay (flex satırı) kartta bile kendi satırında açılır: `section:has(> .maccare-inline-alert)` ve `.maccare-sticky-bar:has(> .maccare-inline-alert)` `flex-wrap: wrap` alır, bant `grid-column: 1 / -1` ile tüm satırı kaplar. (Önceden vardı: Hızlı Temizlik kartında 800 px genişlikte bant 108 × 140 px dikey şeride sıkışıyor, mesaj harf harfe bölünüyordu; Faz 3 görsel kontrolünde bulundu.)
 +
 +### 7.4 Disk Haritası görselliği (§2 #13)
 +
@@ -5279,7 +5303,7 @@ Beklenen: `ℹ tests 22`, `ℹ pass 22`, `ℹ fail 0`.
 ```diff
 --- a/tests/ui_contract.rs
 +++ b/tests/ui_contract.rs
-@@ -1559,5 +1559,103 @@
+@@ -1561,5 +1561,103 @@
          ".w-6{width:1.5rem}",
      ] {
          assert!(TAILWIND_CSS.contains(rule), "tailwind.css {rule} içermeli");
@@ -5417,7 +5441,7 @@ Beklenen: `disk_map_selection_is_tap_to_select` ve `disk_map_selection_never_ski
      @media (max-width: 940px) { .dm-split { grid-template-columns: minmax(0, 1fr) !important; } }
 
      /* (14) DÜĞME DURUMLARI (spec 2026-10-17 Faz 2): basma, klavye odağı, devre dışı, çalışıyor.
-@@ -1367,7 +1370,7 @@
+@@ -1370,7 +1373,7 @@
            <p id="dmIssuesNote" hidden class="font-body-sm text-body-sm text-on-surface-variant"></p>
            <div class="dm-split grid gap-4" style="grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);">
              <section aria-label="Klasör ağırlık haritası" class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-3 shadow-[3px_3px_0px_#2C3442] dm-canvas-wrap" style="height: 440px;">
@@ -5426,7 +5450,7 @@ Beklenen: `disk_map_selection_is_tap_to_select` ve `disk_map_selection_never_ski
                <div id="dmMapEmpty" hidden class="absolute inset-0 flex flex-col items-center justify-center gap-2 pointer-events-none">
                  <img alt="" aria-hidden="true" class="w-48 h-auto" src="assets/illustrations/disk_map_empty.svg">
                  <p class="font-body-sm text-body-sm text-on-surface-variant">Bu klasörde yer kaplayan öğe yok</p>
-@@ -1380,6 +1383,14 @@
+@@ -1383,6 +1386,14 @@
                  <button type="button" role="tab" data-tab="top" aria-selected="false" class="px-2.5 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Büyük Dosyalar</button>
                  <button type="button" role="tab" data-tab="kinds" aria-selected="false" class="px-2.5 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Türler</button>
                </div>
@@ -5819,9 +5843,9 @@ Beklenen: `disk_map_selection_is_tap_to_select` ve `disk_map_selection_never_ski
 Bütünlük — uygulamadan sonra `shasum -a 256 ui/index.html ui/diskmap.js tests/ui_contract.rs` şunu vermeli:
 
 ```text
-e527a5728e3e315539bb3788a3fe72566a7a991979b900dcbf207f4260c48f78  ui/index.html
+c0d128cef96e27b7442061cb06f4a8259c488b536b5bdfd50dbce9002c7e802e  ui/index.html
 4c75dbf128b9237981edf6284689af11f6a5360d0dbd2b7ae78ec987e2662a59  ui/diskmap.js
-0e8dc9174889a3574b1070c3ed8ed2e47084ef8e8beb23fbe3bcaf3234b1ff27  tests/ui_contract.rs
+2383faa825a1374de680a8be2f0d5c06315cfb1ab1b51ba0eaeb01ee26b4d1ff  tests/ui_contract.rs
 ```
 
 - [ ] **Adım 2: Yeşili gör**
@@ -6117,7 +6141,7 @@ Beklenen: `allPassed: true`, `failed: []`. Görüntüler: `.playwright-mcp/shots
 
  ---
 
-@@ -1213,3 +1213,11 @@
+@@ -1214,3 +1214,11 @@
  - Yerleşim saf modülde (`ui/diskmap-logic.js`: `squarify`, `layoutCells`; Node testleri `tests/js/diskmap_logic.test.mjs`). İç hücreler yalnız `w > 90 ∧ h > 60` dizinlerde ve en çok 24 çocuk için üretilir; iç etiketler iç içe `<svg>` ile kırpılır. Çizim bütçesi < 16 ms (`performance.measure('dm-render')`; ölçülen 0,2–2,5 ms).
  - Animasyonlar: karo girişi `dmTileIn` (400 ms, `--i` × 30 ms kademe, `#dmTreemap.enter`), tarama birleşimi `dmAssemble` (2,8 sn döngü, yalnız Disk Haritası ilerleme panelinde), karo hover'ı 160 ms yay eğrisi. Hareketi azalt: `body.reduce-motion .dm-scan rect { animation: none }`; giriş kademesi küresel 0,001 ms kuralıyla anında biter.
  - Varlıklar: `ui/assets/icons/disk_map.svg` (hero), `ui/assets/illustrations/disk_map_empty.svg` (boş klasör); tür ikonları tek SVG sprite'tan (`#dm-i-*`, 12 sembol, `currentColor`).
