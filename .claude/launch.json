@@ -10,7 +10,7 @@
     {
       "name": "ui-preview-worktree",
       "runtimeExecutable": "python3",
-      "runtimeArgs": ["/Users/batuhan/Desktop/Projeler/ccleaner-pro-rebuild/.claude/worktrees/hareket-buton-disk-haritasi/tools/ui-preview-server.py", "8766"],
+      "runtimeArgs": ["tools/ui-preview-server.py", "8766"],
       "port": 8766
     }
   ]

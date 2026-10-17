@@ -90,25 +90,35 @@
       `Klasor-${String(i + 1).padStart(2, '0')}`,
       Array.from({ length: 40 }, (__, j) => file(`dosya-${j + 1}.bin`, ((60 - i) * (41 - j) * 4 * MB) / 10)),
     ))),
-    // 12 büyük klasör × 60 dosya: iç hücre (INNER_MAX) en kötü durumu
+    // 12 büyük klasör × 60 dosya: iç hücrelerin en kötü çizim durumu
     deep: () => dir('~', Array.from({ length: 12 }, (_, i) => dir(
       `Klasor-${String(i + 1).padStart(2, '0')}`,
       Array.from({ length: 60 }, (__, j) => file(`dosya-${j + 1}.bin`, ((12 - i) * (61 - j) * 40 * MB) / 10)),
     ))),
-    // kökte 150 dosya: "Tüm öğeleri göster" + tümünü seç + 100+ öğe uyarısı
+    // kökte 150 dosya: ilk yüklemede 60 satır + "… diğer 90 öğe" özet satırı; "Tüm öğeleri göster" + tümünü seç + 100+ öğe uyarısı
     bulk: () => dir('~', Array.from({ length: 150 }, (_, i) => file(`dosya-${String(i + 1).padStart(3, '0')}.bin`, (150 - i) * 3 * MB))),
   };
 
   const state = { scenario: 'full', root: null, scanId: 0, cancelled: false };
   const scenarioBuilder = () => SCENARIOS[state.scenario === 'readonly' ? 'full' : state.scenario];
 
+  // Arka uç `to_dto` gibi: `limit` aşan çocuklar tek "… diğer N öğe" düğümünde (kind 'folded') toplanır.
   function toDto(node, depth, limit) {
-    const kids = depth > 0 ? (limit > 0 ? node.children.slice(0, limit) : node.children) : [];
+    const all = depth > 0 ? node.children : [];
+    const kept = limit > 0 ? all.slice(0, limit) : all;
+    const children = kept.map((child) => toDto(child, depth - 1, 60));
+    const rest = all.slice(kept.length);
+    if (rest.length) {
+      const sum = (key) => rest.reduce((total, child) => total + child[key], 0);
+      children.push({
+        name: `… diğer ${rest.length} öğe`, kind: 'folded', logical: sum('logical'), allocated: sum('allocated'),
+        files: sum('files'), dirs: sum('dirs'), modifiedUnixSeconds: 0, protected: false, childCount: 0, children: [],
+      });
+    }
     return {
       name: node.name, kind: node.kind, logical: node.logical, allocated: node.allocated,
       files: node.files, dirs: node.dirs, modifiedUnixSeconds: node.modifiedUnixSeconds,
-      protected: node.protected, childCount: node.children.length,
-      children: kids.map((child) => toDto(child, depth - 1, 60)),
+      protected: node.protected, childCount: node.children.length, children,
     };
   }
 
@@ -181,7 +191,7 @@
       if (scanId !== state.scanId) throw new Error('Tarama durumu bulunamadı');
       const hit = find(path || []);
       if (!hit) throw new Error('Yol bulunamadı');
-      return toDto(hit.node, depth || 1, limit || 0);
+      return toDto(hit.node, Math.min(2, Math.max(1, depth || 1)), limit || 0); // arka uç depth'i 1..2'ye kelepçeler
     },
 
     async trash_disk_map_items({ scanId, paths }) {
