@@ -35,6 +35,7 @@ Modern web ve masaüstü arayüzlerinde sıkça kullanılan yüzen toast bildiri
 | **9** | **Hata (Sarsıntı)** | IPC hatası, yetkisiz erişim, boş seçim uyarısı | Hatalı buton ve hemen altına açılan satır içi uyarı bandı | Buton şiddetli mekanik sarsıntı yapar (`animate-shake`); altına 2px mürekkep konturlu ve ofset gölgeli **Satır İçi Uyarı Bandı** akordeon gibi açılır (Toast YOK). | `animate-shake`, `animate-inline-alert`, `inlineAlertDrop` | `applyOperationMotion('error', triggerBtn, { message: 'Önce bir hedef seçin', autoDismissMs: 4000 })` | Sarsıntı iptal; uyarı bandı animasyonsuz anında açılır. | Uyarı bandı zemin `#5C2A2A`, yazı `#FFB4AB`, kontur `#FFB4AB`. |
 | **10** | **Boş Durum** | `#dupEmptyState`, `#appsEmptyState`, boştaki maskotlar | Maskot görselleri (`.mascot-character`, hero logoları) | Boş durum maskotu ve robot konuşma balonu sakin nefes alma ve hafif salınım (`gentle bobbing & breathing`) yapar. | `animate-mascot-bob`, `mascotGentleBob` | `applyOperationMotion('empty_idle', mascotElement, { active: true })` | Maskot tamamen statik durur (`transform: none`). | Maskot koyu zemin üzerinde konturlarıyla net seçilir. |
 | **11** | **Düğme Durumları** (basma, klavye odağı, devre dışı, çalışıyor) | Tüm `<button>` öğeleri (global kural; işaretleme değişmez) | `button`, `button[aria-busy="true"]`, `button:disabled` | Gölgeli düğme basılınca 2 px çöker ve gölgesi kalkar; gölgesiz küçük düğme (ikon, çip, sekme) 0.96 ölçeklenir (geniş olanlar yalnız koyulaşır); klavye odağında 3 px mercan halka; devre dışı düğme %50 soluk ve `not-allowed`; çalışan düğme `progress` imleci, dönen ikon ve kısa etiket ("Taşınıyor…") gösterir, genişliği küçülmez (`min-width` kilidi). | `--focus-ring`, `--dur-press`, `.maccare-btn-label` | `MacCareMotion.setButtonBusy(btn, true, 'Taşınıyor…')` / `setButtonBusy(btn, false)` / `buttonReset(btn)` | Basma ve hover yer değiştirmez (`transform: none`); gölge anında kalkar, gölgesiz düğme `brightness(0.92)` (geniş olanlar `0.94`) olur. | Odak halkası `#FF8A8A`; basma ve devre dışı gölgesi, koyu gölge kuralları (`!important`) geçilerek kalkar. |
+| **12** | **Sonuç Yanıtı** (buton sonrası geri dönüş) | `showResultMotion(btn, ok, message, opts)` çağıran temizleme/taşıma akışları | Tetikleyici düğme + hemen altındaki satır içi bant | Başarıda düğme `data-state="success"` olur: mint dolgu soldan süpürür (450 ms), etiket "N öğe · X ✓"e sayaçla (520 ms) döner ve 2,4 sn sonra özgün içeriğine birebir geri yazılır; hatada düğme başarı göstermez, sarsılır ve altına uyarı bandı açılır. | `button[data-state="success"]`, `btnFillSweep`, `btnLabelIn`, `.maccare-btn-label` | `MacCareMotion.buttonResult(btn, ok, { label, metrics: { items, bytes } })`; `showResultMotion(btn, ok, message, { metrics })` | Sayaç yok: etiket anında son değerde; dolgu süpürmesi anında biter. | Başarı dolgusu `#7CF6EC`, yazı `#141C29`, kontur `#F2EDE3`. |
 
 ---
 
@@ -217,23 +218,6 @@ html.dark .maccare-stamp-badge {
   100% { transform: scale(1) rotate(0deg); }
 }
 
-@keyframes buttonSuccessPop {
-  0% {
-    transform: scale(0.95);
-    background-color: #FF6B6B;
-  }
-  50% {
-    transform: scale(1.05);
-    background-color: #4ECDC4;
-    box-shadow: 4px 4px 0px #2C3442;
-  }
-  100% {
-    transform: scale(1);
-    background-color: #7CF6EC;
-    color: #141C29;
-  }
-}
-
 .animate-card-fly {
   pointer-events: none;
   animation: cardFlyToTrash 620ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
@@ -242,19 +226,6 @@ html.dark .maccare-stamp-badge {
 
 .animate-trash-swallow {
   animation: trashSwallow 450ms var(--ease-spring);
-}
-
-.btn-status-success {
-  animation: buttonSuccessPop 380ms var(--ease-spring) forwards !important;
-  background-color: #7CF6EC !important;
-  color: #141C29 !important;
-  border-color: #2C3442 !important;
-}
-
-html.dark .btn-status-success {
-  background-color: #7CF6EC !important;
-  color: #141C29 !important;
-  border-color: #F2EDE3 !important;
 }
 
 /* --------------------------------------------------------------------------
@@ -801,19 +772,8 @@ export const MacCareMotion = (function () {
       cards.forEach((card) => card.remove());
     }
 
-    // Buton Başarıya Dönüşür
-    if (cleanButton) {
-      const originalHtml = cleanButton.innerHTML;
-      cleanButton.classList.add('btn-status-success');
-      cleanButton.innerHTML = `
-        <span class="material-symbols-outlined text-[20px]">check_circle</span>
-        <span>${escapeHtml(options.successLabel || 'Temizlendi ✓')}</span>
-      `;
-      setTimeout(() => {
-        cleanButton.classList.remove('btn-status-success');
-        cleanButton.innerHTML = originalHtml;
-      }, options.resetDelay || 2600);
-    }
+    // Buton Başarıya Dönüşür: tek durum makinesi (buttonResult, bkz. §7.3)
+    if (cleanButton) buttonResult(cleanButton, true, { label: options.successLabel || 'Temizlendi ✓' });
   }
 
   // --------------------------------------------------------------------------
@@ -1236,3 +1196,13 @@ Bu bölüm, yukarıdaki §2–§4 kod kopyalarının ardından eklenen davranı�
 | CTA nabzı | `button.btn-pulse:active` → `animation: none`: nabız basma dönüşümünü ezmez |
 
 JS: `MacCareMotion.setButtonBusy(button, busy, label)` — `busy=true` özgün içeriği bir kez saklar (`WeakMap`), genişliğini küçülmeyecek biçimde kilitler (`min-width`; etiket daha genişse düğme büyür), `aria-busy="true"` verir ve etiket verilirse dönen `refresh` ikonu + etiket yazar; `busy=false` (ya da `buttonReset`) özgün içeriği ve genişliği birebir geri yazar. Temizleme/taşıma akışlarının (Genel Bakış, Hızlı Temizlik, Tarayıcı, Çift Dosyalar, Fotoğraflar, Uygulamalar kaldırma, Disk Haritası taşıma) hepsi bu tek durum makinesinden geçer.
+
+### 7.3 Sonuç yanıtı (§2 #12)
+
+- `MacCareMotion.buttonResult(button, ok, { label, metrics })`: başarıda `data-state="success"` verilir, `aria-busy` kalkar; mint dolgu soldan süpürür (`btnFillSweep`, 450 ms), etiket `btnLabelIn` (150 ms) ile değişir. `metrics = { items, bytes }` varsa etiket `N öğe · X ✓` olur ve sayaç `COUNT_UP_MS` (520 ms, easeOutExpo) boyunca yukarı sayar; yoksa `label` (varsayılan "Tamamlandı ✓"). `RESULT_HOLD_MS` (2400 ms) sonra düğme özgün içeriğine birebir döner. Hatada başarı **gösterilmez**: düğme boşta durumuna döner; sarsıntı ve uyarı bandı `applyOperationMotion('error', …)` ile gelir.
+- Sonuç gösterilirken gelen geç bir `setButtonBusy(btn, false)` sonucu bozmaz (`data-state="success"` korunur).
+- `showResultMotion(triggerButton, ok, message, opts = {})`: dördüncü parametre isteğe bağlıdır ve geriye dönük uyumludur; metrik taşıyan temizleme akışları (Genel Bakış, Hızlı Temizlik, Tarayıcı, Çift Dosyalar, Fotoğraflar, Uygulamalar, Disk Haritası) `{ metrics: { items, bytes } }` geçer. Bant `role` değeri başarıda `status`, hatada `alert`'tir (mevcut davranış).
+- Süre sabitleri `MacCareMotion` tepesinde tek yerde: `RESULT_HOLD_MS`, `BAND_SUCCESS_MS` (4000), `BAND_ERROR_MS` (4500), `COUNT_UP_MS`.
+- Eski `btn-status-success` / `buttonSuccessPop` kaldırıldı; `motionClean` düğme kısmını `buttonResult`'a devreder (kart uçuşu aynen kalır).
+- Envanter: `notes/motion/button-feedback-inventory.md` — tüm tıklama işleyicileri için süre sınıfı ve geri bildirim kararı. Kalan elle yazılmış döndürücü değişimleri (Çöp ölçme/açma, Sistem İzleme/İstatistik yenileme, Ayarlar kaydet) orada "Faz 6 adayı" diye kayıtlıdır.
+- Satır içi bant, yatay (flex satırı) kartta bile kendi satırında açılır: `section:has(> .maccare-inline-alert)` ve `.maccare-sticky-bar:has(> .maccare-inline-alert)` `flex-wrap: wrap` alır, bant `grid-column: 1 / -1` ile tüm satırı kaplar. (Önceden vardı: Hızlı Temizlik kartında 800 px genişlikte bant 108 × 140 px dikey şeride sıkışıyor, mesaj harf harfe bölünüyordu; Faz 3 görsel kontrolünde bulundu.)
