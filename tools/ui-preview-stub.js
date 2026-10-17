@@ -1,7 +1,7 @@
 /**
  * MacCare web önizleme IPC taslağı — YALNIZ geliştirme doğrulaması içindir; uygulama paketine girmez.
  *
- * Kullanım: önizleme sunucusu (.claude/launch.json "ui-preview-worktree") depo kökünü sunar:
+ * Kullanım: önizleme sunucusu (tools/ui-preview-server.py; .claude/launch.json "ui-preview-worktree") yalnız /ui/ ile bu dosyayı sunar:
  *   http://127.0.0.1:8766/ui/index.html#disk-haritasi
  * Sayfa açıldıktan sonra (tarayıcı konsolu / javascript_tool / browser_evaluate):
  *   const s = document.createElement('script'); s.src = '/tools/ui-preview-stub.js'; document.head.appendChild(s);
