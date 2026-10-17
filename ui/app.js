@@ -309,12 +309,18 @@
    * buton durum dönüşümü, damga efekti, kart uçuşu. Toast ÜRETİMEZ.
    * ======================================================================== */
   const MacCareMotion = (function () {
-    let _cachedReduceMotion = typeof window !== 'undefined'
-      && window.matchMedia
-      && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    // Çift kilit: uygulama tercihi YA DA işletim sistemi tercihi. JS ile sürülen animasyonlar CSS
+    // @media'ya bakmaz; kayıtlı uygulama tercihi işletim sistemi ayarını ezmemeli.
+    function osReducesMotion() {
+      return typeof window !== 'undefined'
+        && !!window.matchMedia
+        && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    }
+
+    let _cachedReduceMotion = osReducesMotion();
 
     function setReduceMotion(enabled) {
-      _cachedReduceMotion = !!enabled;
+      _cachedReduceMotion = !!enabled || osReducesMotion();
       if (typeof document !== 'undefined' && document.body) {
         document.body.classList.toggle('reduce-motion', _cachedReduceMotion);
       }
@@ -573,7 +579,7 @@
     }
 
     // (6b) EKRAN ÇIKIŞI: eski pane hızla solar (WAAPI). Promise HER durumda çözülür
-    // (animasyon olayı gelmezse yedek zamanlayıcı): gezinme asla kilitlenmez.
+    // (animasyon olayı gelmezse yedek zamanlayıcı, animate() fırlatırsa catch): gezinme asla kilitlenmez.
     const PANE_EXIT_MS = 50;
     function paneExit(pane) {
       return new Promise((resolve) => {
@@ -581,13 +587,17 @@
           resolve();
           return;
         }
-        const animation = pane.animate(
-          [{ opacity: 1, transform: 'translateY(0)' }, { opacity: 0, transform: 'translateY(-4px)' }],
-          { duration: PANE_EXIT_MS, easing: 'ease-in', fill: 'forwards' }
-        );
-        animation.onfinish = () => resolve();
-        animation.oncancel = () => resolve();
-        setTimeout(resolve, PANE_EXIT_MS + 120);
+        try {
+          const animation = pane.animate(
+            [{ opacity: 1, transform: 'translateY(0)' }, { opacity: 0, transform: 'translateY(-4px)' }],
+            { duration: PANE_EXIT_MS, easing: 'ease-in', fill: 'forwards' }
+          );
+          animation.onfinish = () => resolve();
+          animation.oncancel = () => resolve();
+          setTimeout(resolve, PANE_EXIT_MS + 120);
+        } catch (error) {
+          resolve(); // animasyon başlatılamadı: beklemeden takas
+        }
       });
     }
 
@@ -935,6 +945,7 @@
    */
   let exitingPane = false;
   let pendingViewId = null;
+  let shownViewId = null; // son takas edilen ekran: kendi adres yazımımızın hashchange yankısını ayırt eder
 
   function updateNav(viewId) {
     navItems.forEach((link) => {
@@ -960,6 +971,7 @@
       }
     });
     if (!targetPaneFound) return;
+    shownViewId = viewId;
     window.location.hash = viewId;
     // L2: önceki ekranın kaydırma konumu taşınmasın; başlık ekran okuyucuya duyurulsun.
     window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
@@ -1054,7 +1066,9 @@
 
   window.addEventListener('hashchange', () => {
     const hash = window.location.hash.replace('#', '');
-    if (hash) {
+    // swapToView'in kendi adres yazımının yankısı (hash === shownViewId) yok sayılır: çıkış
+    // sürerken gelen bayat yankı, kullanıcının son tıklamasını ezmesin.
+    if (hash && hash !== shownViewId) {
       switchView(hash);
     }
   });

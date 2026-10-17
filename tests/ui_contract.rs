@@ -1179,6 +1179,49 @@ fn js_function_body<'a>(source: &'a str, signature: &str) -> &'a str {
     panic!("{signature} gövdesi kapanmıyor");
 }
 
+/// Faz 1 incelemesi: JS ile sürülen animasyonlar `@media`'ya bakmaz. Etkin bayrak uygulama
+/// tercihi YA DA işletim sistemi tercihi olmalı; kayıtlı tercih işletim sistemini ezmemeli.
+#[test]
+fn reduce_motion_flag_honors_os_preference() {
+    let os = js_function_body(APP_JS, "function osReducesMotion(");
+    assert!(
+        os.contains("prefers-reduced-motion: reduce"),
+        "işletim sistemi tercihi matchMedia ile okunmalı"
+    );
+    let setter = js_function_body(APP_JS, "function setReduceMotion(");
+    assert!(
+        setter.contains("osReducesMotion()"),
+        "setReduceMotion işletim sistemi tercihini de içermeli"
+    );
+}
+
+/// Faz 1 incelemesi: çıkış animasyonu başlatılamazsa gezinme kilitlenmez; takasın kendi adres
+/// yazımının `hashchange` yankısı çıkış sürerken kullanıcının son tıklamasını ezmez.
+#[test]
+fn view_transition_cannot_lock_or_misroute() {
+    let exit_body = js_function_body(APP_JS, "function paneExit(");
+    assert!(
+        exit_body.contains("try {") && exit_body.contains("catch"),
+        "paneExit animate() fırlatırsa da çözülmeli"
+    );
+    let swap_body = js_function_body(APP_JS, "function swapToView(");
+    assert!(
+        swap_body.contains("shownViewId = viewId"),
+        "takas gösterilen ekranı kaydetmeli"
+    );
+    let listener: String = APP_JS
+        .split("window.addEventListener('hashchange'")
+        .nth(1)
+        .expect("hashchange dinleyicisi olmalı")
+        .chars()
+        .take(400)
+        .collect();
+    assert!(
+        listener.contains("hash !== shownViewId"),
+        "hashchange yankısı (gösterilen ekran) yok sayılmalı"
+    );
+}
+
 /// Faz 1: ekran geçişi sıralı çıkış → takas → giriş; gezinme hiçbir koşulda tarama
 /// başlatmaz (AGENTS.md); toplam süre bütçesi 300 ms altında kalır.
 #[test]
