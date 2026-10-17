@@ -28,7 +28,10 @@
   ];
 
   /**
-   * Cached Reduce Motion setting from preferences
+   * Kayıtlı uygulama tercihi "hareketi azalt" (Ayarlar onay kutusu ve kaydetme yolu bunu okur;
+   * tercih yüklenene dek başlangıç değeri işletim sistemi sorgusudur).
+   * ETKİN bayrak değildir: JS ile sürülen animasyonlar `MacCareMotion.isReduceMotionActive()` okur
+   * (uygulama tercihi YA DA işletim sistemi tercihi).
    */
   let cachedReduceMotion = typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -309,7 +312,7 @@
    * buton durum dönüşümü, damga efekti, kart uçuşu. Toast ÜRETİMEZ.
    * ======================================================================== */
   const MacCareMotion = (function () {
-    // Çift kilit: uygulama tercihi YA DA işletim sistemi tercihi. JS ile sürülen animasyonlar CSS
+    // Etkin bayrak: uygulama tercihi YA DA işletim sistemi tercihi. JS ile sürülen animasyonlar CSS
     // @media'ya bakmaz; kayıtlı uygulama tercihi işletim sistemi ayarını ezmemeli.
     function osReducesMotion() {
       return typeof window !== 'undefined'
@@ -775,8 +778,8 @@
   })();
 
   /**
-   * Central setter for the cached reduce-motion flag: keeps the module
-   * state and the body.reduce-motion class in sync with preferences.
+   * Kayıtlı uygulama tercihini günceller ve motion modülüne bildirir; modül, etkin bayrağı
+   * (tercih YA DA işletim sistemi) ile body.reduce-motion sınıfını kendisi kurar.
    */
   function setCachedReduceMotion(enabled) {
     cachedReduceMotion = !!enabled;
@@ -1001,18 +1004,21 @@
     }
     const from = document.querySelector('.view-pane:not(.hidden)');
     if (!immediate && from === target) return; // aynı ekran: animasyon yeniden oynamaz
-    if (immediate || !from || MacCareMotion.isReduceMotionActive()) {
+    // Giriş sürerken (animate-view-settle: ≈ 200 ms, animationend gelmezse en çok 400 ms) çıkış
+    // oynatılmaz: WAAPI çıkışı CSS girişinin üstüne binip bir kare tam opaklığa parlatırdı;
+    // doğrudan takas bunu önler.
+    if (immediate || !from || MacCareMotion.isReduceMotionActive() || from.classList.contains('animate-view-settle')) {
       swapToView(viewId);
       return;
     }
     exitingPane = true;
     MacCareMotion.paneExit(from).then(() => {
       exitingPane = false;
+      // fill:forwards izi takastan ÖNCE temizlenir: A→B→A'da A'nın girişi oynar, takas fırlatsa da iz kalmaz
+      if (typeof from.getAnimations === 'function') from.getAnimations().forEach((animation) => animation.cancel());
       const next = pendingViewId || viewId;
       pendingViewId = null;
       swapToView(next);
-      // fill:forwards izi, eski pane yeniden görününce kalmasın
-      if (typeof from.getAnimations === 'function') from.getAnimations().forEach((animation) => animation.cancel());
     });
   }
 

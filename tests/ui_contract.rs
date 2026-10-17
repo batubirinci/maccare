@@ -1139,8 +1139,8 @@ fn disk_map_pane_contract() {
 // --- Hareket, düğme durumları ve Disk Haritası görselliği (plan 2026-10-17-hareket-buton-disk-haritasi) ---
 
 /// `signature` ile başlayan JS işlevinin gövdesi (`{` ... eşleşen `}`), parametre
-/// listesindeki süslü parantezler atlanır. Dize/şablon içinde dengesiz `{` taşıyan
-/// işlevlerde kullanma.
+/// listesindeki süslü parantezler atlanır. Dize/şablon, yorum ya da düzenli ifade içinde
+/// dengesiz `{`/`}` ya da varsayılan parametre dizesinde `)` taşıyan işlevlerde kullanma.
 fn js_function_body<'a>(source: &'a str, signature: &str) -> &'a str {
     let start = source
         .find(signature)
@@ -1209,13 +1209,13 @@ fn view_transition_cannot_lock_or_misroute() {
         swap_body.contains("shownViewId = viewId"),
         "takas gösterilen ekranı kaydetmeli"
     );
-    let listener: String = APP_JS
+    let listener = APP_JS
         .split("window.addEventListener('hashchange'")
         .nth(1)
         .expect("hashchange dinleyicisi olmalı")
-        .chars()
-        .take(400)
-        .collect();
+        .split("\n  });")
+        .next()
+        .expect("dinleyici kapanmalı");
     assert!(
         listener.contains("hash !== shownViewId"),
         "hashchange yankısı (gösterilen ekran) yok sayılmalı"
@@ -1236,6 +1236,20 @@ fn view_transition_is_sequential_exit_swap_enter() {
     ] {
         assert!(switch_body.contains(needle), "switchView {needle} içermeli");
     }
+    assert!(
+        switch_body.contains("from.classList.contains('animate-view-settle')"),
+        "giriş sürerken çıkış oynatılmamalı (parlama)"
+    );
+    let cancel_at = switch_body
+        .find("getAnimations()")
+        .expect("çıkışın fill:forwards izi temizlenmeli");
+    let swap_at = switch_body
+        .find("swapToView(next)")
+        .expect("çıkıştan sonra takas olmalı");
+    assert!(
+        cancel_at < swap_at,
+        "iz takastan ÖNCE temizlenmeli (A→B→A girişi, fırlatan takas)"
+    );
     let swap_body = js_function_body(APP_JS, "function swapToView(");
     assert!(
         swap_body.contains("MacCareMotion.motionScreenTransition("),
