@@ -1307,7 +1307,7 @@ fn button_states_have_one_rule_set_and_one_state_machine() {
     for needle in [
         "(14) DÜĞME DURUMLARI",
         "--focus-ring",
-        ":focus-visible {",
+        "summary, [role=\"tab\"], [tabindex]:not([tabindex=\"-1\"])):focus-visible {",
         "button:disabled {",
         "button[aria-busy=\"true\"] { cursor: progress; }",
         "transform: translate(2px, 2px);",
@@ -1316,6 +1316,15 @@ fn button_states_have_one_rule_set_and_one_state_machine() {
         "body.reduce-motion button:hover, body.reduce-motion button:active { transform: none !important; }",
         "html.dark { --focus-ring: #FF8A8A; }",
         ":not([class*=\"hover:\"]):hover",
+        "button[aria-busy=\"true\"]:disabled:not(.maccare-switch) { opacity: 1; cursor: progress; }",
+        "html.dark button[class*=\"shadow-[\"]:active:not(:disabled):not([aria-busy=\"true\"]),\n    html.dark button:disabled { box-shadow: none !important; }",
+        "button:disabled:hover { box-shadow: none; transform: none; }",
+        "html.dark button:disabled:hover { box-shadow: none !important; }",
+        "html [class*=\"focus:outline-none\"]:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }",
+        "button.btn-pulse:active:not(:disabled) { animation: none; }",
+        ":is(.flex-1, .w-full):active",
+        "button[aria-busy=\"true\"]:not(.hidden):has(> .maccare-btn-label) {",
+        ".maccare-switch:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }",
     ] {
         assert!(INDEX_HTML.contains(needle), "index.html {needle} içermeli");
     }

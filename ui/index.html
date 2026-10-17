@@ -648,7 +648,7 @@
       transition: transform 160ms ease;
     }
     .maccare-switch.is-on .maccare-switch-knob { transform: translateX(24px); }
-    .maccare-switch:focus-visible { outline: 3px solid #FF6B6B; outline-offset: 2px; }
+    .maccare-switch:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
     .maccare-switch:disabled { opacity: 0.6; cursor: progress; }
     /* L2: ekran geçişinde programatik başlık odağı görsel halka çizmesin */
     .view-pane h1[tabindex="-1"]:focus { outline: none; }
@@ -693,9 +693,33 @@
     body.reduce-motion button:not([class*="shadow-["]):not(.maccare-switch):active:not(:disabled):not([aria-busy="true"]) { filter: brightness(0.92); }
     /* Devre dışı: tek standart (.maccare-disableable:disabled ile birebir) */
     button:disabled { opacity: 0.5; cursor: not-allowed; box-shadow: none; transform: none; }
-    /* Çalışıyor: soluklaşmaz, ilerleme imleci */
+    /* Çalışıyor: soluklaşmaz, ilerleme imleci (akışlar aria-busy ile birlikte disabled da verir: imleç disabled kuralını geçmeli) */
     button[aria-busy="true"] { cursor: progress; }
-    button[aria-busy="true"]:disabled:not(.maccare-switch) { opacity: 1; }
+    button[aria-busy="true"]:disabled:not(.maccare-switch) { opacity: 1; cursor: progress; }
+    /* Koyu tema: koyu gölge yardımcı kuralları !important'tır; basma ve devre dışı gölgesi onları geçmeli */
+    html.dark button[class*="shadow-["]:active:not(:disabled):not([aria-busy="true"]),
+    html.dark button:disabled { box-shadow: none !important; }
+    /* Devre dışı düğme hover'da da basılmaz, gölgesi geri gelmez: Tailwind hover:translate-* ve hover:shadow-* (0,2,0)
+       ile koyu hover gölgesi (0,3,1) `button:disabled`ı (0,1,1 ve 0,2,2) geçiyordu */
+    button:disabled:hover { box-shadow: none; transform: none; }
+    html.dark button:disabled:hover { box-shadow: none !important; }
+    /* Yardımcı sınıf halkayı kapatsa da (focus:outline-none) klavye halkası görünür kalır; html öneki
+       özgüllüğü (0,2,1)'e çıkarıp Tailwind'in focus:outline-none yardımcısını (0,2,0) geçirir */
+    html [class*="focus:outline-none"]:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
+    /* CTA nabzı basma dönüşümünü ezmesin: basılırken nabız durur */
+    button.btn-pulse:active:not(:disabled) { animation: none; }
+    /* Geniş gölgesiz düğmeler (grup başlığı gibi) 0.96 ölçeklenmez; basılınca yalnız koyulaşır */
+    button:not([class*="shadow-["]):not(.maccare-switch):is(.flex-1, .w-full):active:not(:disabled):not([aria-busy="true"]) {
+      transform: none;
+      filter: brightness(0.94);
+    }
+    /* Çalışıyor + etiket: ikon ve etiket, düğmenin görüntüleme türünden bağımsız hizalı ve aralıklı */
+    button[aria-busy="true"]:not(.hidden):has(> .maccare-btn-label) {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.5rem;
+    }
   </style>
 </head>
 <body class="bg-[#FFF8EC] font-body-md text-body-md text-on-surface antialiased min-h-screen">
