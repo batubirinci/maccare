@@ -10,7 +10,7 @@
     {
       "name": "ui-preview-worktree",
       "runtimeExecutable": "python3",
-      "runtimeArgs": ["-m", "http.server", "8766", "--directory", "/Users/batuhan/Desktop/Projeler/ccleaner-pro-rebuild/.claude/worktrees/ui-audit-disk-size-ff5329/ui", "--bind", "127.0.0.1"],
+      "runtimeArgs": ["/Users/batuhan/Desktop/Projeler/ccleaner-pro-rebuild/.claude/worktrees/hareket-buton-disk-haritasi/tools/ui-preview-server.py", "8766"],
       "port": 8766
     }
   ]
