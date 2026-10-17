@@ -676,9 +676,131 @@ Beklenen: `{ "children": 61, "childCount": 150, "last": { "name": "… diğer 90
 /usr/bin/git commit -m "fix(tools): fold children in the preview stub like the backend and harden the preview server" -m "Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"
 ```
 
+### Task 0.5: Önizleme sunucusunda ikinci tur düzeltmeleri
+
+Task 0.4'ün yeniden incelemesi (bkz. "SDD kararları") beş küçük düzeltme istedi; `F0c-tools` bunları ayrı bir commit olarak uygular. Bu görev Task 0.4 uygulandıktan sonra eklendi; Faz 0'ı sıfırdan yürüten Task 0.4'ten hemen sonra uygular.
+
+**Dosyalar:** Değiştir: `tools/ui-preview-server.py`, `tools/ui-preview-stub.js`
+
+- Sunucu: izin denetimi tam eşleşmeye çevrilir (`startswith(tuple)` `tools/ui-preview-stub.js.bak` gibi önek komşularını da sunuyordu); `ROOT` `realpath` ile çözülür (betik sembolik bağ üzerinden başlatılınca her istek 404 oluyordu); `/ui` ve `/ui/` yeniden sunulur; 4xx/5xx günlük satırı istek yolunu içerir (başarılı istekler sessiz kalır); port `__main__` içinde okunur ve sınıf `PreviewHandler` adını alır.
+- Taslak: başlık yorumu "depo kökünü sunar" diyordu; sunucu yalnız `/ui/` ile bu dosyayı sunar.
+
+- [ ] **Adım 1: Yamayı uygula**
+
+<!-- patch:F0c-tools -->
+**Yama `F0c-tools`** — dosyalar: `tools/ui-preview-server.py`, `tools/ui-preview-stub.js`. Kaydet: `.playwright-mcp/patches/F0c-tools.patch`
+
+```diff
+--- a/tools/ui-preview-server.py
++++ b/tools/ui-preview-server.py
+@@ -11,15 +11,15 @@
+ import os
+ import sys
+
+-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+-PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8766
+-ALLOWED = (os.path.join(ROOT, "ui") + os.sep, os.path.join(ROOT, "tools", "ui-preview-stub.js"))
++ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
++UI = os.path.join(ROOT, "ui")
++STUB = os.path.join(ROOT, "tools", "ui-preview-stub.js")
+
+
+-class NoStore(http.server.SimpleHTTPRequestHandler):
++class PreviewHandler(http.server.SimpleHTTPRequestHandler):
+     def send_head(self):
+         target = os.path.realpath(self.translate_path(self.path))
+-        if not target.startswith(ALLOWED):
++        if target != STUB and not (target + os.sep).startswith(UI + os.sep):
+             self.send_error(404)
+             return None
+         return super().send_head()
+@@ -28,10 +28,12 @@
+         self.send_header("Cache-Control", "no-store")
+         super().end_headers()
+
+-    def log_request(self, *args):  # erişim günlüğü kapalı; hata satırları (log_error) görünür kalır
+-        pass
++    def log_request(self, code="-", size="-"):  # başarılı istekler sessiz; 4xx/5xx yolu ile görünür
++        if int(code) >= 400:
++            super().log_request(code, size)
+
+
+ if __name__ == "__main__":
+-    handler = functools.partial(NoStore, directory=ROOT)
+-    http.server.ThreadingHTTPServer(("127.0.0.1", PORT), handler).serve_forever()
++    port = int(sys.argv[1]) if len(sys.argv) > 1 else 8766
++    handler = functools.partial(PreviewHandler, directory=ROOT)
++    http.server.ThreadingHTTPServer(("127.0.0.1", port), handler).serve_forever()
+--- a/tools/ui-preview-stub.js
++++ b/tools/ui-preview-stub.js
+@@ -1,7 +1,7 @@
+ /**
+  * MacCare web önizleme IPC taslağı — YALNIZ geliştirme doğrulaması içindir; uygulama paketine girmez.
+  *
+- * Kullanım: önizleme sunucusu (.claude/launch.json "ui-preview-worktree") depo kökünü sunar:
++ * Kullanım: önizleme sunucusu (tools/ui-preview-server.py; .claude/launch.json "ui-preview-worktree") yalnız /ui/ ile bu dosyayı sunar:
+  *   http://127.0.0.1:8766/ui/index.html#disk-haritasi
+  * Sayfa açıldıktan sonra (tarayıcı konsolu / javascript_tool / browser_evaluate):
+  *   const s = document.createElement('script'); s.src = '/tools/ui-preview-stub.js'; document.head.appendChild(s);
+```
+
+Bütünlük — uygulamadan sonra `shasum -a 256 tools/ui-preview-server.py tools/ui-preview-stub.js` şunu vermeli:
+
+```text
+d35df51137d12c49378b37bee022af7468645d7e8924259221ac43af246bca98  tools/ui-preview-server.py
+2a98a1edcce46f16149b594ecc9aad73bd5f388a0a5bf5d3e3daba63c9b45bbe  tools/ui-preview-stub.js
+```
+
+- [ ] **Adım 2: Sözdizimi**
+
+```bash
+node --check tools/ui-preview-stub.js
+python3 -B -c "import ast; ast.parse(open('tools/ui-preview-server.py').read())"
+```
+
+Beklenen: çıktı yok.
+
+- [ ] **Adım 3: Sunucuyu yeniden başlat ve doğrula** (ana oturum): çalışan önizleme sunucusunu durdur, yeniden başlat. Önek sızıntısını gerçekten sınamak için geçici bir `tools/ui-preview-stub.js.bak` dosyası oluştur (`Write`, içeriği `x`), betiği `.playwright-mcp/server.js` olarak kaydedip çalıştır, sonra geçici dosyayı sil (`rm tools/ui-preview-stub.js.bak`; `/usr/bin/git status --short` boş olmalı):
+
+`.playwright-mcp/server.js`:
+
+```js
+async (page) => {
+  const BASE = 'http://127.0.0.1:8766';
+  await page.goto(`${BASE}/ui/index.html#genel-bakis`, { waitUntil: 'load' });
+  // Beklenen durum kodları (fetch yönlendirmeyi izler: /ui → 301 → /ui/ → 200)
+  const expected = {
+    '/ui/index.html': 200,
+    '/ui/': 200,
+    '/ui': 200,
+    '/tools/ui-preview-stub.js': 200,
+    '/tools/ui-preview-stub.js.bak': 404,
+    '/tools/ui-preview-server.py': 404,
+    '/.git/config': 404,
+    '/ui/..%2ftools/ui-preview-server.py': 404,
+    '/': 404,
+  };
+  const got = await page.evaluate(
+    async (paths) => Object.fromEntries(await Promise.all(paths.map(async (path) => [path, (await fetch(path)).status]))),
+    Object.keys(expected),
+  );
+  const failed = Object.keys(expected).filter((path) => got[path] !== expected[path]);
+  return { allPassed: failed.length === 0, failed, got };
+}
+```
+
+Beklenen: `allPassed: true`. Sunucu çıktısında (`preview_logs` ya da arka plan görevinin çıktısı) yalnız 404 satırları görünür ve yolu içerir (`"GET /.git/config HTTP/1.1" 404 -`); 200 ve 301 satırı yazılmaz.
+
+- [ ] **Adım 4: Commit**
+
+```bash
+/usr/bin/git add tools/ui-preview-server.py tools/ui-preview-stub.js
+/usr/bin/git commit -m "fix(tools): match the preview allow-list exactly and log rejected paths" -m "Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"
+```
+
 ### G1 — Faz 0 sonu: kullanıcıya rapor
 
-Raporda: taban kapı sayıları, önizleme araçlarının nasıl başlatıldığı (`ui-preview-worktree`, 8766), 30 görüntünün konumu, spec'ten farklar (IPC taslağı commit edilir, görüntüler edilmez; önizleme sunucusu yalnız `/ui/` ve taslağı sunar), kalite incelemesinin bulguları ve Task 0.4 düzeltmeleri, 8766 portundaki bayat sürecin durumu. **Kullanıcı "devam" demeden Faz 1'e geçme.**
+Raporda: taban kapı sayıları, önizleme araçlarının nasıl başlatıldığı (`ui-preview-worktree`, 8766), 30 görüntünün konumu, spec'ten farklar (IPC taslağı commit edilir, görüntüler edilmez; önizleme sunucusu yalnız `/ui/` ve taslağı sunar), kalite incelemesinin iki turunun bulguları ve Task 0.4–0.5 düzeltmeleri, 8766 portundaki bayat sürecin durumu. **Kullanıcı "devam" demeden Faz 1'e geçme.**
 
 ---
 
@@ -5168,3 +5290,17 @@ Yürütmede her faz için uyum + kalite incelemesi yapılır; bulgular burada h�
 | 9 | Minör | Sunucu sessiz (`log_message` hata satırlarını da yutuyor) | **Düzeltildi:** yalnız erişim günlüğü kapalı |
 | 10 | Minör | `launch.json` mutlak worktree yolu | **Düzeltildi:** göreli yol; Faz 7'de doğrulanır |
 | 11 | Minör | `many` senaryosu kullanılmıyor; yorumda henüz var olmayan `INNER_MAX` | **Kısmen düzeltildi:** yorum düzeltildi; `many` kalır (başlıkta belgeli) |
+
+### Faz 0 kalite incelemesi, ikinci tur (düzeltme commit'i `b5bd8ac`)
+
+Yeniden inceleme: önceki Önemli bulgu (#1) çözüldü, yeni Kritik/Önemli bulgu yok. Taslağın `toDto` işlevi Rust `to_dto` ile 7 senaryo × her klasör × `depth` {0, 1, 2, 3, 5} × `limit` {0, 1, 10, 60, 1000} = 2282 karşılaştırmada eşit çıktı verdi; sunucu `..`, `%2e%2e`, `..%2f`, `//` ve `ui/` içindeki sembolik bağ denemelerinde 404 döndü.
+
+| # | Şiddet | Bulgu | Hüküm |
+|---|---|---|---|
+| a | Minör | Taslak başlık yorumu "depo kökünü sunar" diyor; güvenlik kısıtını anlatan belge tersini söylüyor | **Düzeltildi:** `F0c-tools` |
+| b | Minör | `startswith(ALLOWED)` önek komşularını da sunuyor (`tools/ui-preview-stub.js.bak` 200 verdi) | **Düzeltildi:** `F0c-tools` (betik için tam eşleşme, `ui/` için `os.sep` sınırlı önek) |
+| c | Minör | Betik yolu sembolik bağ içinden geçince her istek 404 (`abspath`); günlük kapalı olduğundan teşhis zor | **Düzeltildi:** `F0c-tools` (`realpath`) |
+| N1 | Minör | `GET /ui/` ve `GET /ui` 404 oluyor (eskiden 200 ve 301): `realpath` sondaki `/`'i atıyor | **Düzeltildi:** `F0c-tools`; `server.js` ikisini de yoklar |
+| N2 | Minör | `log_request` kapalıyken 404 satırı hangi yolun reddedildiğini göstermiyor | **Düzeltildi:** `F0c-tools` (yalnız ≥ 400 satırları yazılır) |
+| N3 | Nit | `PORT` içe aktarma anında okunuyor; `NoStore` adı izin listesini de uyguladığını yansıtmıyor; taslak tarayıcı düzeyindeki "… diğer N dosya" katlamasını (`finalize`, dizin başına 200'den fazla dosya) üretmiyor | **Kısmen düzeltildi:** port `__main__` içinde okunur, sınıf `PreviewHandler` olur. Dosya katlaması taslakta yok: **Kabul** (arayüz o düğümü de `kind: 'folded'` ile ayırır, etkileşim yolu `… diğer N öğe` ile aynıdır; katlamanın kendisi Rust testlerindedir) |
+| — | Çevre | `launch.json`'daki `ui-preview` (8765) ana checkout'un mutlak `ui` yolunu sunuyor; worktree'de yanlışlıkla başlatılırsa başka dalın arayüzü görünür | **Kabul / kapsam dışı:** önceden var, bu işin parçası değil |
