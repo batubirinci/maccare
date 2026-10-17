@@ -996,15 +996,14 @@ fn byte_sizes_use_turkish_decimal_format() {
 /// başlık odaklanır (ekran okuyucu duyurusu).
 #[test]
 fn switch_view_resets_scroll_and_focuses_heading() {
-    let start = APP_JS.find("function switchView(").expect("switchView var");
-    let body = &APP_JS[start..start + 2500];
+    let body = js_function_body(APP_JS, "function swapToView(");
     assert!(
         body.contains("window.scrollTo("),
-        "switchView kaydırmayı sıfırlamalı"
+        "swapToView kaydırmayı sıfırlamalı"
     );
     assert!(
         body.contains("querySelector('h1')"),
-        "switchView hedef başlığa odaklanmalı"
+        "swapToView hedef başlığa odaklanmalı"
     );
 }
 
@@ -1135,4 +1134,111 @@ fn disk_map_pane_contract() {
         tw.contains("\"ui/diskmap.js\""),
         "Tailwind içerik taraması diskmap.js'i kapsamalı"
     );
+}
+
+// --- Hareket, düğme durumları ve Disk Haritası görselliği (plan 2026-10-17-hareket-buton-disk-haritasi) ---
+
+/// `signature` ile başlayan JS işlevinin gövdesi (`{` ... eşleşen `}`), parametre
+/// listesindeki süslü parantezler atlanır. Dize/şablon içinde dengesiz `{` taşıyan
+/// işlevlerde kullanma.
+fn js_function_body<'a>(source: &'a str, signature: &str) -> &'a str {
+    let start = source
+        .find(signature)
+        .unwrap_or_else(|| panic!("{signature} bulunamadı"));
+    let params = start
+        + source[start..]
+            .find('(')
+            .expect("işlev parametreleri olmalı");
+    let mut paren_depth = 0usize;
+    let mut open = None;
+    for (offset, character) in source[params..].char_indices() {
+        match character {
+            '(' => paren_depth += 1,
+            ')' => paren_depth -= 1,
+            '{' if paren_depth == 0 => {
+                open = Some(params + offset);
+                break;
+            }
+            _ => {}
+        }
+    }
+    let open = open.unwrap_or_else(|| panic!("{signature} gövdesi bulunamadı"));
+    let mut depth = 0usize;
+    for (offset, character) in source[open..].char_indices() {
+        match character {
+            '{' => depth += 1,
+            '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    return &source[open..=open + offset];
+                }
+            }
+            _ => {}
+        }
+    }
+    panic!("{signature} gövdesi kapanmıyor");
+}
+
+/// Faz 1: ekran geçişi sıralı çıkış → takas → giriş; gezinme hiçbir koşulda tarama
+/// başlatmaz (AGENTS.md); toplam süre bütçesi 300 ms altında kalır.
+#[test]
+fn view_transition_is_sequential_exit_swap_enter() {
+    let switch_body = js_function_body(APP_JS, "function switchView(");
+    for needle in [
+        "exitingPane",
+        "pendingViewId",
+        "MacCareMotion.paneExit(",
+        "MacCareMotion.isReduceMotionActive()",
+        "immediate",
+    ] {
+        assert!(switch_body.contains(needle), "switchView {needle} içermeli");
+    }
+    let swap_body = js_function_body(APP_JS, "function swapToView(");
+    assert!(
+        swap_body.contains("MacCareMotion.motionScreenTransition("),
+        "takas giriş animasyonunu başlatmalı"
+    );
+    let exit_body = js_function_body(APP_JS, "function paneExit(");
+    assert!(
+        exit_body.contains("_cachedReduceMotion"),
+        "reduce-motion çıkış animasyonunu atlar"
+    );
+    assert!(
+        exit_body.contains("setTimeout(resolve"),
+        "yedek zamanlayıcı: gezinme asla kilitlenmez"
+    );
+    assert!(
+        APP_JS.contains("switchView(initialHash, { immediate: true })"),
+        "ilk yükleme çıkış beklemeden takas eder"
+    );
+    for signature in [
+        "function updateNav(",
+        "function swapToView(",
+        "function switchView(",
+        "function paneExit(",
+    ] {
+        let body = js_function_body(APP_JS, signature);
+        for forbidden in ["invokeTauri", "runScanFlow", "startScan", "start_"] {
+            assert!(
+                !body.contains(forbidden),
+                "{signature} {forbidden} çağırmamalı: gezinme tarama başlatmaz"
+            );
+        }
+    }
+    // Bütçe: 50 ms çıkış + 200 ms giriş = 250 ms (hedef <= 300 ms).
+    let marker = "const PANE_EXIT_MS = ";
+    let at = APP_JS.find(marker).expect("PANE_EXIT_MS tanımlı olmalı") + marker.len();
+    let digits: String = APP_JS[at..]
+        .chars()
+        .take_while(|c| c.is_ascii_digit())
+        .collect();
+    let exit_ms: u32 = digits.parse().expect("PANE_EXIT_MS sayı olmalı");
+    assert!(exit_ms <= 60, "çıkış süresi 60 ms'yi geçmemeli: {exit_ms}");
+    assert!(
+        INDEX_HTML.contains("animation: viewSlideInSettle 200ms"),
+        "giriş animasyonu 200 ms"
+    );
+    // Hareketi azalt çift kilidi (işletim sistemi tercihi + body.reduce-motion) korunuyor.
+    assert!(INDEX_HTML.contains("@media (prefers-reduced-motion: reduce) {"));
+    assert!(INDEX_HTML.contains("body.reduce-motion *,"));
 }

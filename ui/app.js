@@ -572,6 +572,25 @@
       setTimeout(() => targetPane.classList.remove('animate-view-settle'), 400);
     }
 
+    // (6b) EKRAN ÇIKIŞI: eski pane hızla solar (WAAPI). Promise HER durumda çözülür
+    // (animasyon olayı gelmezse yedek zamanlayıcı): gezinme asla kilitlenmez.
+    const PANE_EXIT_MS = 50;
+    function paneExit(pane) {
+      return new Promise((resolve) => {
+        if (!pane || _cachedReduceMotion || typeof pane.animate !== 'function') {
+          resolve();
+          return;
+        }
+        const animation = pane.animate(
+          [{ opacity: 1, transform: 'translateY(0)' }, { opacity: 0, transform: 'translateY(-4px)' }],
+          { duration: PANE_EXIT_MS, easing: 'ease-in', fill: 'forwards' }
+        );
+        animation.onfinish = () => resolve();
+        animation.oncancel = () => resolve();
+        setTimeout(resolve, PANE_EXIT_MS + 120);
+      });
+    }
+
     // (7) YENİLE: Gauge & Barların Dolumu
     function motionRefreshGauge(triggerButton, options = {}) {
       if (triggerButton && !_cachedReduceMotion) {
@@ -737,6 +756,7 @@
       motionSelectFolder,
       motionThemeChange,
       motionScreenTransition,
+      paneExit,
       motionRefreshGauge,
       motionOpenInFinder,
       motionError,
@@ -909,25 +929,23 @@
   }
 
   /**
-   * Switch active view by view ID
-   * @param {string} viewId e.g. 'genel-bakis', 'hizli-temizlik'
+   * Ekran geçişi (K4-A): sıralı çıkış → takas → giriş. Çıkış sürerken eski pane hâlâ
+   * TEK görünür pane'dir (`.view-pane:not(.hidden)` sinyaline güvenen yerler yanılmaz);
+   * takas tek hamlede olur. Hızlı tıklamada son hedef kazanır. Gezinme tarama başlatmaz.
    */
-  function switchView(viewId) {
-    if (!viewId) return;
+  let exitingPane = false;
+  let pendingViewId = null;
 
-    // Update Nav Links
+  function updateNav(viewId) {
     navItems.forEach((link) => {
-      const targetView = link.getAttribute('data-view');
-      if (targetView === viewId) {
-        link.classList.remove(...INACTIVE_NAV_CLASSES);
-        link.classList.add(...ACTIVE_NAV_CLASSES);
-      } else {
-        link.classList.remove(...ACTIVE_NAV_CLASSES);
-        link.classList.add(...INACTIVE_NAV_CLASSES);
-      }
+      const isTarget = link.getAttribute('data-view') === viewId;
+      link.classList.remove(...(isTarget ? INACTIVE_NAV_CLASSES : ACTIVE_NAV_CLASSES));
+      link.classList.add(...(isTarget ? ACTIVE_NAV_CLASSES : INACTIVE_NAV_CLASSES));
     });
+  }
 
-    // Update View Panes
+  /** Görünür pane'i değiştirir: hidden/flex, giriş animasyonu, adres, kaydırma, odak, başlık. */
+  function swapToView(viewId) {
     let targetPaneFound = false;
     viewPanes.forEach((pane) => {
       if (pane.id === `view-${viewId}`) {
@@ -941,21 +959,49 @@
         pane.classList.remove('flex');
       }
     });
-
-    if (targetPaneFound) {
-      window.location.hash = viewId;
-      // L2: önceki ekranın kaydırma konumu taşınmasın; başlık ekran okuyucuya duyurulsun.
-      window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
-      const pane = document.getElementById(`view-${viewId}`);
-      const heading = pane ? pane.querySelector('h1') : null;
-      if (heading) {
-        if (!heading.hasAttribute('tabindex')) heading.setAttribute('tabindex', '-1');
-        heading.focus({ preventScroll: true });
-      }
-      const headerTitle = document.getElementById('headerViewTitle');
-      const navLabel = document.querySelector(`.nav-item[data-view="${viewId}"] span:last-child`);
-      if (headerTitle && navLabel) headerTitle.textContent = navLabel.textContent;
+    if (!targetPaneFound) return;
+    window.location.hash = viewId;
+    // L2: önceki ekranın kaydırma konumu taşınmasın; başlık ekran okuyucuya duyurulsun.
+    window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+    const pane = document.getElementById(`view-${viewId}`);
+    const heading = pane ? pane.querySelector('h1') : null;
+    if (heading) {
+      if (!heading.hasAttribute('tabindex')) heading.setAttribute('tabindex', '-1');
+      heading.focus({ preventScroll: true });
     }
+    const headerTitle = document.getElementById('headerViewTitle');
+    const navLabel = document.querySelector(`.nav-item[data-view="${viewId}"] span:last-child`);
+    if (headerTitle && navLabel) headerTitle.textContent = navLabel.textContent;
+  }
+
+  /**
+   * Switch active view by view ID
+   * @param {string} viewId e.g. 'genel-bakis', 'hizli-temizlik'
+   * @param {{immediate?: boolean}} [options] immediate: çıkış animasyonsuz doğrudan takas (ilk yükleme)
+   */
+  function switchView(viewId, { immediate = false } = {}) {
+    const target = viewId ? document.getElementById(`view-${viewId}`) : null;
+    if (!target) return;
+    updateNav(viewId); // tıklama hissi: kenar çubuğu ANINDA son hedefi gösterir
+    if (exitingPane) {
+      pendingViewId = viewId; // çıkış sürüyor: son hedef kazanır
+      return;
+    }
+    const from = document.querySelector('.view-pane:not(.hidden)');
+    if (!immediate && from === target) return; // aynı ekran: animasyon yeniden oynamaz
+    if (immediate || !from || MacCareMotion.isReduceMotionActive()) {
+      swapToView(viewId);
+      return;
+    }
+    exitingPane = true;
+    MacCareMotion.paneExit(from).then(() => {
+      exitingPane = false;
+      const next = pendingViewId || viewId;
+      pendingViewId = null;
+      swapToView(next);
+      // fill:forwards izi, eski pane yeniden görününce kalmasın
+      if (typeof from.getAnimations === 'function') from.getAnimations().forEach((animation) => animation.cancel());
+    });
   }
 
   // Bind Click Handlers to Navigation
@@ -969,8 +1015,9 @@
 
   // Handle Initial Route via Hash or Default to 'genel-bakis'
   window.addEventListener('DOMContentLoaded', () => {
-    const initialHash = window.location.hash.replace('#', '') || 'genel-bakis';
-    switchView(initialHash);
+    const requestedView = window.location.hash.replace('#', '');
+    const initialHash = document.getElementById(`view-${requestedView}`) ? requestedView : 'genel-bakis';
+    switchView(initialHash, { immediate: true });
 
     // Motion engine sync: body.reduce-motion kilidi + maskot boş durum salınımı
     setCachedReduceMotion(cachedReduceMotion);
