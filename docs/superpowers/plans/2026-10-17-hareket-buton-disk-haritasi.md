@@ -418,7 +418,7 @@ a47b058a69cb708e72718cbd1db64b9a248d926587f6506332742cc5a695741a  .claude/launch
 
 - [ ] **Adım 2: Sunucuyu başlat ve duman testi yap**
 
-`mcp__Claude_Browser__preview_start` ile `ui-preview-worktree` başlat (ya da `python3 tools/ui-preview-server.py 8766` komutunu arka planda çalıştır). Sonra `.playwright-mcp/ping.js` olarak kaydedip çalıştır:
+`mcp__Claude_Browser__preview_start` ile `ui-preview-worktree` başlat (ya da `python3 tools/ui-preview-server.py 8766` komutunu arka planda çalıştır). **Port doluysa** (ör. silinmiş bir worktree'yi sunan bayat bir `http.server`; `preview_start` "port in use" der) süreci `lsof -nP -iTCP:8766 -sTCP:LISTEN` ile bul: bu işe ait değilse durdurmadan önce kullanıcıya sor ya da sunucuyu başka portta (`python3 tools/ui-preview-server.py 8767`) başlatıp betiklerdeki `8766`'yı değiştir. Sonra `.playwright-mcp/ping.js` olarak kaydedip çalıştır:
 
 ```js
 async (page) => {
@@ -505,9 +505,180 @@ Beklenen: `{ "count": 30, "dir": ".../.playwright-mcp/shots/before", "ext": "png
 
 - [ ] **Adım 3:** `ls .playwright-mcp/shots/before | wc -l` → `30`. `disk-haritasi-full-wide.png` ve `genel-bakis-compact.png` dosyalarını `Read` ile aç: canvas treemap, sistem monitörü hero görseli ve boş durum kartları görünür (bu taban 11 ekranın Faz 7'de "sonra" ile kıyaslanacağı hâldir).
 
+### Task 0.4: Önizleme araçlarında inceleme düzeltmeleri
+
+Task 0.2'nin kalite incelemesi (bkz. "SDD kararları") üç düzeltme istedi; `F0b-tools` bunları ayrı bir commit olarak uygular. Bu görev Faz 0 ilk kez uygulandıktan sonra eklendi; Faz 0'ı sıfırdan yürüten Task 0.2'den hemen sonra uygular.
+
+**Dosyalar:** Değiştir: `tools/ui-preview-stub.js`, `tools/ui-preview-server.py`, `.claude/launch.json`
+
+- Taslak: arka uç `to_dto` gibi, `limit` aşan çocukları tek "… diğer N öğe" düğümünde (`kind: 'folded'`) toplar; `depth` 1..2'ye kelepçelenir. Arka uç 60'tan fazla çocuğu olan her klasörde böyle bir satır üretir; taslak üretmeyince arayüzün özet satırı davranışı hiç görünmüyordu.
+- Sunucu: yalnız `/ui/` ve `/tools/ui-preview-stub.js` sunulur (`.git`, `target`, `.claude` açılmaz); erişim günlüğü kapalı, hata satırları görünür; `__main__` koruması.
+- `launch.json`: `ui-preview-worktree` göreli yol kullanır (`tools/ui-preview-server.py`), worktree silinse ya da dal başka bir checkout'a birleşse de bayatlamaz.
+
+- [ ] **Adım 1: Yamayı uygula**
+
+<!-- patch:F0b-tools -->
+**Yama `F0b-tools`** — dosyalar: `tools/ui-preview-server.py`, `tools/ui-preview-stub.js`, `.claude/launch.json`. Kaydet: `.playwright-mcp/patches/F0b-tools.patch`
+
+```diff
+--- a/tools/ui-preview-server.py
++++ b/tools/ui-preview-server.py
+@@ -1,6 +1,7 @@
+ """MacCare arayüz önizleme sunucusu (yalnız geliştirme; uygulama paketine girmez).
+
+-Depo kökünü önbelleksiz sunar, böylece düzenlenen ui/*.js her yüklemede yeniden okunur:
++Yalnız /ui/ ve IPC taslağını (/tools/ui-preview-stub.js) önbelleksiz sunar; .git, target, .claude gibi
++dizinler açılmaz, düzenlenen ui/*.js her yüklemede yeniden okunur:
+     python3 tools/ui-preview-server.py [port]        (varsayılan 8766)
+     http://127.0.0.1:8766/ui/index.html#disk-haritasi
+     http://127.0.0.1:8766/tools/ui-preview-stub.js   (IPC taslağı)
+@@ -12,16 +13,25 @@
+
+ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8766
++ALLOWED = (os.path.join(ROOT, "ui") + os.sep, os.path.join(ROOT, "tools", "ui-preview-stub.js"))
+
+
+ class NoStore(http.server.SimpleHTTPRequestHandler):
++    def send_head(self):
++        target = os.path.realpath(self.translate_path(self.path))
++        if not target.startswith(ALLOWED):
++            self.send_error(404)
++            return None
++        return super().send_head()
++
+     def end_headers(self):
+         self.send_header("Cache-Control", "no-store")
+         super().end_headers()
+
+-    def log_message(self, *args):
++    def log_request(self, *args):  # erişim günlüğü kapalı; hata satırları (log_error) görünür kalır
+         pass
+
+
+-handler = functools.partial(NoStore, directory=ROOT)
+-http.server.ThreadingHTTPServer(("127.0.0.1", PORT), handler).serve_forever()
++if __name__ == "__main__":
++    handler = functools.partial(NoStore, directory=ROOT)
++    http.server.ThreadingHTTPServer(("127.0.0.1", PORT), handler).serve_forever()
+--- a/tools/ui-preview-stub.js
++++ b/tools/ui-preview-stub.js
+@@ -90,25 +90,35 @@
+       `Klasor-${String(i + 1).padStart(2, '0')}`,
+       Array.from({ length: 40 }, (__, j) => file(`dosya-${j + 1}.bin`, ((60 - i) * (41 - j) * 4 * MB) / 10)),
+     ))),
+-    // 12 büyük klasör × 60 dosya: iç hücre (INNER_MAX) en kötü durumu
++    // 12 büyük klasör × 60 dosya: iç hücrelerin en kötü çizim durumu
+     deep: () => dir('~', Array.from({ length: 12 }, (_, i) => dir(
+       `Klasor-${String(i + 1).padStart(2, '0')}`,
+       Array.from({ length: 60 }, (__, j) => file(`dosya-${j + 1}.bin`, ((12 - i) * (61 - j) * 40 * MB) / 10)),
+     ))),
+-    // kökte 150 dosya: "Tüm öğeleri göster" + tümünü seç + 100+ öğe uyarısı
++    // kökte 150 dosya: ilk yüklemede 60 satır + "… diğer 90 öğe" özet satırı; "Tüm öğeleri göster" + tümünü seç + 100+ öğe uyarısı
+     bulk: () => dir('~', Array.from({ length: 150 }, (_, i) => file(`dosya-${String(i + 1).padStart(3, '0')}.bin`, (150 - i) * 3 * MB))),
+   };
+
+   const state = { scenario: 'full', root: null, scanId: 0, cancelled: false };
+   const scenarioBuilder = () => SCENARIOS[state.scenario === 'readonly' ? 'full' : state.scenario];
+
++  // Arka uç `to_dto` gibi: `limit` aşan çocuklar tek "… diğer N öğe" düğümünde (kind 'folded') toplanır.
+   function toDto(node, depth, limit) {
+-    const kids = depth > 0 ? (limit > 0 ? node.children.slice(0, limit) : node.children) : [];
++    const all = depth > 0 ? node.children : [];
++    const kept = limit > 0 ? all.slice(0, limit) : all;
++    const children = kept.map((child) => toDto(child, depth - 1, 60));
++    const rest = all.slice(kept.length);
++    if (rest.length) {
++      const sum = (key) => rest.reduce((total, child) => total + child[key], 0);
++      children.push({
++        name: `… diğer ${rest.length} öğe`, kind: 'folded', logical: sum('logical'), allocated: sum('allocated'),
++        files: sum('files'), dirs: sum('dirs'), modifiedUnixSeconds: 0, protected: false, childCount: 0, children: [],
++      });
++    }
+     return {
+       name: node.name, kind: node.kind, logical: node.logical, allocated: node.allocated,
+       files: node.files, dirs: node.dirs, modifiedUnixSeconds: node.modifiedUnixSeconds,
+-      protected: node.protected, childCount: node.children.length,
+-      children: kids.map((child) => toDto(child, depth - 1, 60)),
++      protected: node.protected, childCount: node.children.length, children,
+     };
+   }
+
+@@ -181,7 +191,7 @@
+       if (scanId !== state.scanId) throw new Error('Tarama durumu bulunamadı');
+       const hit = find(path || []);
+       if (!hit) throw new Error('Yol bulunamadı');
+-      return toDto(hit.node, depth || 1, limit || 0);
++      return toDto(hit.node, Math.min(2, Math.max(1, depth || 1)), limit || 0); // arka uç depth'i 1..2'ye kelepçeler
+     },
+
+     async trash_disk_map_items({ scanId, paths }) {
+--- a/.claude/launch.json
++++ b/.claude/launch.json
+@@ -10,7 +10,7 @@
+     {
+       "name": "ui-preview-worktree",
+       "runtimeExecutable": "python3",
+-      "runtimeArgs": ["/Users/batuhan/Desktop/Projeler/ccleaner-pro-rebuild/.claude/worktrees/hareket-buton-disk-haritasi/tools/ui-preview-server.py", "8766"],
++      "runtimeArgs": ["tools/ui-preview-server.py", "8766"],
+       "port": 8766
+     }
+   ]
+```
+
+Bütünlük — uygulamadan sonra `shasum -a 256 tools/ui-preview-server.py tools/ui-preview-stub.js .claude/launch.json` şunu vermeli:
+
+```text
+951ab60f8cdb51e55cc48236c4e73fd0774d25023a4cdbb8eb3baeb8c9f6a943  tools/ui-preview-server.py
+5c6ac2705984276a8abd2f66ab6666eb6a62b6336a92bef685d7cbbbdb744ad0  tools/ui-preview-stub.js
+f1e6d3754ab359281f983daf078267604723693e3709ed24552c6c455b9d0943  .claude/launch.json
+```
+
+- [ ] **Adım 2: Sunucuyu yeniden başlat ve doğrula:** çalışan önizleme sunucusunu durdur, yeniden başlat. Beklenen: `/ui/index.html` ve `/tools/ui-preview-stub.js` 200; `/.git/config`, `/tools/ui-preview-server.py`, `/` 404; Task 0.2 Adım 2'nin duman betiği yine `{ "title": "MacCare — Sistem Bakımı", "stub": 200 }` verir.
+- [ ] **Adım 3: Taslak özet satırı üretiyor:** `.playwright-mcp/folded.js` olarak kaydedip çalıştır:
+
+`.playwright-mcp/folded.js`:
+
+```js
+async (page) => {
+  const BASE = 'http://127.0.0.1:8766';
+  await page.goto(`${BASE}/ui/index.html#disk-haritasi`, { waitUntil: 'load' });
+  await page.evaluate((src) => new Promise((res, rej) => {
+    const s = document.createElement('script');
+    s.src = src;
+    s.onload = res;
+    s.onerror = rej;
+    document.head.appendChild(s);
+  }), `${BASE}/tools/ui-preview-stub.js`);
+  await page.evaluate(() => window.__MC_STUB__.setScenario('bulk'));
+  const scan = await page.evaluate(() => window.__TAURI__.core.invoke('start_disk_map_scan', {}));
+  const last = scan.root.children[scan.root.children.length - 1];
+  // depth 1..2'ye kelepçelenir: Projeler (kökün çocuğu) altındaki çocukların çocuğu yoktur
+  await page.evaluate(() => window.__MC_STUB__.setScenario('full'));
+  const full = await page.evaluate(() => window.__TAURI__.core.invoke('start_disk_map_scan', {}));
+  const deep = await page.evaluate((id) => window.__TAURI__.core.invoke('get_disk_map_children', { scanId: id, path: [], depth: 5, limit: 60 }), full.scanId);
+  const projeler = deep.children.find((child) => child.name === 'Projeler');
+  return {
+    children: scan.root.children.length,
+    childCount: scan.root.childCount,
+    last: { name: last.name, kind: last.kind, children: last.children.length },
+    depthIsClamped: projeler.children.length > 0 && projeler.children.every((child) => child.children.length === 0),
+  };
+}
+```
+
+Beklenen: `{ "children": 61, "childCount": 150, "last": { "name": "… diğer 90 öğe", "kind": "folded", "children": 0 }, "depthIsClamped": true }`.
+
+- [ ] **Adım 4: Commit**
+
+```bash
+/usr/bin/git add tools/ui-preview-server.py tools/ui-preview-stub.js .claude/launch.json
+/usr/bin/git commit -m "fix(tools): fold children in the preview stub like the backend and harden the preview server" -m "Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"
+```
+
 ### G1 — Faz 0 sonu: kullanıcıya rapor
 
-Raporda: taban kapı sayıları, önizleme araçlarının nasıl başlatıldığı (`ui-preview-worktree`, 8766), 30 görüntünün konumu, spec'ten farklar (önizleme sunucusu worktree kökünü sunar; IPC taslağı commit edilir, görüntüler edilmez). **Kullanıcı "devam" demeden Faz 1'e geçme.**
+Raporda: taban kapı sayıları, önizleme araçlarının nasıl başlatıldığı (`ui-preview-worktree`, 8766), 30 görüntünün konumu, spec'ten farklar (IPC taslağı commit edilir, görüntüler edilmez; önizleme sunucusu yalnız `/ui/` ve taslağı sunar), kalite incelemesinin bulguları ve Task 0.4 düzeltmeleri, 8766 portundaki bayat sürecin durumu. **Kullanıcı "devam" demeden Faz 1'e geçme.**
 
 ---
 
@@ -2741,10 +2912,11 @@ Beklenen: `ℹ tests 11`, `ℹ pass 11`, `ℹ fail 0`; `ui_logic` testi geçer.
          "dmList",
          "dmTabs",
          "dmStickyBar",
-@@ -1385,3 +1388,109 @@
+@@ -1384,4 +1387,111 @@
+     let label = js_function_body(APP_JS, "function metricsLabel(");
      assert!(label.contains("toLocaleString('tr-TR')"));
      assert!(label.contains("öğe") && label.contains('✓'));
- }
++}
 +
 +/// Faz 4: Disk Haritası treemap'i erişilebilir bir SVG'dir (canvas yok): listbox + option
 +/// karoları, sprite ikonları, varlıklar, DOM'suz saf mantık modülü, doğru yükleme sırası.
@@ -2768,6 +2940,7 @@ Beklenen: `ℹ tests 11`, `ℹ pass 11`, `ℹ fail 0`; `ui_logic` testi geçer.
 +        "tabindex=\"${focusable ? 0 : -1}\"",
 +        "function setRoving(",
 +        "performance.mark('dm-render-start')",
++        "child.kind === 'folded' ? 'özet satırı'",
 +    ] {
 +        assert!(DISKMAP_JS.contains(needle), "diskmap.js {needle} içermeli");
 +    }
@@ -2837,7 +3010,7 @@ Beklenen: `ℹ tests 11`, `ℹ pass 11`, `ℹ fail 0`; `ui_logic` testi geçer.
 +    ] {
 +        assert!(INDEX_HTML.contains(needle), "index.html {needle} içermeli");
 +    }
-+}
+ }
 +
 +/// Faz 4: yeni işaretlemenin kullandığı Tailwind sınıfları derlenmiş CSS'te bulunur
 +/// (statik derleme: ui/tw.config.js içindeki komutla yeniden derle).
@@ -3016,7 +3189,7 @@ Beklenen: 4 test başarısız — `compiled_tailwind_covers_disk_map_markup`, `c
      busy: false,
      showAll: false,
    };
-@@ -97,188 +86,141 @@
+@@ -97,197 +86,150 @@
      return EXT_LOOKUP.get(ext) || 'other';
    }
 
@@ -3110,7 +3283,7 @@ Beklenen: 4 test başarısız — `compiled_tailwind_covers_disk_map_markup`, `c
 -    return end > 1 ? `${text.slice(0, end)}…` : '';
 +  function tileLabel(child, percent) {
 +    const kind = kindOf(child);
-+    const what = child.kind === 'dir' ? 'klasör' : (child.kind === 'package' ? 'paket' : (KIND_TITLES[kind] || 'dosya'));
++    const what = child.kind === 'dir' ? 'klasör' : (child.kind === 'package' ? 'paket' : (child.kind === 'folded' ? 'özet satırı' : (KIND_TITLES[kind] || 'dosya')));
 +    return `${child.name}, ${bytes(child.allocated)}, yüzde ${percent}, ${what}${child.protected ? ', korunan konum' : ''}`;
    }
 
@@ -3319,8 +3492,9 @@ Beklenen: 4 test başarısız — `compiled_tailwind_covers_disk_map_markup`, `c
      if (!child) { tip.setAttribute('hidden', ''); return; }
      const percent = state.node && state.node.allocated ? ((child.allocated / state.node.allocated) * 100).toFixed(1) : '0';
      const detail = child.kind === 'dir'
-@@ -286,8 +228,8 @@
-       : (child.kind === 'package' ? `paket · ${child.files} dosya` : 'dosya');
+       ? `${child.files} dosya · ${child.dirs} klasör`
+-      : (child.kind === 'package' ? `paket · ${child.files} dosya` : 'dosya');
++      : (child.kind === 'package' ? `paket · ${child.files} dosya` : (child.kind === 'folded' ? 'özet satırı' : 'dosya'));
      tip.textContent = `${child.name} — ${bytes(child.allocated)} (%${percent}) · ${detail}`;
      tip.removeAttribute('hidden');
 -    const box = canvas.getBoundingClientRect();
@@ -3541,7 +3715,7 @@ Bütünlük — uygulamadan sonra `shasum -a 256 ui/index.html ui/diskmap.js ui/
 
 ```text
 a3abf944fe0a59c2663b22692f2375421667ce67f43aad6f208b48b7fa15c40a  ui/index.html
-2297a20409a596b82635e6459550653c9c9f3b4f07558ee20c4fae6858aa6dfd  ui/diskmap.js
+a3d668b7cb1ed0f4481ff98bc0293b77de9c7628bc516bdb5fe7d820e7cee092  ui/diskmap.js
 b7c60861ed9f532bca9db8567e965907aeae45351bdb6b7b24cefe26f1980ff2  ui/assets/icons/disk_map.svg
 b055537d5703a8f8fdb9881f3cc5465e6ec7762edbd83dad4d7dc5a8962e0846  ui/assets/illustrations/disk_map_empty.svg
 f70675d436a61892944e2cc22151f3ef363d90a0024587ffe3d0dd482267f355  ui/assets/vendor/tailwind.css
@@ -3591,6 +3765,7 @@ async (page) => {
       emptyShown: !document.getElementById('dmMapEmpty').hidden,
       renderMs: measure ? Math.round(measure.duration * 10) / 10 : null,
       locks: document.querySelectorAll('#dmTreemap use[href="#dm-i-lock"]').length,
+      foldedLabel: (document.querySelector('#dmTreemap .dm-tile[aria-label*="özet satırı"]') || { getAttribute: () => null }).getAttribute('aria-label'),
     };
   });
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -3636,8 +3811,8 @@ async (page) => {
   const home = await name();
   out.keyboard = { first, second, last, home };
 
-  // 4) Boş, tek öğe, korumalı, derin (en kötü çizim süresi)
-  for (const scenario of ['empty', 'single', 'protected', 'deep']) {
+  // 4) Boş, tek öğe, korumalı, derin (en kötü çizim süresi) ve 150 dosyalı kök (60 karo + "… diğer 90 öğe" özet karosu)
+  for (const scenario of ['empty', 'single', 'protected', 'deep', 'bulk']) {
     await open(scenario);
     await scan();
     out[scenario] = await snapshot();
@@ -3654,6 +3829,7 @@ async (page) => {
     emptyShowsIllustration: out.empty.tiles === 0 && out.empty.emptyShown === true,
     singleTile: out.single.tiles === 1 && out.single.emptyShown === false,
     protectedLocks: out.protected.locks >= 1,
+    foldedTileIsLabelled: out.bulk.tiles === 61 && !!out.bulk.foldedLabel && out.bulk.foldedLabel.startsWith('… diğer 90 öğe'),
   };
   return { allPassed: Object.values(checks).every(Boolean), failed: Object.entries(checks).filter(([, ok]) => !ok).map(([name]) => name), checks, details: out };
 }
@@ -3999,10 +4175,12 @@ Beklenen: `ℹ tests 22`, `ℹ pass 22`, `ℹ fail 0`.
 ```diff
 --- a/tests/ui_contract.rs
 +++ b/tests/ui_contract.rs
-@@ -1494,3 +1494,96 @@
+@@ -1493,5 +1493,103 @@
+         ".w-6{width:1.5rem}",
+     ] {
          assert!(TAILWIND_CSS.contains(rule), "tailwind.css {rule} içermeli");
-     }
- }
++    }
++}
 +
 +/// Faz 5: seçim dokununca olur (tek tık seçer, çift tık klasöre girer); "tümünü seç",
 +/// "seçimi temizle" ve Shift+tık aralığı var; dokunma hedefi en az 44 px.
@@ -4052,13 +4230,14 @@ Beklenen: `ℹ tests 22`, `ℹ pass 22`, `ℹ fail 0`.
 +    // Klavye kısayolları yazı alanlarını ve onay penceresini bozmaz.
 +    for needle in [
 +        "const isEditable",
++        "yalnız yüklü ${selectableEntries.length} öğe seçilir",
 +        "$('confirmModal')",
 +        "event.key.toLowerCase() === 'a'",
 +        "paneVisible()",
 +    ] {
 +        assert!(DISKMAP_JS.contains(needle), "diskmap.js {needle} içermeli");
-+    }
-+}
+     }
+ }
 +
 +/// Faz 5 güvenlik: seçim işlevleri yalnız seçimi değiştirir; taşıma tek yoldan ve ayrı
 +/// onaydan sonra çalışır; korunan/folded öğeler tek karar noktasında elenir.
@@ -4091,6 +4270,10 @@ Beklenen: `ℹ tests 22`, `ℹ pass 22`, `ℹ fail 0`.
 +    assert!(confirm < invoke, "onay, taşıma çağrısından önce gelmeli");
 +    assert!(trash.contains("BULK_WARN_COUNT"), "çok sayıda öğe uyarısı");
 +    assert!(DISKMAP_JS.contains("const READONLY_MESSAGE"));
++    assert!(
++        DISKMAP_JS.contains("const FOLDED_MESSAGE"),
++        "özet satırı (… diğer N öğe) için ayrı mesaj olmalı"
++    );
 +    assert!(
 +        DISKMAP_LOGIC_JS.contains("!node.protected && node.kind !== 'folded'"),
 +        "korunan/folded öğeler tek karar noktasında elenir"
@@ -4156,7 +4339,7 @@ Beklenen: `disk_map_selection_is_tap_to_select` ve `disk_map_selection_never_ski
            </div>
 --- a/ui/diskmap.js
 +++ b/ui/diskmap.js
-@@ -16,7 +16,11 @@
+@@ -16,7 +16,12 @@
    const MIN_LABEL_H = 20;
    const SIZE_LINE_MIN_H = 36;
 
@@ -4166,10 +4349,11 @@ Beklenen: `disk_map_selection_is_tap_to_select` ve `disk_map_selection_never_ski
 +  } = window.MacCareDiskMapLogic;
 +  const BULK_WARN_COUNT = 100;
 +  const READONLY_MESSAGE = 'Bu disk yalnız analiz için açık: taşıma kapalı.';
++  const FOLDED_MESSAGE = 'Bu satır birçok küçük öğenin özeti: tek tek seçilemez.';
 
    const KIND_COLORS = {
      dir: '#FFE9C7',
-@@ -67,6 +71,8 @@
+@@ -67,6 +72,8 @@
      tab: 'folders',
      hover: -1,
      focus: 0,
@@ -4178,7 +4362,7 @@ Beklenen: `disk_map_selection_is_tap_to_select` ve `disk_map_selection_never_ski
      busy: false,
      showAll: false,
    };
-@@ -87,7 +93,7 @@
+@@ -87,7 +94,7 @@
    }
 
    function selectable(node) {
@@ -4187,7 +4371,7 @@ Beklenen: `disk_map_selection_is_tap_to_select` ve `disk_map_selection_never_ski
    }
 
    /* ----------------------------------------------------------------------
-@@ -212,7 +218,9 @@
+@@ -212,7 +219,9 @@
      document.querySelectorAll('#dmList .dm-row').forEach((row) => {
        const entry = entries[Number(row.dataset.row)];
        const box = row.querySelector('input[data-select]');
@@ -4198,7 +4382,7 @@ Beklenen: `disk_map_selection_is_tap_to_select` ve `disk_map_selection_never_ski
      });
      renderSelection();
    }
-@@ -273,7 +281,7 @@
+@@ -273,7 +282,7 @@
      const drill = isDir ? `<button type="button" data-drill="${index}" aria-label="${esc(node.name)} klasörüne gir" class="w-7 h-7 rounded-lg border border-[#2C3442]/30 hover:bg-[#FFF8EC] flex items-center justify-center cursor-pointer shrink-0"><span class="material-symbols-outlined text-[16px]" aria-hidden="true">chevron_right</span></button>` : '';
      const reveal = node.kind === 'folded' ? '' : `<button type="button" data-reveal="${index}" aria-label="${esc(node.name)} öğesini Finder'da göster" class="w-7 h-7 rounded-lg border border-[#2C3442]/30 hover:bg-[#FFF8EC] flex items-center justify-center cursor-pointer shrink-0"><span class="material-symbols-outlined text-[16px]" aria-hidden="true">folder_open</span></button>`;
      return [
@@ -4207,7 +4391,7 @@ Beklenen: `disk_map_selection_is_tap_to_select` ve `disk_map_selection_never_ski
        checkbox,
        `<span class="w-7 h-7 rounded-lg border border-[#2C3442] flex items-center justify-center shrink-0" style="background:${KIND_COLORS[kind] || KIND_COLORS.other};color:#2C3442"><svg class="dm-ico" width="16" height="16" aria-hidden="true" focusable="false"><use href="#dm-i-${kind}"></use></svg></span>`,
        '<div class="flex-1 min-w-0">',
-@@ -327,16 +335,43 @@
+@@ -327,16 +336,43 @@
    function renderSelection() {
      const summary = $('dmSelectionSummary');
      const button = $('dmTrashBtn');
@@ -4248,7 +4432,7 @@ Beklenen: `disk_map_selection_is_tap_to_select` ve `disk_map_selection_never_ski
 +      const loaded = ((state.node && state.node.children) || []).filter((child) => child.kind !== 'folded').length;
 +      const truncated = state.tab === 'folders' && (state.node.childCount || 0) > loaded && !state.showAll;
 +      hint.textContent = truncated
-+        ? `Tek tık seçer · çift tık klasöre girer · yalnız yüklü ${entries.length} öğe seçilir ("Tüm öğeleri göster" ile gerisini yükle).`
++        ? `Tek tık seçer · çift tık klasöre girer · yalnız yüklü ${selectableEntries.length} öğe seçilir ("Tüm öğeleri göster" ile gerisini yükle).`
 +        : 'Tek tık seçer · çift tık klasöre girer';
 +    }
 +  }
@@ -4256,15 +4440,17 @@ Beklenen: `disk_map_selection_is_tap_to_select` ve `disk_map_selection_never_ski
    function renderTabs() {
      const tabs = Array.from(document.querySelectorAll('#dmTabs [data-tab]'));
      tabs.forEach((tab) => {
-@@ -365,22 +400,126 @@
+@@ -363,24 +399,129 @@
+         note.setAttribute('hidden', '');
+       }
      }
-   }
-
++  }
++
 +  /** Haritadaki karoların karşılığı: geçerli klasörün çocukları (sekmeden bağımsız). */
 +  function childEntries() {
 +    return ((state.node && state.node.children) || []).map((child) => ({ node: child, segments: state.path.concat(child.name) }));
-+  }
-+
+   }
+
 +  /** Görünen listenin öğeleri: Klasörler / Büyük Dosyalar sekmesi (Türler seçilemez). */
    function currentChildren() {
 +    if (state.tab === 'kinds') return [];
@@ -4300,7 +4486,7 @@ Beklenen: `disk_map_selection_is_tap_to_select` ve `disk_map_selection_never_ski
 +    if (result.added) parts.push(`${result.added} öğe seçildi`);
 +    if (result.absorbed) parts.push(`${result.absorbed} alt öğe üst klasöre katıldı`);
 +    if (result.blocked && result.blocked.length) parts.push(`${result.blocked.length} öğe, seçili üst klasörün içinde olduğu için eklenmedi`);
-+    if (result.skippedProtected) parts.push(`${result.skippedProtected} korunan öğe atlandı`);
++    if (result.skippedProtected) parts.push(`${result.skippedProtected} korunan veya özet satırı atlandı`);
 +    return parts.join(' · ');
 +  }
 +
@@ -4320,7 +4506,8 @@ Beklenen: `disk_map_selection_is_tap_to_select` ve `disk_map_selection_never_ski
 +    const entry = entries[index];
 +    if (!entry) return;
 +    if (!selectable(entry.node)) {
-+      notify(state.writable ? 'Korunan konum: seçilemez, taşınamaz.' : READONLY_MESSAGE);
++      if (!state.writable) notify(READONLY_MESSAGE);
++      else notify(entry.node.kind === 'folded' ? FOLDED_MESSAGE : 'Korunan konum: seçilemez, taşınamaz.');
 +      shakeEntry(index, source);
 +      return;
 +    }
@@ -4389,7 +4576,7 @@ Beklenen: `disk_map_selection_is_tap_to_select` ve `disk_map_selection_never_ski
    /* ----------------------------------------------------------------------
     * IPC: tarama, çocuklar, taşıma, Finder
     * ---------------------------------------------------------------------- */
-@@ -409,6 +548,7 @@
+@@ -409,6 +550,7 @@
        const el = $(id);
        if (el) el.disabled = busy || (id === 'dmTrashBtn' && (!state.writable || state.selection.size === 0));
      });
@@ -4397,7 +4584,7 @@ Beklenen: `disk_map_selection_is_tap_to_select` ve `disk_map_selection_never_ski
    }
 
    async function startScan(trigger) {
-@@ -452,6 +592,8 @@
+@@ -452,6 +594,8 @@
        state.kinds = data.kinds || [];
        state.issues = data.issues || [];
        state.selection = new Map();
@@ -4406,7 +4593,7 @@ Beklenen: `disk_map_selection_is_tap_to_select` ve `disk_map_selection_never_ski
        state.tab = 'folders';
        state.hover = -1;
        state.showAll = false;
-@@ -473,11 +615,16 @@
+@@ -473,11 +617,16 @@
      let total = 0;
      entries.forEach((entry) => { total += entry.bytes; });
      const hasDir = entries.some((entry) => entry.isDir);
@@ -4425,7 +4612,7 @@ Beklenen: `disk_map_selection_is_tap_to_select` ve `disk_map_selection_never_ski
        confirmText: 'Onayla ve Çöpe Taşı',
      });
      if (!confirmed) return;
-@@ -574,6 +721,8 @@
+@@ -574,6 +723,8 @@
      $('dmRescanBtn')?.addEventListener('click', () => {
        if (state.busy) return;
        state.selection = new Map();
@@ -4434,7 +4621,7 @@ Beklenen: `disk_map_selection_is_tap_to_select` ve `disk_map_selection_never_ski
        state.node = null;
        state.root = null;
        state.scanId = null;
-@@ -602,7 +751,9 @@
+@@ -602,7 +753,9 @@
      const list = $('dmList');
      list?.addEventListener('change', (event) => {
        const input = event.target;
@@ -4445,7 +4632,7 @@ Beklenen: `disk_map_selection_is_tap_to_select` ve `disk_map_selection_never_ski
      });
      list?.addEventListener('click', async (event) => {
        const drillBtn = event.target.closest('[data-drill]');
-@@ -616,7 +767,11 @@
+@@ -616,7 +769,11 @@
        if (event.target.closest('[data-show-all]')) {
          state.showAll = true;
          await loadNode(state.path, 0);
@@ -4457,7 +4644,7 @@ Beklenen: `disk_map_selection_is_tap_to_select` ve `disk_map_selection_never_ski
      });
      list?.addEventListener('mouseover', (event) => {
        const row = event.target.closest('[data-row]');
-@@ -640,11 +795,8 @@
+@@ -640,11 +797,8 @@
        const tile = event.target.closest('.dm-tile');
        if (!tile) return;
        const index = Number(tile.dataset.index);
@@ -4470,7 +4657,7 @@ Beklenen: `disk_map_selection_is_tap_to_select` ve `disk_map_selection_never_ski
      });
      svg?.addEventListener('contextmenu', (event) => {
        event.preventDefault();
-@@ -663,6 +815,9 @@
+@@ -663,6 +817,9 @@
          event.preventDefault();
          const next = neighbourTile(index, moves.get(event.key));
          if (next >= 0) focusTile(next);
@@ -4480,7 +4667,7 @@ Beklenen: `disk_map_selection_is_tap_to_select` ve `disk_map_selection_never_ski
        } else if (event.key === 'Enter') {
          event.preventDefault();
          const child = state.node.children[index];
-@@ -670,19 +825,35 @@
+@@ -670,19 +827,35 @@
        }
      });
 
@@ -4529,8 +4716,8 @@ Bütünlük — uygulamadan sonra `shasum -a 256 ui/index.html ui/diskmap.js tes
 
 ```text
 2176f77277aa3d4d4d97851b4e02313e784c129808ed58340ffc0e9ac2439b9e  ui/index.html
-463cc40692f368dde30893a497f56810785ccd7e81d21d4010fb716a14acb941  ui/diskmap.js
-0fe166a410d1313fba522935995d5f95a2ac7ae2c151dde656ef59e443c9b0f0  tests/ui_contract.rs
+4c75dbf128b9237981edf6284689af11f6a5360d0dbd2b7ae78ec987e2662a59  ui/diskmap.js
+e8ca9ed79987555d86ce6aa55a92866685d02226042de2f47ece2fe317af48c6  tests/ui_contract.rs
 ```
 
 - [ ] **Adım 2: Yeşili gör**
@@ -4542,7 +4729,7 @@ node --check ui/diskmap.js
 
 Beklenen: ui_contract 40 test geçer.
 
-- [ ] **Adım 3: Tarayıcı doğrulaması** — `.playwright-mcp/v5.js` (26 kontrol; 3 görüntü üretir):
+- [ ] **Adım 3: Tarayıcı doğrulaması** — `.playwright-mcp/v5.js` (27 kontrol; 3 görüntü üretir):
 
 `.playwright-mcp/v5.js`:
 
@@ -4687,8 +4874,19 @@ async (page) => {
 
   /* ---- C) 150 öğe: kırpılmış liste notu, tümünü göster, ⌘A, onay penceresi, taşıma ---- */
   await open('bulk');
-  out.bulkRows = await page.locator('#dmList .dm-row').count();
+  out.bulkRows = await page.locator('#dmList .dm-row').count(); // 60 satır + "… diğer 90 öğe" özet satırı
   out.bulkHint = await page.textContent('#dmListHint');
+  out.bulkLabel = await page.textContent('#dmSelectAllLabel');
+  await clearBands();
+  await page.keyboard.press('Meta+a');
+  out.foldedSelectAll = { summary: await summary(), bands: await bands() };
+  await page.keyboard.press('Escape');
+  await clearBands();
+  await page.locator('#dmTreemap .dm-tile[aria-label*="özet satırı"]').click();
+  out.foldedTap = { summary: await summary(), bands: await bands() };
+  await clearBands();
+  await page.locator('#dmList .dm-row').last().locator('div.flex-1').click();
+  out.foldedRowTap = { summary: await summary(), bands: await bands() };
   await page.click('[data-show-all]');
   await page.waitForTimeout(500);
   out.bulkRowsAll = await page.locator('#dmList .dm-row').count();
@@ -4757,7 +4955,7 @@ async (page) => {
     selectionSurvivesNavigation: out.up.path.join() === '~' && out.up.summary === 'Seçili: 1 öğe · 6,0 GB',
     parentAbsorbsChild: out.absorb.summary === 'Seçili: 1 öğe · 14,0 GB' && bandHas(out.absorb.bands, 'alt öğe üst klasöre katıldı'),
     escapeClears: out.esc === 'Seçili öğe yok',
-    selectAllSkipsProtected: out.all.summary === 'Seçili: 9 öğe · 56,3 GB' && out.all.libraryOn === 'false' && bandHas(out.all.bands, 'korunan öğe atlandı'),
+    selectAllSkipsProtected: out.all.summary === 'Seçili: 9 öğe · 56,3 GB' && out.all.libraryOn === 'false' && bandHas(out.all.bands, 'korunan veya özet satırı atlandı'),
     headerTriState: out.all.header.checked === true && out.all.header.indeterminate === false && out.headerAtStart.label === 'Tümünü seç (9)',
     headerToggles: out.headerUncheck === 'Seçili öğe yok' && out.headerCheck === 'Seçili: 9 öğe · 56,3 GB',
     clearButton: out.clearButton.summary === 'Seçili öğe yok' && out.clearButton.header.clearDisabled === true,
@@ -4768,7 +4966,10 @@ async (page) => {
     keyboardSpaceAndRange: out.focusAfterArrow === 'Downloads' && out.space === 'Seçili: 1 öğe · 14,0 GB' && out.spaceAgain === 'Seçili öğe yok' && out.shiftSpace === 'Seçili: 3 öğe · 39,0 GB',
     enterEntersFolder: out.enterPath.join() === '~,Movies',
     tabsBehave: out.topTab.hidden === false && out.topAll.startsWith('Seçili: ') && out.kindsTab.hidden === true && out.kindsAll === 'Seçili öğe yok' && out.foldersTab.hidden === false,
-    truncatedListNote: out.bulkRows === 60 && out.bulkHint.includes('yalnız yüklü 60 öğe') && out.bulkRowsAll === 150,
+    truncatedListNote: out.bulkRows === 61 && out.bulkLabel === 'Tümünü seç (60)' && out.bulkHint.includes('yalnız yüklü 60 öğe') && out.bulkRowsAll === 150,
+    foldedRowIsNeverSelectable: out.foldedSelectAll.summary.startsWith('Seçili: 60 öğe') && bandHas(out.foldedSelectAll.bands, 'korunan veya özet satırı atlandı')
+      && out.foldedTap.summary === 'Seçili öğe yok' && bandHas(out.foldedTap.bands, 'tek tek seçilemez') && !bandHas(out.foldedTap.bands, 'Korunan konum')
+      && out.foldedRowTap.summary === 'Seçili öğe yok' && bandHas(out.foldedRowTap.bands, 'tek tek seçilemez'),
     bulkWarningAndOverflow: out.bulkSelected === 'Seçili: 150 öğe · 33,2 GB' && out.modal.warn.includes('Çok sayıda öğe seçili (150)') && out.modal.last.includes('… ve 130 öğe daha'),
     modalOwnsKeyboard: out.afterEscape.modalHidden === true && out.afterEscape.summary === 'Seçili: 150 öğe · 33,2 GB',
     busyLocksSelectionControls: out.busy.selectAllDisabled && out.busy.clearDisabled && out.busy.label.includes('Taşınıyor…'),
@@ -4822,7 +5023,7 @@ Beklenen: `allPassed: true`, `failed: []`. Görüntüler: `.playwright-mcp/shots
 +- **Tek dokunuş seçer** (karo ya da satırın her yeri; onay kutusu, chevron ve "Finder'da göster" kendi işlevini görür); **çift tık** klasöre girer ve ilk tıkın seçimini geri alır; Enter girer; Space seçer/bırakır; Shift+tık ya da Shift+Space aralık seçer; ⌘A görünen listeyi seçer (yazı alanında ve onay penceresi açıkken devre dışı); Esc temizler.
 +- Mantık `ui/diskmap-logic.js` içindedir: `isSelectable` (yazılabilir kök ∧ korumasız ∧ `folded` değil), `normalizeSelection` (seçili atanın altındaki aday **engellenir**, aday seçili torunları kapsıyorsa torunlar **emilir**), `selectAll`, `rangeSelect`, `selectionTotals`. "Tümünü seç" korunan, `folded` ve salt-okunur kök öğeleri hiçbir koşulda seçmez ve onay adımını atlamaz.
 +- Liste başlığı: üç durumlu `#dmSelectAll` + "Tümünü seç (N)" + "Seçimi temizle". N yüklü seçilebilir öğe sayısıdır; liste kırpılmışsa ipucu "Tüm öğeleri göster"i anar. "Türler" sekmesinde başlık gizlidir.
-+- Geri bildirim (Sıfır Toast): engellenen, emilen ve atlanan seçimler ile korunan/salt-okunur dokunuşlar satır içi **uyarı** bandı gösterir; korunan öğe ayrıca sallanır (hareketi azalt kapalıysa). Seçili karo/satırda mercan halka + `pulPop` onay rozeti; satır arka planı 150 ms geçer (koyu temada ayrı renk).
++- Geri bildirim (Sıfır Toast): engellenen, emilen ve atlanan seçimler ile korunan, özet (`folded`) ve salt-okunur dokunuşlar satır içi **uyarı** bandı gösterir; seçilemeyen öğe ayrıca sallanır (hareketi azalt kapalıysa). Arka uç 60'tan fazla çocuğu olan her klasörde bir "… diğer N öğe" özet satırı üretir: bu satıra dokununca korunan konum değil "tek tek seçilemez" mesajı çıkar; "Tümünü seç" onu atlar ve "korunan veya özet satırı atlandı" diye bildirir. Seçili karo/satırda mercan halka + `pulPop` onay rozeti; satır arka planı 150 ms geçer (koyu temada ayrı renk).
 +- Taşıma `trashSelected`'in ayrı onay penceresinden geçer; seçili öğe ≥ 100 ise ek uyarı (`BULK_WARN_COUNT`), ilk 20 yol ve "… ve N öğe daha" satırı gösterilir.
 ```
 
@@ -4912,7 +5113,17 @@ Beklenen: `git diff --quiet` çıkış kodu 0 (fark yok). Fark varsa yeni bir ya
 /usr/bin/git commit -m "docs: update handoff for motion, button states and disk map" -m "Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"
 ```
 
-### Task 7.5: Son kapılar
+### Task 7.5: Önizleme yapılandırması temiz mi
+
+- [ ] **Adım 1:** `.claude/launch.json`'da silinmiş bir worktree yolu kalmadığını doğrula (RTK kancası için `-F -e`):
+
+```bash
+grep -F -c -e "worktrees/" .claude/launch.json
+```
+
+Beklenen: `0` (`ui-preview-worktree` göreli yol kullanır; `ui-preview` girdisi ana checkout'un `ui/` dizinini gösterir ve bu işin parçası değildir). Başka bir sonuç çıkarsa girdiyi göreli yola çevirip commit'le.
+
+### Task 7.6: Son kapılar
 
 - [ ] **Adım 1:** Bölüm 0.3'teki kapıları ve ek `node --check` komutlarını çalıştır; ayrıca `/usr/bin/git status --short` temiz olmalı. Beklenen: `603 passed (30 suites)`, fmt/clippy/diff temiz.
 
@@ -4935,3 +5146,25 @@ Raporda: tüm fazların commit listesi (`/usr/bin/git log --oneline b523080..HEA
 | Tailwind Faz 4 sonrası özeti | `f70675d436a61892944e2cc22151f3ef363d90a0024587ffe3d0dd482267f355` |
 | Ölçülen geçiş (1280×800) | takas ≈ 70–90 ms, toplam ≈ 265–295 ms |
 | Ölçülen çizim | 0,1–2,5 ms (< 16 ms bütçesi) |
+
+---
+
+## SDD kararları (alt-ajan incelemeleri)
+
+Yürütmede her faz için uyum + kalite incelemesi yapılır; bulgular burada hükme bağlanır. **Kritik/Önemli** bulgular zorunlu iştir; **Kabul** = AGENTS.md uyarınca gerekçeli, engelleyici olmayan hüküm.
+
+### Faz 0 kalite incelemesi (commit `7d4068a`)
+
+| # | Şiddet | Bulgu | Hüküm |
+|---|---|---|---|
+| 1 | Önemli | Taslak `kind: 'folded'` üretmiyordu (arka uç 60'tan fazla çocuk için "… diğer N öğe" ekler). Arayüzün özet satırı davranışı ve Faz 5 ipucu sayısı hiç görünmüyordu: özet satırına dokunma "Korunan konum" diyecek, ipucu ve "atlandı" mesajı özet satırını sayacaktı | **Düzeltildi:** Task 0.4 (taslak), Faz 4 (`tileLabel` ve tooltip "özet satırı"), Faz 5 (ipucu `selectableEntries.length`; özet satırına ayrı mesaj; "korunan veya özet satırı atlandı"), `v4`/`v5` kontrolleri |
+| 2 | Önemli (çevre) | 8766 portunda bayat bir `http.server` (silinmiş worktree'yi sunuyor, her isteğe 404) `ui-preview-worktree` başlatmayı engelliyor | **Not:** başka bir oturumun süreci; durdurulmadı. Kontrolör 8767 portunu kullandı, kullanıcıya bildirildi. Plan betikleri 8766'yı varsayar |
+| 3 | Minör | Sunucu tüm depo kökünü (`.git` dahil) sunuyor | **Düzeltildi:** yalnız `/ui/` ve taslak |
+| 4 | Minör | Taslakta korunma kuralları Rust'la örtüşmüyor (`Library` altı özyinelemeli kilitli; kök `protected:false`) | **Kabul:** taslak yalnız arayüz mantığını sınar; korunma kuralları Rust testlerindedir |
+| 5 | Minör | `freedBytes` çakışan seçimde çift sayılıyor | **Kabul:** Faz 5 sonrası arayüz çakışan seçim üretmez |
+| 6 | Minör | Taslak IPC'den hoşgörülü (varsayılan argümanlar; `depth` kelepçesiz; `Error` nesnesi atar) | **Kısmen düzeltildi:** `depth` 1..2'ye kelepçelendi; kalanı kabul |
+| 7 | Minör | `folder` yok sayılıyor; kök üst verisi sabit | **Kabul** |
+| 8 | Minör | Disk halkası taklidi etkisiz (taslak sayfa yüklendikten sonra enjekte ediliyor) | **Kabul:** halka bu işin kapsamı dışı |
+| 9 | Minör | Sunucu sessiz (`log_message` hata satırlarını da yutuyor) | **Düzeltildi:** yalnız erişim günlüğü kapalı |
+| 10 | Minör | `launch.json` mutlak worktree yolu | **Düzeltildi:** göreli yol; Faz 7'de doğrulanır |
+| 11 | Minör | `many` senaryosu kullanılmıyor; yorumda henüz var olmayan `INNER_MAX` | **Kısmen düzeltildi:** yorum düzeltildi; `many` kalır (başlıkta belgeli) |
