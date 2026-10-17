@@ -604,6 +604,63 @@
       });
     }
 
+    // (11) DÜĞME DURUMU: çalışıyor ↔ boşta. Özgün içerik ilk geçişte saklanır;
+    // buttonReset (ya da setButtonBusy(false)) geri yazar. Tek durum makinesi (spec Faz 2-3).
+    const _buttonStore = new WeakMap(); // button → { orig, timer, minWidth }
+
+    function buttonEntry(button) {
+      let entry = _buttonStore.get(button);
+      if (!entry) {
+        entry = { orig: null, timer: null, minWidth: '' };
+        _buttonStore.set(button, entry);
+      }
+      return entry;
+    }
+
+    function buttonCapture(button, entry) {
+      if (entry.orig !== null) return;
+      entry.orig = button.innerHTML;
+      entry.minWidth = button.style.minWidth;
+      const width = button.offsetWidth;
+      if (width > 0) button.style.minWidth = `${width}px`; // etiket değişince düğme zıplamasın
+    }
+
+    function buttonContentHtml(icon, label, spin) {
+      return `<span class="material-symbols-outlined text-[18px]${spin ? ' animate-spin' : ''}" aria-hidden="true">${icon}</span>`
+        + `<span class="maccare-btn-label">${escapeHtml(label)}</span>`;
+    }
+
+    /** busy=true: aria-busy + (label verilirse) dönen ikonlu "Taşınıyor…" içeriği; busy=false: eski hâline döner. */
+    function setButtonBusy(button, busy, label) {
+      if (!button) return;
+      if (!busy) {
+        buttonReset(button);
+        return;
+      }
+      const entry = buttonEntry(button);
+      if (entry.timer) {
+        clearTimeout(entry.timer);
+        entry.timer = null;
+      }
+      buttonCapture(button, entry);
+      button.setAttribute('aria-busy', 'true');
+      delete button.dataset.state;
+      if (label) button.innerHTML = buttonContentHtml('refresh', label, true);
+    }
+
+    /** Düğmeyi boşta durumuna döndürür: aria-busy/state kalkar, özgün içerik ve genişlik geri yazılır. */
+    function buttonReset(button) {
+      if (!button) return;
+      button.removeAttribute('aria-busy');
+      delete button.dataset.state;
+      const entry = _buttonStore.get(button);
+      if (!entry) return;
+      if (entry.timer) clearTimeout(entry.timer);
+      if (entry.orig !== null) button.innerHTML = entry.orig;
+      button.style.minWidth = entry.minWidth;
+      _buttonStore.delete(button);
+    }
+
     // (7) YENİLE: Gauge & Barların Dolumu
     function motionRefreshGauge(triggerButton, options = {}) {
       if (triggerButton && !_cachedReduceMotion) {
@@ -770,6 +827,8 @@
       motionThemeChange,
       motionScreenTransition,
       paneExit,
+      setButtonBusy,
+      buttonReset,
       motionRefreshGauge,
       motionOpenInFinder,
       motionError,
@@ -1365,14 +1424,13 @@
     });
     if (!confirmed) return;
 
-    const originalHtml = cleanBtn.innerHTML;
-    cleanBtn.innerHTML = '<span class="material-symbols-outlined text-[16px] animate-spin" aria-hidden="true">refresh</span> Taşınıyor...';
+    MacCareMotion.setButtonBusy(cleanBtn, true, 'Taşınıyor…');
     setOverviewBusy(true);
     let res;
     try {
       res = await invokeTauriDetailed('perform_quick_clean', { categories });
     } finally {
-      cleanBtn.innerHTML = originalHtml;
+      MacCareMotion.setButtonBusy(cleanBtn, false);
       setOverviewBusy(false);
     }
     const scanBtn = document.getElementById('quickScanBtn');
@@ -1619,14 +1677,13 @@
       });
       if (!confirmed) return;
 
-      const origHtml = cleanBtn.innerHTML;
-      cleanBtn.innerHTML = '<span class="material-symbols-outlined text-[18px] animate-spin" aria-hidden="true">refresh</span><span>Taşınıyor...</span>';
+      MacCareMotion.setButtonBusy(cleanBtn, true, 'Taşınıyor…');
       setQcBusy(true);
       let res;
       try {
         res = await invokeTauriDetailed('perform_quick_clean', { categories: selected });
       } finally {
-        cleanBtn.innerHTML = origHtml;
+        MacCareMotion.setButtonBusy(cleanBtn, false);
         setQcBusy(false);
       }
 
@@ -1866,14 +1923,13 @@
       });
       if (!confirmed) return;
 
-      const origHtml = cleanBtn.innerHTML;
-      cleanBtn.innerHTML = '<span class="material-symbols-outlined text-[18px] animate-spin" aria-hidden="true">refresh</span><span>Taşınıyor...</span>';
+      MacCareMotion.setButtonBusy(cleanBtn, true, 'Taşınıyor…');
       setBrowserBusy(true);
       let res;
       try {
         res = await invokeTauriDetailed('clean_browser', { selection });
       } finally {
-        cleanBtn.innerHTML = origHtml;
+        MacCareMotion.setButtonBusy(cleanBtn, false);
         setBrowserBusy(false);
       }
 
@@ -2135,14 +2191,13 @@
     });
     if (!confirmed) return;
 
-    const origHtml = cleanBtn.innerHTML;
-    cleanBtn.innerHTML = '<span class="material-symbols-outlined text-[18px] animate-spin" aria-hidden="true">refresh</span><span>Taşınıyor...</span>';
+    MacCareMotion.setButtonBusy(cleanBtn, true, 'Taşınıyor…');
     setDupBusy(true);
     let res;
     try {
       res = await invokeTauriDetailed('clean_duplicates', { stateId, groups: selection });
     } finally {
-      cleanBtn.innerHTML = origHtml;
+      MacCareMotion.setButtonBusy(cleanBtn, false);
       setDupBusy(false);
     }
     const scanBtn = document.getElementById('dupScanBtn');
@@ -2758,9 +2813,8 @@
 
         if (!confirmed) return;
 
-        const origHtml = cleanBtn.innerHTML;
         syncCtaPulse(cleanBtn, false);
-        cleanBtn.innerHTML = '<span class="material-symbols-outlined text-[20px] animate-spin" aria-hidden="true">refresh</span><span>Taşınıyor...</span>';
+        MacCareMotion.setButtonBusy(cleanBtn, true, 'Taşınıyor…');
         setPhotosBusy(true);
         let res;
         try {
@@ -2769,7 +2823,7 @@
             selection: selectedIndexes
           });
         } finally {
-          cleanBtn.innerHTML = origHtml;
+          MacCareMotion.setButtonBusy(cleanBtn, false);
           setPhotosBusy(false);
         }
 
@@ -2904,14 +2958,13 @@
     const confirmed = await showLeftoverModal(app, leftovers, triggerButton);
     if (!confirmed) return;
 
-    const origBtnHtml = triggerButton.innerHTML;
+    MacCareMotion.setButtonBusy(triggerButton, true, 'Kaldırılıyor…');
     triggerButton.disabled = true;
-    triggerButton.innerHTML = '<span class="material-symbols-outlined text-[16px] animate-spin" aria-hidden="true">refresh</span><span>Kaldırılıyor...</span>';
     const removed = await invokeTauriDetailed('uninstall_apps', { selection: [app.path] });
     const report = removed.ok ? readCleanReport(removed.data || {}) : null;
     if (!report || report.moved === 0) {
       triggerButton.disabled = false;
-      triggerButton.innerHTML = origBtnHtml;
+      MacCareMotion.setButtonBusy(triggerButton, false);
       // Uygulama yerinde kaldı: backend kalıntı temizliğini zaten reddeder, çağrı yapılmaz.
       if (!removed.ok) showInvokeError(triggerButton, removed);
       else showResultMotion(triggerButton, false, `Uygulama kaldırılamadı: ${report.issues[0] || 'bilinmiyor'}`);

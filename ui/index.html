@@ -659,6 +659,43 @@
     .dm-bar { display: inline-block; height: 6px; border-radius: 9999px; background: #2C3442; opacity: .85; min-width: 2px; max-width: 45%; }
     .dm-row.is-hover { background: #FFF4DC; }
     @media (max-width: 940px) { .dm-split { grid-template-columns: minmax(0, 1fr) !important; } }
+
+    /* (14) DÜĞME DURUMLARI (spec 2026-10-17 Faz 2): basma, klavye odağı, devre dışı, çalışıyor.
+            İşaretlemeye dokunmadan tek kural kümesi. */
+    :root { --focus-ring: #FF6B6B; --dur-press: 110ms; }
+    html.dark { --focus-ring: #FF8A8A; }
+    /* Basma: gölgeli düğmeler mekanik olarak çöker; hover davranışı olmayanlar 1 px yükselir */
+    button[class*="shadow-["]:not([class*="hover:"]):hover:not(:active):not(:disabled):not([aria-busy="true"]) {
+      transform: translate(-1px, -1px);
+      transition: transform var(--dur-press) var(--ease-smooth);
+    }
+    button[class*="shadow-["]:active:not(:disabled):not([aria-busy="true"]) {
+      transform: translate(2px, 2px);
+      box-shadow: none;
+      transition: transform var(--dur-press) var(--ease-smooth), box-shadow var(--dur-press) var(--ease-smooth);
+    }
+    /* Gölgesiz küçük düğmeler (ikon, çip, sekme, chevron) hafifçe küçülür */
+    button:not([class*="shadow-["]):not(.maccare-switch):active:not(:disabled):not([aria-busy="true"]) {
+      transform: scale(0.96);
+      transition: transform var(--dur-press) var(--ease-smooth);
+    }
+    /* Klavye odağı: 3 px mercan halka (.maccare-switch ile aynı renk); programatik h1 odağı hariç */
+    :where(button, a[href], input, select, textarea, summary, [role="tab"], [tabindex]:not([tabindex="-1"])):focus-visible {
+      outline: 3px solid var(--focus-ring);
+      outline-offset: 2px;
+    }
+    /* Hareketi azalt (çift kilit): basma ve hover yer değiştirmez; yalnız gölge/renk anında değişir */
+    @media (prefers-reduced-motion: reduce) {
+      button:hover, button:active { transform: none !important; }
+      button:not([class*="shadow-["]):not(.maccare-switch):active:not(:disabled):not([aria-busy="true"]) { filter: brightness(0.92); }
+    }
+    body.reduce-motion button:hover, body.reduce-motion button:active { transform: none !important; }
+    body.reduce-motion button:not([class*="shadow-["]):not(.maccare-switch):active:not(:disabled):not([aria-busy="true"]) { filter: brightness(0.92); }
+    /* Devre dışı: tek standart (.maccare-disableable:disabled ile birebir) */
+    button:disabled { opacity: 0.5; cursor: not-allowed; box-shadow: none; transform: none; }
+    /* Çalışıyor: soluklaşmaz, ilerleme imleci */
+    button[aria-busy="true"] { cursor: progress; }
+    button[aria-busy="true"]:disabled:not(.maccare-switch) { opacity: 1; }
   </style>
 </head>
 <body class="bg-[#FFF8EC] font-body-md text-body-md text-on-surface antialiased min-h-screen">

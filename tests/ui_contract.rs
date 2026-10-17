@@ -1299,3 +1299,64 @@ fn view_transition_is_sequential_exit_swap_enter() {
     assert!(INDEX_HTML.contains("@media (prefers-reduced-motion: reduce) {"));
     assert!(INDEX_HTML.contains("body.reduce-motion *,"));
 }
+
+/// Faz 2: düğme durumları tek kural kümesidir (basma, klavye odağı, devre dışı,
+/// çalışıyor); temizleme/taşıma düğmeleri tek durum makinesinden geçer.
+#[test]
+fn button_states_have_one_rule_set_and_one_state_machine() {
+    for needle in [
+        "(14) DÜĞME DURUMLARI",
+        "--focus-ring",
+        ":focus-visible {",
+        "button:disabled {",
+        "button[aria-busy=\"true\"] { cursor: progress; }",
+        "transform: translate(2px, 2px);",
+        "transform: scale(0.96);",
+        "@media (prefers-reduced-motion: reduce) {\n      button:hover, button:active { transform: none !important; }",
+        "body.reduce-motion button:hover, body.reduce-motion button:active { transform: none !important; }",
+        "html.dark { --focus-ring: #FF8A8A; }",
+        ":not([class*=\"hover:\"]):hover",
+    ] {
+        assert!(INDEX_HTML.contains(needle), "index.html {needle} içermeli");
+    }
+    let block_start = INDEX_HTML
+        .find("(14) DÜĞME DURUMLARI")
+        .expect("(14) bloğu olmalı");
+    let block_end = INDEX_HTML[block_start..]
+        .find("</style>")
+        .map_or(INDEX_HTML.len(), |offset| block_start + offset);
+    assert!(
+        !INDEX_HTML[block_start..block_end].contains("outline: none"),
+        "düğme durum kuralları odak halkasını kapatmamalı"
+    );
+    for signature in [
+        "function buttonCapture(",
+        "function setButtonBusy(",
+        "function buttonReset(",
+    ] {
+        assert!(APP_JS.contains(signature), "app.js {signature} tanımlamalı");
+    }
+    assert!(
+        APP_JS.contains("paneExit,\n      setButtonBusy,\n      buttonReset,"),
+        "MacCareMotion setButtonBusy ve buttonReset dışa açmalı"
+    );
+    // Temizleme/taşıma akışlarında elle yazılmış döndürücü ve geri yazma kalmadı.
+    for leftover in [
+        "cleanBtn.innerHTML = origHtml",
+        "cleanBtn.innerHTML = originalHtml",
+        "triggerButton.innerHTML = origBtnHtml",
+    ] {
+        assert!(!APP_JS.contains(leftover), "app.js {leftover} içermemeli");
+    }
+    assert!(
+        APP_JS.matches("MacCareMotion.setButtonBusy(").count() >= 12,
+        "6 akış x (aç + kapat)"
+    );
+    assert!(DISKMAP_JS.contains("ui().motion.setButtonBusy(button, true, 'Taşınıyor…')"));
+    assert!(DISKMAP_JS.contains("ui().motion.setButtonBusy(button, false)"));
+    let trash = js_function_body(DISKMAP_JS, "async function trashSelected(");
+    assert!(
+        trash.contains("state.busy"),
+        "çalışırken ikinci tıklama taşımayı yeniden başlatmaz"
+    );
+}

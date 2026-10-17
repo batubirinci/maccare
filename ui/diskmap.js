@@ -540,9 +540,11 @@
       confirmText: 'Onayla ve Çöpe Taşı',
     });
     if (!confirmed) return;
+    ui().motion.setButtonBusy(button, true, 'Taşınıyor…');
     setBusy(true);
     try {
       const res = await ui().invokeTauriDetailed('trash_disk_map_items', { scanId: state.scanId, paths: entries.map((entry) => entry.segments) });
+      ui().motion.setButtonBusy(button, false);
       if (!res.ok) {
         ui().showInvokeError(button, res);
         return;
