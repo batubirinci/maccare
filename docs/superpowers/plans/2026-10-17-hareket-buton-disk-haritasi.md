@@ -1309,6 +1309,342 @@ Beklenen: `allPassed: true`. Tipik ölçüm: `single.swapMs` ≈ 70–90, `singl
 /usr/bin/git commit -m "docs(motion): document sequential screen transition" -m "Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"
 ```
 
+### Task 1.4: Faz 1 inceleme düzeltmeleri (F1b)
+
+Faz 1'in spec uyum incelemesi (bkz. "SDD kararları") üç gerçek kusur buldu; üçü de tarayıcıda yeniden üretildi (`v1b` kırmızı): (1) kayıtlı uygulama tercihi (`reduceMotion: false`) işletim sisteminin "hareketi azalt" ayarını eziyor, yeni WAAPI çıkışı yine oynuyor; (2) `animate()` fırlatırsa `exitingPane` true kalıyor ve gezinme kalıcı kilitleniyor; (3) `swapToView`'in kendi adres yazımının `hashchange` yankısı çıkış sürerken kullanıcının son tıklamasını eziyor. Bu görev Faz 1 ilk kez uygulanıp incelendikten sonra eklendi; Faz 1'i sıfırdan yürüten Task 1.3'ten hemen sonra uygular.
+
+**Dosyalar:** Değiştir: `tests/ui_contract.rs` (+2 test), `ui/app.js` (`MacCareMotion.osReducesMotion` ve `setReduceMotion`, `paneExit`, `swapToView`, `hashchange` dinleyicisi), `notes/motion/motion-system.md` (§2 #6, §7.1)
+
+- [ ] **Adım 1: Testleri uygula (önce kırmızı)**
+
+<!-- patch:F1b-tests -->
+**Yama `F1b-tests`** — dosyalar: `tests/ui_contract.rs`. Kaydet: `.playwright-mcp/patches/F1b-tests.patch`
+
+```diff
+--- a/tests/ui_contract.rs
++++ b/tests/ui_contract.rs
+@@ -1179,6 +1179,49 @@
+     panic!("{signature} gövdesi kapanmıyor");
+ }
+
++/// Faz 1 incelemesi: JS ile sürülen animasyonlar `@media`'ya bakmaz. Etkin bayrak uygulama
++/// tercihi YA DA işletim sistemi tercihi olmalı; kayıtlı tercih işletim sistemini ezmemeli.
++#[test]
++fn reduce_motion_flag_honors_os_preference() {
++    let os = js_function_body(APP_JS, "function osReducesMotion(");
++    assert!(
++        os.contains("prefers-reduced-motion: reduce"),
++        "işletim sistemi tercihi matchMedia ile okunmalı"
++    );
++    let setter = js_function_body(APP_JS, "function setReduceMotion(");
++    assert!(
++        setter.contains("osReducesMotion()"),
++        "setReduceMotion işletim sistemi tercihini de içermeli"
++    );
++}
++
++/// Faz 1 incelemesi: çıkış animasyonu başlatılamazsa gezinme kilitlenmez; takasın kendi adres
++/// yazımının `hashchange` yankısı çıkış sürerken kullanıcının son tıklamasını ezmez.
++#[test]
++fn view_transition_cannot_lock_or_misroute() {
++    let exit_body = js_function_body(APP_JS, "function paneExit(");
++    assert!(
++        exit_body.contains("try {") && exit_body.contains("catch"),
++        "paneExit animate() fırlatırsa da çözülmeli"
++    );
++    let swap_body = js_function_body(APP_JS, "function swapToView(");
++    assert!(
++        swap_body.contains("shownViewId = viewId"),
++        "takas gösterilen ekranı kaydetmeli"
++    );
++    let listener: String = APP_JS
++        .split("window.addEventListener('hashchange'")
++        .nth(1)
++        .expect("hashchange dinleyicisi olmalı")
++        .chars()
++        .take(400)
++        .collect();
++    assert!(
++        listener.contains("hash !== shownViewId"),
++        "hashchange yankısı (gösterilen ekran) yok sayılmalı"
++    );
++}
++
+ /// Faz 1: ekran geçişi sıralı çıkış → takas → giriş; gezinme hiçbir koşulda tarama
+ /// başlatmaz (AGENTS.md); toplam süre bütçesi 300 ms altında kalır.
+ #[test]
+```
+
+```bash
+rtk cargo test --test ui_contract
+```
+
+Beklenen: `reduce_motion_flag_honors_os_preference` (`function osReducesMotion( bulunamadı`) ve `view_transition_cannot_lock_or_misroute` **başarısız**; diğer 33 test geçer.
+
+- [ ] **Adım 2: Tarayıcıda kırmızıyı gör** (önizleme sunucusu çalışırken; `ui/app.js` hâlâ Faz 1 hâlinde). Betiği `.playwright-mcp/v1b.js` olarak kaydet ve çalıştır (her senaryo kendi sayfasında koşar, ortak sayfaya `addInitScript`/`emulateMedia` sızmaz):
+
+`.playwright-mcp/v1b.js`:
+
+```js
+async (page) => {
+  const BASE = 'http://127.0.0.1:8766'; // önizleme sunucusu, ör. http://127.0.0.1:8766
+  const out = {};
+  const context = page.context();
+  const stubSource = await (await page.request.get(`${BASE}/tools/ui-preview-stub.js`)).text();
+  // Her senaryo kendi sayfasında çalışır: addInitScript ve emulateMedia ortak sayfaya sızmaz
+  const open = async (hash, setup) => {
+    const tab = await context.newPage();
+    await tab.setViewportSize({ width: 1280, height: 800 });
+    if (setup) await setup(tab);
+    await tab.goto(`${BASE}/ui/index.html?v=${Date.now()}#${hash}`, { waitUntil: 'load' });
+    await tab.waitForTimeout(700);
+    return tab;
+  };
+  const tabs = [];
+  try {
+    // 1) Çıkış gerçekten oynar: takas alt sınırı (senkron takas bu denetimi kırar)
+    const exitTab = await open('genel-bakis');
+    tabs.push(exitTab);
+    out.exit = await exitTab.evaluate(async () => {
+      const t0 = performance.now();
+      document.querySelector('.nav-item[data-view="hizli-temizlik"]').click();
+      const pane = document.getElementById('view-hizli-temizlik');
+      while (pane.classList.contains('hidden')) await new Promise((r) => requestAnimationFrame(r));
+      return { swapMs: Math.round(performance.now() - t0) };
+    });
+
+    // 2) Takasın kendi adres yazımının hashchange yankısı son tıklamayı ezmez:
+    //    takas biter bitmez (mikro görevde, hashchange olayından önce) başka bir ekrana tıkla
+    const raceTab = await open('genel-bakis');
+    tabs.push(raceTab);
+    out.hashRace = await raceTab.evaluate(async () => {
+      const paneB = document.getElementById('view-uygulamalar');
+      const observer = new MutationObserver(() => {
+        if (paneB.classList.contains('hidden')) return;
+        observer.disconnect();
+        document.querySelector('.nav-item[data-view="ayarlar"]').click();
+      });
+      observer.observe(paneB, { attributes: true, attributeFilter: ['class'] });
+      document.querySelector('.nav-item[data-view="uygulamalar"]').click();
+      await new Promise((r) => setTimeout(r, 700));
+      return {
+        visible: Array.from(document.querySelectorAll('.view-pane:not(.hidden)')).map((p) => p.id),
+        activeNav: Array.from(document.querySelectorAll('.nav-item')).filter((n) => n.classList.contains('bg-primary-container')).map((n) => n.dataset.view),
+        hash: location.hash,
+      };
+    });
+
+    // 3) Çıkış animasyonu başlatılamazsa gezinme kilitlenmez (animate fırlatır)
+    const lockTab = await open('genel-bakis');
+    tabs.push(lockTab);
+    out.exitFailure = await lockTab.evaluate(async () => {
+      const visible = () => Array.from(document.querySelectorAll('.view-pane:not(.hidden)')).map((p) => p.id);
+      document.querySelector('.view-pane:not(.hidden)').animate = () => { throw new Error('animate başlatılamadı'); };
+      document.querySelector('.nav-item[data-view="ayarlar"]').click();
+      await new Promise((r) => setTimeout(r, 400));
+      const first = visible();
+      document.querySelector('.nav-item[data-view="istatistikler"]').click();
+      await new Promise((r) => setTimeout(r, 400));
+      return { first, second: visible() };
+    });
+
+    // 4) İşletim sistemi "hareketi azalt" açıkken kayıtlı uygulama tercihi (false) onu ezmez
+    const reducedTab = await open('genel-bakis', async (tab) => {
+      await tab.emulateMedia({ reducedMotion: 'reduce' });
+      await tab.addInitScript(stubSource);
+      await tab.addInitScript(() => {
+        const core = window.__TAURI__.core;
+        const invoke = core.invoke;
+        core.invoke = (command, args) => (command === 'get_preferences' ? Promise.resolve({ reduceMotion: false }) : invoke(command, args));
+      });
+    });
+    tabs.push(reducedTab);
+    out.reduced = await reducedTab.evaluate(async () => {
+      const t0 = performance.now();
+      document.querySelector('.nav-item[data-view="ayarlar"]').click();
+      const pane = document.getElementById('view-ayarlar');
+      while (pane.classList.contains('hidden')) await new Promise((r) => requestAnimationFrame(r));
+      return {
+        swapMs: Math.round(performance.now() - t0),
+        settleClass: pane.className.includes('animate-view-settle'),
+        bodyLock: document.body.classList.contains('reduce-motion'),
+      };
+    });
+  } finally {
+    await Promise.all(tabs.map((tab) => tab.close()));
+  }
+
+  const checks = {
+    exitPlays: out.exit.swapMs >= 40,
+    hashRaceLastWins: out.hashRace.visible.join() === 'view-ayarlar' && out.hashRace.activeNav.join() === 'ayarlar' && out.hashRace.hash === '#ayarlar',
+    exitFailureDoesNotLock: out.exitFailure.first.join() === 'view-ayarlar' && out.exitFailure.second.join() === 'view-istatistikler',
+    reducedWithSavedPref: out.reduced.swapMs < 60 && !out.reduced.settleClass && out.reduced.bodyLock,
+  };
+  return { allPassed: Object.values(checks).every(Boolean), failed: Object.entries(checks).filter(([, ok]) => !ok).map(([name]) => name), checks, details: out };
+}
+```
+
+Beklenen (düzeltmeden önce): `allPassed: false`, `failed` = `["hashRaceLastWins","exitFailureDoesNotLock","reducedWithSavedPref"]`; `exitPlays` geçer (takas ≈ 70 ms). Tipik ayrıntı: `hashRace.visible` = `view-uygulamalar` (son tıklama `ayarlar` ezildi), `exitFailure` iki adımda da `view-genel-bakis` (kilit), `reduced` = `{ swapMs: 45, settleClass: true, bodyLock: false }`.
+
+- [ ] **Adım 3: Düzeltmeyi uygula**
+
+<!-- patch:F1b-impl -->
+**Yama `F1b-impl`** — dosyalar: `ui/app.js`. Kaydet: `.playwright-mcp/patches/F1b-impl.patch`
+
+```diff
+--- a/ui/app.js
++++ b/ui/app.js
+@@ -309,12 +309,18 @@
+    * buton durum dönüşümü, damga efekti, kart uçuşu. Toast ÜRETİMEZ.
+    * ======================================================================== */
+   const MacCareMotion = (function () {
+-    let _cachedReduceMotion = typeof window !== 'undefined'
+-      && window.matchMedia
+-      && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
++    // Çift kilit: uygulama tercihi YA DA işletim sistemi tercihi. JS ile sürülen animasyonlar CSS
++    // @media'ya bakmaz; kayıtlı uygulama tercihi işletim sistemi ayarını ezmemeli.
++    function osReducesMotion() {
++      return typeof window !== 'undefined'
++        && !!window.matchMedia
++        && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
++    }
++
++    let _cachedReduceMotion = osReducesMotion();
+
+     function setReduceMotion(enabled) {
+-      _cachedReduceMotion = !!enabled;
++      _cachedReduceMotion = !!enabled || osReducesMotion();
+       if (typeof document !== 'undefined' && document.body) {
+         document.body.classList.toggle('reduce-motion', _cachedReduceMotion);
+       }
+@@ -573,7 +579,7 @@
+     }
+
+     // (6b) EKRAN ÇIKIŞI: eski pane hızla solar (WAAPI). Promise HER durumda çözülür
+-    // (animasyon olayı gelmezse yedek zamanlayıcı): gezinme asla kilitlenmez.
++    // (animasyon olayı gelmezse yedek zamanlayıcı, animate() fırlatırsa catch): gezinme asla kilitlenmez.
+     const PANE_EXIT_MS = 50;
+     function paneExit(pane) {
+       return new Promise((resolve) => {
+@@ -581,13 +587,17 @@
+           resolve();
+           return;
+         }
+-        const animation = pane.animate(
+-          [{ opacity: 1, transform: 'translateY(0)' }, { opacity: 0, transform: 'translateY(-4px)' }],
+-          { duration: PANE_EXIT_MS, easing: 'ease-in', fill: 'forwards' }
+-        );
+-        animation.onfinish = () => resolve();
+-        animation.oncancel = () => resolve();
+-        setTimeout(resolve, PANE_EXIT_MS + 120);
++        try {
++          const animation = pane.animate(
++            [{ opacity: 1, transform: 'translateY(0)' }, { opacity: 0, transform: 'translateY(-4px)' }],
++            { duration: PANE_EXIT_MS, easing: 'ease-in', fill: 'forwards' }
++          );
++          animation.onfinish = () => resolve();
++          animation.oncancel = () => resolve();
++          setTimeout(resolve, PANE_EXIT_MS + 120);
++        } catch (error) {
++          resolve(); // animasyon başlatılamadı: beklemeden takas
++        }
+       });
+     }
+
+@@ -935,6 +945,7 @@
+    */
+   let exitingPane = false;
+   let pendingViewId = null;
++  let shownViewId = null; // son takas edilen ekran: kendi adres yazımımızın hashchange yankısını ayırt eder
+
+   function updateNav(viewId) {
+     navItems.forEach((link) => {
+@@ -960,6 +971,7 @@
+       }
+     });
+     if (!targetPaneFound) return;
++    shownViewId = viewId;
+     window.location.hash = viewId;
+     // L2: önceki ekranın kaydırma konumu taşınmasın; başlık ekran okuyucuya duyurulsun.
+     window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+@@ -1054,7 +1066,9 @@
+
+   window.addEventListener('hashchange', () => {
+     const hash = window.location.hash.replace('#', '');
+-    if (hash) {
++    // swapToView'in kendi adres yazımının yankısı (hash === shownViewId) yok sayılır: çıkış
++    // sürerken gelen bayat yankı, kullanıcının son tıklamasını ezmesin.
++    if (hash && hash !== shownViewId) {
+       switchView(hash);
+     }
+   });
+```
+
+Bütünlük — uygulamadan sonra `shasum -a 256 ui/app.js tests/ui_contract.rs` şunu vermeli:
+
+```text
+d00ef981354440547c2d9613567294c4f400d2525d9b210901591cd75fd78f27  ui/app.js
+343c1c85e318c4e72bf4f3ede63713b2c09803a9b7b60fc1661facfe416d9394  tests/ui_contract.rs
+```
+
+- [ ] **Adım 4: Yeşili gör**
+
+```bash
+rtk cargo test --test ui_contract
+node --check ui/app.js
+```
+
+Beklenen: ui_contract 35 test geçer; `node --check` sessiz.
+
+- [ ] **Adım 5: Tarayıcıda yeşil:** `.playwright-mcp/v1b.js` dosyasını yeniden çalıştır. Beklenen: `allPassed: true` (tipik: `exit.swapMs` ≈ 65–75, `hashRace.visible` = `view-ayarlar`, `exitFailure` = `{ first: view-ayarlar, second: view-istatistikler }`, `reduced` = `{ swapMs: 2–8, settleClass: false, bodyLock: true }`). Ardından `.playwright-mcp/v1.js` hâlâ `allPassed: true` vermeli (gerileme yok).
+
+- [ ] **Adım 6: Kapılar** — Bölüm 0.3'teki komutların hepsi. Beklenen toplam: `597 passed (29 suites)`.
+
+- [ ] **Adım 7: Commit**
+
+```bash
+/usr/bin/git add tests/ui_contract.rs ui/app.js
+/usr/bin/git commit -m "fix(ui): honor the OS reduce-motion setting and keep screen navigation from locking or misrouting" -m "Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"
+```
+
+- [ ] **Adım 8: Belge düzeltmeleri** (giriş adımının `swapToView` içinde başladığı, `direction` notu, 18 px, ölçüm aralığı, hareketi azalt tanımı):
+
+<!-- patch:F1b-docs -->
+**Yama `F1b-docs`** — dosyalar: `notes/motion/motion-system.md`. Kaydet: `.playwright-mcp/patches/F1b-docs.patch`
+
+```diff
+--- a/notes/motion/motion-system.md
++++ b/notes/motion/motion-system.md
+@@ -29,7 +29,7 @@
+ | **3** | **Temizlik** | `qcCleanBtn`, `dupCleanBtn`, `photosCleanBtn`, `browserCleanBtn` onayından sonra | Temizlenen liste kartları ve Çöp Kutusu ikonu (`#trashCard`, `#trashOpenBtn`) | Seçili dosya/kategori kartları küçülerek ve dönerek çöp kutusu ikonuna doğru kavisli uçar; çöp kutusu hafifçe yutma refleksi yapar; temizlik butonu yeşil/turkuaz "Temizlendi ✓" rozetine dönüşür. | `animate-card-fly`, `animate-trash-swallow`, `animate-btn-success`, `cardFlyToTrash` | `applyOperationMotion('clean', cleanBtn, { cardSelector: '.selected-clean-card', trashTarget: '#trashCard' })` | Kartlar uçar yerine anında DOM'dan kaybolur; buton anında "Temizlendi ✓" olur. | Buton başarı durumu `#7CF6EC` zemin ve `#141C29` yazı ile yüksek kontrast verir. |
+ | **4** | **Klasör Seçme** | `dupSelectFolderBtn`, klasör önayar çipleri (`dupPresetDownloads`, `dupPresetDocuments` vb.) | Tıklanan çip veya Finder buton container | Neo-brutalist basma ve yaylanma (`micro-press`), kart kenarında 2px mürekkep halka atımı ve köşede `[SEÇİLDİ]` pulunun belirmesi. | `animate-chip-select`, `animate-pul-pop`, `chipSelectSpring` | `applyOperationMotion('select_folder', clickedChip, { label: '~/Downloads' })` | Anında aktif sınıfı eklenir, yaylanma/ölçekleme yapılmaz. | Çip aktif zemini `#FF8A8A` / `#3A2E2A` ve beyaz/fildişi kontur. |
+ | **5** | **Tema Değişimi** | `themeLight`, `themeDark`, `themeSystem` radyo seçimleri | `document.documentElement` (`html.dark`) | Ekran genelinde tüm renklerin, arka planların ve ofset gölgelerin 320ms akıcı morfolojik yumuşak geçişi (`theme-transitioning`). | `.theme-transitioning`, `themeSmoothTransition` | `applyOperationMotion('theme_change', document.documentElement, { mode: 'Koyu' })` | Anında koyu/açık sınıfları değişir; geçiş süresi 0ms. | Renk değişkenleri anında dark token'lara kilitlenir. |
+-| **6** | **Ekran Geçişi** | Kenar çubuğu nav bağlantıları (`[data-view]`) | `#view-${viewId}` (`.view-pane`) | Önce eski ekran 50 ms içinde solar (`paneExit`: opacity 1→0, translateY 0→-4px), ardından yeni ekran aşağıdan 16px yukarı kayarak ve hafifçe yaylanarak 200 ms'de yerine oturur (`Slide & Settle`). Sıralı çıkış → takas → giriş; hızlı tıklamada son hedef kazanır; toplam ≤ 300 ms. | `animate-view-settle`, `viewSlideInSettle` | `switchView(viewId)` → `paneExit(eskiPane)` → `swapToView` → `applyOperationMotion('screen_transition', targetPane)`; `direction` seçeneği uygulanmadı (yön-farkındalığı kapsam dışı) | Çıkış ve giriş animasyonu atlanır: ekran anında görünür (`hidden` sınıfı kalkar, kayma yok). | Koyu zemin `#1B212C` üzerinde yırtılma veya titreme olmadan oturur. |
++| **6** | **Ekran Geçişi** | Kenar çubuğu nav bağlantıları (`[data-view]`) | `#view-${viewId}` (`.view-pane`) | Önce eski ekran 50 ms içinde solar (`paneExit`: opacity 1→0, translateY 0→-4px), ardından yeni ekran aşağıdan 18px yukarı kayarak ve hafifçe yaylanarak 200 ms'de yerine oturur (`Slide & Settle`). Sıralı çıkış → takas → giriş; hızlı tıklamada son hedef kazanır; toplam ≤ 300 ms. | `animate-view-settle`, `viewSlideInSettle` | `switchView(viewId)` → `paneExit(eskiPane)` → `swapToView` → `applyOperationMotion('screen_transition', targetPane)`; `direction` seçeneği uygulanmadı (yön-farkındalığı kapsam dışı) | Çıkış ve giriş animasyonu atlanır: ekran anında görünür (`hidden` sınıfı kalkar, kayma yok). | Koyu zemin `#1B212C` üzerinde yırtılma veya titreme olmadan oturur. |
+ | **7** | **Yenile (Gauge)** | `sysMonitorRefreshBtn`, istatistik yenile butonu | `#sysCpuBar`, `#sysRamBar`, `#sysSsdBar`, `#thermalBar`, sayaçlar | Yenile ikonu mekanik 360° döner; ibre ve bar göstergeleri 0'dan hedefe yaylanarak dolar; bar üzerinde neon parlama çizgisi kayar. | `animate-gauge-fill`, `animate-gauge-shimmer`, `gaugeFillElastic` | `applyOperationMotion('refresh_gauge', refreshBtn, { gauges: ['sysCpuBar', 'sysRamBar', 'sysSsdBar'] })` | Barlar doğrudan hedef yüzdesine uzanır; parıltı ve döngü kalkar. | Bar arka planı `#232B39`, dolguları parlak neon korall/turkuaz. |
+ | **8** | **Finder'da Aç** | `trashOpenBtn`, `dupShowInFinder` butonları | Tıklanan buton veya dosya satırı | Buton merkezinden dışa doğru genişleyen çift retro mürekkep halkası (finder radar ping); buton "Açıldı ✓" durumuna sıçrar. | `animate-finder-launch`, `finderRingExpand` | `applyOperationMotion('open_in_finder', openBtn, { path: '~/.Trash' })` | Buton metni doğrudan güncellenir; halka dalgası oluşmaz. | Dalga halkası `rgba(242, 237, 227, 0.35)` ile görünür kalır. |
+ | **9** | **Hata (Sarsıntı)** | IPC hatası, yetkisiz erişim, boş seçim uyarısı | Hatalı buton ve hemen altına açılan satır içi uyarı bandı | Buton şiddetli mekanik sarsıntı yapar (`animate-shake`); altına 2px mürekkep konturlu ve ofset gölgeli **Satır İçi Uyarı Bandı** akordeon gibi açılır (Toast YOK). | `animate-shake`, `animate-inline-alert`, `inlineAlertDrop` | `applyOperationMotion('error', triggerBtn, { message: 'Önce bir hedef seçin', autoDismissMs: 4000 })` | Sarsıntı iptal; uyarı bandı animasyonsuz anında açılır. | Uyarı bandı zemin `#5C2A2A`, yazı `#FFB4AB`, kontur `#FFB4AB`. |
+@@ -1210,8 +1210,9 @@
+
+ ### 7.1 Ekran geçişi (§2 #6)
+
+-- Sıra: `updateNav` (kenar çubuğu ANINDA son hedefi gösterir) → `MacCareMotion.paneExit(eskiPane)` (50 ms, WAAPI) → `swapToView` (hidden/flex, adres, kaydırma 0, h1 odağı, header başlığı) → `motionScreenTransition` (giriş, 200 ms `viewSlideInSettle`).
++- Sıra: `updateNav` (kenar çubuğu ANINDA son hedefi gösterir) → `MacCareMotion.paneExit(eskiPane)` (50 ms, WAAPI) → `swapToView` (hidden/flex ve giriş animasyonu `motionScreenTransition`, 200 ms `viewSlideInSettle`; adres, kaydırma 0, h1 odağı, header başlığı).
+ - Çıkış sürerken eski pane hâlâ **tek** görünür pane'dir (`.view-pane:not(.hidden)` sinyaline güvenen yerler yanılmaz); takas tek hamlede olur. Hızlı tıklamada son hedef kazanır (`exitingPane`, `pendingViewId`); aynı ekrana tıklama animasyonu yeniden oynatmaz; ilk yükleme `{ immediate: true }` ile çıkışsızdır.
+-- Hareketi azalt: çıkış ve giriş animasyonu atlanır (`isReduceMotionActive`). Gezinme hiçbir IPC/tarama çağırmaz (`tests/ui_contract.rs` doğrular).
+-- `direction` seçeneği **uygulanmadı**: yön-farkındalığı kapsam dışıdır; §2 #6'daki JS çağrısında yer alan ibare tarihseldir.
+-- Ölçüm (Chromium, 1280×800): takas ≈ 70–80 ms, toplam ≈ 270–290 ms (bütçe ≤ 300 ms).
++- Hareketi azalt: çıkış ve giriş animasyonu atlanır (`isReduceMotionActive`). Etkin bayrak uygulama tercihi YA DA işletim sistemi tercihidir (`osReducesMotion`): JS ile sürülen animasyonlar CSS `@media`'ya bakmaz ve kayıtlı uygulama tercihi işletim sistemini ezmez. Gezinme hiçbir IPC/tarama çağırmaz (`tests/ui_contract.rs` doğrular).
++- Sağlamlık: `paneExit` `animate()` fırlatsa da çözülür (gezinme kilitlenmez); `swapToView`'in kendi adres yazımının `hashchange` yankısı (`shownViewId`) çıkış sürerken son tıklamayı ezmez. Davranışı `v1` ve `v1b` tarayıcı betikleri sınar.
++- `direction` seçeneği **uygulanmadı**: yön-farkındalığı kapsam dışıdır; §2 #6 satırı seçeneği artık anmaz.
++- Ölçüm (Chromium, 1280×800): takas ≈ 65–85 ms, toplam ≈ 265–300 ms (bütçe ≤ 300 ms; `v1` 320 ms'ye kadar tolerans verir).
+```
+
+```bash
+/usr/bin/git add notes/motion/motion-system.md
+/usr/bin/git commit -m "docs(motion): correct sequential transition notes" -m "Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"
+```
+
 ---
 
 ## Faz 2 — Buton aktivasyon durumları
@@ -1327,7 +1663,7 @@ Beklenen: `allPassed: true`. Tipik ölçüm: `single.swapMs` ≈ 70–90, `singl
 ```diff
 --- a/tests/ui_contract.rs
 +++ b/tests/ui_contract.rs
-@@ -1242,3 +1242,64 @@
+@@ -1285,3 +1285,64 @@
      assert!(INDEX_HTML.contains("@media (prefers-reduced-motion: reduce) {"));
      assert!(INDEX_HTML.contains("body.reduce-motion *,"));
  }
@@ -1414,9 +1750,9 @@ Beklenen: yalnız `button_states_have_one_rule_set_and_one_state_machine` başar
 ```diff
 --- a/ui/app.js
 +++ b/ui/app.js
-@@ -589,8 +589,65 @@
-         animation.oncancel = () => resolve();
-         setTimeout(resolve, PANE_EXIT_MS + 120);
+@@ -599,8 +599,65 @@
+           resolve(); // animasyon başlatılamadı: beklemeden takas
+         }
        });
 +    }
 +
@@ -1480,7 +1816,7 @@ Beklenen: yalnız `button_states_have_one_rule_set_and_one_state_machine` başar
      // (7) YENİLE: Gauge & Barların Dolumu
      function motionRefreshGauge(triggerButton, options = {}) {
        if (triggerButton && !_cachedReduceMotion) {
-@@ -757,6 +814,8 @@
+@@ -767,6 +824,8 @@
        motionThemeChange,
        motionScreenTransition,
        paneExit,
@@ -1489,7 +1825,7 @@ Beklenen: yalnız `button_states_have_one_rule_set_and_one_state_machine` başar
        motionRefreshGauge,
        motionOpenInFinder,
        motionError,
-@@ -1345,14 +1404,13 @@
+@@ -1359,14 +1418,13 @@
      });
      if (!confirmed) return;
 
@@ -1506,7 +1842,7 @@ Beklenen: yalnız `button_states_have_one_rule_set_and_one_state_machine` başar
        setOverviewBusy(false);
      }
      const scanBtn = document.getElementById('quickScanBtn');
-@@ -1599,14 +1657,13 @@
+@@ -1613,14 +1671,13 @@
        });
        if (!confirmed) return;
 
@@ -1523,7 +1859,7 @@ Beklenen: yalnız `button_states_have_one_rule_set_and_one_state_machine` başar
          setQcBusy(false);
        }
 
-@@ -1846,14 +1903,13 @@
+@@ -1860,14 +1917,13 @@
        });
        if (!confirmed) return;
 
@@ -1540,7 +1876,7 @@ Beklenen: yalnız `button_states_have_one_rule_set_and_one_state_machine` başar
          setBrowserBusy(false);
        }
 
-@@ -2115,14 +2171,13 @@
+@@ -2129,14 +2185,13 @@
      });
      if (!confirmed) return;
 
@@ -1557,7 +1893,7 @@ Beklenen: yalnız `button_states_have_one_rule_set_and_one_state_machine` başar
        setDupBusy(false);
      }
      const scanBtn = document.getElementById('dupScanBtn');
-@@ -2738,9 +2793,8 @@
+@@ -2752,9 +2807,8 @@
 
          if (!confirmed) return;
 
@@ -1569,7 +1905,7 @@ Beklenen: yalnız `button_states_have_one_rule_set_and_one_state_machine` başar
          setPhotosBusy(true);
          let res;
          try {
-@@ -2749,7 +2803,7 @@
+@@ -2763,7 +2817,7 @@
              selection: selectedIndexes
            });
          } finally {
@@ -1578,7 +1914,7 @@ Beklenen: yalnız `button_states_have_one_rule_set_and_one_state_machine` başar
            setPhotosBusy(false);
          }
 
-@@ -2884,14 +2938,13 @@
+@@ -2898,14 +2952,13 @@
      const confirmed = await showLeftoverModal(app, leftovers, triggerButton);
      if (!confirmed) return;
 
@@ -1660,10 +1996,10 @@ Beklenen: yalnız `button_states_have_one_rule_set_and_one_state_machine` başar
 Bütünlük — uygulamadan sonra `shasum -a 256 ui/app.js ui/index.html ui/diskmap.js tests/ui_contract.rs` şunu vermeli:
 
 ```text
-d6468208ebd41b5a99798a10d0f00d0f9034f78eb7f31e86d9147f7627335ff4  ui/app.js
+82b0a60e263adc4b3d43b1248b14f1d7f9fa2f6557bb940b1ec1c85f13252b18  ui/app.js
 3e92696899f53022e66c2109d6c3f6a0ea0dbf1699c845bd9bf93e4202a163f2  ui/index.html
 69dad9bf282fa01ca157d81e167638a01d0bb289829eb294fc7df011ec6d8b29  ui/diskmap.js
-c8033602e540a00018ef26b17a75a6528c5863a740b4c73a2bb445be4bc4e838  tests/ui_contract.rs
+335e82c918dc84e8dcd0d4daf75ac6dce7ca132da390f95ef312b6ec4bcb1440  tests/ui_contract.rs
 ```
 
 - [ ] **Adım 2: Yeşili gör**
@@ -1674,7 +2010,7 @@ node --check ui/app.js
 node --check ui/diskmap.js
 ```
 
-Beklenen: ui_contract 34 test geçer.
+Beklenen: ui_contract 36 test geçer.
 
 - [ ] **Adım 3: Tarayıcı doğrulaması** — `.playwright-mcp/v2.js`:
 
@@ -1795,7 +2131,7 @@ Beklenen: `allPassed: true` (basma matrisleri `matrix(1, 0, 0, 1, 2, 2)` / `matr
 
 - [ ] **Adım 4: Görsel kontrol** — Hızlı Temizlik ekranında (`http://127.0.0.1:8766/ui/index.html#hizli-temizlik`) Tab'a basarak ilk üç düğmeye odak halkasını getir ve geniş + dar boyutta (1280×800, 800×600) birer görüntü al (`browser_take_screenshot`); koyu modda (`document.documentElement.classList.add('dark')`) tekrarla. Halka düğmeden kopuk görünmemeli, kırpılmamalı.
 
-- [ ] **Adım 5: Kapılar** — Bölüm 0.3. Beklenen toplam: `596 passed (29 suites)`.
+- [ ] **Adım 5: Kapılar** — Bölüm 0.3. Beklenen toplam: `598 passed (29 suites)`.
 
 - [ ] **Adım 6: Commit**
 
@@ -1833,10 +2169,10 @@ Beklenen: `allPassed: true` (basma matrisleri `matrix(1, 0, 0, 1, 2, 2)` / `matr
 
  ---
 
-@@ -1215,3 +1216,18 @@
- - Hareketi azalt: çıkış ve giriş animasyonu atlanır (`isReduceMotionActive`). Gezinme hiçbir IPC/tarama çağırmaz (`tests/ui_contract.rs` doğrular).
- - `direction` seçeneği **uygulanmadı**: yön-farkındalığı kapsam dışıdır; §2 #6'daki JS çağrısında yer alan ibare tarihseldir.
- - Ölçüm (Chromium, 1280×800): takas ≈ 70–80 ms, toplam ≈ 270–290 ms (bütçe ≤ 300 ms).
+@@ -1216,3 +1217,18 @@
+ - Sağlamlık: `paneExit` `animate()` fırlatsa da çözülür (gezinme kilitlenmez); `swapToView`'in kendi adres yazımının `hashchange` yankısı (`shownViewId`) çıkış sürerken son tıklamayı ezmez. Davranışı `v1` ve `v1b` tarayıcı betikleri sınar.
+ - `direction` seçeneği **uygulanmadı**: yön-farkındalığı kapsam dışıdır; §2 #6 satırı seçeneği artık anmaz.
+ - Ölçüm (Chromium, 1280×800): takas ≈ 65–85 ms, toplam ≈ 265–300 ms (bütçe ≤ 300 ms; `v1` 320 ms'ye kadar tolerans verir).
 +
 +### 7.2 Düğme durumları (§2 #11)
 +
@@ -1975,7 +2311,7 @@ Beklenen: `ui/app.js:57` ve `ui/diskmap.js:11` (toplam 68 = envanterin kaynağı
 ```diff
 --- a/tests/ui_contract.rs
 +++ b/tests/ui_contract.rs
-@@ -1301,5 +1301,87 @@
+@@ -1344,5 +1344,87 @@
      assert!(
          trash.contains("state.busy"),
          "çalışırken ikinci tıklama taşımayı yeniden başlatmaz"
@@ -2096,9 +2432,9 @@ Beklenen: `result_feedback_uses_the_button_state_machine` ve `clean_flows_report
 +  const COUNT_UP_MS = 520; // düğme etiketindeki sayaç animasyonu
 +
    const MacCareMotion = (function () {
-     let _cachedReduceMotion = typeof window !== 'undefined'
-       && window.matchMedia
-@@ -504,19 +510,8 @@
+     // Çift kilit: uygulama tercihi YA DA işletim sistemi tercihi. JS ile sürülen animasyonlar CSS
+     // @media'ya bakmaz; kayıtlı uygulama tercihi işletim sistemi ayarını ezmemeli.
+@@ -510,19 +516,8 @@
          });
        });
 
@@ -2120,7 +2456,7 @@ Beklenen: `result_feedback_uses_the_button_state_machine` ve `clean_flows_report
 
        return flyDone;
      }
-@@ -621,7 +616,8 @@
+@@ -631,7 +626,8 @@
      function setButtonBusy(button, busy, label) {
        if (!button) return;
        if (!busy) {
@@ -2130,7 +2466,7 @@ Beklenen: `result_feedback_uses_the_button_state_machine` ve `clean_flows_report
          return;
        }
        const entry = buttonEntry(button);
-@@ -646,6 +642,52 @@
+@@ -656,6 +652,52 @@
        if (entry.orig !== null) button.innerHTML = entry.orig;
        button.style.minWidth = entry.minWidth;
        _buttonStore.delete(button);
@@ -2183,7 +2519,7 @@ Beklenen: `result_feedback_uses_the_button_state_machine` ve `clean_flows_report
      }
 
      // (7) YENİLE: Gauge & Barların Dolumu
-@@ -688,7 +730,7 @@
+@@ -698,7 +740,7 @@
          setTimeout(() => triggerElement.classList.remove('animate-shake'), 540);
        }
 
@@ -2192,7 +2528,7 @@ Beklenen: `result_feedback_uses_the_button_state_machine` ve `clean_flows_report
      }
 
      /**
-@@ -697,7 +739,7 @@
+@@ -707,7 +749,7 @@
       * kart yoksa aktif görünümün ilk bölümüne, o da yoksa tetikleyicinin
       * ebeveynine eklenir.
       */
@@ -2201,7 +2537,7 @@ Beklenen: `result_feedback_uses_the_button_state_machine` ve `clean_flows_report
        // Yapışkan çubuk ya da bölüm: rastgele bir flex satırı (ör. `shrink-0`) uyarıyı
        // metin genişliğine büyütüp pencereyi taşırıyordu.
        const mount = (anchorElement
-@@ -816,6 +858,7 @@
+@@ -826,6 +868,7 @@
        paneExit,
        setButtonBusy,
        buttonReset,
@@ -2209,7 +2545,7 @@ Beklenen: `result_feedback_uses_the_button_state_machine` ve `clean_flows_report
        motionRefreshGauge,
        motionOpenInFinder,
        motionError,
-@@ -834,19 +877,21 @@
+@@ -844,19 +887,21 @@
 
    /**
     * Motion feedback system for Action Buttons — TOAST-FREE (Sıfır Toast).
@@ -2236,7 +2572,7 @@ Beklenen: `result_feedback_uses_the_button_state_machine` ve `clean_flows_report
      const hasTauri = typeof window !== 'undefined' && !!window.__TAURI__;
      if (!hasTauri) {
        ok = false;
-@@ -854,36 +899,19 @@
+@@ -864,36 +909,19 @@
      }
 
      if (ok) {
@@ -2279,7 +2615,7 @@ Beklenen: `result_feedback_uses_the_button_state_machine` ve `clean_flows_report
        });
      }
    }
-@@ -1445,7 +1473,7 @@
+@@ -1459,7 +1487,7 @@
        if (quoteEl) quoteEl.textContent = `"Harika! ${formatBytes(freed)} alan Çöp Sepeti'ne taşındı."`;
        const heroTitle = document.querySelector('#view-genel-bakis h1');
        if (heroTitle) MacCareMotion.applyStampEffect(heroTitle, 'TEMİZLENDİ');
@@ -2288,7 +2624,7 @@ Beklenen: `result_feedback_uses_the_button_state_machine` ve `clean_flows_report
      }
      if (moved > 0) {
        initStatistics();
-@@ -1699,7 +1727,7 @@
+@@ -1713,7 +1741,7 @@
            ? `${moved} öğe taşındı, ${failed} öğe taşınamadı. İlk sorun: ${issues[0] || 'bilinmiyor'}`
            : 'Hiçbir öğe Çöp Sepeti\'ne taşınamadı.');
        } else {
@@ -2297,7 +2633,7 @@ Beklenen: `result_feedback_uses_the_button_state_machine` ve `clean_flows_report
        }
        if (moved > 0) {
          initStatistics();
-@@ -1929,7 +1957,7 @@
+@@ -1943,7 +1971,7 @@
        } else if (moved === 0) {
          showResultMotion(cleanBtn, false, 'Hiçbir öğe Çöp Sepeti\'ne taşınamadı.');
        } else {
@@ -2306,7 +2642,7 @@ Beklenen: `result_feedback_uses_the_button_state_machine` ve `clean_flows_report
        }
 
        // Tarayıcı taraması durumsuzdur: sonuçlar görünür kalır ve sessizce tazelenir.
-@@ -2207,7 +2235,7 @@
+@@ -2221,7 +2249,7 @@
            ? `${moved} dosya taşındı, ${failed} dosya taşınamadı. İlk sorun: ${issues[0] || 'bilinmiyor'}`
            : 'Hiçbir kopya Çöp Sepeti\'ne taşınamadı.');
      } else {
@@ -2315,7 +2651,7 @@ Beklenen: `result_feedback_uses_the_button_state_machine` ve `clean_flows_report
      }
      if (moved > 0) {
        initStatistics();
-@@ -2834,7 +2862,7 @@
+@@ -2848,7 +2876,7 @@
                ? `${moved} fotoğraf taşındı, ${failed} fotoğraf taşınamadı. İlk sorun: ${issues[0] || 'bilinmiyor'}`
                : 'Hiçbir fotoğraf Çöp Sepeti\'ne taşınamadı.');
          } else {
@@ -2324,7 +2660,7 @@ Beklenen: `result_feedback_uses_the_button_state_machine` ve `clean_flows_report
          }
          if (moved === 0) return;
 
-@@ -2984,7 +3012,7 @@
+@@ -2998,7 +3026,7 @@
      } else {
        showResultMotion(anchor, true, extra.moved
          ? `${app.name} ve ${extra.moved} kalıntı (${formatBytes(freed)}) Çöp Sepeti'ne taşındı.`
@@ -2408,10 +2744,10 @@ Beklenen: `result_feedback_uses_the_button_state_machine` ve `clean_flows_report
 Bütünlük — uygulamadan sonra `shasum -a 256 ui/app.js ui/index.html ui/diskmap.js tests/ui_contract.rs` şunu vermeli:
 
 ```text
-e0cca9bcf04a25ebaaff51b72b63bca508ab227e91815d143d6332fa6d266cbd  ui/app.js
+33ee3b10302713260679541988b47aef9dd0c80d187af90681f37b5500558cab  ui/app.js
 85ebc4bb505a3c56f8f5c98e22ca7c6f8a8c9d23e1378e1e5a89af770efe4295  ui/index.html
 610861ed9681ba13bbfbe8d00a033c1ea5271513e24f3afe8e894be011e0304c  ui/diskmap.js
-955ea816ba8e904f3ded9b5a53487bec3348d75bfa316c8ae36fff72ca75166b  tests/ui_contract.rs
+f060843ea7db7d401eb74a60630026fd2eeeada893efcd3f82a52c6ffb3f02b6  tests/ui_contract.rs
 ```
 
 - [ ] **Adım 2: Yeşili gör**
@@ -2422,7 +2758,7 @@ node --check ui/app.js
 node --check ui/diskmap.js
 ```
 
-Beklenen: ui_contract 36 test geçer.
+Beklenen: ui_contract 38 test geçer.
 
 - [ ] **Adım 3: Tarayıcı doğrulaması** — `.playwright-mcp/v3.js`:
 
@@ -2522,7 +2858,7 @@ async (page) => {
 
 Beklenen: `allPassed: true` (etiket `12 öğe · 3,0 GB ✓`, mint gradyan, bant `role="status"` / hatada `alert`, 2,4 sn sonra DOM eşitliği).
 
-- [ ] **Adım 4: Kapılar** — Bölüm 0.3. Beklenen toplam: `598 passed (29 suites)`.
+- [ ] **Adım 4: Kapılar** — Bölüm 0.3. Beklenen toplam: `600 passed (29 suites)`.
 
 - [ ] **Adım 5: Commit**
 
@@ -2617,7 +2953,7 @@ Beklenen: `allPassed: true` (etiket `12 öğe · 3,0 GB ✓`, mint gradyan, bant
    }
 
    // --------------------------------------------------------------------------
-@@ -1231,3 +1191,12 @@
+@@ -1232,3 +1192,12 @@
  | Hareketi azalt | `prefers-reduced-motion` ve `body.reduce-motion`: hover/basma `transform: none`; gölgesiz düğme `brightness(0.92)` |
 
  JS: `MacCareMotion.setButtonBusy(button, busy, label)` — `busy=true` özgün içeriği bir kez saklar (`WeakMap`), genişliği kilitler, `aria-busy="true"` verir ve etiket verilirse dönen `refresh` ikonu + etiket yazar; `busy=false` (ya da `buttonReset`) özgün içeriği ve genişliği birebir geri yazar. Temizleme/taşıma akışlarının (Genel Bakış, Hızlı Temizlik, Tarayıcı, Çift Dosyalar, Fotoğraflar, Uygulamalar kaldırma, Disk Haritası taşıma) hepsi bu tek durum makinesinden geçer.
@@ -2641,7 +2977,7 @@ Beklenen: `allPassed: true` (etiket `12 öğe · 3,0 GB ✓`, mint gradyan, bant
 
 ### G2 — Faz 3 sonu: kullanıcıya rapor
 
-Raporda: Faz 1–3 özeti (ölçülen geçiş süreleri, düğme durumları, sonuç yanıtı), `v1`–`v3` çıktıları (`allPassed`), Faz 2 odak halkası görüntüleri, spec sapmaları (çıkış 50 ms / giriş 200 ms; "Çalışıyor" durumu CSS halkası yerine `setButtonBusy` içerik değişimi; etiket çıkışı yok; hareketi azalt kuralı), envanterde Faz 6 adayı 4 düğme. **Kullanıcı "devam" demeden Faz 4'e geçme.**
+Raporda: Faz 1–3 özeti (ölçülen geçiş süreleri, düğme durumları, sonuç yanıtı), `v1`, `v1b`, `v2`, `v3` çıktıları (`allPassed`), Faz 2 odak halkası görüntüleri, spec sapmaları (çıkış 50 ms / giriş 200 ms; "Çalışıyor" durumu CSS halkası yerine `setButtonBusy` içerik değişimi; etiket çıkışı yok; hareketi azalt kuralı), envanterde Faz 6 adayı 4 düğme. **Kullanıcı "devam" demeden Faz 4'e geçme.**
 
 ---
 
@@ -3034,7 +3370,7 @@ Beklenen: `ℹ tests 11`, `ℹ pass 11`, `ℹ fail 0`; `ui_logic` testi geçer.
          "dmList",
          "dmTabs",
          "dmStickyBar",
-@@ -1384,4 +1387,111 @@
+@@ -1427,4 +1430,111 @@
      let label = js_function_body(APP_JS, "function metricsLabel(");
      assert!(label.contains("toLocaleString('tr-TR')"));
      assert!(label.contains("öğe") && label.contains('✓'));
@@ -3851,7 +4187,7 @@ rtk cargo test --test ui_logic
 node --check ui/diskmap.js
 ```
 
-Beklenen: ui_contract 38 test geçer; ui_logic geçer.
+Beklenen: ui_contract 40 test geçer; ui_logic geçer.
 
 - [ ] **Adım 4: Tarayıcı doğrulaması** — `.playwright-mcp/v4.js`:
 
@@ -3961,7 +4297,7 @@ Beklenen: `allPassed: true` (çizim 0,1–2,5 ms; derin senaryoda 12 karo, ~2,3 
 
 - [ ] **Adım 5: Görsel doğrulama** — `shots.js` betiğinin `OUT` sabitini `.playwright-mcp/shots/f4` yap (`mkdir -p` ile oluştur), çalıştır; `disk-haritasi-full-wide`, `disk-haritasi-full-compact`, `disk-haritasi-empty-wide`, `disk-haritasi-protected-wide` görüntülerini `Read` ile aç ve Faz 0 tabanıyla kıyasla: karolar SVG, tür ikonları sprite'tan, korunan karoda kilit, boş klasörde çizim, hero maskotu yeni.
 
-- [ ] **Adım 6: Kapılar** — Bölüm 0.3 (+ `node --check ui/diskmap-logic.js`). Beklenen toplam: `601 passed (30 suites)`.
+- [ ] **Adım 6: Kapılar** — Bölüm 0.3 (+ `node --check ui/diskmap-logic.js`). Beklenen toplam: `603 passed (30 suites)`.
 
 - [ ] **Adım 7: Commit**
 
@@ -3990,7 +4326,7 @@ Beklenen: `allPassed: true` (çizim 0,1–2,5 ms; derin senaryoda 12 karo, ~2,3 
 
  ---
 
-@@ -1200,3 +1201,10 @@
+@@ -1201,3 +1202,10 @@
  - Süre sabitleri `MacCareMotion` tepesinde tek yerde: `RESULT_HOLD_MS`, `BAND_SUCCESS_MS` (4000), `BAND_ERROR_MS` (4500), `COUNT_UP_MS`.
  - Eski `btn-status-success` / `buttonSuccessPop` kaldırıldı; `motionClean` düğme kısmını `buttonResult`'a devreder (kart uçuşu aynen kalır).
  - Envanter: `notes/motion/button-feedback-inventory.md` — tüm tıklama işleyicileri için süre sınıfı ve geri bildirim kararı. Kalan elle yazılmış döndürücü değişimleri (Çöp ölçme/açma, Sistem İzleme/İstatistik yenileme, Ayarlar kaydet) orada "Faz 6 adayı" diye kayıtlıdır.
@@ -4297,7 +4633,7 @@ Beklenen: `ℹ tests 22`, `ℹ pass 22`, `ℹ fail 0`.
 ```diff
 --- a/tests/ui_contract.rs
 +++ b/tests/ui_contract.rs
-@@ -1493,5 +1493,103 @@
+@@ -1536,5 +1536,103 @@
          ".w-6{width:1.5rem}",
      ] {
          assert!(TAILWIND_CSS.contains(rule), "tailwind.css {rule} içermeli");
@@ -4839,7 +5175,7 @@ Bütünlük — uygulamadan sonra `shasum -a 256 ui/index.html ui/diskmap.js tes
 ```text
 2176f77277aa3d4d4d97851b4e02313e784c129808ed58340ffc0e9ac2439b9e  ui/index.html
 4c75dbf128b9237981edf6284689af11f6a5360d0dbd2b7ae78ec987e2662a59  ui/diskmap.js
-e8ca9ed79987555d86ce6aa55a92866685d02226042de2f47ece2fe317af48c6  tests/ui_contract.rs
+80dc7e500a0308fe4e8901695164457e19ae331c6a903a81d307c9e7b3df8eff  tests/ui_contract.rs
 ```
 
 - [ ] **Adım 2: Yeşili gör**
@@ -4849,7 +5185,7 @@ rtk cargo test --test ui_contract
 node --check ui/diskmap.js
 ```
 
-Beklenen: ui_contract 40 test geçer.
+Beklenen: ui_contract 42 test geçer.
 
 - [ ] **Adım 3: Tarayıcı doğrulaması** — `.playwright-mcp/v5.js` (27 kontrol; 3 görüntü üretir):
 
@@ -5105,7 +5441,7 @@ async (page) => {
 
 Beklenen: `allPassed: true`, `failed: []`. Görüntüler: `.playwright-mcp/shots/f5/f5-selected-wide.png`, `f5-selected-dark.png`, `f5-selected-compact.png` (klasörü önceden `mkdir -p .playwright-mcp/shots/f5` ile oluştur). `Read` ile aç: seçili satırlar nane tonunda (koyu temada çerçeveli), seçili karolarda mercan halka + onay rozeti, başlıkta "Tümünü seç (9)" ve "Seçimi temizle", dar boyutta taşma yok.
 
-- [ ] **Adım 4: Kapılar** — Bölüm 0.3 (+ `node --check ui/diskmap-logic.js`). Beklenen toplam: `603 passed (30 suites)`.
+- [ ] **Adım 4: Kapılar** — Bölüm 0.3 (+ `node --check ui/diskmap-logic.js`). Beklenen toplam: `605 passed (30 suites)`.
 
 - [ ] **Adım 5: Commit**
 
@@ -5135,7 +5471,7 @@ Beklenen: `allPassed: true`, `failed: []`. Görüntüler: `.playwright-mcp/shots
 
  ---
 
-@@ -1208,3 +1208,11 @@
+@@ -1209,3 +1209,11 @@
  - Yerleşim saf modülde (`ui/diskmap-logic.js`: `squarify`, `layoutCells`; Node testleri `tests/js/diskmap_logic.test.mjs`). İç hücreler yalnız `w > 90 ∧ h > 60` dizinlerde ve en çok 24 çocuk için üretilir; iç etiketler iç içe `<svg>` ile kırpılır. Çizim bütçesi < 16 ms (`performance.measure('dm-render')`; ölçülen 0,2–2,5 ms).
  - Animasyonlar: karo girişi `dmTileIn` (400 ms, `--i` × 30 ms kademe, `#dmTreemap.enter`), tarama birleşimi `dmAssemble` (2,8 sn döngü, yalnız Disk Haritası ilerleme panelinde), karo hover'ı 160 ms yay eğrisi. Hareketi azalt: `body.reduce-motion .dm-scan rect { animation: none }`; giriş kademesi küresel 0,001 ms kuralıyla anında biter.
  - Varlıklar: `ui/assets/icons/disk_map.svg` (hero), `ui/assets/illustrations/disk_map_empty.svg` (boş klasör); tür ikonları tek SVG sprite'tan (`#dm-i-*`, 12 sembol, `currentColor`).
@@ -5164,11 +5500,11 @@ Raporda: Faz 4–5 özeti, `v4` / `v5` çıktıları, Faz 4 + 5 görüntüleri (
 
 ## Faz 7 — Kapanış (G4)
 
-**Kabul:** dört kapı + `node --check` yeşil; 11 ekran × geniş/dar "sonra" görüntüleri `docs/validation/2026-10-17-hareket-buton-disk-haritasi/` altında; Tailwind güncelliği kanıtlı; belgeler ve devir notları güncel; `v1`–`v5` son durumda yeşil.
+**Kabul:** dört kapı + `node --check` yeşil; 11 ekran × geniş/dar "sonra" görüntüleri `docs/validation/2026-10-17-hareket-buton-disk-haritasi/` altında; Tailwind güncelliği kanıtlı; belgeler ve devir notları güncel; `v1`, `v1b`, `v2`–`v5` son durumda yeşil.
 
 ### Task 7.1: Son durumda tüm betikler
 
-- [ ] **Adım 1:** Önizleme sunucusunun çalıştığından emin ol, ardından `v1`, `v2`, `v3`, `v4`, `v5` betiklerini (Faz 1–5'teki içerikleriyle) sırayla çalıştır. Beklenen: hepsi `allPassed: true`. (Monoton: hiçbir faz önceki fazın davranışını bozmamalı.)
+- [ ] **Adım 1:** Önizleme sunucusunun çalıştığından emin ol, ardından `v1`, `v1b`, `v2`, `v3`, `v4`, `v5` betiklerini (Faz 1–5'teki içerikleriyle) sırayla çalıştır. Beklenen: hepsi `allPassed: true`. (Monoton: hiçbir faz önceki fazın davranışını bozmamalı.)
 
 ### Task 7.2: Tailwind güncelliği
 
@@ -5197,7 +5533,7 @@ Beklenen: `git diff --quiet` çıkış kodu 0 (fark yok). Fark varsa yeni bir ya
 
 **Dosyalar:** Değiştir: `AGENTS.md` ("Current handoff"), `notes/session-logs/2026-10-08-maccare-handoff.md`
 
-- [ ] **Adım 1: Yamayı uygula** (sayılar: `603 passed (30 suites)`; farklı ölçtüysen metni ölçüme göre düzelt)
+- [ ] **Adım 1: Yamayı uygula** (sayılar: `605 passed (30 suites)`; farklı ölçtüysen metni ölçüme göre düzelt)
 
 <!-- patch:F7-docs -->
 **Yama `F7-docs`** — dosyalar: `AGENTS.md`, `notes/session-logs/2026-10-08-maccare-handoff.md`. Kaydet: `.playwright-mcp/patches/F7-docs.patch`
@@ -5213,7 +5549,7 @@ Beklenen: `git diff --quiet` çıkış kodu 0 (fark yok). Fark varsa yeni bir ya
 +  - Hareket: `switchView` sıralı çıkış → takas → giriş (`updateNav`, `MacCareMotion.paneExit` 50 ms, `swapToView`, giriş 200 ms; hızlı tıklamada son hedef kazanır; gezinme tarama başlatmaz). Düğme durumları tek CSS bloğu "(14) DÜĞME DURUMLARI" (basma, `:focus-visible` halka, devre dışı, `aria-busy`; hareketi azalt çift kilidi). `MacCareMotion.setButtonBusy` / `buttonReset` / `buttonResult` tek durum makinesi; `showResultMotion(btn, ok, message, { metrics })`; `RESULT_HOLD_MS`, `BAND_*`, `COUNT_UP_MS` sabitleri; `btn-status-success` kaldırıldı. Kalan 4 elle yazılmış değişim `notes/motion/button-feedback-inventory.md` içinde "Faz 6 adayı".
 +  - Disk Haritası: canvas yerine SVG treemap (`#dmTreemap`, `role="listbox"`, roving tabindex); saf mantık `ui/diskmap-logic.js` (`squarify`, `layoutCells`, seçim: `normalizeSelection`, `selectAll`, `rangeSelect`, `selectionTotals`) Node ile test edilir (`tests/js/diskmap_logic.test.mjs`, `tests/ui_logic.rs` ile `cargo test` içinden; Node yoksa test kırmızı); SVG sprite (`#dm-i-*`), `disk_map.svg`, `disk_map_empty.svg`. Seçim: tek dokunuş seçer, çift tık girer (ilk tıkın seçimini geri alır), ⌘A, Shift aralığı, "Tümünü seç (N)"; korunan/`folded`/salt-okunur öğe asla seçilmez; taşıma yine ayrı onaydan geçer (≥ 100 öğede ek uyarı).
 +  - Araçlar: `tools/ui-preview-server.py` (önbelleksiz önizleme), `tools/ui-preview-stub.js` (`window.__TAURI__` taslağı; senaryolar `full|single|empty|protected|readonly|many|deep|bulk`), `.claude/launch.json` `ui-preview-worktree` (8766). Tarayıcı doğrulama betikleri plan dosyasındadır.
-+  - Gates: `rtk cargo test` 603 geçti (30 suite; taban 594/29), `rtk cargo fmt --check`, `rtk cargo clippy --all-targets -- -D warnings`, `rtk git diff --check`, her `ui/*.js` için ayrı `node --check` temiz. Tailwind yeniden derlendi (`.h-6`, `.h-auto`, `.w-6`, `.ease-in` eklendi; kullanılmayanlar düştü).
++  - Gates: `rtk cargo test` 605 geçti (30 suite; taban 594/29), `rtk cargo fmt --check`, `rtk cargo clippy --all-targets -- -D warnings`, `rtk git diff --check`, her `ui/*.js` için ayrı `node --check` temiz. Tailwind yeniden derlendi (`.h-6`, `.h-auto`, `.w-6`, `.ease-in` eklendi; kullanılmayanlar düştü).
 +  - Doğrulama: web önizlemede (IPC taslağı) Faz 1–5 betikleri yeşil; 11 ekran × compact/wide "sonra" görüntüleri `docs/validation/2026-10-17-hareket-buton-disk-haritasi/` altında. Gerçek Tauri penceresi (ekran kaydı izni yok) kullanıcı kontrolünde: compact/wide, koyu mod, VoiceOver, ⌘A, çift tık, Tab halkası.
 +  - Faz 6 (diğer ekranlara "satıra dokununca seç") bu plan kapsamında değildir; G3'te kullanıcı kararına bağlıdır, onaylanırsa ayrı plan bölümü olarak eklenir.
 --- a/notes/session-logs/2026-10-08-maccare-handoff.md
@@ -5247,11 +5583,11 @@ Beklenen: `0` (`ui-preview-worktree` göreli yol kullanır; `ui-preview` girdisi
 
 ### Task 7.6: Son kapılar
 
-- [ ] **Adım 1:** Bölüm 0.3'teki kapıları ve ek `node --check` komutlarını çalıştır; ayrıca `/usr/bin/git status --short` temiz olmalı. Beklenen: `603 passed (30 suites)`, fmt/clippy/diff temiz.
+- [ ] **Adım 1:** Bölüm 0.3'teki kapıları ve ek `node --check` komutlarını çalıştır; ayrıca `/usr/bin/git status --short` temiz olmalı. Beklenen: `605 passed (30 suites)`, fmt/clippy/diff temiz.
 
 ### G4 — Faz 7 sonu: kullanıcıya rapor
 
-Raporda: tüm fazların commit listesi (`/usr/bin/git log --oneline b523080..HEAD`), son kapı sayıları, `v1`–`v5` sonuçları, 30 "sonra" görüntüsünün konumu, **kullanıcıya kalan kontrol listesi** (gerçek Tauri penceresi; ekran kaydı izni olmadığı için ajan doğrulayamadı): compact/wide düzen, koyu mod, VoiceOver (karo `aria-label`'ları, bant duyuruları), ⌘A, çift tık, Tab halkası, hareketi azalt ayarı. Faz 6 kararı (G3) ve paketleme: **paket (`tauri build` → `/Applications/MacCare.app`) yalnız kullanıcı isterse** yapılır (makineye kurar; ayrıca sorulur).
+Raporda: tüm fazların commit listesi (`/usr/bin/git log --oneline b523080..HEAD`), son kapı sayıları, `v1`, `v1b`, `v2`–`v5` sonuçları, 30 "sonra" görüntüsünün konumu, **kullanıcıya kalan kontrol listesi** (gerçek Tauri penceresi; ekran kaydı izni olmadığı için ajan doğrulayamadı): compact/wide düzen, koyu mod, VoiceOver (karo `aria-label`'ları, bant duyuruları), ⌘A, çift tık, Tab halkası, hareketi azalt ayarı. Faz 6 kararı (G3) ve paketleme: **paket (`tauri build` → `/Applications/MacCare.app`) yalnız kullanıcı isterse** yapılır (makineye kurar; ayrıca sorulur).
 
 ---
 
@@ -5261,7 +5597,7 @@ Raporda: tüm fazların commit listesi (`/usr/bin/git log --oneline b523080..HEA
 |---|---|
 | Kod tabanı | `968aedf` (`feature/tauri-migration`); spec `b523080` |
 | `rtk cargo test` | 594 geçti, 29 suite |
-| Faz sonu beklentileri | F1 595 · F2 596 · F3 598 · F4 601 (30 suite) · F5 603 |
+| Faz sonu beklentileri | F1 595 · F1b 597 · F2 598 · F3 600 · F4 603 (30 suite) · F5 605 |
 | `rtk cargo fmt --check` | temiz |
 | `rtk cargo clippy --all-targets -- -D warnings` | No issues found |
 | Tailwind (3.4.17) taban özeti | `1c3b99c9ed4914e4a300983ded89313cabd0d22644e04707fefe64535f826c67` |
@@ -5308,3 +5644,17 @@ Yeniden inceleme: önceki Önemli bulgu (#1) çözüldü, yeni Kritik/Önemli bu
 ### Faz 0 kalite incelemesi, üçüncü tur (düzeltme commit'i `b8b118e`)
 
 Aynı inceleyici, bağımsız sondalarla: 16 izinli ve 34 reddedilen istekten oluşan tablo HEAD'de 0 uyumsuzluk verdi (`b5bd8ac`'ta 8, `7d4068a`'da 28). a, b, c, N1 ve N2 kapandı; `HEAD`, `If-Modified-Since`, NUL ve bozuk istek yollarında gerileme yok; `F0c-tools` yaması `git apply -R --check` ile geri alınabiliyor ve planın iki özeti gerçek dosyalarla bayt bayt aynı. Kritik, Önemli ve kod düzeyinde Minör bulgu yok; üç belge nit'i (2282 formülü, "tarama düzeyi" ifadesi, Task 0.5 Adım 3'te her 404'e eşlik eden `code 404` satırı) düzeltildi. **Hüküm: birleştirilebilir.** Kabul (nit): argümansız `log_request()` ya da sayısal olmayan kod `ValueError` verir; stdlib hiçbir yolda böyle çağırmaz.
+
+### Faz 1 spec uyum incelemesi (commit'ler `442cf59`, `0ab453a`)
+
+Spec uyumlu; eksik gereksinim ve fazla iş yok. Yamalar plandaki özetlerle bayt bayt aynı, kırmızı → yeşil geçerli (eski arayüzde `v1` üç maddede düşer). İnceleyici 90 + 40 rastgele hızlı-tıklama denemesinde ve 11 ekranlık gezintide uyuşmazlık, animasyon kalıntısı ya da tarama IPC'si bulmadı. Bulgular, hükümleriyle:
+
+| # | Şiddet | Bulgu | Hüküm |
+|---|---|---|---|
+| 1 | Önemli | Hareketi azalt çift kilidi işletim sistemi tercihi için yeni WAAPI çıkışında işlemiyor: `get_preferences` varsayılanı `reduceMotion: false` olduğundan `loadInitialPreferences` bayrağı, işletim sisteminden okunan başlangıç değerinin üzerine yazıyor; `paneExit` ve `switchView` yalnız bu bayrağa bakıyor. `prefers-reduced-motion: reduce` + kayıtlı `false` iken çıkış oynuyor ve giriş sınıfı ekleniyor (CSS yalnız girişi susturuyor). `v1` bunu yakalayamaz: IPC'siz çalışıp tercihi hiç yüklemiyor | **Düzeltildi:** `F1b-impl` (`osReducesMotion`; `setReduceMotion` etkin bayrağı `uygulama tercihi YA DA işletim sistemi` kurar). Tek noktada tüm JS animasyonlarını (Faz 2–5 dahil) kapsar. `v1b` kayıtlı tercihi taklit eder (kırmızı → yeşil); spec §10 #16 |
+| 2 | Minör | `hashchange` yarışı: `swapToView` adresi takas anında yazıyor, kendi `hashchange` yankısı çıkış sürerken `pendingViewId`'i eziyor (takasla olay arasına giren tıklama yanlış ekranda biter) | **Düzeltildi:** `F1b-impl` (`shownViewId`; yankı yok sayılır). Gerçek kullanımda dar bir pencere, maliyeti iki satır; `v1b` `hashRaceLastWins` (kırmızı → yeşil); spec §10 #17 |
+| 3 | Minör | `paneExit` içinde `animate()` fırlatırsa `exitingPane` true kalır, gezinme kalıcı kilitlenir ("asla kilitlenmez" iddiası senkron fırlatmayı kapsamıyordu) | **Düzeltildi:** `F1b-impl` (`try/catch` → çöz); `v1b` `exitFailureDoesNotLock` (kırmızı → yeşil); spec §10 #17 |
+| 4 | Minör | Sözleşme testleri belirteç denetimi: 16 mutasyonun 9'u hayatta (`pendingViewId` ataması, aynı-ekran koruması, `getAnimations().cancel()`, çıkış bitmeden senkron takas, `updateNav` çağrısı vb.); bunları yalnız git dışı `v1` yakalıyor ve `v1`'de çıkış için alt sınır yok | **Kısmen düzeltildi / Kabul:** `v1b` `exitPlays` (takas ≥ 40 ms) senkron takası yakalar. Kalan davranışsal mutasyonlar (son hedef kazanır, aynı ekran, iz temizliği) `include_str!` sözleşme testlerinin kapsamı dışıdır; spec §6 bunları tarayıcı betiklerine bırakır, `v1` ve `v1b` Faz 7'de son durumda yeniden koşulur |
+| 5 | Minör | Spec §5 sözde kodunda "aynı ekran" denetimi çıkış denetiminden önce, kodda sonra; "cancel, sonra giriş" sırası da farklı (giriş `swapToView` içinde başlar, `cancel` takastan sonra gelir) | **Kabul:** kod daha doğru (spec sırasıyla A→B çıkışı sürerken A'ya tıklamak B'ye giderdi, kenar çubuğu A gösterirken); spec §10 #15'e yazıldı. A→B→A'da A'nın girişi `cancel` ile atlanır: yalnız görsel, iz bırakmaz |
+| 6 | Minör | `motion-system.md` nitleri: giriş adımı ayrı adım gösteriliyor (kodda `swapToView` içinde), `direction` notu hücrede artık olmayan ibareyi anıyor, "16px" (keyframe 18px), ölçüm "270–290 ms" (ölçülen 267–300), §7 başlığı henüz yazılmamış bölümleri sayıyor | **Düzeltildi:** `F1b-docs` (ilk dördü; hareketi azalt tanımı da eklendi). §7 başlığı **Kabul:** spec §10 #14 ile uyumlu, Faz 2–5 bölümleri geldikçe tamamlanır |
+| 7 | Minör | `96b1861` commit trailer'ı `Claude Haiku 5.5` (plan: `Sonnet 5.5`) | **Düzeltildi:** yerel, itilmemiş commit'te trailer düzeltildi; commit atan uygulayıcılar `sonnet` kullanır |
