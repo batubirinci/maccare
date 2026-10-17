@@ -1693,7 +1693,7 @@ Faz 1'in kod kalitesi incelemesi (bkz. "SDD kararları") iki davranışsal, birk
          assert!(switch_body.contains(needle), "switchView {needle} içermeli");
      }
 +    assert!(
-+        switch_body.contains("animate-view-settle"),
++        switch_body.contains("from.classList.contains('animate-view-settle')"),
 +        "giriş sürerken çıkış oynatılmamalı (parlama)"
 +    );
 +    let cancel_at = switch_body
@@ -1731,7 +1731,7 @@ async (page) => {
     const tab = await context.newPage();
     await tab.setViewportSize({ width: 1280, height: 800 });
     await tab.goto(`${BASE}/ui/index.html?v=${Date.now()}#${hash}`, { waitUntil: 'load' });
-    await tab.waitForTimeout(700); // açılışın giriş sınıfı (400 ms) kalksın
+    await tab.waitForTimeout(700); // açılışın giriş sınıfı kalksın (≈ 200 ms; en çok 400 ms)
     tabs.push(tab);
     return tab;
   };
@@ -1798,18 +1798,19 @@ Beklenen (düzeltmeden önce): `allPassed: false`, `failed` = `["noFlashOnMidEnt
 ```diff
 --- a/ui/app.js
 +++ b/ui/app.js
-@@ -28,7 +28,9 @@
+@@ -28,7 +28,10 @@
    ];
 
    /**
 -   * Cached Reduce Motion setting from preferences
-+   * Kayıtlı uygulama tercihi "hareketi azalt" (Ayarlar onay kutusu ve kaydetme yolu bunu okur).
++   * Kayıtlı uygulama tercihi "hareketi azalt" (Ayarlar onay kutusu ve kaydetme yolu bunu okur;
++   * tercih yüklenene dek başlangıç değeri işletim sistemi sorgusudur).
 +   * ETKİN bayrak değildir: JS ile sürülen animasyonlar `MacCareMotion.isReduceMotionActive()` okur
 +   * (uygulama tercihi YA DA işletim sistemi tercihi).
     */
    let cachedReduceMotion = typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-@@ -309,7 +311,7 @@
+@@ -309,7 +312,7 @@
     * buton durum dönüşümü, damga efekti, kart uçuşu. Toast ÜRETİMEZ.
     * ======================================================================== */
    const MacCareMotion = (function () {
@@ -1818,7 +1819,7 @@ Beklenen (düzeltmeden önce): `allPassed: false`, `failed` = `["noFlashOnMidEnt
      // @media'ya bakmaz; kayıtlı uygulama tercihi işletim sistemi ayarını ezmemeli.
      function osReducesMotion() {
        return typeof window !== 'undefined'
-@@ -775,8 +777,8 @@
+@@ -775,8 +778,8 @@
    })();
 
    /**
@@ -1829,13 +1830,14 @@ Beklenen (düzeltmeden önce): `allPassed: false`, `failed` = `["noFlashOnMidEnt
     */
    function setCachedReduceMotion(enabled) {
      cachedReduceMotion = !!enabled;
-@@ -1001,17 +1003,19 @@
+@@ -1001,17 +1004,20 @@
      }
      const from = document.querySelector('.view-pane:not(.hidden)');
      if (!immediate && from === target) return; // aynı ekran: animasyon yeniden oynamaz
 -    if (immediate || !from || MacCareMotion.isReduceMotionActive()) {
-+    // Giriş sürerken (animate-view-settle, ilk 400 ms) çıkış oynatılmaz: WAAPI çıkışı CSS girişinin
-+    // üstüne binip bir kare tam opaklığa parlatırdı; doğrudan takas bunu önler.
++    // Giriş sürerken (animate-view-settle: ≈ 200 ms, animationend gelmezse en çok 400 ms) çıkış
++    // oynatılmaz: WAAPI çıkışı CSS girişinin üstüne binip bir kare tam opaklığa parlatırdı;
++    // doğrudan takas bunu önler.
 +    if (immediate || !from || MacCareMotion.isReduceMotionActive() || from.classList.contains('animate-view-settle')) {
        swapToView(viewId);
        return;
@@ -1857,8 +1859,8 @@ Beklenen (düzeltmeden önce): `allPassed: false`, `failed` = `["noFlashOnMidEnt
 Bütünlük — uygulamadan sonra `shasum -a 256 ui/app.js tests/ui_contract.rs` şunu vermeli:
 
 ```text
-0d9741d03c89b6f84f2c1a25edf560040c79d83641d949898c4be2ebbdf0c4ee  ui/app.js
-5ba9414765b35a45609cd49425cafb59add2330c9ae9e3bafa4c7bfa4425d99a  tests/ui_contract.rs
+efeca9a021ee68a6c53b2abbc62c2b8247806155c381eaa253016efcb2a75b6e  ui/app.js
+97f5ce02c939a6a196fbed92119e34dbe73fd055a29beaa72ef35c7b9d396cbd  tests/ui_contract.rs
 ```
 
 - [ ] **Adım 4: Yeşili gör**
@@ -1910,7 +1912,7 @@ Beklenen: ui_contract 35 test geçer; `node --check` sessiz.
 
  - Sıra: `updateNav` (kenar çubuğu ANINDA son hedefi gösterir) → `MacCareMotion.paneExit(eskiPane)` (50 ms, WAAPI) → `swapToView` (hidden/flex ve giriş animasyonu `motionScreenTransition`, 200 ms `viewSlideInSettle`; adres, kaydırma 0, h1 odağı, header başlığı).
  - Çıkış sürerken eski pane hâlâ **tek** görünür pane'dir (`.view-pane:not(.hidden)` sinyaline güvenen yerler yanılmaz); takas tek hamlede olur. Hızlı tıklamada son hedef kazanır (`exitingPane`, `pendingViewId`); aynı ekrana tıklama animasyonu yeniden oynatmaz; ilk yükleme `{ immediate: true }` ile çıkışsızdır.
-+- Giriş sürerken (`animate-view-settle`, ilk 400 ms) ayrılınca çıkış oynatılmaz, doğrudan takas olur: WAAPI çıkışı CSS girişinin üstüne binip bir kare tam opaklığa parlatırdı. Çıkışın `fill: forwards` izi takastan ÖNCE temizlenir: A→B→A'da A'nın girişi oynar, takas fırlatsa da iz kalmaz.
++- Giriş sürerken (`animate-view-settle`: ≈ 200 ms, `animationend` gelmezse en çok 400 ms) ayrılınca çıkış oynatılmaz, doğrudan takas olur: WAAPI çıkışı CSS girişinin üstüne binip bir kare tam opaklığa parlatırdı. Çıkışın `fill: forwards` izi takastan ÖNCE temizlenir: A→B→A'da A'nın girişi oynar, takas fırlatsa da iz kalmaz.
  - Hareketi azalt: çıkış ve giriş animasyonu atlanır (`isReduceMotionActive`). Etkin bayrak uygulama tercihi YA DA işletim sistemi tercihidir (`osReducesMotion`): JS ile sürülen animasyonlar CSS `@media`'ya bakmaz ve kayıtlı uygulama tercihi işletim sistemini ezmez. Gezinme hiçbir IPC/tarama çağırmaz (`tests/ui_contract.rs` doğrular).
 -- Sağlamlık: `paneExit` `animate()` fırlatsa da çözülür (gezinme kilitlenmez); `swapToView`'in kendi adres yazımının `hashchange` yankısı (`shownViewId`) çıkış sürerken son tıklamayı ezmez. Davranışı, plan belgesindeki (`docs/superpowers/plans/2026-10-17-hareket-buton-disk-haritasi.md`) `v1` ve `v1b` tarayıcı betikleri sınar.
 +- Sağlamlık: `paneExit` `animate()` fırlatsa da çözülür (gezinme kilitlenmez); `swapToView`'in kendi adres yazımının `hashchange` yankısı (`shownViewId`) çıkış sürerken son tıklamayı ezmez. Davranışı, plan belgesindeki (`docs/superpowers/plans/2026-10-17-hareket-buton-disk-haritasi.md`) `v1`, `v1b` ve `v1c` tarayıcı betikleri sınar.
@@ -2028,7 +2030,7 @@ Beklenen: yalnız `button_states_have_one_rule_set_and_one_state_machine` başar
 ```diff
 --- a/ui/app.js
 +++ b/ui/app.js
-@@ -601,8 +601,65 @@
+@@ -602,8 +602,65 @@
            resolve(); // animasyon başlatılamadı: beklemeden takas
          }
        });
@@ -2094,7 +2096,7 @@ Beklenen: yalnız `button_states_have_one_rule_set_and_one_state_machine` başar
      // (7) YENİLE: Gauge & Barların Dolumu
      function motionRefreshGauge(triggerButton, options = {}) {
        if (triggerButton && !_cachedReduceMotion) {
-@@ -769,6 +826,8 @@
+@@ -770,6 +827,8 @@
        motionThemeChange,
        motionScreenTransition,
        paneExit,
@@ -2103,7 +2105,7 @@ Beklenen: yalnız `button_states_have_one_rule_set_and_one_state_machine` başar
        motionRefreshGauge,
        motionOpenInFinder,
        motionError,
-@@ -1363,14 +1422,13 @@
+@@ -1365,14 +1424,13 @@
      });
      if (!confirmed) return;
 
@@ -2120,7 +2122,7 @@ Beklenen: yalnız `button_states_have_one_rule_set_and_one_state_machine` başar
        setOverviewBusy(false);
      }
      const scanBtn = document.getElementById('quickScanBtn');
-@@ -1617,14 +1675,13 @@
+@@ -1619,14 +1677,13 @@
        });
        if (!confirmed) return;
 
@@ -2137,7 +2139,7 @@ Beklenen: yalnız `button_states_have_one_rule_set_and_one_state_machine` başar
          setQcBusy(false);
        }
 
-@@ -1864,14 +1921,13 @@
+@@ -1866,14 +1923,13 @@
        });
        if (!confirmed) return;
 
@@ -2154,7 +2156,7 @@ Beklenen: yalnız `button_states_have_one_rule_set_and_one_state_machine` başar
          setBrowserBusy(false);
        }
 
-@@ -2133,14 +2189,13 @@
+@@ -2135,14 +2191,13 @@
      });
      if (!confirmed) return;
 
@@ -2171,7 +2173,7 @@ Beklenen: yalnız `button_states_have_one_rule_set_and_one_state_machine` başar
        setDupBusy(false);
      }
      const scanBtn = document.getElementById('dupScanBtn');
-@@ -2756,9 +2811,8 @@
+@@ -2758,9 +2813,8 @@
 
          if (!confirmed) return;
 
@@ -2183,7 +2185,7 @@ Beklenen: yalnız `button_states_have_one_rule_set_and_one_state_machine` başar
          setPhotosBusy(true);
          let res;
          try {
-@@ -2767,7 +2821,7 @@
+@@ -2769,7 +2823,7 @@
              selection: selectedIndexes
            });
          } finally {
@@ -2192,7 +2194,7 @@ Beklenen: yalnız `button_states_have_one_rule_set_and_one_state_machine` başar
            setPhotosBusy(false);
          }
 
-@@ -2902,14 +2956,13 @@
+@@ -2904,14 +2958,13 @@
      const confirmed = await showLeftoverModal(app, leftovers, triggerButton);
      if (!confirmed) return;
 
@@ -2274,10 +2276,10 @@ Beklenen: yalnız `button_states_have_one_rule_set_and_one_state_machine` başar
 Bütünlük — uygulamadan sonra `shasum -a 256 ui/app.js ui/index.html ui/diskmap.js tests/ui_contract.rs` şunu vermeli:
 
 ```text
-585eda0185fd79b4e136e42aaa70c6fe7baa86e032368148e28530e80c5256cd  ui/app.js
+edd7bfbdab2db66be15e08eb961ddb077e92b35452abc40b9e5fb382ef540c8d  ui/app.js
 3e92696899f53022e66c2109d6c3f6a0ea0dbf1699c845bd9bf93e4202a163f2  ui/index.html
 69dad9bf282fa01ca157d81e167638a01d0bb289829eb294fc7df011ec6d8b29  ui/diskmap.js
-b123fbfbfcbc89cb303b06902b31e5f83adfaefdf5b62d2609537712329d0465  tests/ui_contract.rs
+f7e321ac2da0342524f12c89865aa5554bfb6370433515be9f39dcdf5c27ff5c  tests/ui_contract.rs
 ```
 
 - [ ] **Adım 2: Yeşili gör**
@@ -2699,7 +2701,7 @@ Beklenen: `result_feedback_uses_the_button_state_machine` ve `clean_flows_report
 ```diff
 --- a/ui/app.js
 +++ b/ui/app.js
-@@ -310,6 +310,12 @@
+@@ -311,6 +311,12 @@
     * Tüm bildirimler eylemin bağlamına kenetlenir: satır içi uyarı bandı,
     * buton durum dönüşümü, damga efekti, kart uçuşu. Toast ÜRETİMEZ.
     * ======================================================================== */
@@ -2712,7 +2714,7 @@ Beklenen: `result_feedback_uses_the_button_state_machine` ve `clean_flows_report
    const MacCareMotion = (function () {
      // Etkin bayrak: uygulama tercihi YA DA işletim sistemi tercihi. JS ile sürülen animasyonlar CSS
      // @media'ya bakmaz; kayıtlı uygulama tercihi işletim sistemi ayarını ezmemeli.
-@@ -512,19 +518,8 @@
+@@ -513,19 +519,8 @@
          });
        });
 
@@ -2734,7 +2736,7 @@ Beklenen: `result_feedback_uses_the_button_state_machine` ve `clean_flows_report
 
        return flyDone;
      }
-@@ -633,7 +628,8 @@
+@@ -634,7 +629,8 @@
      function setButtonBusy(button, busy, label) {
        if (!button) return;
        if (!busy) {
@@ -2744,7 +2746,7 @@ Beklenen: `result_feedback_uses_the_button_state_machine` ve `clean_flows_report
          return;
        }
        const entry = buttonEntry(button);
-@@ -658,6 +654,52 @@
+@@ -659,6 +655,52 @@
        if (entry.orig !== null) button.innerHTML = entry.orig;
        button.style.minWidth = entry.minWidth;
        _buttonStore.delete(button);
@@ -2797,7 +2799,7 @@ Beklenen: `result_feedback_uses_the_button_state_machine` ve `clean_flows_report
      }
 
      // (7) YENİLE: Gauge & Barların Dolumu
-@@ -700,7 +742,7 @@
+@@ -701,7 +743,7 @@
          setTimeout(() => triggerElement.classList.remove('animate-shake'), 540);
        }
 
@@ -2806,7 +2808,7 @@ Beklenen: `result_feedback_uses_the_button_state_machine` ve `clean_flows_report
      }
 
      /**
-@@ -709,7 +751,7 @@
+@@ -710,7 +752,7 @@
       * kart yoksa aktif görünümün ilk bölümüne, o da yoksa tetikleyicinin
       * ebeveynine eklenir.
       */
@@ -2815,7 +2817,7 @@ Beklenen: `result_feedback_uses_the_button_state_machine` ve `clean_flows_report
        // Yapışkan çubuk ya da bölüm: rastgele bir flex satırı (ör. `shrink-0`) uyarıyı
        // metin genişliğine büyütüp pencereyi taşırıyordu.
        const mount = (anchorElement
-@@ -828,6 +870,7 @@
+@@ -829,6 +871,7 @@
        paneExit,
        setButtonBusy,
        buttonReset,
@@ -2823,7 +2825,7 @@ Beklenen: `result_feedback_uses_the_button_state_machine` ve `clean_flows_report
        motionRefreshGauge,
        motionOpenInFinder,
        motionError,
-@@ -846,19 +889,21 @@
+@@ -847,19 +890,21 @@
 
    /**
     * Motion feedback system for Action Buttons — TOAST-FREE (Sıfır Toast).
@@ -2850,7 +2852,7 @@ Beklenen: `result_feedback_uses_the_button_state_machine` ve `clean_flows_report
      const hasTauri = typeof window !== 'undefined' && !!window.__TAURI__;
      if (!hasTauri) {
        ok = false;
-@@ -866,36 +911,19 @@
+@@ -867,36 +912,19 @@
      }
 
      if (ok) {
@@ -2893,7 +2895,7 @@ Beklenen: `result_feedback_uses_the_button_state_machine` ve `clean_flows_report
        });
      }
    }
-@@ -1463,7 +1491,7 @@
+@@ -1465,7 +1493,7 @@
        if (quoteEl) quoteEl.textContent = `"Harika! ${formatBytes(freed)} alan Çöp Sepeti'ne taşındı."`;
        const heroTitle = document.querySelector('#view-genel-bakis h1');
        if (heroTitle) MacCareMotion.applyStampEffect(heroTitle, 'TEMİZLENDİ');
@@ -2902,7 +2904,7 @@ Beklenen: `result_feedback_uses_the_button_state_machine` ve `clean_flows_report
      }
      if (moved > 0) {
        initStatistics();
-@@ -1717,7 +1745,7 @@
+@@ -1719,7 +1747,7 @@
            ? `${moved} öğe taşındı, ${failed} öğe taşınamadı. İlk sorun: ${issues[0] || 'bilinmiyor'}`
            : 'Hiçbir öğe Çöp Sepeti\'ne taşınamadı.');
        } else {
@@ -2911,7 +2913,7 @@ Beklenen: `result_feedback_uses_the_button_state_machine` ve `clean_flows_report
        }
        if (moved > 0) {
          initStatistics();
-@@ -1947,7 +1975,7 @@
+@@ -1949,7 +1977,7 @@
        } else if (moved === 0) {
          showResultMotion(cleanBtn, false, 'Hiçbir öğe Çöp Sepeti\'ne taşınamadı.');
        } else {
@@ -2920,7 +2922,7 @@ Beklenen: `result_feedback_uses_the_button_state_machine` ve `clean_flows_report
        }
 
        // Tarayıcı taraması durumsuzdur: sonuçlar görünür kalır ve sessizce tazelenir.
-@@ -2225,7 +2253,7 @@
+@@ -2227,7 +2255,7 @@
            ? `${moved} dosya taşındı, ${failed} dosya taşınamadı. İlk sorun: ${issues[0] || 'bilinmiyor'}`
            : 'Hiçbir kopya Çöp Sepeti\'ne taşınamadı.');
      } else {
@@ -2929,7 +2931,7 @@ Beklenen: `result_feedback_uses_the_button_state_machine` ve `clean_flows_report
      }
      if (moved > 0) {
        initStatistics();
-@@ -2852,7 +2880,7 @@
+@@ -2854,7 +2882,7 @@
                ? `${moved} fotoğraf taşındı, ${failed} fotoğraf taşınamadı. İlk sorun: ${issues[0] || 'bilinmiyor'}`
                : 'Hiçbir fotoğraf Çöp Sepeti\'ne taşınamadı.');
          } else {
@@ -2938,7 +2940,7 @@ Beklenen: `result_feedback_uses_the_button_state_machine` ve `clean_flows_report
          }
          if (moved === 0) return;
 
-@@ -3002,7 +3030,7 @@
+@@ -3004,7 +3032,7 @@
      } else {
        showResultMotion(anchor, true, extra.moved
          ? `${app.name} ve ${extra.moved} kalıntı (${formatBytes(freed)}) Çöp Sepeti'ne taşındı.`
@@ -3022,10 +3024,10 @@ Beklenen: `result_feedback_uses_the_button_state_machine` ve `clean_flows_report
 Bütünlük — uygulamadan sonra `shasum -a 256 ui/app.js ui/index.html ui/diskmap.js tests/ui_contract.rs` şunu vermeli:
 
 ```text
-bc97919c96f0c7161bb70ae4bcf50f7b7a9f38e219ac52cf9dc46aa56bcc28ad  ui/app.js
+7af81f54e8a1493dbd3be9d8786f031e58c7ba2f3d532b198b65aab4228cde80  ui/app.js
 85ebc4bb505a3c56f8f5c98e22ca7c6f8a8c9d23e1378e1e5a89af770efe4295  ui/index.html
 610861ed9681ba13bbfbe8d00a033c1ea5271513e24f3afe8e894be011e0304c  ui/diskmap.js
-1c2b58fcb6858a8097ecc1072892635a1994559be30360010f4052d9ab594895  tests/ui_contract.rs
+6a6e5b980bc6404a17fbeb5f4a45d388601e40148611b323e827fee1c2122a6e  tests/ui_contract.rs
 ```
 
 - [ ] **Adım 2: Yeşili gör**
@@ -5453,7 +5455,7 @@ Bütünlük — uygulamadan sonra `shasum -a 256 ui/index.html ui/diskmap.js tes
 ```text
 2176f77277aa3d4d4d97851b4e02313e784c129808ed58340ffc0e9ac2439b9e  ui/index.html
 4c75dbf128b9237981edf6284689af11f6a5360d0dbd2b7ae78ec987e2662a59  ui/diskmap.js
-ecc2303f48bd63e9fa8a1b885ea2a0499bc968c8ab2395c655116839be7381f0  tests/ui_contract.rs
+caaae8782709f11d0642f2296b02ea52aad46f5f2a6f3fb320fd4c75af410412  tests/ui_contract.rs
 ```
 
 - [ ] **Adım 2: Yeşili gör**
@@ -5962,3 +5964,14 @@ Aynı inceleyici, bağımsız sondalarla: yukarıdaki 1–3. bulgular kapandı. 
 | 5 | Minör | Test nitleri: sabit 400 karakterlik pencere (aranan ifade ~260. karakterde) kırılgan; `switch_view_resets_scroll_and_focuses_heading` adı `.focus(` denetlemiyor; `js_function_body` belgesi yalnız dizedeki `{`'yi uyarıyor | **Kısmen düzeltildi / Kabul:** pencere yerine dinleyicinin kapanışına (`\n  });`) kadar dilimlenir, yardımcı belgesi genişledi (`F1c-tests`). Test adı Faz 1 öncesinden var, davranışı değişmedi: Kabul |
 | 6 | Minör | Sadeleştirme: `{ immediate }` seçeneğinin tek çağıranı açılış; yerine `updateNav(id); swapToView(id);` yazılabilir | **Kabul:** sözleşme testi ve plan bu imzayı sabitliyor, kazanç küçük |
 | a | — | Spec incelemesi hükümleri hakkında: "A→B→A'da giriş atlanıyor" Kabul'ü kaçınılmaz değildi; "(b) OS ayarı oturum ortasında" için önerilen `isReduceMotionActive() \|\| …` yalnız `switchView`'i kapsar, eksiksiz çare tema dinleyicisinin kalıbıyla `matchMedia(…).addEventListener('change', …)` olurdu | **A→B→A düzeltildi (F1c); (b) Kabul** (oturum ortasında ayar değişimi nadir; gerekirse `matchMedia` değişim dinleyicisi eklenir) |
+
+### Faz 1 kalite yeniden incelemesi (F1c düzeltmeleri)
+
+Aynı inceleyici, bağımsız deneylerle (headless Chrome; 600 rastgele tıklama, geri/ileri, fırlatan `animate()` ve fırlatan takas taklitleri): parlama ve A→B→A girişi düzeldi (takastan 5/10/30/100 ms sonra ayrılınca B aynı görevde gizlenir, 300/450 ms'de normal çıkış oynar, hızlı yolda C `0.00 → 0.50 → 0.83 → 1.00` ile girer); takas fırlatınca eski kodda A'ya dönünce opaklık 0 (A görünmez) kalıyordu, artık iz yok. `v1`, `v1b`, `v1c` yeşil; `v1c` eski kodda tam iki kontrolde düşüyor; `cargo test` 597/29 suite; F1c yamaları `git apply -R --check` ile geri alınabiliyor, F2–F5/F7 blokları sıfır toleransla uygulanıyor. **Hüküm: merge edilebilir.** Davranış değişikliği (giriş sürerken hızlı gezinmede çıkış solması kalkar) 0 ms'lik çıkışa eşdeğerdir: B 50 ms solmak yerine kesilir, parlaklık artışı ya da kayma yok; **Kabul**. İki Minör ve iki nit düzeltildi:
+
+| # | Şiddet | Bulgu | Hüküm |
+|---|---|---|---|
+| 1 | Minör | "İlk 400 ms" ifadesi yanlıştı: giriş sınıfı `animationend` ile kalkar (≈ 200 ms; ölçülen 197–214 ms), 400 ms yalnız yedek zamanlayıcının üst sınırı | **Düzeltildi:** `app.js` yorumu, `motion-system.md` §7.1, spec §10 #18 ve `v1c` yorumu |
+| 2 | Minör | Yeni testin `contains("animate-view-settle")` denetimini koddaki yorum tek başına sağlıyordu (koşulu silip yorumu bırakan mutant 35/35 geçti; yalnız `v1c` yakalıyordu) | **Düzeltildi:** denetim `from.classList.contains('animate-view-settle')` dizesini arar |
+| 3 | Nit | Spec §10 #15'in "Uygulanan" hücresi hâlâ "`cancel` takastan sonra" diyordu, #18 sırayı tersine çevirdi | **Düzeltildi:** hücreye "#18 ile değişti" notu |
+| 4 | Nit | `cachedReduceMotion` yorumu "kayıtlı uygulama tercihi" derken başlangıç değeri işletim sistemi sorgusu | **Düzeltildi:** yorum başlangıç değerini belirtir (davranış önceden var, değişmedi) |
