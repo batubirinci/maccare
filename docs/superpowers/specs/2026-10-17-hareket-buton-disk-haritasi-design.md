@@ -261,3 +261,26 @@ Kapılar (her faz sonunda, AGENTS.md): `rtk cargo test` · `rtk cargo fmt --chec
 ## 9. İncelemede onayınızı bekleyen karar
 
 **Node saf-mantık testleri.** Seçim mantığı (taşıma akışını besler) ve `squarify` için gerçek birim testi istiyorum; repoda bugüne kadar yalnız `include_str!` sözleşme testleri var ve Node ile çalışan test yok. Öneri: `ui/diskmap-logic.js` + `tests/js/diskmap_logic.test.mjs` (`node --test`), `tests/ui_logic.rs` ile `cargo test` içinden çağrılır; Node yoksa kırmızı. Node zaten elle kullanılıyor (`node --check`, npx önbelleğindeki Tailwind/Tauri CLI). Reddederseniz: seçim mantığı yalnız sözleşme testi + tarayıcı doğrulamasıyla kanıtlanır (daha zayıf kanıt).
+
+**Karar (2026-10-17):** Kullanıcı Node saf-mantık testlerini onayladı ("Node testleri olsun").
+
+## 10. Düzeltmeler (plan provasında bulundu, 2026-10-17)
+
+Planın her yaması bir prova kopyasında uygulanıp tarayıcıda ölçüldü; aşağıdaki sapmalar bu belgenin ilgili bölümlerinin **yerine geçer**. Kararlar K1–K4 ve §4 değişmezleri aynen geçerlidir.
+
+| # | Bölüm | Spec'te | Uygulanan | Neden |
+|---|---|---|---|---|
+| 1 | Faz 0 | `ui-preview-worktree` worktree'nin `ui/` dizinini sunar; IPC taslağı commit edilmez | `ui-preview-worktree` bu worktree'nin **kökünü** önbelleksiz `tools/ui-preview-server.py` ile sunar; IPC taslağı `tools/ui-preview-stub.js` **commit edilir** (görüntüler edilmez) | taslak aynı kökten `/tools/ui-preview-stub.js` olarak yüklenir; önbelleksiz yanıt düzenlenen betiğin her yüklemede yeniden okunmasını garanti eder |
+| 2 | Faz 0 | 594 test / 30 suite | 594 test / **29 suite** (`rtk cargo test` özeti) | AGENTS.md'deki sayım farklı ölçüyordu; plan RTK özetini esas alır |
+| 3 | Faz 1 | Çıkış 70 ms, giriş 230 ms | Çıkış **50 ms**, giriş **200 ms** | Ölçülen toplam 266–292 ms ≤ 300 ms; 70/230 ile ölçüm ≈ 330 ms'ye çıkıyordu |
+| 4 | Faz 2 | CSS bloğu "(11) DÜĞME DURUMLARI" | "**(14)** DÜĞME DURUMLARI" | (11)–(13) numaraları dosyada dolu |
+| 5 | Faz 2 | "Çalışıyor": `::before` halka + `btnBusySpin`; `setXBusy(…, trigger)` parametresi | `MacCareMotion.setButtonBusy(button, busy, label)`: özgün HTML `WeakMap`'te saklanır, genişlik kilitlenir, dönen `refresh` ikonu + `.maccare-btn-label` yazılır; `busy=false` birebir geri yazar. `setXBusy` imzaları değişmez | 5 yinelenen elle `innerHTML` değişimi + Uygulamalar akışı + Disk Haritası tek yardımcıya indi; ayrı CSS halkaya gerek kalmadı |
+| 6 | Faz 2 | Hareketi azalt: "basma yer değiştirmesiz" (kuralı tanımlanmamıştı) | `prefers-reduced-motion` ve `body.reduce-motion`: hover/basma `transform: none`, gölgesiz düğmede `brightness(0.92)` | kabul ölçütü açıkça istiyor; küresel 0,001 ms kuralı yer değiştirmeyi kaldırmıyor, yalnız hızlandırıyor |
+| 7 | Faz 3 | `buttonBusy`, `data-state="busy"`, `LABEL_OUT_MS` 90 ms / `LABEL_IN_MS` 150 ms | `setButtonBusy` (yalnız `aria-busy`), `data-state` yalnız `success`; etiket çıkışı yok, yalnız `btnLabelIn` 150 ms; sabitler `RESULT_HOLD_MS`, `BAND_SUCCESS_MS`, `BAND_ERROR_MS`, `COUNT_UP_MS` | tek durum makinesi; tek yönlü giriş yeterince yumuşak, DOM zamanlaması sadeleşti |
+| 8 | Faz 3 | — | `setButtonBusy(btn, false)` sonuç (`success`) gösterilirken etkisizdir; hata sonucunda düğme boşta durumuna döner (başarı hiçbir yolda gösterilmez) | savunmacı: çağrı sırası değişirse sonuç silinmesin |
+| 9 | Faz 4 | Karo eşikleri ad 56×20, boyut satırı 62×46; iç hücreler yalnız `rect`; `.dm-map.enter`; tarama orb'unun yerine SVG | Ad 56×20; boyut satırı `h ≥ 36` ve iç hücre yoksa; iç hücreler iç içe `<svg>` (kırpılmış etiketli); `#dmTreemap.enter`; tarama SVG'si `.dm-scan` | iç hücre adları (canvas'ta vardı) kaybolmasın; eşikler gerçek karolarda ölçüldü |
+| 10 | Faz 4 | — | Tailwind yeniden derlendi: eklenen `.h-6 .h-auto .w-6 .ease-in`, düşen `.h-3.5 .w-3.5 .border-[#4ECDC4]` | yeni yardımcı sınıflar (§4 madde 8) |
+| 11 | Faz 5 | Çift tık klasöre girer | Çift tığın ilk tıkı klasörü seçmişti: girmeden **geri alınır** (`tapUndo`) | aksi hâlde içeride seçilen dosya "seçili üst klasörün içinde" diye reddediliyordu |
+| 12 | Faz 5 | İpucu "Çift tık: içine gir"; bant metinleri örnek | İpucu "Tek tık seçer · çift tık klasöre girer"; salt-okunur kökte ayrı mesaj "Bu disk yalnız analiz için açık: taşıma kapalı" | salt-okunurda "korunan" demek yanıltırdı |
+| 13 | Faz 3 | `notes/motion/button-feedback-inventory.md`: düğme başına satır | Gruplanmış envanter (68 işleyici: 9 tarama + 7 taşıma + kalan gruplar); 4 düğme Faz 6 adayı | düğme başına 100+ satır bakım yükü |
+| 14 | Plan | Belgeler Faz 7'de | Her faz kendi doküman commit'ini taşır (`motion-system.md` §7 alt bölümleri); Faz 7 yalnız devir notları ve görüntüler | commit'ler yeşil ve küçük kalır |
