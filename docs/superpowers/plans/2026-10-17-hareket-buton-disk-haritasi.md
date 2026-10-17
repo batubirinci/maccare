@@ -2477,6 +2477,323 @@ Beklenen: `allPassed: true` (basma matrisleri `matrix(1, 0, 0, 1, 2, 2)` / `matr
 /usr/bin/git commit -m "docs(motion): document button states" -m "Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"
 ```
 
+### Task 2.4: Faz 2 inceleme düzeltmeleri (F2b)
+
+Faz 2'nin spec uyum incelemesi (bkz. "SDD kararları") dört Önemli kusur buldu; hepsi tarayıcıda yeniden üretildi (`v2b` kırmızı: dokuz kontrolün dokuzu düşer): (1) koyu temada basılan ve devre dışı düğmenin gölgesi kalkmıyor (koyu gölge kuralları `!important`); (2) akışlar `aria-busy` ile birlikte `disabled` da verdiğinden "çalışıyor" imleci `not-allowed` kalıyor (`.maccare-disableable:disabled` özgüllüğü); (3) `focus:outline-none` taşıyan iki `<select>` klavye halkası göstermiyor; (4) `.btn-pulse` animasyonu basma dönüşümünü eziyor. Aynı turda üç küçük kusur da CSS'te kapanır: geniş gölgesiz düğmeler (grup başlığı) 0.96 ölçeklenmez; anahtar halkası koyuda `--focus-ring` kullanır; etiketli "çalışıyor" içeriği düz düğmelerde hizalı ve aralıklı. Düzeltme yalnız CSS'tir (`ui/index.html`); işaretleme ve JS değişmez, test sayısı değişmez. Bu görev Faz 2 ilk kez uygulanıp incelendikten sonra eklendi; Faz 2'yi sıfırdan yürüten Task 2.3'ten hemen sonra uygular.
+
+**Dosyalar:** Değiştir: `tests/ui_contract.rs` (yeni needle'lar, zayıf needle sıkılaşır), `ui/index.html` ((14) bloğu ve anahtar halkası), `notes/motion/motion-system.md` (§2 #11, §7.2)
+
+- [ ] **Adım 1: Testi güçlendir (önce kırmızı)**
+
+<!-- patch:F2b-tests -->
+**Yama `F2b-tests`** — dosyalar: `tests/ui_contract.rs`. Kaydet: `.playwright-mcp/patches/F2b-tests.patch`
+
+```diff
+--- a/tests/ui_contract.rs
++++ b/tests/ui_contract.rs
+@@ -1307,7 +1307,7 @@
+     for needle in [
+         "(14) DÜĞME DURUMLARI",
+         "--focus-ring",
+-        ":focus-visible {",
++        "summary, [role=\"tab\"], [tabindex]:not([tabindex=\"-1\"])):focus-visible {",
+         "button:disabled {",
+         "button[aria-busy=\"true\"] { cursor: progress; }",
+         "transform: translate(2px, 2px);",
+@@ -1316,6 +1316,13 @@
+         "body.reduce-motion button:hover, body.reduce-motion button:active { transform: none !important; }",
+         "html.dark { --focus-ring: #FF8A8A; }",
+         ":not([class*=\"hover:\"]):hover",
++        "button[aria-busy=\"true\"]:disabled:not(.maccare-switch) { opacity: 1; cursor: progress; }",
++        "html.dark button[class*=\"shadow-[\"]:active:not(:disabled):not([aria-busy=\"true\"]),\n    html.dark button:disabled { box-shadow: none !important; }",
++        "html [class*=\"focus:outline-none\"]:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }",
++        "button.btn-pulse:active:not(:disabled) { animation: none; }",
++        ":is(.flex-1, .w-full):active",
++        "button[aria-busy=\"true\"]:has(> .maccare-btn-label) {",
++        ".maccare-switch:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }",
+     ] {
+         assert!(INDEX_HTML.contains(needle), "index.html {needle} içermeli");
+     }
+```
+
+```bash
+rtk cargo test --test ui_contract
+```
+
+Beklenen: yalnız `button_states_have_one_rule_set_and_one_state_machine` **başarısız** (`index.html button[aria-busy="true"]:disabled:not(.maccare-switch) { opacity: 1; cursor: progress; } içermeli`); diğer 35 test geçer.
+
+- [ ] **Adım 2: Tarayıcıda kırmızıyı gör** (önizleme sunucusu çalışırken; `ui/index.html` hâlâ Faz 2 hâlinde). Betiği `.playwright-mcp/v2b.js` olarak kaydet ve çalıştır (kendi sayfasında koşar; koordinatla basar, çünkü nabızlı düğme `hover()` için "kararsız" sayılır):
+
+`.playwright-mcp/v2b.js`:
+
+```js
+async (page) => {
+  const BASE = 'http://127.0.0.1:8766'; // önizleme sunucusu, ör. http://127.0.0.1:8766
+  const out = {};
+  const tab = await page.context().newPage(); // karanlık tema ve emulateMedia ortak sayfaya sızmasın
+  const style = (selector) => tab.evaluate((s) => {
+    const c = getComputedStyle(document.querySelector(s));
+    return { transform: c.transform, boxShadow: c.boxShadow, filter: c.filter, cursor: c.cursor, opacity: c.opacity };
+  }, selector);
+  // Koordinatla basar (hover() nabız gibi sürekli animasyonlu öğeyi "kararsız" sayıp bekler). Fare olayı
+  // ortam yüzünden `:active` kurmazsa en çok üç kez yeniden dener; CSS yanlışsa `:active` olsa da kontrol düşer.
+  const press = async (selector, ms = 220) => {
+    let result;
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const point = await tab.evaluate(async (s) => {
+        const el = document.querySelector(s);
+        el.scrollIntoView({ block: 'center', behavior: 'instant' }); // yumuşak kaydırma konumu bayatlatmasın
+        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        const r = el.getBoundingClientRect();
+        return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+      }, selector);
+      await tab.mouse.move(2, 2);
+      await tab.mouse.move(point.x, point.y, { steps: 3 });
+      await tab.mouse.down();
+      await tab.waitForTimeout(ms);
+      const active = await tab.evaluate((s) => document.querySelector(s).matches(':active'), selector);
+      result = await style(selector);
+      await tab.mouse.move(2, 2);
+      await tab.mouse.up();
+      if (active) break;
+    }
+    return result;
+  };
+  // Sınama düğmesini etkin ekrana ekler (kendi sınıflarıyla), açıkça kaldırılır
+  const addButton = (id, className, html) => tab.evaluate(({ id, className, html }) => {
+    const host = document.querySelector('.view-pane:not(.hidden)');
+    const b = document.createElement('button');
+    b.id = id;
+    b.type = 'button';
+    b.className = className;
+    b.innerHTML = html;
+    b.style.margin = '8px';
+    host.appendChild(b);
+  }, { id, className, html });
+  try {
+    await tab.setViewportSize({ width: 1280, height: 800 });
+    await tab.goto(`${BASE}/ui/index.html?v=${Date.now()}#hizli-temizlik`, { waitUntil: 'load' });
+    await tab.waitForTimeout(700);
+
+    // 1) Koyu tema: basılan gölgeli düğmenin gölgesi kalkar (koyu gölge kuralları !important'tır)
+    await tab.evaluate(() => document.documentElement.classList.add('dark'));
+    out.darkPressed = await press('#qcScanBtn');
+    out.darkDisabled = await tab.evaluate(() => {
+      const b = document.getElementById('qcScanBtn');
+      b.disabled = true;
+      const c = getComputedStyle(b);
+      const r = { boxShadow: c.boxShadow, opacity: c.opacity };
+      b.disabled = false;
+      return r;
+    });
+    await tab.emulateMedia({ reducedMotion: 'reduce' });
+    out.darkReducedPressed = await press('#qcScanBtn', 80);
+    await tab.emulateMedia({ reducedMotion: 'no-preference' });
+    await tab.evaluate(() => document.documentElement.classList.remove('dark'));
+
+    // 2) Çalışıyor + disabled (akışların gerçek durumu): imleç `progress`, soluklaşmaz
+    out.busyDisabled = await tab.evaluate(() => {
+      const b = document.getElementById('qcScanBtn');
+      b.disabled = true;
+      window.MacCareUI.motion.setButtonBusy(b, true, 'Taşınıyor…');
+      const c = getComputedStyle(b);
+      const r = { cursor: c.cursor, opacity: c.opacity };
+      window.MacCareUI.motion.setButtonBusy(b, false);
+      b.disabled = false;
+      return r;
+    });
+
+    // 3) Yardımcı sınıf halkayı kapatsa da (focus:outline-none: iki <select>) klavye halkası görünür
+    const selectClass = await tab.evaluate(() => document.getElementById('dupSortSelect').className);
+    await tab.evaluate((className) => {
+      const select = document.createElement('select');
+      select.id = 'v2bSelect';
+      select.className = className; // gerçek sıralama seçicisiyle aynı sınıflar (focus:outline-none dahil)
+      select.innerHTML = '<option>a</option>';
+      document.querySelector('.view-pane:not(.hidden)').appendChild(select);
+    }, selectClass);
+    await tab.keyboard.press('Tab'); // son etkileşimi klavye yap
+    await tab.locator('#v2bSelect').focus();
+    out.selectRing = await tab.evaluate((className) => {
+      const select = document.getElementById('v2bSelect');
+      const c = getComputedStyle(select);
+      return { hasUtility: className.includes('focus:outline-none'), focusVisible: select.matches(':focus-visible'), ring: `${c.outlineWidth} ${c.outlineStyle} ${c.outlineColor} offset ${c.outlineOffset}` };
+    }, selectClass);
+
+    // 4) Anahtar (.maccare-switch) halkası koyu temada `--focus-ring` rengini kullanır
+    await addButton('v2bSwitch', 'maccare-switch', '<span class="maccare-switch-knob"></span>');
+    await tab.evaluate(() => document.documentElement.classList.add('dark'));
+    out.switchRingDark = await tab.evaluate(() => {
+      const b = document.getElementById('v2bSwitch');
+      b.focus();
+      return { focusVisible: b.matches(':focus-visible'), color: getComputedStyle(b).outlineColor };
+    });
+    await tab.evaluate(() => document.documentElement.classList.remove('dark'));
+
+    // 5) CTA nabzı (.btn-pulse) basma dönüşümünü ezmez
+    await tab.evaluate(() => document.getElementById('qcScanBtn').classList.add('btn-pulse'));
+    out.pulsePressed = await press('#qcScanBtn');
+    await tab.evaluate(() => document.getElementById('qcScanBtn').classList.remove('btn-pulse'));
+
+    // 6) Geniş gölgesiz düğme (grup başlığı gibi) 0.96 ölçeklenmez, yalnız koyulaşır
+    await addButton('v2bWide', 'flex-1 text-left cursor-pointer', 'Geniş düğme');
+    out.widePressed = await press('#v2bWide');
+
+    // 7) Çalışıyor + etiket: düz bir düğmede (Genel Bakış "Çöpe Taşı" gibi) ikon ve etiket hizalı, 8 px aralıklı
+    await addButton('v2bPlain', 'px-5 py-3 rounded-xl border-2 border-[#2C3442]', 'Çöpe Taşı');
+    out.busyLayout = await tab.evaluate(() => {
+      const b = document.getElementById('v2bPlain');
+      window.MacCareUI.motion.setButtonBusy(b, true, 'Taşınıyor…');
+      // offset* ölçüleri yerleşimi verir (dönen ikonun ve Faz 3'ün etiket girişinin dönüşümünden etkilenmez)
+      const icon = b.querySelector('.material-symbols-outlined');
+      const label = b.querySelector('.maccare-btn-label');
+      const r = {
+        display: getComputedStyle(b).display,
+        gap: label.offsetLeft - (icon.offsetLeft + icon.offsetWidth),
+        centerOffset: Math.round(Math.abs(icon.offsetTop + icon.offsetHeight / 2 - (label.offsetTop + label.offsetHeight / 2))),
+      };
+      window.MacCareUI.motion.setButtonBusy(b, false);
+      return r;
+    });
+  } finally {
+    await tab.close();
+  }
+
+  const checks = {
+    darkPressRemovesShadow: out.darkPressed.boxShadow === 'none' && out.darkPressed.transform === 'matrix(1, 0, 0, 1, 2, 2)',
+    darkDisabledRemovesShadow: out.darkDisabled.boxShadow === 'none' && out.darkDisabled.opacity === '0.5',
+    darkReducedPressDoesNotMove: out.darkReducedPressed.transform === 'none' && out.darkReducedPressed.boxShadow === 'none',
+    busyDisabledCursor: out.busyDisabled.cursor === 'progress' && out.busyDisabled.opacity === '1',
+    selectRing: out.selectRing.hasUtility && out.selectRing.focusVisible && out.selectRing.ring === '3px solid rgb(255, 107, 107) offset 2px',
+    switchRingDark: out.switchRingDark.focusVisible && out.switchRingDark.color === 'rgb(255, 138, 138)',
+    pulsePressStillPresses: out.pulsePressed.transform === 'matrix(1, 0, 0, 1, 2, 2)' && out.pulsePressed.boxShadow === 'none',
+    wideButtonDoesNotScale: out.widePressed.transform === 'none' && out.widePressed.filter === 'brightness(0.94)',
+    busyLabelLayout: /flex/.test(out.busyLayout.display) && out.busyLayout.gap >= 6 && out.busyLayout.gap <= 10 && out.busyLayout.centerOffset <= 2,
+  };
+  return { allPassed: Object.values(checks).every(Boolean), failed: Object.entries(checks).filter(([, ok]) => !ok).map(([name]) => name), checks, details: out };
+}
+```
+
+Beklenen (düzeltmeden önce): `allPassed: false`, dokuz kontrolün hepsi `failed` listesinde. Tipik ayrıntı: `darkPressed.boxShadow` = `rgba(242, 237, 227, 0.18) 3px 3px 0px 0px`, `busyDisabled.cursor` = `not-allowed`, `selectRing.ring` = `2px solid rgba(0, 0, 0, 0) offset 2px`, `pulsePressed.transform` = `matrix(1.00…, …)`, `widePressed.transform` = `matrix(0.96, 0, 0, 0.96, 0, 0)`, `busyLayout` = `{ display: "block", gap: 0, centerOffset: 4 }`.
+
+- [ ] **Adım 3: Düzeltmeyi uygula**
+
+<!-- patch:F2b-impl -->
+**Yama `F2b-impl`** — dosyalar: `ui/index.html`. Kaydet: `.playwright-mcp/patches/F2b-impl.patch`
+
+```diff
+--- a/ui/index.html
++++ b/ui/index.html
+@@ -648,7 +648,7 @@
+       transition: transform 160ms ease;
+     }
+     .maccare-switch.is-on .maccare-switch-knob { transform: translateX(24px); }
+-    .maccare-switch:focus-visible { outline: 3px solid #FF6B6B; outline-offset: 2px; }
++    .maccare-switch:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
+     .maccare-switch:disabled { opacity: 0.6; cursor: progress; }
+     /* L2: ekran geçişinde programatik başlık odağı görsel halka çizmesin */
+     .view-pane h1[tabindex="-1"]:focus { outline: none; }
+@@ -693,9 +693,28 @@
+     body.reduce-motion button:not([class*="shadow-["]):not(.maccare-switch):active:not(:disabled):not([aria-busy="true"]) { filter: brightness(0.92); }
+     /* Devre dışı: tek standart (.maccare-disableable:disabled ile birebir) */
+     button:disabled { opacity: 0.5; cursor: not-allowed; box-shadow: none; transform: none; }
+-    /* Çalışıyor: soluklaşmaz, ilerleme imleci */
++    /* Çalışıyor: soluklaşmaz, ilerleme imleci (akışlar aria-busy ile birlikte disabled da verir: imleç disabled kuralını geçmeli) */
+     button[aria-busy="true"] { cursor: progress; }
+-    button[aria-busy="true"]:disabled:not(.maccare-switch) { opacity: 1; }
++    button[aria-busy="true"]:disabled:not(.maccare-switch) { opacity: 1; cursor: progress; }
++    /* Koyu tema: koyu gölge yardımcı kuralları !important'tır; basma ve devre dışı gölgesi onları geçmeli */
++    html.dark button[class*="shadow-["]:active:not(:disabled):not([aria-busy="true"]),
++    html.dark button:disabled { box-shadow: none !important; }
++    /* Yardımcı sınıf halkayı kapatsa da (focus:outline-none) klavye halkası görünür kalır */
++    html [class*="focus:outline-none"]:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
++    /* CTA nabzı basma dönüşümünü ezmesin: basılırken nabız durur */
++    button.btn-pulse:active:not(:disabled) { animation: none; }
++    /* Geniş gölgesiz düğmeler (grup başlığı gibi) 0.96 ölçeklenmez; basılınca yalnız koyulaşır */
++    button:not([class*="shadow-["]):not(.maccare-switch):is(.flex-1, .w-full):active:not(:disabled):not([aria-busy="true"]) {
++      transform: none;
++      filter: brightness(0.94);
++    }
++    /* Çalışıyor + etiket: ikon ve etiket, düğmenin görüntüleme türünden bağımsız hizalı ve aralıklı */
++    button[aria-busy="true"]:has(> .maccare-btn-label) {
++      display: inline-flex;
++      align-items: center;
++      justify-content: center;
++      gap: 0.5rem;
++    }
+   </style>
+ </head>
+ <body class="bg-[#FFF8EC] font-body-md text-body-md text-on-surface antialiased min-h-screen">
+```
+
+Bütünlük — uygulamadan sonra `shasum -a 256 ui/index.html tests/ui_contract.rs` şunu vermeli:
+
+```text
+9e702ceb2f1eb54ba4c53be3ca5dccccdb3f25a2b35df060a7db88e9ec86301b  ui/index.html
+19aa7a43287426526e1f0564c400e3a55018390f7c5c28a0eedf96e713757903  tests/ui_contract.rs
+```
+
+- [ ] **Adım 4: Yeşili gör**
+
+```bash
+rtk cargo test --test ui_contract
+```
+
+Beklenen: ui_contract 36 test geçer.
+
+- [ ] **Adım 5: Tarayıcıda yeşil:** `.playwright-mcp/v2b.js` dosyasını yeniden çalıştır. Beklenen: `allPassed: true`. Ardından `.playwright-mcp/v2.js` ve (gerileme yok) `.playwright-mcp/v1.js`, `.playwright-mcp/v1b.js`, `.playwright-mcp/v1c.js` hâlâ `allPassed: true` vermeli.
+
+- [ ] **Adım 6: Kapılar** — Bölüm 0.3. Beklenen toplam: `598 passed (29 suites)` (test sayısı değişmedi).
+
+- [ ] **Adım 7: Commit**
+
+```bash
+/usr/bin/git add tests/ui_contract.rs ui/index.html
+/usr/bin/git commit -m "fix(ui): make the button press, busy cursor, keyboard ring and pulse rules win over utility and dark-theme overrides" -m "Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"
+```
+
+- [ ] **Adım 8: Belge düzeltmeleri** (koyu tema, çalışıyor imleci, `<select>` halkası, nabız, geniş düğmeler; "genişliği kilitlenir" → küçülmez):
+
+<!-- patch:F2b-docs -->
+**Yama `F2b-docs`** — dosyalar: `notes/motion/motion-system.md`. Kaydet: `.playwright-mcp/patches/F2b-docs.patch`
+
+```diff
+--- a/notes/motion/motion-system.md
++++ b/notes/motion/motion-system.md
+@@ -34,7 +34,7 @@
+ | **8** | **Finder'da Aç** | `trashOpenBtn`, `dupShowInFinder` butonları | Tıklanan buton veya dosya satırı | Buton merkezinden dışa doğru genişleyen çift retro mürekkep halkası (finder radar ping); buton "Açıldı ✓" durumuna sıçrar. | `animate-finder-launch`, `finderRingExpand` | `applyOperationMotion('open_in_finder', openBtn, { path: '~/.Trash' })` | Buton metni doğrudan güncellenir; halka dalgası oluşmaz. | Dalga halkası `rgba(242, 237, 227, 0.35)` ile görünür kalır. |
+ | **9** | **Hata (Sarsıntı)** | IPC hatası, yetkisiz erişim, boş seçim uyarısı | Hatalı buton ve hemen altına açılan satır içi uyarı bandı | Buton şiddetli mekanik sarsıntı yapar (`animate-shake`); altına 2px mürekkep konturlu ve ofset gölgeli **Satır İçi Uyarı Bandı** akordeon gibi açılır (Toast YOK). | `animate-shake`, `animate-inline-alert`, `inlineAlertDrop` | `applyOperationMotion('error', triggerBtn, { message: 'Önce bir hedef seçin', autoDismissMs: 4000 })` | Sarsıntı iptal; uyarı bandı animasyonsuz anında açılır. | Uyarı bandı zemin `#5C2A2A`, yazı `#FFB4AB`, kontur `#FFB4AB`. |
+ | **10** | **Boş Durum** | `#dupEmptyState`, `#appsEmptyState`, boştaki maskotlar | Maskot görselleri (`.mascot-character`, hero logoları) | Boş durum maskotu ve robot konuşma balonu sakin nefes alma ve hafif salınım (`gentle bobbing & breathing`) yapar. | `animate-mascot-bob`, `mascotGentleBob` | `applyOperationMotion('empty_idle', mascotElement, { active: true })` | Maskot tamamen statik durur (`transform: none`). | Maskot koyu zemin üzerinde konturlarıyla net seçilir. |
+-| **11** | **Düğme Durumları** (basma, klavye odağı, devre dışı, çalışıyor) | Tüm `<button>` öğeleri (global kural; işaretleme değişmez) | `button`, `button[aria-busy="true"]`, `button:disabled` | Gölgeli düğme basılınca 2 px çöker ve gölgesi kalkar; gölgesiz küçük düğme (ikon, çip, sekme) 0.96 ölçeklenir; klavye odağında 3 px mercan halka; devre dışı düğme %50 soluk ve `not-allowed`; çalışan düğme `progress` imleci, dönen ikon ve kısa etiket ("Taşınıyor…") gösterir, genişliği kilitlenir. | `--focus-ring`, `--dur-press`, `.maccare-btn-label` | `MacCareMotion.setButtonBusy(btn, true, 'Taşınıyor…')` / `setButtonBusy(btn, false)` / `buttonReset(btn)` | Basma ve hover yer değiştirmez (`transform: none`); gölge anında kalkar, gölgesiz düğme `brightness(0.92)` olur. | Odak halkası `#FF8A8A`; diğer kurallar aynı. |
++| **11** | **Düğme Durumları** (basma, klavye odağı, devre dışı, çalışıyor) | Tüm `<button>` öğeleri (global kural; işaretleme değişmez) | `button`, `button[aria-busy="true"]`, `button:disabled` | Gölgeli düğme basılınca 2 px çöker ve gölgesi kalkar; gölgesiz küçük düğme (ikon, çip, sekme) 0.96 ölçeklenir (geniş olanlar yalnız koyulaşır); klavye odağında 3 px mercan halka; devre dışı düğme %50 soluk ve `not-allowed`; çalışan düğme `progress` imleci, dönen ikon ve kısa etiket ("Taşınıyor…") gösterir, genişliği küçülmez (`min-width` kilidi). | `--focus-ring`, `--dur-press`, `.maccare-btn-label` | `MacCareMotion.setButtonBusy(btn, true, 'Taşınıyor…')` / `setButtonBusy(btn, false)` / `buttonReset(btn)` | Basma ve hover yer değiştirmez (`transform: none`); gölge anında kalkar, gölgesiz düğme `brightness(0.92)` olur. | Odak halkası `#FF8A8A`; basma ve devre dışı gölgesi, koyu gölge kuralları (`!important`) geçilerek kalkar. |
+
+ ---
+
+@@ -1227,10 +1227,12 @@
+ | Durum | Kural |
+ |---|---|
+ | Basma (gölgeli) | `button[class*="shadow-["]:active` → `translate(2px, 2px)` ve `box-shadow: none`; hover davranışı olmayan gölgeli düğmeler hover'da 1 px yükselir |
+-| Basma (gölgesiz küçük) | ikon, çip, sekme, chevron → `scale(0.96)` |
+-| Klavye odağı | `:focus-visible` → 3 px `var(--focus-ring)` halka, 2 px boşluk (`#FF6B6B`; `html.dark` `#FF8A8A`) |
+-| Devre dışı | `button:disabled` → `opacity: .5`, `not-allowed`, gölge ve dönüşüm yok |
+-| Çalışıyor | `button[aria-busy="true"]` → `cursor: progress`, soluklaşmaz |
++| Basma (gölgesiz küçük) | ikon, çip, sekme, chevron → `scale(0.96)`; geniş olanlar (`.flex-1`, `.w-full`: grup başlığı gibi) ölçeklenmez, yalnız `brightness(0.94)` olur |
++| Klavye odağı | `:focus-visible` → 3 px `var(--focus-ring)` halka, 2 px boşluk (`#FF6B6B`; `html.dark` `#FF8A8A`); `focus:outline-none` yardımcı sınıfı halkayı kapatamaz (`html [class*="focus:outline-none"]:focus-visible`) |
++| Devre dışı | `button:disabled` → `opacity: .5`, `not-allowed`, gölge ve dönüşüm yok (koyu temada da: `html.dark button:disabled`) |
++| Çalışıyor | `button[aria-busy="true"]` → `cursor: progress`, soluklaşmaz. Akışlar `aria-busy` ile birlikte `disabled` da verir: `button[aria-busy="true"]:disabled` imleci `.maccare-disableable:disabled` kuralının üstüne çıkarır. Etiketli içerik (`:has(> .maccare-btn-label)`) `inline-flex` ve 8 px aralıkla hizalanır |
+ | Hareketi azalt | `prefers-reduced-motion` ve `body.reduce-motion`: hover/basma `transform: none`; gölgesiz düğme `brightness(0.92)` |
++| Koyu tema | koyu gölge kuralları (`html.dark .shadow-[…]`) `!important` olduğundan basılan gölgeli düğmenin ve devre dışı düğmenin gölgesi `html.dark button… { box-shadow: none !important; }` ile kalkar |
++| CTA nabzı | `button.btn-pulse:active` → `animation: none`: nabız basma dönüşümünü ezmez |
+
+-JS: `MacCareMotion.setButtonBusy(button, busy, label)` — `busy=true` özgün içeriği bir kez saklar (`WeakMap`), genişliği kilitler, `aria-busy="true"` verir ve etiket verilirse dönen `refresh` ikonu + etiket yazar; `busy=false` (ya da `buttonReset`) özgün içeriği ve genişliği birebir geri yazar. Temizleme/taşıma akışlarının (Genel Bakış, Hızlı Temizlik, Tarayıcı, Çift Dosyalar, Fotoğraflar, Uygulamalar kaldırma, Disk Haritası taşıma) hepsi bu tek durum makinesinden geçer.
++JS: `MacCareMotion.setButtonBusy(button, busy, label)` — `busy=true` özgün içeriği bir kez saklar (`WeakMap`), genişliğini küçülmeyecek biçimde kilitler (`min-width`; etiket daha genişse düğme büyür), `aria-busy="true"` verir ve etiket verilirse dönen `refresh` ikonu + etiket yazar; `busy=false` (ya da `buttonReset`) özgün içeriği ve genişliği birebir geri yazar. Temizleme/taşıma akışlarının (Genel Bakış, Hızlı Temizlik, Tarayıcı, Çift Dosyalar, Fotoğraflar, Uygulamalar kaldırma, Disk Haritası taşıma) hepsi bu tek durum makinesinden geçer.
+```
+
+```bash
+/usr/bin/git add notes/motion/motion-system.md
+/usr/bin/git commit -m "docs(motion): record the button state fixes" -m "Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"
+```
+
 ---
 
 ## Faz 3 — Buton sonrası yanıt animasyonları (G2)
@@ -2591,7 +2908,7 @@ Beklenen: `ui/app.js:57` ve `ui/diskmap.js:11` (toplam 68 = envanterin kaynağı
 ```diff
 --- a/tests/ui_contract.rs
 +++ b/tests/ui_contract.rs
-@@ -1358,5 +1358,87 @@
+@@ -1365,5 +1365,87 @@
      assert!(
          trash.contains("state.busy"),
          "çalışırken ikinci tıklama taşımayı yeniden başlatmaz"
@@ -2980,10 +3297,10 @@ Beklenen: `result_feedback_uses_the_button_state_machine` ve `clean_flows_report
 
      /* (4) KLASÖR SEÇME: Çip Yaylanması & Seçim Pulu Belirmesi */
      @keyframes chipSelectSpring {
-@@ -696,6 +680,27 @@
-     /* Çalışıyor: soluklaşmaz, ilerleme imleci */
-     button[aria-busy="true"] { cursor: progress; }
-     button[aria-busy="true"]:disabled:not(.maccare-switch) { opacity: 1; }
+@@ -715,6 +699,27 @@
+       justify-content: center;
+       gap: 0.5rem;
+     }
 +
 +    /* (15) SONUÇ YANITI (spec Faz 3): başarıda mint dolgu soldan süpürür, etiket dönüşür.
 +            Hata sarsıntısı + satır içi bant mevcut sistemden gelir (Sıfır Toast). */
@@ -3025,9 +3342,9 @@ Bütünlük — uygulamadan sonra `shasum -a 256 ui/app.js ui/index.html ui/disk
 
 ```text
 7af81f54e8a1493dbd3be9d8786f031e58c7ba2f3d532b198b65aab4228cde80  ui/app.js
-85ebc4bb505a3c56f8f5c98e22ca7c6f8a8c9d23e1378e1e5a89af770efe4295  ui/index.html
+38a4c8020b03938c09f57f6d836d8b82b238481e2e82e69e19c38b6bb7476301  ui/index.html
 610861ed9681ba13bbfbe8d00a033c1ea5271513e24f3afe8e894be011e0304c  ui/diskmap.js
-6a6e5b980bc6404a17fbeb5f4a45d388601e40148611b323e827fee1c2122a6e  tests/ui_contract.rs
+611a74a5331e06dcf47aca45a666bd76e8b23ff3c935cf4624c4e94b667681eb  tests/ui_contract.rs
 ```
 
 - [ ] **Adım 2: Yeşili gör**
@@ -3162,7 +3479,7 @@ Beklenen: `allPassed: true` (etiket `12 öğe · 3,0 GB ✓`, mint gradyan, bant
 @@ -35,6 +35,7 @@
  | **9** | **Hata (Sarsıntı)** | IPC hatası, yetkisiz erişim, boş seçim uyarısı | Hatalı buton ve hemen altına açılan satır içi uyarı bandı | Buton şiddetli mekanik sarsıntı yapar (`animate-shake`); altına 2px mürekkep konturlu ve ofset gölgeli **Satır İçi Uyarı Bandı** akordeon gibi açılır (Toast YOK). | `animate-shake`, `animate-inline-alert`, `inlineAlertDrop` | `applyOperationMotion('error', triggerBtn, { message: 'Önce bir hedef seçin', autoDismissMs: 4000 })` | Sarsıntı iptal; uyarı bandı animasyonsuz anında açılır. | Uyarı bandı zemin `#5C2A2A`, yazı `#FFB4AB`, kontur `#FFB4AB`. |
  | **10** | **Boş Durum** | `#dupEmptyState`, `#appsEmptyState`, boştaki maskotlar | Maskot görselleri (`.mascot-character`, hero logoları) | Boş durum maskotu ve robot konuşma balonu sakin nefes alma ve hafif salınım (`gentle bobbing & breathing`) yapar. | `animate-mascot-bob`, `mascotGentleBob` | `applyOperationMotion('empty_idle', mascotElement, { active: true })` | Maskot tamamen statik durur (`transform: none`). | Maskot koyu zemin üzerinde konturlarıyla net seçilir. |
- | **11** | **Düğme Durumları** (basma, klavye odağı, devre dışı, çalışıyor) | Tüm `<button>` öğeleri (global kural; işaretleme değişmez) | `button`, `button[aria-busy="true"]`, `button:disabled` | Gölgeli düğme basılınca 2 px çöker ve gölgesi kalkar; gölgesiz küçük düğme (ikon, çip, sekme) 0.96 ölçeklenir; klavye odağında 3 px mercan halka; devre dışı düğme %50 soluk ve `not-allowed`; çalışan düğme `progress` imleci, dönen ikon ve kısa etiket ("Taşınıyor…") gösterir, genişliği kilitlenir. | `--focus-ring`, `--dur-press`, `.maccare-btn-label` | `MacCareMotion.setButtonBusy(btn, true, 'Taşınıyor…')` / `setButtonBusy(btn, false)` / `buttonReset(btn)` | Basma ve hover yer değiştirmez (`transform: none`); gölge anında kalkar, gölgesiz düğme `brightness(0.92)` olur. | Odak halkası `#FF8A8A`; diğer kurallar aynı. |
+ | **11** | **Düğme Durumları** (basma, klavye odağı, devre dışı, çalışıyor) | Tüm `<button>` öğeleri (global kural; işaretleme değişmez) | `button`, `button[aria-busy="true"]`, `button:disabled` | Gölgeli düğme basılınca 2 px çöker ve gölgesi kalkar; gölgesiz küçük düğme (ikon, çip, sekme) 0.96 ölçeklenir (geniş olanlar yalnız koyulaşır); klavye odağında 3 px mercan halka; devre dışı düğme %50 soluk ve `not-allowed`; çalışan düğme `progress` imleci, dönen ikon ve kısa etiket ("Taşınıyor…") gösterir, genişliği küçülmez (`min-width` kilidi). | `--focus-ring`, `--dur-press`, `.maccare-btn-label` | `MacCareMotion.setButtonBusy(btn, true, 'Taşınıyor…')` / `setButtonBusy(btn, false)` / `buttonReset(btn)` | Basma ve hover yer değiştirmez (`transform: none`); gölge anında kalkar, gölgesiz düğme `brightness(0.92)` olur. | Odak halkası `#FF8A8A`; basma ve devre dışı gölgesi, koyu gölge kuralları (`!important`) geçilerek kalkar. |
 +| **12** | **Sonuç Yanıtı** (buton sonrası geri dönüş) | `showResultMotion(btn, ok, message, opts)` çağıran temizleme/taşıma akışları | Tetikleyici düğme + hemen altındaki satır içi bant | Başarıda düğme `data-state="success"` olur: mint dolgu soldan süpürür (450 ms), etiket "N öğe · X ✓"e sayaçla (520 ms) döner ve 2,4 sn sonra özgün içeriğine birebir geri yazılır; hatada düğme başarı göstermez, sarsılır ve altına uyarı bandı açılır. | `button[data-state="success"]`, `btnFillSweep`, `btnLabelIn`, `.maccare-btn-label` | `MacCareMotion.buttonResult(btn, ok, { label, metrics: { items, bytes } })`; `showResultMotion(btn, ok, message, { metrics })` | Sayaç yok: etiket anında son değerde; dolgu süpürmesi anında biter. | Başarı dolgusu `#7CF6EC`, yazı `#141C29`, kontur `#F2EDE3`. |
 
  ---
@@ -3233,10 +3550,10 @@ Beklenen: `allPassed: true` (etiket `12 öğe · 3,0 GB ✓`, mint gradyan, bant
    }
 
    // --------------------------------------------------------------------------
-@@ -1234,3 +1194,12 @@
- | Hareketi azalt | `prefers-reduced-motion` ve `body.reduce-motion`: hover/basma `transform: none`; gölgesiz düğme `brightness(0.92)` |
+@@ -1236,3 +1196,12 @@
+ | CTA nabzı | `button.btn-pulse:active` → `animation: none`: nabız basma dönüşümünü ezmez |
 
- JS: `MacCareMotion.setButtonBusy(button, busy, label)` — `busy=true` özgün içeriği bir kez saklar (`WeakMap`), genişliği kilitler, `aria-busy="true"` verir ve etiket verilirse dönen `refresh` ikonu + etiket yazar; `busy=false` (ya da `buttonReset`) özgün içeriği ve genişliği birebir geri yazar. Temizleme/taşıma akışlarının (Genel Bakış, Hızlı Temizlik, Tarayıcı, Çift Dosyalar, Fotoğraflar, Uygulamalar kaldırma, Disk Haritası taşıma) hepsi bu tek durum makinesinden geçer.
+ JS: `MacCareMotion.setButtonBusy(button, busy, label)` — `busy=true` özgün içeriği bir kez saklar (`WeakMap`), genişliğini küçülmeyecek biçimde kilitler (`min-width`; etiket daha genişse düğme büyür), `aria-busy="true"` verir ve etiket verilirse dönen `refresh` ikonu + etiket yazar; `busy=false` (ya da `buttonReset`) özgün içeriği ve genişliği birebir geri yazar. Temizleme/taşıma akışlarının (Genel Bakış, Hızlı Temizlik, Tarayıcı, Çift Dosyalar, Fotoğraflar, Uygulamalar kaldırma, Disk Haritası taşıma) hepsi bu tek durum makinesinden geçer.
 +
 +### 7.3 Sonuç yanıtı (§2 #12)
 +
@@ -3257,7 +3574,7 @@ Beklenen: `allPassed: true` (etiket `12 öğe · 3,0 GB ✓`, mint gradyan, bant
 
 ### G2 — Faz 3 sonu: kullanıcıya rapor
 
-Raporda: Faz 1–3 özeti (ölçülen geçiş süreleri, düğme durumları, sonuç yanıtı), `v1`, `v1b`, `v1c`, `v2`, `v3` çıktıları (`allPassed`), Faz 2 odak halkası görüntüleri, spec sapmaları (çıkış 50 ms / giriş 200 ms; "Çalışıyor" durumu CSS halkası yerine `setButtonBusy` içerik değişimi; etiket çıkışı yok; hareketi azalt kuralı), envanterde Faz 6 adayı 4 düğme. **Kullanıcı "devam" demeden Faz 4'e geçme.**
+Raporda: Faz 1–3 özeti (ölçülen geçiş süreleri, düğme durumları, sonuç yanıtı), `v1`, `v1b`, `v1c`, `v2`, `v2b`, `v3` çıktıları (`allPassed`), Faz 2 odak halkası görüntüleri, spec sapmaları (çıkış 50 ms / giriş 200 ms; "Çalışıyor" durumu CSS halkası yerine `setButtonBusy` içerik değişimi; etiket çıkışı yok; hareketi azalt kuralı), envanterde Faz 6 adayı 4 düğme. **Kullanıcı "devam" demeden Faz 4'e geçme.**
 
 ---
 
@@ -3650,7 +3967,7 @@ Beklenen: `ℹ tests 11`, `ℹ pass 11`, `ℹ fail 0`; `ui_logic` testi geçer.
          "dmList",
          "dmTabs",
          "dmStickyBar",
-@@ -1441,4 +1444,111 @@
+@@ -1448,4 +1451,111 @@
      let label = js_function_body(APP_JS, "function metricsLabel(");
      assert!(label.contains("toLocaleString('tr-TR')"));
      assert!(label.contains("öğe") && label.contains('✓'));
@@ -3814,7 +4131,7 @@ Beklenen: 4 test başarısız — `compiled_tailwind_covers_disk_map_markup`, `c
      #dmTooltip { position: absolute; pointer-events: none; z-index: 20; max-width: 320px; }
      .dm-bar { display: inline-block; height: 6px; border-radius: 9999px; background: #2C3442; opacity: .85; min-width: 2px; max-width: 45%; }
      .dm-row.is-hover { background: #FFF4DC; }
-@@ -704,6 +725,23 @@
+@@ -723,6 +744,23 @@
    </style>
  </head>
  <body class="bg-[#FFF8EC] font-body-md text-body-md text-on-surface antialiased min-h-screen">
@@ -3838,7 +4155,7 @@ Beklenen: 4 test başarısız — `compiled_tailwind_covers_disk_map_markup`, `c
    <!-- SIDEBAR NAVIGATION -->
    <aside class="fixed left-0 top-0 h-full w-60 bg-[#FFF8EC] border-r-2 border-[#2C3442] z-50 flex flex-col select-none">
      <div class="flex flex-col">
-@@ -1210,7 +1248,7 @@
+@@ -1229,7 +1267,7 @@
            <div class="absolute inset-0 z-0" data-tauri-drag-region aria-hidden="true"></div>
            <div class="flex items-center gap-5 min-w-0 relative z-10 flex-1">
              <div class="w-20 h-20 rounded-2xl bg-[#FFF8EC] border-2 border-[#2C3442] p-2 flex items-center justify-center shadow-[3px_3px_0px_#2C3442] shrink-0">
@@ -3847,7 +4164,7 @@ Beklenen: 4 test başarısız — `compiled_tailwind_covers_disk_map_markup`, `c
              </div>
              <div class="min-w-0">
                <div class="flex items-center gap-2 flex-wrap">
-@@ -1274,7 +1312,14 @@
+@@ -1293,7 +1331,14 @@
 
          <!-- Tarama ilerlemesi: gerçek sayaçlar (Channel), sahte aşama metni yok -->
          <div data-scan-progress hidden role="status" aria-live="polite" class="flex flex-col items-center justify-center gap-4 p-6 rounded-2xl border-2 border-[#2C3442] bg-surface-container-lowest shadow-[4px_4px_0px_#2C3442]">
@@ -3863,7 +4180,7 @@ Beklenen: 4 test başarısız — `compiled_tailwind_covers_disk_map_markup`, `c
            <div class="grid grid-cols-2 gap-x-8 gap-y-1 text-center">
              <span class="font-label-sm text-label-sm uppercase text-on-surface-variant font-bold">Taranan öğe</span>
              <span class="font-label-sm text-label-sm uppercase text-on-surface-variant font-bold">Toplanan</span>
-@@ -1298,7 +1343,11 @@
+@@ -1317,7 +1362,11 @@
            <p id="dmIssuesNote" hidden class="font-body-sm text-body-sm text-on-surface-variant"></p>
            <div class="dm-split grid gap-4" style="grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);">
              <section aria-label="Klasör ağırlık haritası" class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-3 shadow-[3px_3px_0px_#2C3442] dm-canvas-wrap" style="height: 440px;">
@@ -3876,7 +4193,7 @@ Beklenen: 4 test başarısız — `compiled_tailwind_covers_disk_map_markup`, `c
                <div id="dmTooltip" hidden class="px-2.5 py-1.5 rounded-lg bg-[#2C3442] text-[#FFF8EC] font-body-sm text-body-sm shadow"></div>
              </section>
              <section aria-label="Öğe listesi" class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-3 shadow-[3px_3px_0px_#2C3442] flex flex-col gap-3 min-w-0" style="max-height: 440px;">
-@@ -2596,6 +2645,7 @@
+@@ -2615,6 +2664,7 @@
 
    <!-- Application script linked at the bottom -->
    <script src="app.js"></script>
@@ -4452,7 +4769,7 @@ Beklenen: `Done in …ms`. Sonuç taban CSS'ten yalnız şu kuralla ayrılır: e
 Bütünlük — uygulamadan sonra `shasum -a 256 ui/index.html ui/diskmap.js ui/assets/icons/disk_map.svg ui/assets/illustrations/disk_map_empty.svg ui/assets/vendor/tailwind.css` şunu vermeli:
 
 ```text
-a3abf944fe0a59c2663b22692f2375421667ce67f43aad6f208b48b7fa15c40a  ui/index.html
+0dd287f9189b1b1fe52d8732d92cfb3daf87f396ad8a7f13962f3b11bccee652  ui/index.html
 a3d668b7cb1ed0f4481ff98bc0293b77de9c7628bc516bdb5fe7d820e7cee092  ui/diskmap.js
 b7c60861ed9f532bca9db8567e965907aeae45351bdb6b7b24cefe26f1980ff2  ui/assets/icons/disk_map.svg
 b055537d5703a8f8fdb9881f3cc5465e6ec7762edbd83dad4d7dc5a8962e0846  ui/assets/illustrations/disk_map_empty.svg
@@ -4600,13 +4917,13 @@ Beklenen: `allPassed: true` (çizim 0,1–2,5 ms; derin senaryoda 12 karo, ~2,3 
 +++ b/notes/motion/motion-system.md
 @@ -36,6 +36,7 @@
  | **10** | **Boş Durum** | `#dupEmptyState`, `#appsEmptyState`, boştaki maskotlar | Maskot görselleri (`.mascot-character`, hero logoları) | Boş durum maskotu ve robot konuşma balonu sakin nefes alma ve hafif salınım (`gentle bobbing & breathing`) yapar. | `animate-mascot-bob`, `mascotGentleBob` | `applyOperationMotion('empty_idle', mascotElement, { active: true })` | Maskot tamamen statik durur (`transform: none`). | Maskot koyu zemin üzerinde konturlarıyla net seçilir. |
- | **11** | **Düğme Durumları** (basma, klavye odağı, devre dışı, çalışıyor) | Tüm `<button>` öğeleri (global kural; işaretleme değişmez) | `button`, `button[aria-busy="true"]`, `button:disabled` | Gölgeli düğme basılınca 2 px çöker ve gölgesi kalkar; gölgesiz küçük düğme (ikon, çip, sekme) 0.96 ölçeklenir; klavye odağında 3 px mercan halka; devre dışı düğme %50 soluk ve `not-allowed`; çalışan düğme `progress` imleci, dönen ikon ve kısa etiket ("Taşınıyor…") gösterir, genişliği kilitlenir. | `--focus-ring`, `--dur-press`, `.maccare-btn-label` | `MacCareMotion.setButtonBusy(btn, true, 'Taşınıyor…')` / `setButtonBusy(btn, false)` / `buttonReset(btn)` | Basma ve hover yer değiştirmez (`transform: none`); gölge anında kalkar, gölgesiz düğme `brightness(0.92)` olur. | Odak halkası `#FF8A8A`; diğer kurallar aynı. |
+ | **11** | **Düğme Durumları** (basma, klavye odağı, devre dışı, çalışıyor) | Tüm `<button>` öğeleri (global kural; işaretleme değişmez) | `button`, `button[aria-busy="true"]`, `button:disabled` | Gölgeli düğme basılınca 2 px çöker ve gölgesi kalkar; gölgesiz küçük düğme (ikon, çip, sekme) 0.96 ölçeklenir (geniş olanlar yalnız koyulaşır); klavye odağında 3 px mercan halka; devre dışı düğme %50 soluk ve `not-allowed`; çalışan düğme `progress` imleci, dönen ikon ve kısa etiket ("Taşınıyor…") gösterir, genişliği küçülmez (`min-width` kilidi). | `--focus-ring`, `--dur-press`, `.maccare-btn-label` | `MacCareMotion.setButtonBusy(btn, true, 'Taşınıyor…')` / `setButtonBusy(btn, false)` / `buttonReset(btn)` | Basma ve hover yer değiştirmez (`transform: none`); gölge anında kalkar, gölgesiz düğme `brightness(0.92)` olur. | Odak halkası `#FF8A8A`; basma ve devre dışı gölgesi, koyu gölge kuralları (`!important`) geçilerek kalkar. |
  | **12** | **Sonuç Yanıtı** (buton sonrası geri dönüş) | `showResultMotion(btn, ok, message, opts)` çağıran temizleme/taşıma akışları | Tetikleyici düğme + hemen altındaki satır içi bant | Başarıda düğme `data-state="success"` olur: mint dolgu soldan süpürür (450 ms), etiket "N öğe · X ✓"e sayaçla (520 ms) döner ve 2,4 sn sonra özgün içeriğine birebir geri yazılır; hatada düğme başarı göstermez, sarsılır ve altına uyarı bandı açılır. | `button[data-state="success"]`, `btnFillSweep`, `btnLabelIn`, `.maccare-btn-label` | `MacCareMotion.buttonResult(btn, ok, { label, metrics: { items, bytes } })`; `showResultMotion(btn, ok, message, { metrics })` | Sayaç yok: etiket anında son değerde; dolgu süpürmesi anında biter. | Başarı dolgusu `#7CF6EC`, yazı `#141C29`, kontur `#F2EDE3`. |
 +| **13** | **Disk Haritası Görselliği** (karo girişi, tarama birleşimi) | Disk Haritası → "Haritayı Çıkar" | `#dmTreemap` (SVG), `[data-scan-progress] .dm-scan` | Tarama sürerken 6 renkli karo yukarıdan düşüp birleşir (2,8 sn döngü); sonuçta karolar 30 ms aralıkla yaylanarak belirir; hover'da karo 1–2 px yükselir; boş klasörde maskot çizimi görünür. | `dmTileIn`, `dmAssemble`, `.dm-tile`, `#dmTreemap.enter` | `renderTreemap(true)` (`ui/diskmap.js`) | Giriş kademesi ve tarama döngüsü yok (`body.reduce-motion .dm-scan rect`). | Karo renkleri aynı; seçim halkası mercan. |
 
  ---
 
-@@ -1203,3 +1204,10 @@
+@@ -1205,3 +1206,10 @@
  - Süre sabitleri `MacCareMotion` tepesinde tek yerde: `RESULT_HOLD_MS`, `BAND_SUCCESS_MS` (4000), `BAND_ERROR_MS` (4500), `COUNT_UP_MS`.
  - Eski `btn-status-success` / `buttonSuccessPop` kaldırıldı; `motionClean` düğme kısmını `buttonResult`'a devreder (kart uçuşu aynen kalır).
  - Envanter: `notes/motion/button-feedback-inventory.md` — tüm tıklama işleyicileri için süre sınıfı ve geri bildirim kararı. Kalan elle yazılmış döndürücü değişimleri (Çöp ölçme/açma, Sistem İzleme/İstatistik yenileme, Ayarlar kaydet) orada "Faz 6 adayı" diye kayıtlıdır.
@@ -4913,7 +5230,7 @@ Beklenen: `ℹ tests 22`, `ℹ pass 22`, `ℹ fail 0`.
 ```diff
 --- a/tests/ui_contract.rs
 +++ b/tests/ui_contract.rs
-@@ -1550,5 +1550,103 @@
+@@ -1557,5 +1557,103 @@
          ".w-6{width:1.5rem}",
      ] {
          assert!(TAILWIND_CSS.contains(rule), "tailwind.css {rule} içermeli");
@@ -5051,7 +5368,7 @@ Beklenen: `disk_map_selection_is_tap_to_select` ve `disk_map_selection_never_ski
      @media (max-width: 940px) { .dm-split { grid-template-columns: minmax(0, 1fr) !important; } }
 
      /* (14) DÜĞME DURUMLARI (spec 2026-10-17 Faz 2): basma, klavye odağı, devre dışı, çalışıyor.
-@@ -1343,7 +1346,7 @@
+@@ -1362,7 +1365,7 @@
            <p id="dmIssuesNote" hidden class="font-body-sm text-body-sm text-on-surface-variant"></p>
            <div class="dm-split grid gap-4" style="grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);">
              <section aria-label="Klasör ağırlık haritası" class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-3 shadow-[3px_3px_0px_#2C3442] dm-canvas-wrap" style="height: 440px;">
@@ -5060,7 +5377,7 @@ Beklenen: `disk_map_selection_is_tap_to_select` ve `disk_map_selection_never_ski
                <div id="dmMapEmpty" hidden class="absolute inset-0 flex flex-col items-center justify-center gap-2 pointer-events-none">
                  <img alt="" aria-hidden="true" class="w-48 h-auto" src="assets/illustrations/disk_map_empty.svg">
                  <p class="font-body-sm text-body-sm text-on-surface-variant">Bu klasörde yer kaplayan öğe yok</p>
-@@ -1356,6 +1359,14 @@
+@@ -1375,6 +1378,14 @@
                  <button type="button" role="tab" data-tab="top" aria-selected="false" class="px-2.5 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Büyük Dosyalar</button>
                  <button type="button" role="tab" data-tab="kinds" aria-selected="false" class="px-2.5 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Türler</button>
                </div>
@@ -5453,9 +5770,9 @@ Beklenen: `disk_map_selection_is_tap_to_select` ve `disk_map_selection_never_ski
 Bütünlük — uygulamadan sonra `shasum -a 256 ui/index.html ui/diskmap.js tests/ui_contract.rs` şunu vermeli:
 
 ```text
-2176f77277aa3d4d4d97851b4e02313e784c129808ed58340ffc0e9ac2439b9e  ui/index.html
+04512101c07204ebbb40303cf49fbf56251751d8334f6760f14a75cd00f80e4f  ui/index.html
 4c75dbf128b9237981edf6284689af11f6a5360d0dbd2b7ae78ec987e2662a59  ui/diskmap.js
-caaae8782709f11d0642f2296b02ea52aad46f5f2a6f3fb320fd4c75af410412  tests/ui_contract.rs
+7a61d84e8c85bc2db99b189c84a4a988e0db38a229dc46697cde228f80de2648  tests/ui_contract.rs
 ```
 
 - [ ] **Adım 2: Yeşili gör**
@@ -5744,14 +6061,14 @@ Beklenen: `allPassed: true`, `failed: []`. Görüntüler: `.playwright-mcp/shots
 +++ b/notes/motion/motion-system.md
 @@ -36,7 +36,7 @@
  | **10** | **Boş Durum** | `#dupEmptyState`, `#appsEmptyState`, boştaki maskotlar | Maskot görselleri (`.mascot-character`, hero logoları) | Boş durum maskotu ve robot konuşma balonu sakin nefes alma ve hafif salınım (`gentle bobbing & breathing`) yapar. | `animate-mascot-bob`, `mascotGentleBob` | `applyOperationMotion('empty_idle', mascotElement, { active: true })` | Maskot tamamen statik durur (`transform: none`). | Maskot koyu zemin üzerinde konturlarıyla net seçilir. |
- | **11** | **Düğme Durumları** (basma, klavye odağı, devre dışı, çalışıyor) | Tüm `<button>` öğeleri (global kural; işaretleme değişmez) | `button`, `button[aria-busy="true"]`, `button:disabled` | Gölgeli düğme basılınca 2 px çöker ve gölgesi kalkar; gölgesiz küçük düğme (ikon, çip, sekme) 0.96 ölçeklenir; klavye odağında 3 px mercan halka; devre dışı düğme %50 soluk ve `not-allowed`; çalışan düğme `progress` imleci, dönen ikon ve kısa etiket ("Taşınıyor…") gösterir, genişliği kilitlenir. | `--focus-ring`, `--dur-press`, `.maccare-btn-label` | `MacCareMotion.setButtonBusy(btn, true, 'Taşınıyor…')` / `setButtonBusy(btn, false)` / `buttonReset(btn)` | Basma ve hover yer değiştirmez (`transform: none`); gölge anında kalkar, gölgesiz düğme `brightness(0.92)` olur. | Odak halkası `#FF8A8A`; diğer kurallar aynı. |
+ | **11** | **Düğme Durumları** (basma, klavye odağı, devre dışı, çalışıyor) | Tüm `<button>` öğeleri (global kural; işaretleme değişmez) | `button`, `button[aria-busy="true"]`, `button:disabled` | Gölgeli düğme basılınca 2 px çöker ve gölgesi kalkar; gölgesiz küçük düğme (ikon, çip, sekme) 0.96 ölçeklenir (geniş olanlar yalnız koyulaşır); klavye odağında 3 px mercan halka; devre dışı düğme %50 soluk ve `not-allowed`; çalışan düğme `progress` imleci, dönen ikon ve kısa etiket ("Taşınıyor…") gösterir, genişliği küçülmez (`min-width` kilidi). | `--focus-ring`, `--dur-press`, `.maccare-btn-label` | `MacCareMotion.setButtonBusy(btn, true, 'Taşınıyor…')` / `setButtonBusy(btn, false)` / `buttonReset(btn)` | Basma ve hover yer değiştirmez (`transform: none`); gölge anında kalkar, gölgesiz düğme `brightness(0.92)` olur. | Odak halkası `#FF8A8A`; basma ve devre dışı gölgesi, koyu gölge kuralları (`!important`) geçilerek kalkar. |
  | **12** | **Sonuç Yanıtı** (buton sonrası geri dönüş) | `showResultMotion(btn, ok, message, opts)` çağıran temizleme/taşıma akışları | Tetikleyici düğme + hemen altındaki satır içi bant | Başarıda düğme `data-state="success"` olur: mint dolgu soldan süpürür (450 ms), etiket "N öğe · X ✓"e sayaçla (520 ms) döner ve 2,4 sn sonra özgün içeriğine birebir geri yazılır; hatada düğme başarı göstermez, sarsılır ve altına uyarı bandı açılır. | `button[data-state="success"]`, `btnFillSweep`, `btnLabelIn`, `.maccare-btn-label` | `MacCareMotion.buttonResult(btn, ok, { label, metrics: { items, bytes } })`; `showResultMotion(btn, ok, message, { metrics })` | Sayaç yok: etiket anında son değerde; dolgu süpürmesi anında biter. | Başarı dolgusu `#7CF6EC`, yazı `#141C29`, kontur `#F2EDE3`. |
 -| **13** | **Disk Haritası Görselliği** (karo girişi, tarama birleşimi) | Disk Haritası → "Haritayı Çıkar" | `#dmTreemap` (SVG), `[data-scan-progress] .dm-scan` | Tarama sürerken 6 renkli karo yukarıdan düşüp birleşir (2,8 sn döngü); sonuçta karolar 30 ms aralıkla yaylanarak belirir; hover'da karo 1–2 px yükselir; boş klasörde maskot çizimi görünür. | `dmTileIn`, `dmAssemble`, `.dm-tile`, `#dmTreemap.enter` | `renderTreemap(true)` (`ui/diskmap.js`) | Giriş kademesi ve tarama döngüsü yok (`body.reduce-motion .dm-scan rect`). | Karo renkleri aynı; seçim halkası mercan. |
 +| **13** | **Disk Haritası: Görsellik ve Seçim** (karo girişi, tarama birleşimi, dokununca seçme) | Disk Haritası → "Haritayı Çıkar"; karo/satır dokunuşu | `#dmTreemap` (SVG), `[data-scan-progress] .dm-scan`, `#dmList .dm-row` | Tarama sürerken 6 renkli karo yukarıdan düşüp birleşir (2,8 sn döngü); sonuçta karolar 30 ms aralıkla yaylanarak belirir; hover'da karo 1–2 px yükselir; boş klasörde maskot çizimi görünür. Dokununca karoda mercan halka + onay rozeti `pulPop` ile belirir, satır arka planı 150 ms'de nane tonuna geçer; korunan öğeye dokunmak karoyu/satırı sallar ve satır içi uyarı bandı açar. | `dmTileIn`, `dmAssemble`, `.dm-tile.is-selected`, `.dm-row.is-selected`, `animate-shake` | `renderTreemap(true)`, `activateEntry(...)` (`ui/diskmap.js`) | Giriş kademesi, tarama döngüsü ve sallanma yok; seçim durumu anında görünür. | Karo renkleri aynı; seçili satır `#17403D` zemin, `#F2EDE3` kontur. |
 
  ---
 
-@@ -1211,3 +1211,11 @@
+@@ -1213,3 +1213,11 @@
  - Yerleşim saf modülde (`ui/diskmap-logic.js`: `squarify`, `layoutCells`; Node testleri `tests/js/diskmap_logic.test.mjs`). İç hücreler yalnız `w > 90 ∧ h > 60` dizinlerde ve en çok 24 çocuk için üretilir; iç etiketler iç içe `<svg>` ile kırpılır. Çizim bütçesi < 16 ms (`performance.measure('dm-render')`; ölçülen 0,2–2,5 ms).
  - Animasyonlar: karo girişi `dmTileIn` (400 ms, `--i` × 30 ms kademe, `#dmTreemap.enter`), tarama birleşimi `dmAssemble` (2,8 sn döngü, yalnız Disk Haritası ilerleme panelinde), karo hover'ı 160 ms yay eğrisi. Hareketi azalt: `body.reduce-motion .dm-scan rect { animation: none }`; giriş kademesi küresel 0,001 ms kuralıyla anında biter.
  - Varlıklar: `ui/assets/icons/disk_map.svg` (hero), `ui/assets/illustrations/disk_map_empty.svg` (boş klasör); tür ikonları tek SVG sprite'tan (`#dm-i-*`, 12 sembol, `currentColor`).
@@ -5780,11 +6097,11 @@ Raporda: Faz 4–5 özeti, `v4` / `v5` çıktıları, Faz 4 + 5 görüntüleri (
 
 ## Faz 7 — Kapanış (G4)
 
-**Kabul:** dört kapı + `node --check` yeşil; 11 ekran × geniş/dar "sonra" görüntüleri `docs/validation/2026-10-17-hareket-buton-disk-haritasi/` altında; Tailwind güncelliği kanıtlı; belgeler ve devir notları güncel; `v1`, `v1b`, `v1c`, `v2`–`v5` son durumda yeşil.
+**Kabul:** dört kapı + `node --check` yeşil; 11 ekran × geniş/dar "sonra" görüntüleri `docs/validation/2026-10-17-hareket-buton-disk-haritasi/` altında; Tailwind güncelliği kanıtlı; belgeler ve devir notları güncel; `v1`, `v1b`, `v1c`, `v2`, `v2b`, `v3`–`v5` son durumda yeşil.
 
 ### Task 7.1: Son durumda tüm betikler
 
-- [ ] **Adım 1:** Önizleme sunucusunun çalıştığından emin ol, ardından `v1`, `v1b`, `v1c`, `v2`, `v3`, `v4`, `v5` betiklerini (Faz 1–5'teki içerikleriyle) sırayla çalıştır. Beklenen: hepsi `allPassed: true`. (Monoton: hiçbir faz önceki fazın davranışını bozmamalı.)
+- [ ] **Adım 1:** Önizleme sunucusunun çalıştığından emin ol, ardından `v1`, `v1b`, `v1c`, `v2`, `v2b`, `v3`, `v4`, `v5` betiklerini (Faz 1–5'teki içerikleriyle) sırayla çalıştır. Beklenen: hepsi `allPassed: true`. (Monoton: hiçbir faz önceki fazın davranışını bozmamalı.)
 
 ### Task 7.2: Tailwind güncelliği
 
@@ -5867,7 +6184,7 @@ Beklenen: `0` (`ui-preview-worktree` göreli yol kullanır; `ui-preview` girdisi
 
 ### G4 — Faz 7 sonu: kullanıcıya rapor
 
-Raporda: tüm fazların commit listesi (`/usr/bin/git log --oneline b523080..HEAD`), son kapı sayıları, `v1`, `v1b`, `v1c`, `v2`–`v5` sonuçları, 30 "sonra" görüntüsünün konumu, **kullanıcıya kalan kontrol listesi** (gerçek Tauri penceresi; ekran kaydı izni olmadığı için ajan doğrulayamadı): compact/wide düzen, koyu mod, VoiceOver (karo `aria-label`'ları, bant duyuruları), ⌘A, çift tık, Tab halkası, hareketi azalt ayarı. Faz 6 kararı (G3) ve paketleme: **paket (`tauri build` → `/Applications/MacCare.app`) yalnız kullanıcı isterse** yapılır (makineye kurar; ayrıca sorulur).
+Raporda: tüm fazların commit listesi (`/usr/bin/git log --oneline b523080..HEAD`), son kapı sayıları, `v1`, `v1b`, `v1c`, `v2`, `v2b`, `v3`–`v5` sonuçları, 30 "sonra" görüntüsünün konumu, **kullanıcıya kalan kontrol listesi** (gerçek Tauri penceresi; ekran kaydı izni olmadığı için ajan doğrulayamadı): compact/wide düzen, koyu mod, VoiceOver (karo `aria-label`'ları, bant duyuruları), ⌘A, çift tık, Tab halkası, hareketi azalt ayarı. Faz 6 kararı (G3) ve paketleme: **paket (`tauri build` → `/Applications/MacCare.app`) yalnız kullanıcı isterse** yapılır (makineye kurar; ayrıca sorulur).
 
 ---
 
@@ -5975,3 +6292,24 @@ Aynı inceleyici, bağımsız deneylerle (headless Chrome; 600 rastgele tıklama
 | 2 | Minör | Yeni testin `contains("animate-view-settle")` denetimini koddaki yorum tek başına sağlıyordu (koşulu silip yorumu bırakan mutant 35/35 geçti; yalnız `v1c` yakalıyordu) | **Düzeltildi:** denetim `from.classList.contains('animate-view-settle')` dizesini arar |
 | 3 | Nit | Spec §10 #15'in "Uygulanan" hücresi hâlâ "`cancel` takastan sonra" diyordu, #18 sırayı tersine çevirdi | **Düzeltildi:** hücreye "#18 ile değişti" notu |
 | 4 | Nit | `cachedReduceMotion` yorumu "kayıtlı uygulama tercihi" derken başlangıç değeri işletim sistemi sorgusu | **Düzeltildi:** yorum başlangıç değerini belirtir (davranış önceden var, değişmedi) |
+
+### Faz 2 spec uyum incelemesi (commit'ler `39c92ab`, `d611400`)
+
+Kapsam sağlam: dört dosyanın özetleri planla birebir, işaretleme değişmemiş, 7 akışın hepsi `setButtonBusy` kullanıyor, sahte IPC ile çalışırken gerçek ikinci tıklama 0 yeni IPC üretti (başarı, hata ve "0 taşındı" yollarında özgün HTML, `aria-busy` ve `min-width` birebir geri geldi), `@media` ve `body.reduce-motion` kilitleri ayrı ayrı aynı sonucu verdi, kırmızı → yeşil geçerli (`v2` eski arayüzde çöker), `v1`/`v1b`/`v1c` yeşil. Dört Önemli ve on Minör bulgu, hükümleriyle:
+
+| # | Şiddet | Bulgu | Hüküm |
+|---|---|---|---|
+| 1 | Önemli | Koyu temada basma ve devre dışı gölgesi kalkmıyor: `html.dark .shadow-[…] { box-shadow … !important }` kuralları (14)'ün `box-shadow: none` kurallarını eziyor (ölçüm: açık temada basılı gölge `none`, koyuda `3px 3px 0 rgba(242,237,227,.18)`; koyu + hareketi azalt birlikte basma geri bildirimi hiç yok). Belge "diğer kurallar aynı" diyordu; `v2` koyu temada basmıyordu | **Düzeltildi:** `F2b-impl` (`html.dark button… { box-shadow: none !important; }`); `v2b` `darkPressRemovesShadow`, `darkDisabledRemovesShadow`, `darkReducedPressDoesNotMove`; spec §10 #19 |
+| 2 | Önemli | "Çalışıyor" imleci akışların çoğunda `progress` değil: akışlar `aria-busy` ile birlikte `disabled` da verir, `.maccare-disableable:disabled` (özgüllük 0,2,0) `button[aria-busy="true"]`'i (0,1,1) eziyor (Genel Bakış, Hızlı Temizlik, Tarayıcı, Çift Dosyalar, Fotoğraflar, Disk Haritası: `not-allowed`; yalnız Uygulamalar `progress`). `v2` etkin bir düğmeyi ölçtüğü için kaçırdı | **Düzeltildi:** `F2b-impl` (`button[aria-busy="true"]:disabled:not(.maccare-switch)` kuralına `cursor: progress`); `v2b` `busyDisabledCursor` |
+| 3 | Önemli | İki `<select>`'te (`#dupSortSelect`, `#appsSortSelect`) klavye halkası yok: `focus:outline-none` sıfır özgüllüklü `:where` kuralını eziyor (Tab turu: 138 odaklanabilir öğeden yalnız bunlar). `focus:outline-none` tüm kod tabanında yalnız bu iki öğede geçer | **Düzeltildi:** `F2b-impl` (`html [class*="focus:outline-none"]:focus-visible`); `v2b` `selectRing` |
+| 4 | Önemli | `.btn-pulse` animasyonu basma dönüşümünü eziyor (`#dupCleanBtn` etkinken basılıyken `transform` `matrix(1.0286…)`, gölge duruyor) | **Düzeltildi:** `F2b-impl` (`button.btn-pulse:active:not(:disabled) { animation: none; }`); `v2b` `pulsePressStillPresses` |
+| 5 | Minör | `#cleanBtn` (düz düğme, `display: block`) "çalışıyor" içeriğinde ikon–etiket aralığı 0 ve 5 px dikey kayık (esnek düğmelerde 8 px) | **Düzeltildi:** `F2b-impl` (`button[aria-busy="true"]:has(> .maccare-btn-label)` → `inline-flex`, 8 px aralık); `v2b` `busyLabelLayout` |
+| 6 | Minör | "Genişlik kilitlenir" yalnız `min-width`: büyümeyi engellemiyor (Fotoğraflar 136 → 149 px, Uygulamalar 97 → 145 px) | **Kısmen düzeltildi / Kabul:** belge gerçeği anlatır ("küçülmez"; `F2b-docs`). Tam kilit (`width` + kırpma) kısa etiketleri keser ("Taşınıy…"); `min-width` düğmenin küçülüp komşuları kaydırmasını önler |
+| 7 | Minör | Uygulamalar başarı yolunda `setButtonBusy(false)` yalnız hata dalında; "Taşındı ✓" gösterilirken ≈ 400 ms `aria-busy="true"` kalır, eski `motionClean` elle `innerHTML` yedekler (ikinci durum makinesi) | **Kabul → Faz 3:** `buttonResult` bu yolu da tek durum makinesine alır (Faz 3 kapsamı) |
+| 8 | Minör | Fotoğraflar tıklama işleyicisinde içeride meşgul koruması yok, yalnız `disabled` (devtools ile kaldırılırsa ikinci onay açılır; gerçek tıklama engelli) | **Kabul:** `disabled` bu akışın korumasıdır; gerçek tıklama IPC üretmedi (ölçüldü) |
+| 9 | Minör | Elle spinner/`innerHTML` kalan dört düğme: Ölçülüyor (`app.js:1600`), Açılıyor (`:1623`), Güncelleniyor (`:3367`), Kaydediliyor (`:3898`) | **Kabul:** temizleme/taşıma akışı değil, spec §10 #5 kapsamı dışı; envanterde Faz 6 adayı |
+| 10 | Minör | `diskmap.js:547` `setButtonBusy(false)` `finally` dışında (diğer 6 akışta `finally` içinde) | **Kabul:** `invokeTauriDetailed` hiç reddetmediği için erişilemez |
+| 11 | Minör | `.maccare-switch:focus-visible` koyu temada `--focus-ring` yerine sabit `#FF6B6B` | **Düzeltildi:** `F2b-impl`; `v2b` `switchRingDark` |
+| 12 | Minör | `scale(0.96)` her gölgesiz düğmeye uygulanıyor: Çift Dosyalar grup başlığı `button[data-toggle]` (812×44 px) basılınca 32 px küçülür | **Düzeltildi:** `F2b-impl` (`.flex-1`/`.w-full` düğmeler ölçeklenmez, `brightness(0.94)`); `v2b` `wideButtonDoesNotScale` |
+| 13 | Minör | Ölü kod: `entry.timer`, `delete dataset.state`; odak seçicisinde `a[href]` (spec `a`) | **Kabul:** `entry.timer` ve `data-state` Faz 3'te kullanılır (`RESULT_HOLD_MS` zamanlayıcısı, `data-state="success"`); bağlantısız `a` odaklanamaz, `a[href]` daha doğru |
+| 14 | Minör | Test zayıflığı: `":focus-visible {"` needle'ı ve `trash.contains("state.busy")` eski kodda da doğru | **Kısmen düzeltildi / Kabul:** `F2b-tests` needle'ı tam seçiciye sıkılaştırır ve yeni needle'lar ekler; `state.busy` önceden var olan korumanın regresyon bekçisidir |
