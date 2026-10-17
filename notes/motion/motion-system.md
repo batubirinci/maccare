@@ -20,7 +20,7 @@ Modern web ve masaüstü arayüzlerinde sıkça kullanılan yüzen toast bildiri
 
 ---
 
-## 2. 10 İşlem → Animasyon Eşleme Tablosu
+## 2. İşlem → Animasyon Eşleme Tablosu
 
 | # | İşlem (Operation) | Tetikleyici / UI Kaynağı | Hedef Element / ID Sözleşmesi | Animasyon & Görsel Karakter | CSS Sınıfları & Keyframe | JS Çağrısı (`applyOperationMotion`) | Hareketi Azaltma (`reduceMotion`) | Karanlık Tema (`html.dark`) |
 |---|---|---|---|---|---|---|---|---|
@@ -34,6 +34,7 @@ Modern web ve masaüstü arayüzlerinde sıkça kullanılan yüzen toast bildiri
 | **8** | **Finder'da Aç** | `trashOpenBtn`, `dupShowInFinder` butonları | Tıklanan buton veya dosya satırı | Buton merkezinden dışa doğru genişleyen çift retro mürekkep halkası (finder radar ping); buton "Açıldı ✓" durumuna sıçrar. | `animate-finder-launch`, `finderRingExpand` | `applyOperationMotion('open_in_finder', openBtn, { path: '~/.Trash' })` | Buton metni doğrudan güncellenir; halka dalgası oluşmaz. | Dalga halkası `rgba(242, 237, 227, 0.35)` ile görünür kalır. |
 | **9** | **Hata (Sarsıntı)** | IPC hatası, yetkisiz erişim, boş seçim uyarısı | Hatalı buton ve hemen altına açılan satır içi uyarı bandı | Buton şiddetli mekanik sarsıntı yapar (`animate-shake`); altına 2px mürekkep konturlu ve ofset gölgeli **Satır İçi Uyarı Bandı** akordeon gibi açılır (Toast YOK). | `animate-shake`, `animate-inline-alert`, `inlineAlertDrop` | `applyOperationMotion('error', triggerBtn, { message: 'Önce bir hedef seçin', autoDismissMs: 4000 })` | Sarsıntı iptal; uyarı bandı animasyonsuz anında açılır. | Uyarı bandı zemin `#5C2A2A`, yazı `#FFB4AB`, kontur `#FFB4AB`. |
 | **10** | **Boş Durum** | `#dupEmptyState`, `#appsEmptyState`, boştaki maskotlar | Maskot görselleri (`.mascot-character`, hero logoları) | Boş durum maskotu ve robot konuşma balonu sakin nefes alma ve hafif salınım (`gentle bobbing & breathing`) yapar. | `animate-mascot-bob`, `mascotGentleBob` | `applyOperationMotion('empty_idle', mascotElement, { active: true })` | Maskot tamamen statik durur (`transform: none`). | Maskot koyu zemin üzerinde konturlarıyla net seçilir. |
+| **11** | **Düğme Durumları** (basma, klavye odağı, devre dışı, çalışıyor) | Tüm `<button>` öğeleri (global kural; işaretleme değişmez) | `button`, `button[aria-busy="true"]`, `button:disabled` | Gölgeli düğme basılınca 2 px çöker ve gölgesi kalkar; gölgesiz küçük düğme (ikon, çip, sekme) 0.96 ölçeklenir; klavye odağında 3 px mercan halka; devre dışı düğme %50 soluk ve `not-allowed`; çalışan düğme `progress` imleci, dönen ikon ve kısa etiket ("Taşınıyor…") gösterir, genişliği kilitlenir. | `--focus-ring`, `--dur-press`, `.maccare-btn-label` | `MacCareMotion.setButtonBusy(btn, true, 'Taşınıyor…')` / `setButtonBusy(btn, false)` / `buttonReset(btn)` | Basma ve hover yer değiştirmez (`transform: none`); gölge anında kalkar, gölgesiz düğme `brightness(0.92)` olur. | Odak halkası `#FF8A8A`; diğer kurallar aynı. |
 
 ---
 
@@ -1218,3 +1219,18 @@ Bu bölüm, yukarıdaki §2–§4 kod kopyalarının ardından eklenen davranı�
 - Sağlamlık: `paneExit` `animate()` fırlatsa da çözülür (gezinme kilitlenmez); `swapToView`'in kendi adres yazımının `hashchange` yankısı (`shownViewId`) çıkış sürerken son tıklamayı ezmez. Davranışı, plan belgesindeki (`docs/superpowers/plans/2026-10-17-hareket-buton-disk-haritasi.md`) `v1`, `v1b` ve `v1c` tarayıcı betikleri sınar.
 - `direction` seçeneği **uygulanmadı**: yön-farkındalığı kapsam dışıdır; §2 #6 satırındaki JS çağrısı seçeneği artık geçmez.
 - Ölçüm (Chromium, 1280×800): takas ≈ 65–90 ms, toplam ≈ 265–300 ms (CPU yüklüyken bütçeye dayanır; bütçe ≤ 300 ms, `v1` 320 ms'ye kadar tolerans verir).
+
+### 7.2 Düğme durumları (§2 #11)
+
+`ui/index.html` içinde tek blok: **(14) DÜĞME DURUMLARI**. İşaretlemeye dokunmaz; yalnız odak kuralı `:where` ile sıfır özgüllüktedir (yardımcı sınıflar ezebilir).
+
+| Durum | Kural |
+|---|---|
+| Basma (gölgeli) | `button[class*="shadow-["]:active` → `translate(2px, 2px)` ve `box-shadow: none`; hover davranışı olmayan gölgeli düğmeler hover'da 1 px yükselir |
+| Basma (gölgesiz küçük) | ikon, çip, sekme, chevron → `scale(0.96)` |
+| Klavye odağı | `:focus-visible` → 3 px `var(--focus-ring)` halka, 2 px boşluk (`#FF6B6B`; `html.dark` `#FF8A8A`) |
+| Devre dışı | `button:disabled` → `opacity: .5`, `not-allowed`, gölge ve dönüşüm yok |
+| Çalışıyor | `button[aria-busy="true"]` → `cursor: progress`, soluklaşmaz |
+| Hareketi azalt | `prefers-reduced-motion` ve `body.reduce-motion`: hover/basma `transform: none`; gölgesiz düğme `brightness(0.92)` |
+
+JS: `MacCareMotion.setButtonBusy(button, busy, label)` — `busy=true` özgün içeriği bir kez saklar (`WeakMap`), genişliği kilitler, `aria-busy="true"` verir ve etiket verilirse dönen `refresh` ikonu + etiket yazar; `busy=false` (ya da `buttonReset`) özgün içeriği ve genişliği birebir geri yazar. Temizleme/taşıma akışlarının (Genel Bakış, Hızlı Temizlik, Tarayıcı, Çift Dosyalar, Fotoğraflar, Uygulamalar kaldırma, Disk Haritası taşıma) hepsi bu tek durum makinesinden geçer.
