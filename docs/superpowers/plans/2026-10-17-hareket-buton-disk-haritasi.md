@@ -789,7 +789,7 @@ async (page) => {
 }
 ```
 
-Beklenen: `allPassed: true`. Sunucu çıktısında (`preview_logs` ya da arka plan görevinin çıktısı) yalnız 404 satırları görünür ve yolu içerir (`"GET /.git/config HTTP/1.1" 404 -`); 200 ve 301 satırı yazılmaz.
+Beklenen: `allPassed: true`. Sunucu çıktısında (`preview_logs` ya da arka plan görevinin çıktısı) yalnız 404'ler görünür: her biri bir `code 404, message Not Found` satırı ve yolu içeren istek satırıyla (`"GET /.git/config HTTP/1.1" 404 -`); 200, 301 ve 304 satırı yazılmaz.
 
 - [ ] **Adım 4: Commit**
 
@@ -5293,14 +5293,18 @@ Yürütmede her faz için uyum + kalite incelemesi yapılır; bulgular burada h�
 
 ### Faz 0 kalite incelemesi, ikinci tur (düzeltme commit'i `b5bd8ac`)
 
-Yeniden inceleme: önceki Önemli bulgu (#1) çözüldü, yeni Kritik/Önemli bulgu yok. Taslağın `toDto` işlevi Rust `to_dto` ile 7 senaryo × her klasör × `depth` {0, 1, 2, 3, 5} × `limit` {0, 1, 10, 60, 1000} = 2282 karşılaştırmada eşit çıktı verdi; sunucu `..`, `%2e%2e`, `..%2f`, `//` ve `ui/` içindeki sembolik bağ denemelerinde 404 döndü.
+Yeniden inceleme: önceki Önemli bulgu (#1) çözüldü, yeni Kritik/Önemli bulgu yok. Taslağın `toDto` işlevi Rust `to_dto` ile 7 senaryo, her klasör, `depth` {0, 1, 2, 3, 5} × `limit` {0, 1, 10, 60, 1000} ızgarası ve ilk yükleme kökleri dahil 2282 karşılaştırmada eşit çıktı verdi; sunucu `..`, `%2e%2e`, `..%2f`, `//` ve `ui/` içindeki sembolik bağ denemelerinde 404 döndü.
 
 | # | Şiddet | Bulgu | Hüküm |
 |---|---|---|---|
 | a | Minör | Taslak başlık yorumu "depo kökünü sunar" diyor; güvenlik kısıtını anlatan belge tersini söylüyor | **Düzeltildi:** `F0c-tools` |
 | b | Minör | `startswith(ALLOWED)` önek komşularını da sunuyor (`tools/ui-preview-stub.js.bak` 200 verdi) | **Düzeltildi:** `F0c-tools` (betik için tam eşleşme, `ui/` için `os.sep` sınırlı önek) |
-| c | Minör | Betik yolu sembolik bağ içinden geçince her istek 404 (`abspath`); günlük kapalı olduğundan teşhis zor | **Düzeltildi:** `F0c-tools` (`realpath`) |
+| c | Minör | Betik yolu sembolik bağ içinden geçince her istek 404 (`abspath`); günlük kapalı olduğundan teşhis zor | **Düzeltildi:** `F0c-tools` (`realpath`). Sembolik yoldan başlatma incelemede elle sınandı; `server.js` yalnız olağan başlatmayı yoklar |
 | N1 | Minör | `GET /ui/` ve `GET /ui` 404 oluyor (eskiden 200 ve 301): `realpath` sondaki `/`'i atıyor | **Düzeltildi:** `F0c-tools`; `server.js` ikisini de yoklar |
 | N2 | Minör | `log_request` kapalıyken 404 satırı hangi yolun reddedildiğini göstermiyor | **Düzeltildi:** `F0c-tools` (yalnız ≥ 400 satırları yazılır) |
-| N3 | Nit | `PORT` içe aktarma anında okunuyor; `NoStore` adı izin listesini de uyguladığını yansıtmıyor; taslak tarayıcı düzeyindeki "… diğer N dosya" katlamasını (`finalize`, dizin başına 200'den fazla dosya) üretmiyor | **Kısmen düzeltildi:** port `__main__` içinde okunur, sınıf `PreviewHandler` olur. Dosya katlaması taslakta yok: **Kabul** (arayüz o düğümü de `kind: 'folded'` ile ayırır, etkileşim yolu `… diğer N öğe` ile aynıdır; katlamanın kendisi Rust testlerindedir) |
+| N3 | Nit | `PORT` içe aktarma anında okunuyor; `NoStore` adı izin listesini de uyguladığını yansıtmıyor; taslak tarama düzeyindeki "… diğer N dosya" katlamasını (`finalize`, dizin başına 200'den fazla dosya) üretmiyor | **Kısmen düzeltildi:** port `__main__` içinde okunur, sınıf `PreviewHandler` olur. Dosya katlaması taslakta yok: **Kabul** (arayüz o düğümü de `kind: 'folded'` ile ayırır, etkileşim yolu `… diğer N öğe` ile aynıdır; katlamanın kendisi Rust testlerindedir) |
 | — | Çevre | `launch.json`'daki `ui-preview` (8765) ana checkout'un mutlak `ui` yolunu sunuyor; worktree'de yanlışlıkla başlatılırsa başka dalın arayüzü görünür | **Kabul / kapsam dışı:** önceden var, bu işin parçası değil |
+
+### Faz 0 kalite incelemesi, üçüncü tur (düzeltme commit'i `b8b118e`)
+
+Aynı inceleyici, bağımsız sondalarla: 16 izinli ve 34 reddedilen istekten oluşan tablo HEAD'de 0 uyumsuzluk verdi (`b5bd8ac`'ta 8, `7d4068a`'da 28). a, b, c, N1 ve N2 kapandı; `HEAD`, `If-Modified-Since`, NUL ve bozuk istek yollarında gerileme yok; `F0c-tools` yaması `git apply -R --check` ile geri alınabiliyor ve planın iki özeti gerçek dosyalarla bayt bayt aynı. Kritik, Önemli ve kod düzeyinde Minör bulgu yok; üç belge nit'i (2282 formülü, "tarama düzeyi" ifadesi, Task 0.5 Adım 3'te her 404'e eşlik eden `code 404` satırı) düzeltildi. **Hüküm: birleştirilebilir.** Kabul (nit): argümansız `log_request()` ya da sayısal olmayan kod `ValueError` verir; stdlib hiçbir yolda böyle çağırmaz.
