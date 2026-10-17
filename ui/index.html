@@ -345,28 +345,12 @@
       70% { transform: scale(0.92) rotate(2deg); }
       100% { transform: scale(1) rotate(0deg); }
     }
-    @keyframes buttonSuccessPop {
-      0% { transform: scale(0.95); background-color: #FF6B6B; }
-      50% { transform: scale(1.05); background-color: #4ECDC4; box-shadow: 4px 4px 0px #2C3442; }
-      100% { transform: scale(1); background-color: #7CF6EC; color: #141C29; }
-    }
     .animate-card-fly {
       pointer-events: none;
       animation: cardFlyToTrash 620ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
       will-change: transform, opacity;
     }
     .animate-trash-swallow { animation: trashSwallow 450ms var(--ease-spring); }
-    .btn-status-success {
-      animation: buttonSuccessPop 380ms var(--ease-spring) forwards !important;
-      background-color: #7CF6EC !important;
-      color: #141C29 !important;
-      border-color: #2C3442 !important;
-    }
-    html.dark .btn-status-success {
-      background-color: #7CF6EC !important;
-      color: #141C29 !important;
-      border-color: #F2EDE3 !important;
-    }
 
     /* (4) KLASÖR SEÇME: Çip Yaylanması & Seçim Pulu Belirmesi */
     @keyframes chipSelectSpring {
@@ -720,6 +704,30 @@
       justify-content: center;
       gap: 0.5rem;
     }
+
+    /* (15) SONUÇ YANITI (spec Faz 3): başarıda mint dolgu soldan süpürür, etiket dönüşür.
+            Hata sarsıntısı + satır içi bant mevcut sistemden gelir (Sıfır Toast). */
+    @keyframes btnFillSweep {
+      0% { background-size: 0% 100%; transform: scale(0.96); }
+      60% { transform: scale(1.04); }
+      100% { background-size: 100% 100%; transform: scale(1); }
+    }
+    @keyframes btnLabelIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+    button[data-state="success"] {
+      background-image: linear-gradient(#7CF6EC, #7CF6EC);
+      background-repeat: no-repeat;
+      background-size: 100% 100%;
+      color: #141C29;
+      border-color: #2C3442;
+      animation: btnFillSweep 450ms var(--ease-smooth);
+    }
+    html.dark button[data-state="success"] { border-color: #F2EDE3; }
+    /* Temizlik sonrası seçim boşalınca düğme devre dışı kalır; sonuç yine de canlı görünmeli */
+    button[data-state="success"]:disabled { opacity: 1; }
+    /* Satır içi bant, yatay (flex satırı) kartta bile kendi satırında açılır; yoksa dar pencerede dikey şeride sıkışırdı */
+    section:has(> .maccare-inline-alert), .maccare-sticky-bar:has(> .maccare-inline-alert) { flex-wrap: wrap; }
+    .maccare-inline-alert { grid-column: 1 / -1; }
+    .maccare-btn-label { display: inline-block; animation: btnLabelIn 150ms var(--ease-smooth) both; }
   </style>
 </head>
 <body class="bg-[#FFF8EC] font-body-md text-body-md text-on-surface antialiased min-h-screen">

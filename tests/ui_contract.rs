@@ -1369,3 +1369,87 @@ fn button_states_have_one_rule_set_and_one_state_machine() {
         "çalışırken ikinci tıklama taşımayı yeniden başlatmaz"
     );
 }
+
+/// Faz 3: sonuç yanıtı tek durum makinesinden geçer; hata asla başarı göstermez,
+/// süre sabitleri tek kaynakta, eski başarı animasyonu kaldırıldı.
+#[test]
+fn result_feedback_uses_the_button_state_machine() {
+    for constant in [
+        "const RESULT_HOLD_MS",
+        "const BAND_SUCCESS_MS",
+        "const BAND_ERROR_MS",
+        "const COUNT_UP_MS",
+    ] {
+        assert!(APP_JS.contains(constant), "app.js {constant} tanımlamalı");
+    }
+    let result = js_function_body(APP_JS, "function buttonResult(");
+    let failure = result.find("if (!ok) {").expect("hata dalı olmalı");
+    let success = result
+        .find("dataset.state = 'success'")
+        .expect("başarı durumu olmalı");
+    assert!(failure < success, "hata dalı başarıdan önce çıkmalı");
+    assert!(
+        result[failure..success].contains("buttonReset(button)"),
+        "hata: düğme boşta durumuna döner, başarı gösterilmez"
+    );
+    assert!(result.contains("RESULT_HOLD_MS"));
+    assert!(
+        result.contains("_cachedReduceMotion"),
+        "reduce-motion sayaç animasyonunu atlar"
+    );
+    let busy = js_function_body(APP_JS, "function setButtonBusy(");
+    assert!(
+        busy.contains("dataset.state !== 'success'"),
+        "geç gelen busy=false başarıyı bozmamalı"
+    );
+    for needle in [
+        "(15) SONUÇ YANITI",
+        "button[data-state=\"success\"] {",
+        "@keyframes btnFillSweep",
+        ".maccare-btn-label {",
+        "section:has(> .maccare-inline-alert), .maccare-sticky-bar:has(> .maccare-inline-alert) { flex-wrap: wrap; }",
+        ".maccare-inline-alert { grid-column: 1 / -1; }",
+    ] {
+        assert!(INDEX_HTML.contains(needle), "index.html {needle} içermeli");
+    }
+    for gone in ["btn-status-success", "buttonSuccessPop"] {
+        assert!(!INDEX_HTML.contains(gone), "index.html {gone} içermemeli");
+        assert!(!APP_JS.contains(gone), "app.js {gone} içermemeli");
+    }
+    // Sonuç yollarında süre sabitleri gömülü değil (tek kaynak: MacCareMotion tepesi).
+    for signature in [
+        "function showResultMotion(",
+        "function buttonResult(",
+        "function motionClean(",
+    ] {
+        let body = js_function_body(APP_JS, signature);
+        for literal in ["2000", "2200", "2600", "4000", "4500"] {
+            assert!(
+                !body.contains(literal),
+                "{signature} {literal} ms sabitini gömmemeli"
+            );
+        }
+    }
+    // Bant erişilebilirliği: başarıda status, hatada alert (mevcut davranış, regresyon koruması).
+    assert!(APP_JS.contains("'status' : 'alert'"));
+}
+
+/// Faz 3: temizleme akışları düğmeye "N öğe · X ✓" sayacı verir; showResultMotion
+/// geriye uyumlu kalır (dördüncü parametre isteğe bağlı).
+#[test]
+fn clean_flows_report_item_and_byte_metrics() {
+    assert!(APP_JS.contains("function showResultMotion(triggerButton, ok, message, opts = {})"));
+    assert_eq!(
+        APP_JS.matches("{ metrics: { items:").count(),
+        6,
+        "6 temizleme akışı sayaç verir"
+    );
+    assert!(
+        DISKMAP_JS.contains(
+            "{ metrics: { items: report.movedCount || 0, bytes: report.freedBytes || 0 } }"
+        )
+    );
+    let label = js_function_body(APP_JS, "function metricsLabel(");
+    assert!(label.contains("toLocaleString('tr-TR')"));
+    assert!(label.contains("öğe") && label.contains('✓'));
+}

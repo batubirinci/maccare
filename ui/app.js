@@ -311,6 +311,12 @@
    * Tüm bildirimler eylemin bağlamına kenetlenir: satır içi uyarı bandı,
    * buton durum dönüşümü, damga efekti, kart uçuşu. Toast ÜRETİMEZ.
    * ======================================================================== */
+  // Sonuç animasyonu zamanlamaları (spec Faz 3): tek kaynak; başka yerde sabit süre yok.
+  const RESULT_HOLD_MS = 2400; // başarı sonrası düğmenin eski hâline dönme süresi
+  const BAND_SUCCESS_MS = 4000; // başarı bandının kendiliğinden kapanması
+  const BAND_ERROR_MS = 4500; // hata bandının kendiliğinden kapanması
+  const COUNT_UP_MS = 520; // düğme etiketindeki sayaç animasyonu
+
   const MacCareMotion = (function () {
     // Etkin bayrak: uygulama tercihi YA DA işletim sistemi tercihi. JS ile sürülen animasyonlar CSS
     // @media'ya bakmaz; kayıtlı uygulama tercihi işletim sistemi ayarını ezmemeli.
@@ -513,19 +519,8 @@
         });
       });
 
-      // Buton Başarıya Dönüşür ("Temizlendi ✓")
-      if (cleanButton) {
-        const originalHtml = cleanButton.innerHTML;
-        cleanButton.classList.add('btn-status-success');
-        cleanButton.innerHTML = `
-          <span class="material-symbols-outlined text-[18px]" aria-hidden="true">check_circle</span>
-          <span>${escapeHtml(options.successLabel || 'Temizlendi ✓')}</span>
-        `;
-        setTimeout(() => {
-          cleanButton.classList.remove('btn-status-success');
-          cleanButton.innerHTML = originalHtml;
-        }, options.resetDelay || 2600);
-      }
+      // Buton Başarıya Dönüşür ("Temizlendi ✓"): tek durum makinesi (buttonResult)
+      if (cleanButton) buttonResult(cleanButton, true, { label: options.successLabel || 'Temizlendi ✓' });
 
       return flyDone;
     }
@@ -634,7 +629,8 @@
     function setButtonBusy(button, busy, label) {
       if (!button) return;
       if (!busy) {
-        buttonReset(button);
+        // Sonuç gösterilirken (başarı) geç gelen bir "busy=false" onu bozmasın.
+        if (button.dataset.state !== 'success') buttonReset(button);
         return;
       }
       const entry = buttonEntry(button);
@@ -659,6 +655,52 @@
       if (entry.orig !== null) button.innerHTML = entry.orig;
       button.style.minWidth = entry.minWidth;
       _buttonStore.delete(button);
+    }
+
+    function metricsLabel(metrics, progress) {
+      const items = Math.round((metrics.items || 0) * progress);
+      const size = formatBytes(Math.round((metrics.bytes || 0) * progress));
+      return `${items.toLocaleString('tr-TR')} öğe · ${size} ✓`;
+    }
+
+    function animateButtonMetrics(button, entry, metrics) {
+      const label = button.querySelector('.maccare-btn-label');
+      if (!label) return;
+      const start = performance.now();
+      const step = (now) => {
+        if (_buttonStore.get(button) !== entry || !label.isConnected) return; // sıfırlandı
+        const progress = Math.min(1, (now - start) / COUNT_UP_MS);
+        const eased = progress === 1 ? 1 : 1 - Math.pow(2, -10 * progress);
+        label.textContent = metricsLabel(metrics, eased);
+        if (progress < 1) requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
+    }
+
+    /**
+     * Sonuç: başarıda etiket "N öğe · X ✓"e (ya da opts.label'a, varsayılan "Tamamlandı ✓") döner,
+     * mint dolgu soldan süpürür (CSS: button[data-state="success"]); RESULT_HOLD_MS sonra boşta
+     * durumuna dönülür. Hatada etiket değişmez (sarsıntı + bant motionError'dan gelir); varsa
+     * çalışıyor içeriği geri yazılır.
+     * @param {{label?: string, metrics?: {items: number, bytes: number}}} [opts]
+     */
+    function buttonResult(button, ok, opts = {}) {
+      if (!button || button.tagName !== 'BUTTON') return;
+      if (!ok) {
+        buttonReset(button);
+        return;
+      }
+      const entry = buttonEntry(button);
+      if (entry.timer) clearTimeout(entry.timer);
+      buttonCapture(button, entry);
+      button.removeAttribute('aria-busy');
+      button.dataset.state = 'success';
+      const metrics = opts.metrics || null;
+      const animate = !!metrics && !_cachedReduceMotion;
+      const label = metrics ? metricsLabel(metrics, animate ? 0 : 1) : (opts.label || 'Tamamlandı ✓');
+      button.innerHTML = buttonContentHtml('check_circle', label, false);
+      if (animate) animateButtonMetrics(button, entry, metrics);
+      entry.timer = setTimeout(() => buttonReset(button), RESULT_HOLD_MS);
     }
 
     // (7) YENİLE: Gauge & Barların Dolumu
@@ -701,7 +743,7 @@
         setTimeout(() => triggerElement.classList.remove('animate-shake'), 540);
       }
 
-      showInlineAlert(triggerElement, message, alertType, options.autoDismissMs === undefined ? 4500 : options.autoDismissMs);
+      showInlineAlert(triggerElement, message, alertType, options.autoDismissMs === undefined ? BAND_ERROR_MS : options.autoDismissMs);
     }
 
     /**
@@ -710,7 +752,7 @@
      * kart yoksa aktif görünümün ilk bölümüne, o da yoksa tetikleyicinin
      * ebeveynine eklenir.
      */
-    function showInlineAlert(anchorElement, message, type = 'error', autoDismissMs = 4500) {
+    function showInlineAlert(anchorElement, message, type = 'error', autoDismissMs = BAND_ERROR_MS) {
       // Yapışkan çubuk ya da bölüm: rastgele bir flex satırı (ör. `shrink-0`) uyarıyı
       // metin genişliğine büyütüp pencereyi taşırıyordu.
       const mount = (anchorElement
@@ -829,6 +871,7 @@
       paneExit,
       setButtonBusy,
       buttonReset,
+      buttonResult,
       motionRefreshGauge,
       motionOpenInFinder,
       motionError,
@@ -847,19 +890,21 @@
 
   /**
    * Motion feedback system for Action Buttons — TOAST-FREE (Sıfır Toast).
-   * - Success: triggerButton ikonu 2 sn check_circle'a dönüşür + nane yeşili
-   *   kontur; bilgi metni tetikleyicinin kartına SATIR İÇİ başarı bandı
+   * - Success: tetikleyici düğme tek durum makinesinden geçer (buttonResult): mint dolgu
+   *   soldan süpürür, etiket "N öğe · X ✓"e (ya da opts.label'a) döner, RESULT_HOLD_MS
+   *   sonra eski hâline döner; bilgi metni tetikleyicinin kartına SATIR İÇİ başarı bandı
    *   olarak kenetlenir (motion-system.md §5.1).
-   * - Failure: tetikleyici mekanik sarsıntı yapar ve hemen altına 2px mürekkep
-   *   çerçeveli Satır İçi Uyarı Bandı açılır (Toast YOK).
+   * - Failure: çalışıyor içeriği geri yazılır; tetikleyici mekanik sarsıntı yapar ve hemen
+   *   altına 2px mürekkep çerçeveli Satır İçi Uyarı Bandı açılır (Toast YOK).
    * - If window.__TAURI__ is missing, always failure with dedicated message.
    * - If reduceMotion is active, animation classes are skipped (color + text only).
    *
    * @param {HTMLElement|null} triggerButton Button element that triggered the action
    * @param {boolean} ok Success (true) or Failure (false)
    * @param {string} message Feedback description or report text
+   * @param {{label?: string, metrics?: {items: number, bytes: number}}} [opts] Düğme etiketi: metrics varsa sayaçlı "N öğe · X ✓"
    */
-  function showResultMotion(triggerButton, ok, message) {
+  function showResultMotion(triggerButton, ok, message, opts = {}) {
     const hasTauri = typeof window !== 'undefined' && !!window.__TAURI__;
     if (!hasTauri) {
       ok = false;
@@ -867,36 +912,19 @@
     }
 
     if (ok) {
-      // 1. Trigger Button Feedback: check dönüşümü + nane konturu
-      if (triggerButton) {
-        const iconEl = triggerButton.querySelector('.material-symbols-outlined');
-        if (iconEl) {
-          const origIcon = iconEl.textContent;
-          iconEl.textContent = 'check_circle';
-          iconEl.classList.remove('animate-spin');
-          if (!cachedReduceMotion) {
-            iconEl.classList.add('animate-pop-in');
-          }
-          setTimeout(() => {
-            iconEl.textContent = origIcon;
-            if (!cachedReduceMotion) {
-              iconEl.classList.remove('animate-pop-in');
-            }
-          }, 2000);
-        }
-        triggerButton.classList.add('border-[#4ECDC4]');
-        setTimeout(() => triggerButton.classList.remove('border-[#4ECDC4]'), 2200);
-      }
+      // 1. Tetikleyici düğme: mint dolgu süpürmesi + etiket dönüşümü
+      MacCareMotion.buttonResult(triggerButton, true, opts);
       // 2. Satır içi başarı bandı: bilgi metni bağlama kenetlenir
       if (message) {
-        MacCareMotion.showInlineAlert(triggerButton, message, 'success', 4000);
+        MacCareMotion.showInlineAlert(triggerButton, message, 'success', BAND_SUCCESS_MS);
       }
     } else {
-      // Hata: sarsıntı + satır içi uyarı bandı (TOAST YOK)
+      // Hata: çalışıyor içeriği geri yazılır; sarsıntı + satır içi uyarı bandı (TOAST YOK)
+      MacCareMotion.buttonResult(triggerButton, false);
       MacCareMotion.applyOperationMotion('error', triggerButton, {
         message: message || 'İşlem başarısız',
         type: 'error',
-        autoDismissMs: 4500
+        autoDismissMs: BAND_ERROR_MS
       });
     }
   }
@@ -1465,7 +1493,7 @@
       if (quoteEl) quoteEl.textContent = `"Harika! ${formatBytes(freed)} alan Çöp Sepeti'ne taşındı."`;
       const heroTitle = document.querySelector('#view-genel-bakis h1');
       if (heroTitle) MacCareMotion.applyStampEffect(heroTitle, 'TEMİZLENDİ');
-      showResultMotion(feedbackBtn, true, `Temizlik tamamlandı: ${moved} öğe (${formatBytes(freed)}) Çöp Sepeti'ne taşındı.`);
+      showResultMotion(feedbackBtn, true, `Temizlik tamamlandı: ${moved} öğe (${formatBytes(freed)}) Çöp Sepeti'ne taşındı.`, { metrics: { items: moved, bytes: freed } });
     }
     if (moved > 0) {
       initStatistics();
@@ -1719,7 +1747,7 @@
           ? `${moved} öğe taşındı, ${failed} öğe taşınamadı. İlk sorun: ${issues[0] || 'bilinmiyor'}`
           : 'Hiçbir öğe Çöp Sepeti\'ne taşınamadı.');
       } else {
-        showResultMotion(feedbackBtn, true, `Hızlı temizlik tamamlandı: ${moved} öğe (${formatBytes(freed)}) Çöp Sepeti'ne taşındı.`);
+        showResultMotion(feedbackBtn, true, `Hızlı temizlik tamamlandı: ${moved} öğe (${formatBytes(freed)}) Çöp Sepeti'ne taşındı.`, { metrics: { items: moved, bytes: freed } });
       }
       if (moved > 0) {
         initStatistics();
@@ -1949,7 +1977,7 @@
       } else if (moved === 0) {
         showResultMotion(cleanBtn, false, 'Hiçbir öğe Çöp Sepeti\'ne taşınamadı.');
       } else {
-        showResultMotion(cleanBtn, true, `Tarayıcı temizliği tamamlandı: ${moved} öğe (${formatBytes(freed)}) Çöp Sepeti'ne taşındı.`);
+        showResultMotion(cleanBtn, true, `Tarayıcı temizliği tamamlandı: ${moved} öğe (${formatBytes(freed)}) Çöp Sepeti'ne taşındı.`, { metrics: { items: moved, bytes: freed } });
       }
 
       // Tarayıcı taraması durumsuzdur: sonuçlar görünür kalır ve sessizce tazelenir.
@@ -2227,7 +2255,7 @@
           ? `${moved} dosya taşındı, ${failed} dosya taşınamadı. İlk sorun: ${issues[0] || 'bilinmiyor'}`
           : 'Hiçbir kopya Çöp Sepeti\'ne taşınamadı.');
     } else {
-      showResultMotion(scanBtn, true, `Kopyalar temizlendi: ${moved} dosya (${formatBytes(freed)}) Çöp Sepeti'ne taşındı.`);
+      showResultMotion(scanBtn, true, `Kopyalar temizlendi: ${moved} dosya (${formatBytes(freed)}) Çöp Sepeti'ne taşındı.`, { metrics: { items: moved, bytes: freed } });
     }
     if (moved > 0) {
       initStatistics();
@@ -2854,7 +2882,7 @@
               ? `${moved} fotoğraf taşındı, ${failed} fotoğraf taşınamadı. İlk sorun: ${issues[0] || 'bilinmiyor'}`
               : 'Hiçbir fotoğraf Çöp Sepeti\'ne taşınamadı.');
         } else {
-          showResultMotion(scanBtn, true, `${moved} fotoğraf (${formatBytes(freed)}) Çöp Sepeti'ne taşındı.`);
+          showResultMotion(scanBtn, true, `${moved} fotoğraf (${formatBytes(freed)}) Çöp Sepeti'ne taşındı.`, { metrics: { items: moved, bytes: freed } });
         }
         if (moved === 0) return;
 
@@ -3004,7 +3032,7 @@
     } else {
       showResultMotion(anchor, true, extra.moved
         ? `${app.name} ve ${extra.moved} kalıntı (${formatBytes(freed)}) Çöp Sepeti'ne taşındı.`
-        : `${app.name} (${formatBytes(freed)}) Çöp Sepeti'ne taşındı.`);
+        : `${app.name} (${formatBytes(freed)}) Çöp Sepeti'ne taşındı.`, { metrics: { items: 1 + extra.moved, bytes: freed } });
     }
     initStatistics();
     if (typeof fetchStatisticsDetailed === 'function') fetchStatisticsDetailed();

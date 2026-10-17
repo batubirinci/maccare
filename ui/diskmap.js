@@ -557,7 +557,7 @@
         report.issues.forEach((issue) => ui().maybeShowTrashAccessHelp(issue));
         ui().showToast(`${report.issues.length} öğe taşınamadı: ${report.issues[0]}`, 'error');
       }
-      ui().showResultMotion(button, (report.movedCount || 0) > 0, `${report.movedCount || 0} öğe Çöp Sepeti'ne taşındı · ${bytes(report.freedBytes)} serbest`);
+      ui().showResultMotion(button, (report.movedCount || 0) > 0, `${report.movedCount || 0} öğe Çöp Sepeti'ne taşındı · ${bytes(report.freedBytes)} serbest`, { metrics: { items: report.movedCount || 0, bytes: report.freedBytes || 0 } });
       // Geçerli klasör ağaçta hâlâ var (yalnız çocuklar seçilebilir); yerinde yenile.
       const ok = await loadNode(state.path, state.showAll ? 0 : CHILD_LIMIT);
       if (!ok) await loadNode([], CHILD_LIMIT);
