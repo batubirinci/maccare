@@ -714,7 +714,8 @@
     button[data-state="success"]:disabled { opacity: 1; }
     /* Finder'da aç düğmesi başarı da gösterirse halka yayılımı kaybolmaz: iki animasyon birlikte çalışır */
     button[data-state="success"].animate-finder-launch { animation: btnFillSweep 450ms var(--ease-smooth), finderOutwardRipple 480ms var(--ease-spring); }
-    .maccare-btn-label { display: inline-block; animation: btnLabelIn 150ms var(--ease-smooth) both; }
+    /* "tnum": rakamlar eşit genişlikte; sayaç ara etiketi (aynı birim, en çok aynı rakam sayısı) son etiketten geniş olamaz */
+    .maccare-btn-label { display: inline-block; animation: btnLabelIn 150ms var(--ease-smooth) both; font-feature-settings: "tnum"; }
   </style>
 </head>
 <body class="bg-[#FFF8EC] font-body-md text-body-md text-on-surface antialiased min-h-screen">

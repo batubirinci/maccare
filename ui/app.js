@@ -241,10 +241,11 @@
     parts.idle?.querySelector('button:not([disabled])')?.focus();
   }
 
-  function formatBytes(bytes) {
+  // unitBytes: birimi bu değere göre seçer (sayaç ara değerleri son değerin birimini kullansın diye); varsayılan bytes'ın kendisi.
+  function formatBytes(bytes, unitBytes = bytes) {
     if (!bytes || bytes <= 0) return '0 B';
     const units = ['B', 'KB', 'MB', 'GB', 'TB'];
-    const i = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1);
+    const i = Math.min(Math.floor(Math.log(Math.max(bytes, unitBytes)) / Math.log(1024)), units.length - 1);
     if (i === 0) return `${Math.round(bytes)} B`;
     const value = (bytes / Math.pow(1024, i)).toLocaleString('tr-TR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
     return `${value} ${units[i]}`;
@@ -311,8 +312,8 @@
    * Tüm bildirimler eylemin bağlamına kenetlenir: satır içi uyarı bandı,
    * buton durum dönüşümü, damga efekti, kart uçuşu. Toast ÜRETİMEZ.
    * ======================================================================== */
-  // Sonuç yanıtı (düğme + bant) süreleri yalnız bu dört sabitten gelir (spec Faz 3); kart uçuşu, damga gibi
-  // diğer animasyonların süreleri kendi işlevlerinde kalır.
+  // showResultMotion yolunun (düğme + bant) süreleri yalnız bu dört sabitten gelir (spec Faz 3); doğrudan
+  // showInlineAlert çağıran bildirimler, kart uçuşu ve damga gibi animasyonlar kendi sürelerini taşır.
   const RESULT_HOLD_MS = 2400; // başarı sonrası düğmenin eski hâline dönme süresi
   const BAND_SUCCESS_MS = 4000; // başarı bandının kendiliğinden kapanması
   const BAND_ERROR_MS = 4500; // hata bandının kendiliğinden kapanması
@@ -663,7 +664,8 @@
 
     function metricsLabel(metrics, progress) {
       const items = Math.round((metrics.items || 0) * progress);
-      const size = formatBytes(Math.round((metrics.bytes || 0) * progress));
+      const total = metrics.bytes || 0;
+      const size = formatBytes(Math.round(total * progress), total); // birim sayaç boyunca son değerinki: etiket MB → GB geçişinde genişlemez
       return `${items.toLocaleString('tr-TR')} öğe · ${size} ✓`;
     }
 

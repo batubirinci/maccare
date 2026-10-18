@@ -1414,6 +1414,10 @@ fn result_feedback_uses_the_button_state_machine() {
     // Kart uçuşu: içteki düğmenin animasyonları kabarıp uçuşu kesmesin.
     let clean = js_function_body(APP_JS, "function motionClean(");
     assert!(clean.contains("event.target !== card"));
+    assert!(
+        clean.contains("}, flyMs + 60);"),
+        "animationend gelmezse süre bazlı yedek"
+    );
     // Hata asla başarı göstermez; başarıda ve hatada bant türü doğru (status/polite, alert/assertive).
     let show = js_function_body(APP_JS, "function showResultMotion(");
     assert!(show.contains("MacCareMotion.buttonResult(triggerButton, true, opts)"));
@@ -1447,6 +1451,7 @@ fn result_feedback_uses_the_button_state_machine() {
         "button[data-state=\"success\"] {",
         "@keyframes btnFillSweep",
         ".maccare-btn-label {",
+        "animation: btnLabelIn 150ms var(--ease-smooth) both; font-feature-settings: \"tnum\"; }",
         "background-image: linear-gradient(#7CF6EC, #7CF6EC);",
         "color: #141C29;\n      border-color: #2C3442;\n      animation: btnFillSweep 450ms var(--ease-smooth);",
         // Koyu temada `html.dark .text-on-surface` gibi !important metin renkleri mint dolguda okunmaz kılar
@@ -1499,7 +1504,9 @@ fn result_feedback_uses_the_button_state_machine() {
         "function motionClean(",
     ] {
         let body = js_function_body(APP_JS, signature);
-        for literal in ["2000", "2200", "2600", "4000", "4500"] {
+        for literal in [
+            "2000", "2200", "2600", "3000", "3500", "4000", "4500", "5000", "6000",
+        ] {
             assert!(
                 !body.contains(literal),
                 "{signature} {literal} ms sabitini gömmemeli"
@@ -1521,6 +1528,13 @@ fn clean_flows_report_item_and_byte_metrics() {
         "6 temizleme akışı sayaç verir"
     );
     assert_eq!(
+        APP_JS
+            .matches("{ metrics: { items: moved, bytes: freed } }")
+            .count(),
+        5,
+        "beş akış taşınan öğe sayısını verir"
+    );
+    assert_eq!(
         APP_JS.matches("bytes: freed } }").count(),
         6,
         "sayaç bayt değeri serbest kalan alandır"
@@ -1537,4 +1551,10 @@ fn clean_flows_report_item_and_byte_metrics() {
     let label = js_function_body(APP_JS, "function metricsLabel(");
     assert!(label.contains("toLocaleString('tr-TR')"));
     assert!(label.contains("öğe") && label.contains('✓'));
+    // Ara etiketler son değerin birimini kullanır (MB → GB geçişi düğmeyi genişletiyordu); tek bağımsız değişkenli çağrılar değişmez.
+    assert!(
+        label.contains("formatBytes(Math.round(total * progress), total)"),
+        "birim sayaç boyunca son değerinki"
+    );
+    assert!(APP_JS.contains("function formatBytes(bytes, unitBytes = bytes)"));
 }
