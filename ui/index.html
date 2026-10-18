@@ -630,11 +630,12 @@
     .dm-tile-bg { stroke: #2C3442; stroke-width: 1.5; }
     .dm-tile:hover, .dm-tile.is-hover { transform: translate(-1px, -2px); }
     .dm-tile:hover .dm-tile-bg, .dm-tile.is-hover .dm-tile-bg { fill: #FFD8A8; }
-    .dm-tile:focus-visible .dm-tile-bg { stroke: var(--focus-ring); stroke-width: 3.5; }
+    .dm-tile:focus-visible { outline: none; }
+    .dm-tile:focus-visible .dm-tile-bg { stroke: #2C3442; stroke-width: 3.5; stroke-dasharray: 8 4; }
     .dm-nm { font: 600 12px Inter, "Helvetica Neue", Arial, sans-serif; fill: #2C3442; }
     .dm-sz { font: 500 11px Inter, "Helvetica Neue", Arial, sans-serif; fill: #2C3442; opacity: 0.75; }
     .dm-ico { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-    .dm-ring { fill: none; stroke: #FF6B6B; stroke-width: 3; opacity: 0; transition: opacity 150ms var(--ease-smooth); }
+    .dm-ring { fill: none; stroke: #2C3442; stroke-width: 3; opacity: 0; transition: opacity 150ms var(--ease-smooth); }
     .dm-tile.is-selected .dm-ring { opacity: 1; }
     .dm-check { opacity: 0; transform-box: fill-box; transform-origin: center; }
     .dm-tile.is-selected .dm-check { opacity: 1; animation: pulPop 280ms var(--ease-spring) both; }
@@ -647,6 +648,9 @@
       100% { opacity: 0; transform: scale(0.96); }
     }
     body.reduce-motion .dm-scan rect { animation: none !important; }
+    body.reduce-motion #dmTreemap.enter .dm-tile { animation: none !important; }
+    body.reduce-motion .dm-tile:hover, body.reduce-motion .dm-tile.is-hover { transform: none; }
+    @media (prefers-reduced-motion: reduce) { #dmTreemap.enter .dm-tile { animation: none !important; } .dm-tile:hover, .dm-tile.is-hover { transform: none; } }
     #dmTooltip { position: absolute; pointer-events: none; z-index: 20; max-width: 320px; }
     .dm-bar { display: inline-block; height: 6px; border-radius: 9999px; background: #2C3442; opacity: .85; min-width: 2px; max-width: 45%; }
     .dm-row { min-height: 44px; cursor: pointer; touch-action: manipulation; transition: background-color 150ms var(--ease-smooth), border-color 150ms var(--ease-smooth); }

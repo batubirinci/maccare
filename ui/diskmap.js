@@ -138,7 +138,7 @@
     const parts = [
       `<rect class="dm-tile-bg" x="${x}" y="${y}" width="${w}" height="${h}" rx="6" fill="${KIND_COLORS[kind] || KIND_COLORS.other}"></rect>`,
       `<clipPath id="dm-clip-${cell.index}"><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="6"></rect></clipPath>`,
-      `<g clip-path="url(#dm-clip-${cell.index})">${inner.join('')}</g>`,
+      `<g clip-path="url(#dm-clip-${cell.index})" aria-hidden="true">${inner.join('')}</g>`,
     ];
     if (child.protected && w >= 40) parts.push(`<use class="dm-ico" href="#dm-i-lock" x="${x + w - 19}" y="${y + 4}" width="14" height="14"></use>`);
     parts.push(`<rect class="dm-ring" x="${x + 1.5}" y="${y + 1.5}" width="${Math.max(0, w - 3)}" height="${Math.max(0, h - 3)}" rx="5"></rect>`);
@@ -167,12 +167,15 @@
     box.svg.setAttribute('height', String(box.h));
     box.svg.setAttribute('viewBox', `0 0 ${box.w} ${box.h}`);
     box.svg.classList.toggle('enter', !!animate);
+    state.drawnSize = `${box.w}x${box.h}`;
     box.svg.innerHTML = html;
     const empty = $('dmMapEmpty');
     if (empty) empty.hidden = children.length > 0;
     if (keepFocus) focusTile(state.focus);
     performance.mark('dm-render-end');
     performance.measure('dm-render', 'dm-render-start', 'dm-render-end');
+    performance.clearMarks('dm-render-start');
+    performance.clearMarks('dm-render-end');
   }
 
   /** Roving tabindex: yalnız odaktaki karo Tab durağıdır. */
@@ -532,6 +535,7 @@
       return false;
     }
     state.node = res.data;
+    state.focus = 0;
     state.path = segments.slice();
     state.hover = -1;
     renderAll();
@@ -589,6 +593,7 @@
       state.writable = !!data.writable;
       state.root = data.root;
       state.node = data.root;
+      state.focus = 0;
       state.path = [];
       state.topFiles = data.topFiles || [];
       state.kinds = data.kinds || [];
@@ -804,7 +809,7 @@
       event.preventDefault();
       if (state.path.length) drill(state.path.slice(0, -1));
     });
-    svg?.addEventListener('focusin', (event) => {
+    svg?.parentElement.addEventListener('focusin', (event) => {
       const tile = event.target.closest('.dm-tile');
       if (tile) setRoving(Number(tile.dataset.index));
     });
@@ -857,7 +862,11 @@
     $('dmClearSelection')?.addEventListener('click', () => { if (!state.busy) clearSelection(); });
 
     if (typeof ResizeObserver === 'function' && svg) {
-      new ResizeObserver(() => { if (paneVisible()) renderTreemap(false); }).observe(svg.parentElement);
+      // Boyut gerçekten değiştiyse çiz: sonuç paneli görününce gelen ilk bildirim giriş kademesini silmesin
+      new ResizeObserver(() => {
+        const box = paneVisible() ? treemapBox() : null;
+        if (box && `${box.w}x${box.h}` !== state.drawnSize) renderTreemap(false);
+      }).observe(svg.parentElement);
     }
     window.addEventListener('hashchange', () => { if (paneVisible()) setTimeout(() => renderTreemap(false), 50); });
 
