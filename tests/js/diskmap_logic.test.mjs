@@ -4,7 +4,10 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const { squarify, layoutCells } = require('../../ui/diskmap-logic.js');
+const {
+  squarify, keyOf, layoutCells, isSelectable, coveringKey,
+  normalizeSelection, selectAll, rangeSelect, selectionTotals,
+} = require('../../ui/diskmap-logic.js');
 
 const area = (c) => c.w * c.h;
 const EPS = 1e-6;
@@ -108,4 +111,104 @@ test('layoutCells: iç hücre sayısı innerMax ile sınırlanır ve üst hücre
   });
   const capped = layoutCells([parent], { x: 0, y: 0, w: 500, h: 400 }, { innerMax: 5 });
   assert.equal(capped[0].inner.length, 5);
+});
+
+/* ------------------------------------------------------------------ seçim */
+const entry = (path, kind = 'file', allocated = 10, extra = {}) => {
+  const segments = path.split('/');
+  return { node: { name: segments[segments.length - 1], kind, allocated, protected: false, ...extra }, segments };
+};
+
+test('isSelectable: korumalı, folded ve salt-okunur kök seçilemez', () => {
+  assert.equal(isSelectable({ kind: 'file', protected: false }, true), true);
+  assert.equal(isSelectable({ kind: 'dir', protected: false }, true), true);
+  assert.equal(isSelectable({ kind: 'package', protected: false }, true), true);
+  assert.equal(isSelectable({ kind: 'file', protected: true }, true), false);
+  assert.equal(isSelectable({ kind: 'folded', protected: false }, true), false);
+  assert.equal(isSelectable({ kind: 'file', protected: false }, false), false);
+});
+
+test('keyOf / coveringKey: yol anahtarı ve ata bulma', () => {
+  assert.equal(keyOf(['a', 'b']), 'a/b');
+  const selection = new Map([['Movies', {}]]);
+  assert.equal(coveringKey(selection, 'Movies/x.mov'), 'Movies');
+  assert.equal(coveringKey(selection, 'Movies2/x.mov'), null, 'önek eşleşmesi ata değildir');
+  assert.equal(coveringKey(selection, 'Movies'), null, 'kendisi kendini kapsamaz');
+});
+
+test('normalizeSelection: kardeşler eklenir, girdi Map değişmez', () => {
+  const start = new Map();
+  const result = normalizeSelection(start, [entry('a'), entry('b')]);
+  assert.equal(result.selection.size, 2);
+  assert.equal(result.added, 2);
+  assert.equal(start.size, 0);
+});
+
+test('normalizeSelection: atası seçiliyse alt öğe engellenir', () => {
+  const first = normalizeSelection(new Map(), [entry('a', 'dir')]);
+  const second = normalizeSelection(first.selection, [entry('a/b')]);
+  assert.equal(second.selection.size, 1);
+  assert.equal(second.added, 0);
+  assert.deepEqual(second.blocked, [{ key: 'a/b', by: 'a' }]);
+});
+
+test('normalizeSelection: ata eklenince seçili torunlar emilir', () => {
+  const first = normalizeSelection(new Map(), [entry('a/b', 'file', 5), entry('a/c', 'file', 7), entry('z', 'file', 1)]);
+  const second = normalizeSelection(first.selection, [entry('a', 'dir', 12)]);
+  assert.deepEqual([...second.selection.keys()].sort(), ['a', 'z']);
+  assert.equal(second.absorbed, 2);
+  assert.equal(second.added, 1);
+});
+
+test('normalizeSelection: zaten seçili öğe tekrar eklenmez', () => {
+  const first = normalizeSelection(new Map(), [entry('a')]);
+  const again = normalizeSelection(first.selection, [entry('a')]);
+  assert.equal(again.added, 0);
+  assert.equal(again.selection.size, 1);
+});
+
+test('selectAll: korumalı ve folded öğeler hiçbir koşulda seçilmez', () => {
+  const entries = [
+    entry('x'),
+    entry('Library', 'dir', 50, { protected: true }),
+    entry('… 143 küçük dosya', 'folded'),
+    entry('y', 'dir'),
+  ];
+  const result = selectAll(entries, true, new Map());
+  assert.deepEqual([...result.selection.keys()].sort(), ['x', 'y']);
+  assert.equal(result.added, 2);
+  assert.equal(result.skippedProtected, 2);
+});
+
+test('selectAll: salt-okunur kökte hiçbir öğe seçilmez', () => {
+  const result = selectAll([entry('x'), entry('y')], false, new Map());
+  assert.equal(result.selection.size, 0);
+  assert.equal(result.added, 0);
+  assert.equal(result.skippedProtected, 2);
+});
+
+test('selectAll: üst klasörü seçiliyken tüm çocuklar engellenir', () => {
+  const start = normalizeSelection(new Map(), [entry('a', 'dir')]).selection;
+  const result = selectAll([entry('a/x'), entry('a/y')], true, start);
+  assert.equal(result.selection.size, 1);
+  assert.equal(result.added, 0);
+  assert.equal(result.blocked.length, 2);
+});
+
+test('rangeSelect: kapsayıcı aralık, ters yönde de, korumalıyı atlayarak', () => {
+  const entries = [entry('a'), entry('b'), entry('c', 'file', 10, { protected: true }), entry('d'), entry('e')];
+  const forward = rangeSelect(entries, 1, 3, true, new Map());
+  assert.deepEqual([...forward.selection.keys()].sort(), ['b', 'd']);
+  const backward = rangeSelect(entries, 4, 3, true, new Map());
+  assert.deepEqual([...backward.selection.keys()].sort(), ['d', 'e']);
+  const clamped = rangeSelect(entries, -5, 99, true, new Map());
+  assert.equal(clamped.selection.size, 4);
+});
+
+test('selectionTotals: emilen torunlar çift sayılmaz', () => {
+  const first = normalizeSelection(new Map(), [entry('a/b', 'file', 5), entry('a/c', 'file', 7)]);
+  assert.deepEqual(selectionTotals(first.selection), { count: 2, bytes: 12 });
+  const second = normalizeSelection(first.selection, [entry('a', 'dir', 12)]);
+  assert.deepEqual(selectionTotals(second.selection), { count: 1, bytes: 12 });
+  assert.deepEqual(selectionTotals(new Map()), { count: 0, bytes: 0 });
 });

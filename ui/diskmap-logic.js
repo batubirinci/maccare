@@ -118,9 +118,92 @@
     });
   }
 
+  /* ----------------------------------------------------------------------
+   * Seçim mantığı (Faz 5). Seçim: Map<anahtar, { segments, name, bytes, isDir }>
+   * ---------------------------------------------------------------------- */
+  function isSelectable(node, writable) {
+    return !!writable && !node.protected && node.kind !== 'folded';
+  }
+
+  function isAncestorKey(ancestor, key) {
+    return key.length > ancestor.length && key.startsWith(`${ancestor}/`);
+  }
+
+  /** Seçili bir atası varsa onun anahtarı, yoksa null. */
+  function coveringKey(selection, key) {
+    for (const existing of selection.keys()) {
+      if (isAncestorKey(existing, key)) return existing;
+    }
+    return null;
+  }
+
+  function entryOf(node, segments) {
+    return {
+      segments,
+      name: node.name,
+      bytes: node.allocated || node.logical || 0,
+      isDir: node.kind === 'dir' || node.kind === 'package',
+    };
+  }
+
+  /**
+   * Adayları seçime ekler ve üst/alt çakışmasını normalleştirir. Girdi Map değişmez.
+   * candidates: [{ node, segments }] — hepsi seçilebilir varsayılır (çağıran süzer).
+   * Atası zaten seçiliyse aday ENGELLENİR; adayın seçili torunları varsa torunlar EMİLİR.
+   */
+  function normalizeSelection(selection, candidates) {
+    const next = new Map(selection);
+    const result = { selection: next, added: 0, absorbed: 0, blocked: [] };
+    candidates.forEach(({ node, segments }) => {
+      const key = keyOf(segments);
+      if (next.has(key)) return;
+      const cover = coveringKey(next, key);
+      if (cover) {
+        result.blocked.push({ key, by: cover });
+        return;
+      }
+      Array.from(next.keys()).forEach((existing) => {
+        if (isAncestorKey(key, existing)) {
+          next.delete(existing);
+          result.absorbed += 1;
+        }
+      });
+      next.set(key, entryOf(node, segments));
+      result.added += 1;
+    });
+    return result;
+  }
+
+  /** entries: [{ node, segments }] (görünen liste). Seçilemeyenler atlanır ve sayılır. */
+  function selectAll(entries, writable, selection) {
+    const selectable = entries.filter((entry) => isSelectable(entry.node, writable));
+    const result = normalizeSelection(selection, selectable);
+    result.skippedProtected = entries.length - selectable.length;
+    return result;
+  }
+
+  /** Shift+tık: anchor ile index arasındaki (kapsayıcı) aralığı seçer. */
+  function rangeSelect(entries, anchor, index, writable, selection) {
+    const lo = Math.max(0, Math.min(anchor, index));
+    const hi = Math.min(entries.length - 1, Math.max(anchor, index));
+    return selectAll(entries.slice(lo, hi + 1), writable, selection);
+  }
+
+  function selectionTotals(selection) {
+    let bytes = 0;
+    selection.forEach((entry) => { bytes += entry.bytes; });
+    return { count: selection.size, bytes };
+  }
+
   return {
     squarify,
     keyOf,
     layoutCells,
+    isSelectable,
+    coveringKey,
+    normalizeSelection,
+    selectAll,
+    rangeSelect,
+    selectionTotals,
   };
 });
