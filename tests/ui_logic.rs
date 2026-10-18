@@ -1,0 +1,36 @@
+//! Saf mantık JavaScript birim testleri (`ui/diskmap-logic.js`): Node'un yerleşik
+//! test koşucusuyla çalışır. Node yoksa test KIRMIZI olur; sessiz atlama yoktur.
+
+use std::path::PathBuf;
+use std::process::Command;
+
+fn js_test_files() -> Vec<PathBuf> {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/js");
+    let mut files: Vec<PathBuf> = std::fs::read_dir(&dir)
+        .unwrap_or_else(|error| panic!("{} okunamadı: {error}", dir.display()))
+        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        .filter(|path| path.extension().is_some_and(|extension| extension == "mjs"))
+        .collect();
+    files.sort();
+    files
+}
+
+#[test]
+fn diskmap_logic_js_unit_tests_pass() {
+    let files = js_test_files();
+    assert!(!files.is_empty(), "tests/js/*.mjs bulunamadı");
+    let output = Command::new("node")
+        .arg("--test")
+        .args(&files)
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .output()
+        .expect(
+            "Node.js gerekli: `node --test` başlatılamadı (UI mantık testleri sessizce atlanmaz)",
+        );
+    assert!(
+        output.status.success(),
+        "Node testleri başarısız:\n--- stdout ---\n{}\n--- stderr ---\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+}

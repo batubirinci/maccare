@@ -1,0 +1,126 @@
+/**
+ * MacCare Disk Haritası — saf mantık (DOM'suz).
+ * Tarayıcıda `window.MacCareDiskMapLogic`, Node'da `module.exports` olarak açılır;
+ * `tests/js/diskmap_logic.test.mjs` bunu `node --test` ile çalıştırır.
+ * CSP `script-src 'self'`: ayrı dosya, satır içi betik yok.
+ */
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === 'object' && module && module.exports) module.exports = api;
+  if (root) root.MacCareDiskMapLogic = api;
+})(typeof window !== 'undefined' ? window : null, function () {
+  'use strict';
+
+  const INSET = 4;
+  const INNER_HEADER = 16;
+  const INNER_MAX = 24;
+  const INNER_MIN_W = 90;
+  const INNER_MIN_H = 60;
+
+  /* ----------------------------------------------------------------------
+   * Squarified treemap (Bruls, Huizing, van Wijk). items: [{value, ...}]
+   * ---------------------------------------------------------------------- */
+  function squarify(items, rect) {
+    const total = items.reduce((sum, item) => sum + (item.value > 0 ? item.value : 0), 0);
+    const out = [];
+    if (!total || rect.w <= 0 || rect.h <= 0) return out;
+    const scale = (rect.w * rect.h) / total;
+    let rest = items.filter((item) => item.value > 0).map((item) => ({ item, area: item.value * scale }));
+    let x = rect.x;
+    let y = rect.y;
+    let w = rect.w;
+    let h = rect.h;
+    let row = [];
+    const worst = (candidates, length) => {
+      const sum = candidates.reduce((acc, r) => acc + r.area, 0);
+      if (!sum || !length) return Infinity;
+      let max = 0;
+      candidates.forEach((r) => {
+        const ratio = Math.max((length * length * r.area) / (sum * sum), (sum * sum) / (length * length * r.area));
+        if (ratio > max) max = ratio;
+      });
+      return max;
+    };
+    const layoutRow = () => {
+      const sum = row.reduce((acc, r) => acc + r.area, 0);
+      if (!sum) { row = []; return; }
+      if (w >= h) {
+        const rowW = sum / h;
+        let yy = y;
+        row.forEach((r) => {
+          const rh = r.area / rowW;
+          out.push({ item: r.item, x, y: yy, w: rowW, h: rh });
+          yy += rh;
+        });
+        x += rowW;
+        w -= rowW;
+      } else {
+        const rowH = sum / w;
+        let xx = x;
+        row.forEach((r) => {
+          const rw = r.area / rowH;
+          out.push({ item: r.item, x: xx, y, w: rw, h: rowH });
+          xx += rw;
+        });
+        y += rowH;
+        h -= rowH;
+      }
+      row = [];
+    };
+    while (rest.length || row.length) {
+      if (rest.length) {
+        const length = Math.min(w, h);
+        const next = rest[0];
+        if (!row.length || worst(row.concat(next), length) <= worst(row, length)) {
+          row.push(next);
+          rest = rest.slice(1);
+          continue;
+        }
+      }
+      layoutRow();
+    }
+    return out;
+  }
+
+  function keyOf(segments) {
+    return segments.join('/');
+  }
+
+  /**
+   * Dış + iç hücre yerleşimi. children: DiskNodeDto[]; rect: {x,y,w,h}.
+   * Dönen: [{ index, x, y, w, h, inner: [{ index, x, y, w, h }] }]
+   * `index`, `children` içindeki konumdur; `inner[].index` ilgili dizinin `children`'ındaki konumdur.
+   * İç hücre yalnız yeterince büyük dizinlerde ve en çok `innerMax` çocuk için üretilir.
+   */
+  function layoutCells(children, rect, opts) {
+    const o = Object.assign(
+      { inset: INSET, innerHeader: INNER_HEADER, innerMax: INNER_MAX, innerMinW: INNER_MIN_W, innerMinH: INNER_MIN_H },
+      opts || {},
+    );
+    const items = (children || []).map((child, index) => ({ value: child.allocated, index }));
+    return squarify(items, rect).map((cell) => {
+      const child = children[cell.item.index];
+      const out = { index: cell.item.index, x: cell.x, y: cell.y, w: cell.w, h: cell.h, inner: [] };
+      if (child.kind === 'dir' && Array.isArray(child.children) && child.children.length
+        && cell.w > o.innerMinW && cell.h > o.innerMinH) {
+        const box = {
+          x: cell.x + o.inset,
+          y: cell.y + o.innerHeader + o.inset,
+          w: cell.w - o.inset * 2,
+          h: cell.h - o.innerHeader - o.inset * 2,
+        };
+        const grands = child.children
+          .slice(0, o.innerMax)
+          .map((grand, index) => ({ value: grand.allocated, index }));
+        out.inner = squarify(grands, box).map((g) => ({ index: g.item.index, x: g.x, y: g.y, w: g.w, h: g.h }));
+      }
+      return out;
+    });
+  }
+
+  return {
+    squarify,
+    keyOf,
+    layoutCells,
+  };
+});
