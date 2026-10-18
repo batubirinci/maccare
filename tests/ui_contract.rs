@@ -1323,7 +1323,7 @@ fn button_states_have_one_rule_set_and_one_state_machine() {
         "html [class*=\"focus:outline-none\"]:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }",
         "button.btn-pulse:active:not(:disabled) { animation: none; }",
         ":is(.flex-1, .w-full):active",
-        "button[aria-busy=\"true\"]:not(.hidden):has(> .maccare-btn-label) {",
+        "button:is([aria-busy=\"true\"], [data-state=\"success\"]):not(.hidden):has(> .maccare-btn-label) {",
         ".maccare-switch:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }",
     ] {
         assert!(INDEX_HTML.contains(needle), "index.html {needle} içermeli");
@@ -1349,18 +1349,32 @@ fn button_states_have_one_rule_set_and_one_state_machine() {
         APP_JS.contains("paneExit,\n      setButtonBusy,\n      buttonReset,"),
         "MacCareMotion setButtonBusy ve buttonReset dışa açmalı"
     );
-    // Temizleme/taşıma akışlarında elle yazılmış döndürücü ve geri yazma kalmadı.
+    // Elle yazılmış döndürücü ve geri yazma kalmadı: temizleme/taşıma akışları ile dört kısa eylem
+    // (Çöp ölç/aç, Sistem İzleme yenile, Ayarlar kaydet) aynı durum makinesinden geçer.
     for leftover in [
         "cleanBtn.innerHTML = origHtml",
         "cleanBtn.innerHTML = originalHtml",
         "triggerButton.innerHTML = origBtnHtml",
+        "const origHtml",
+        "trashMeasureBtn.innerHTML",
+        "trashOpenBtn.innerHTML",
+        "triggerBtn.innerHTML",
+        "saveBtn.innerHTML",
     ] {
         assert!(!APP_JS.contains(leftover), "app.js {leftover} içermemeli");
     }
     assert!(
-        APP_JS.matches("MacCareMotion.setButtonBusy(").count() >= 12,
-        "6 akış x (aç + kapat)"
+        APP_JS.matches("MacCareMotion.setButtonBusy(").count() >= 20,
+        "6 akış + 4 kısa eylem x (aç + kapat)"
     );
+    for label in [
+        "setButtonBusy(trashMeasureBtn, true, 'Ölçülüyor…')",
+        "setButtonBusy(trashOpenBtn, true, 'Açılıyor…')",
+        "setButtonBusy(triggerBtn, true, 'Güncelleniyor…')",
+        "setButtonBusy(saveBtn, true, 'Kaydediliyor…')",
+    ] {
+        assert!(APP_JS.contains(label), "app.js {label} içermeli");
+    }
     assert!(DISKMAP_JS.contains("ui().motion.setButtonBusy(button, true, 'Taşınıyor…')"));
     assert!(DISKMAP_JS.contains("ui().motion.setButtonBusy(button, false)"));
     let trash = js_function_body(DISKMAP_JS, "async function trashSelected(");
@@ -1375,14 +1389,40 @@ fn button_states_have_one_rule_set_and_one_state_machine() {
 #[test]
 fn result_feedback_uses_the_button_state_machine() {
     for constant in [
-        "const RESULT_HOLD_MS",
-        "const BAND_SUCCESS_MS",
-        "const BAND_ERROR_MS",
-        "const COUNT_UP_MS",
+        "const RESULT_HOLD_MS = 2400;",
+        "const BAND_SUCCESS_MS = 4000;",
+        "const BAND_ERROR_MS = 4500;",
+        "const COUNT_UP_MS = 520;",
     ] {
         assert!(APP_JS.contains(constant), "app.js {constant} tanımlamalı");
     }
     let result = js_function_body(APP_JS, "function buttonResult(");
+    // Başarıda düğme meşgul olmaktan çıkar, sayaç başlar ve genişlik son etiketle kilitlenir (sayaç boyunca oynamaz).
+    for needle in [
+        "button.removeAttribute('aria-busy')",
+        "animateButtonMetrics(button, entry, metrics)",
+        "getComputedStyle(button).width",
+        "button.style.minWidth",
+    ] {
+        assert!(result.contains(needle), "buttonResult {needle} içermeli");
+    }
+    let count = js_function_body(APP_JS, "function animateButtonMetrics(");
+    assert!(
+        count.contains("Math.max(0, Math.min(1,"),
+        "sayaç ilerlemesi eksiye düşmez (rAF zaman damgası start'tan önce olabilir)"
+    );
+    // Kart uçuşu: içteki düğmenin animasyonları kabarıp uçuşu kesmesin.
+    let clean = js_function_body(APP_JS, "function motionClean(");
+    assert!(clean.contains("event.target !== card"));
+    // Hata asla başarı göstermez; başarıda ve hatada bant türü doğru (status/polite, alert/assertive).
+    let show = js_function_body(APP_JS, "function showResultMotion(");
+    assert!(show.contains("MacCareMotion.buttonResult(triggerButton, true, opts)"));
+    assert!(show.contains("MacCareMotion.buttonResult(triggerButton, false)"));
+    assert!(
+        APP_JS.contains(
+            "banner.setAttribute('aria-live', type === 'success' ? 'polite' : 'assertive')"
+        )
+    );
     let failure = result.find("if (!ok) {").expect("hata dalı olmalı");
     let success = result
         .find("dataset.state = 'success'")
@@ -1407,15 +1447,51 @@ fn result_feedback_uses_the_button_state_machine() {
         "button[data-state=\"success\"] {",
         "@keyframes btnFillSweep",
         ".maccare-btn-label {",
-        "section:has(> .maccare-inline-alert), .maccare-sticky-bar:has(> .maccare-inline-alert) { flex-wrap: wrap; }",
-        ".maccare-inline-alert { grid-column: 1 / -1; }",
+        "background-image: linear-gradient(#7CF6EC, #7CF6EC);",
+        "color: #141C29;\n      border-color: #2C3442;\n      animation: btnFillSweep 450ms var(--ease-smooth);",
+        // Koyu temada `html.dark .text-on-surface` gibi !important metin renkleri mint dolguda okunmaz kılar
+        "html.dark button[data-state=\"success\"] { border-color: #F2EDE3; color: #141C29 !important; }",
+        "button[data-state=\"success\"].animate-finder-launch { animation: btnFillSweep 450ms var(--ease-smooth), finderOutwardRipple 480ms var(--ease-spring); }",
     ] {
         assert!(INDEX_HTML.contains(needle), "index.html {needle} içermeli");
     }
-    for gone in ["btn-status-success", "buttonSuccessPop"] {
+    for gone in [
+        "btn-status-success",
+        "buttonSuccessPop",
+        "@keyframes popIn",
+        "animate-pop-in",
+    ] {
         assert!(!INDEX_HTML.contains(gone), "index.html {gone} içermemeli");
         assert!(!APP_JS.contains(gone), "app.js {gone} içermemeli");
     }
+    // Satır içi bant kendi satırında açılır: genel `flex-wrap` kuralı yok (düğmeyi sıçratıyor, sütun kartları bozuyordu);
+    // dört yatay tarama kartı sarmalı ve metin bloğu `flex-1 min-w-0` (düğmeyle aynı satırda kalır), bant `width: 100%` ile alta iner.
+    assert!(!INDEX_HTML.contains("section:has(> .maccare-inline-alert)"));
+    assert!(!INDEX_HTML.contains(".maccare-inline-alert { grid-column"));
+    assert!(!INDEX_HTML.contains("flex-basis: 100%"));
+    for label in [
+        "Hızlı tarama",
+        "Tarayıcı taraması",
+        "Uygulama taraması",
+        "Başlangıç taraması",
+    ] {
+        let start = INDEX_HTML
+            .find(&format!("<section aria-label=\"{label}\""))
+            .expect("tarama kartı olmalı");
+        let tag_end = INDEX_HTML[start..].find('>').expect("açılış etiketi");
+        assert!(
+            INDEX_HTML[start..start + tag_end].contains("sm:flex-row flex-wrap items-center"),
+            "{label} kartı sarmalı"
+        );
+    }
+    assert_eq!(
+        INDEX_HTML
+            .matches("text-body-md text-on-surface flex-1 min-w-0\">")
+            .count(),
+        3,
+        "metin bloğu düğmeyle aynı satırda kalır (Hızlı Temizlik, Tarayıcı, Başlangıç)"
+    );
+    assert!(INDEX_HTML.contains("<div class=\"flex items-center gap-3 flex-1 min-w-0\">"));
     // Sonuç yollarında süre sabitleri gömülü değil (tek kaynak: MacCareMotion tepesi).
     for signature in [
         "function showResultMotion(",
@@ -1443,6 +1519,15 @@ fn clean_flows_report_item_and_byte_metrics() {
         APP_JS.matches("{ metrics: { items:").count(),
         6,
         "6 temizleme akışı sayaç verir"
+    );
+    assert_eq!(
+        APP_JS.matches("bytes: freed } }").count(),
+        6,
+        "sayaç bayt değeri serbest kalan alandır"
+    );
+    assert!(
+        APP_JS.contains("{ metrics: { items: report.moved + extra.moved, bytes: freed } }"),
+        "uygulama kaldırma: taşınan uygulama + kalıntı sayısı"
     );
     assert!(
         DISKMAP_JS.contains(

@@ -41,19 +41,6 @@
     ::-webkit-scrollbar {
       display: none;
     }
-    @keyframes popIn {
-      0% {
-        transform: scale(0.8);
-        opacity: 0;
-      }
-      100% {
-        transform: scale(1);
-        opacity: 1;
-      }
-    }
-    .animate-pop-in {
-      animation: popIn 240ms ease-out forwards;
-    }
   </style>
 
   <!-- Tailwind CSS via CDN with exact Stitch token config -->
@@ -467,7 +454,7 @@
       box-sizing: border-box;
       margin-top: 0.75rem;
     }
-    .maccare-inline-alert { box-sizing: border-box; max-width: 100%; min-width: 0; flex-basis: 100%; }
+    .maccare-inline-alert { box-sizing: border-box; max-width: 100%; min-width: 0; }
     .maccare-inline-alert > :first-child { flex: 1 1 auto; min-width: 0; }
     .maccare-inline-alert > :first-child > span:last-child { overflow-wrap: anywhere; }
     html.dark .maccare-inline-alert {
@@ -697,8 +684,8 @@
       transform: none;
       filter: brightness(0.94);
     }
-    /* Çalışıyor + etiket: ikon ve etiket, düğmenin görüntüleme türünden bağımsız hizalı ve aralıklı */
-    button[aria-busy="true"]:not(.hidden):has(> .maccare-btn-label) {
+    /* Çalışıyor ve başarı + etiket: ikon ve etiket, düğmenin görüntüleme türünden bağımsız hizalı ve aralıklı */
+    button:is([aria-busy="true"], [data-state="success"]):not(.hidden):has(> .maccare-btn-label) {
       display: inline-flex;
       align-items: center;
       justify-content: center;
@@ -721,12 +708,12 @@
       border-color: #2C3442;
       animation: btnFillSweep 450ms var(--ease-smooth);
     }
-    html.dark button[data-state="success"] { border-color: #F2EDE3; }
+    /* Koyu tema: `html.dark .text-on-surface` gibi yardımcılar !important metin rengi verir; mint dolgunun üstünde ink kalmalı */
+    html.dark button[data-state="success"] { border-color: #F2EDE3; color: #141C29 !important; }
     /* Temizlik sonrası seçim boşalınca düğme devre dışı kalır; sonuç yine de canlı görünmeli */
     button[data-state="success"]:disabled { opacity: 1; }
-    /* Satır içi bant, yatay (flex satırı) kartta bile kendi satırında açılır; yoksa dar pencerede dikey şeride sıkışırdı */
-    section:has(> .maccare-inline-alert), .maccare-sticky-bar:has(> .maccare-inline-alert) { flex-wrap: wrap; }
-    .maccare-inline-alert { grid-column: 1 / -1; }
+    /* Finder'da aç düğmesi başarı da gösterirse halka yayılımı kaybolmaz: iki animasyon birlikte çalışır */
+    button[data-state="success"].animate-finder-launch { animation: btnFillSweep 450ms var(--ease-smooth), finderOutwardRipple 480ms var(--ease-spring); }
     .maccare-btn-label { display: inline-block; animation: btnLabelIn 150ms var(--ease-smooth) both; }
   </style>
 </head>
@@ -1075,8 +1062,8 @@
 
         <!-- Boş durum: tarama düğmesi (tarama yalnız kullanıcı tıklamasıyla başlar) -->
         <div data-scan-idle class="flex flex-col gap-4">
-          <section aria-label="Hızlı tarama" class="w-full bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-6 shadow-[3px_3px_0px_#2C3442] flex flex-col sm:flex-row items-center justify-between gap-4">
-            <p class="font-body-md text-body-md text-on-surface">Uygulama önbelleklerini, eski günlükleri ve geliştirici artıklarını tarar. Tarayıcı verisi bu taramaya dahil değildir.</p>
+          <section aria-label="Hızlı tarama" class="w-full bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-6 shadow-[3px_3px_0px_#2C3442] flex flex-col sm:flex-row flex-wrap items-center justify-between gap-4">
+            <p class="font-body-md text-body-md text-on-surface flex-1 min-w-0">Uygulama önbelleklerini, eski günlükleri ve geliştirici artıklarını tarar. Tarayıcı verisi bu taramaya dahil değildir.</p>
             <button id="qcScanBtn" type="button" aria-label="Hızlı taramayı başlat" class="maccare-disableable flex items-center gap-2 px-6 py-3 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] hover:translate-x-[1px] hover:translate-y-[1px] cursor-pointer whitespace-nowrap shrink-0">
               <span class="material-symbols-outlined text-[20px]" aria-hidden="true">bolt</span>
               <span>Taramayı Başlat</span>
@@ -1371,8 +1358,8 @@
 
         <!-- Boş durum: tarama düğmesi (tarama yalnız kullanıcı tıklamasıyla başlar) -->
         <div data-scan-idle class="flex flex-col gap-4">
-          <section aria-label="Tarayıcı taraması" class="w-full bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-6 shadow-[3px_3px_0px_#2C3442] flex flex-col sm:flex-row items-center justify-between gap-4">
-            <p class="font-body-md text-body-md text-on-surface">Safari, Chrome ve Firefox'un önbellek, çerez ve geçmiş dosyalarını bulur. Çerezler varsayılan olarak seçilmez.</p>
+          <section aria-label="Tarayıcı taraması" class="w-full bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-6 shadow-[3px_3px_0px_#2C3442] flex flex-col sm:flex-row flex-wrap items-center justify-between gap-4">
+            <p class="font-body-md text-body-md text-on-surface flex-1 min-w-0">Safari, Chrome ve Firefox'un önbellek, çerez ve geçmiş dosyalarını bulur. Çerezler varsayılan olarak seçilmez.</p>
             <button id="browserScanBtn" type="button" aria-label="Tarayıcı verilerini tara" class="maccare-disableable flex items-center gap-2 px-6 py-3 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] cursor-pointer whitespace-nowrap shrink-0">
               <span class="material-symbols-outlined text-[20px]" aria-hidden="true">travel_explore</span>
               <span>Tarayıcıları Tara</span>
@@ -1969,8 +1956,8 @@
 
         <!-- Boş durum: tarama düğmesi (tarama yalnız kullanıcı tıklamasıyla başlar) -->
         <div data-scan-idle class="flex flex-col gap-4">
-          <section aria-label="Uygulama taraması" class="w-full bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-6 shadow-[3px_3px_0px_#2C3442] flex flex-col sm:flex-row items-center justify-between gap-4">
-            <div class="flex items-center gap-3 min-w-0">
+          <section aria-label="Uygulama taraması" class="w-full bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-6 shadow-[3px_3px_0px_#2C3442] flex flex-col sm:flex-row flex-wrap items-center justify-between gap-4">
+            <div class="flex items-center gap-3 flex-1 min-w-0">
               <span class="material-symbols-outlined text-secondary text-[32px] shrink-0" aria-hidden="true">apps</span>
               <p class="font-body-md text-body-md text-on-surface">Uygulamalar klasöründeki ve kişisel Uygulamalar klasöründeki paketleri listeler. Kaldırırken ardında kalan dosyaları da gösterir.</p>
             </div>
@@ -2064,8 +2051,8 @@
 
         <!-- Boş durum: tek satır açıklama + tarama düğmesi (tarama yalnız kullanıcı tıklamasıyla başlar) -->
         <div data-scan-idle class="flex flex-col gap-4">
-          <section aria-label="Başlangıç taraması" class="w-full bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-6 shadow-[3px_3px_0px_#2C3442] flex flex-col sm:flex-row items-center justify-between gap-4">
-            <p class="font-body-md text-body-md text-on-surface">MacCare yalnız LaunchAgent/Daemon alt kümesini gösterir; kapattığın öğe bir sonraki oturum açılışında başlamaz.</p>
+          <section aria-label="Başlangıç taraması" class="w-full bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-6 shadow-[3px_3px_0px_#2C3442] flex flex-col sm:flex-row flex-wrap items-center justify-between gap-4">
+            <p class="font-body-md text-body-md text-on-surface flex-1 min-w-0">MacCare yalnız LaunchAgent/Daemon alt kümesini gösterir; kapattığın öğe bir sonraki oturum açılışında başlamaz.</p>
             <button id="startupScanBtn" type="button" aria-label="Başlangıç öğelerini tara" class="maccare-disableable flex items-center gap-2 px-6 py-3 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] hover:translate-x-[1px] hover:translate-y-[1px] cursor-pointer whitespace-nowrap shrink-0">
               <span class="material-symbols-outlined text-[20px]" aria-hidden="true">rocket_launch</span>
               <span>Öğeleri Tara</span>

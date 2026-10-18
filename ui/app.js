@@ -311,7 +311,8 @@
    * Tüm bildirimler eylemin bağlamına kenetlenir: satır içi uyarı bandı,
    * buton durum dönüşümü, damga efekti, kart uçuşu. Toast ÜRETİMEZ.
    * ======================================================================== */
-  // Sonuç animasyonu zamanlamaları (spec Faz 3): tek kaynak; başka yerde sabit süre yok.
+  // Sonuç yanıtı (düğme + bant) süreleri yalnız bu dört sabitten gelir (spec Faz 3); kart uçuşu, damga gibi
+  // diğer animasyonların süreleri kendi işlevlerinde kalır.
   const RESULT_HOLD_MS = 2400; // başarı sonrası düğmenin eski hâline dönme süresi
   const BAND_SUCCESS_MS = 4000; // başarı bandının kendiliğinden kapanması
   const BAND_ERROR_MS = 4500; // hata bandının kendiliğinden kapanması
@@ -501,12 +502,15 @@
 
           setTimeout(() => {
             card.classList.add('animate-card-fly');
-            const onEnd = () => {
+            const onEnd = (event) => {
+              // Kartın İÇİNDEKİ öğelerin animasyonları (ör. başarı gösteren düğme) kabarıp uçuşu kesmesin
+              if (event.target !== card) return;
+              card.removeEventListener('animationend', onEnd);
               card.remove();
               pending -= 1;
               if (pending <= 0) resolve();
             };
-            card.addEventListener('animationend', onEnd, { once: true });
+            card.addEventListener('animationend', onEnd);
             // Animasyon olayı her webview'de garantili değil: süre bazlı yedek
             setTimeout(() => {
               if (card.parentElement) {
@@ -669,7 +673,7 @@
       const start = performance.now();
       const step = (now) => {
         if (_buttonStore.get(button) !== entry || !label.isConnected) return; // sıfırlandı
-        const progress = Math.min(1, (now - start) / COUNT_UP_MS);
+        const progress = Math.max(0, Math.min(1, (now - start) / COUNT_UP_MS)); // rAF zaman damgası start'tan önce olabilir
         const eased = progress === 1 ? 1 : 1 - Math.pow(2, -10 * progress);
         label.textContent = metricsLabel(metrics, eased);
         if (progress < 1) requestAnimationFrame(step);
@@ -697,9 +701,14 @@
       button.dataset.state = 'success';
       const metrics = opts.metrics || null;
       const animate = !!metrics && !_cachedReduceMotion;
-      const label = metrics ? metricsLabel(metrics, animate ? 0 : 1) : (opts.label || 'Tamamlandı ✓');
-      button.innerHTML = buttonContentHtml('check_circle', label, false);
-      if (animate) animateButtonMetrics(button, entry, metrics);
+      button.innerHTML = buttonContentHtml('check_circle', metrics ? metricsLabel(metrics, 1) : (opts.label || 'Tamamlandı ✓'), false);
+      if (animate) {
+        // Sayaç boyunca düğme genişliği oynamasın (komşular kaymasın): son etiketle ölç, min-width'i ona kilitle, sonra 0'dan say
+        const width = Math.ceil(parseFloat(getComputedStyle(button).width)) || 0; // kesirli yerleşim genişliği (dönüşümlerden etkilenmez)
+        if (width > 0) button.style.minWidth = `${width}px`;
+        button.querySelector('.maccare-btn-label').textContent = metricsLabel(metrics, 0);
+        animateButtonMetrics(button, entry, metrics);
+      }
       entry.timer = setTimeout(() => buttonReset(button), RESULT_HOLD_MS);
     }
 
@@ -1623,13 +1632,12 @@
 
     if (trashMeasureBtn) {
       trashMeasureBtn.addEventListener('click', async () => {
-        const origHtml = trashMeasureBtn.innerHTML;
         trashMeasureBtn.disabled = true;
-        trashMeasureBtn.innerHTML = '<span class="material-symbols-outlined text-[18px] animate-spin" aria-hidden="true">refresh</span><span>Ölçülüyor...</span>';
+        MacCareMotion.setButtonBusy(trashMeasureBtn, true, 'Ölçülüyor…');
 
         const res = await invokeTauriDetailed('get_trash_size');
         trashMeasureBtn.disabled = false;
-        trashMeasureBtn.innerHTML = origHtml;
+        MacCareMotion.setButtonBusy(trashMeasureBtn, false);
 
         if (!res.ok) {
           showInvokeError(trashMeasureBtn, res);
@@ -1646,13 +1654,12 @@
 
     if (trashOpenBtn) {
       trashOpenBtn.addEventListener('click', async () => {
-        const origHtml = trashOpenBtn.innerHTML;
         trashOpenBtn.disabled = true;
-        trashOpenBtn.innerHTML = '<span class="material-symbols-outlined text-[18px] animate-spin" aria-hidden="true">refresh</span><span>Açılıyor...</span>';
+        MacCareMotion.setButtonBusy(trashOpenBtn, true, 'Açılıyor…');
 
         const res = await invokeTauriDetailed('open_in_finder', { path: '~/.Trash' });
         trashOpenBtn.disabled = false;
-        trashOpenBtn.innerHTML = origHtml;
+        MacCareMotion.setButtonBusy(trashOpenBtn, false);
 
         if (res.ok && res.data?.ok) {
           // Finder'da aç: radar halka atımı + buton geri bildirimi
@@ -3032,7 +3039,7 @@
     } else {
       showResultMotion(anchor, true, extra.moved
         ? `${app.name} ve ${extra.moved} kalıntı (${formatBytes(freed)}) Çöp Sepeti'ne taşındı.`
-        : `${app.name} (${formatBytes(freed)}) Çöp Sepeti'ne taşındı.`, { metrics: { items: 1 + extra.moved, bytes: freed } });
+        : `${app.name} (${formatBytes(freed)}) Çöp Sepeti'ne taşındı.`, { metrics: { items: report.moved + extra.moved, bytes: freed } });
     }
     initStatistics();
     if (typeof fetchStatisticsDetailed === 'function') fetchStatisticsDetailed();
@@ -3392,7 +3399,7 @@
   async function refreshSystemMonitorTelemetry(triggerBtn = null) {
     if (triggerBtn) {
       triggerBtn.disabled = true;
-      triggerBtn.innerHTML = '<span class="material-symbols-outlined text-[20px] animate-spin" aria-hidden="true">refresh</span><span>Güncelleniyor...</span>';
+      MacCareMotion.setButtonBusy(triggerBtn, true, 'Güncelleniyor…');
       // Yenile: ibre ve bar göstergeleri mekanik döner + parlama kayar
       MacCareMotion.applyOperationMotion('refresh_gauge', triggerBtn, {
         gauges: ['sysCpuBar', 'sysRamBar', 'sysSsdBar', 'thermalBar']
@@ -3410,7 +3417,7 @@
 
     if (triggerBtn) {
       triggerBtn.disabled = false;
-      triggerBtn.innerHTML = '<span class="material-symbols-outlined text-[20px]" aria-hidden="true">refresh</span><span>Verileri Güncelle</span>';
+      MacCareMotion.setButtonBusy(triggerBtn, false);
     }
 
     const anyBackendError = [metricsRes, batteryRes, sysInfoRes].some((r) => !r.ok && r.reason === 'backend');
@@ -3921,9 +3928,8 @@
           return;
         }
 
-        const origHtml = saveBtn.innerHTML;
         saveBtn.disabled = true;
-        saveBtn.innerHTML = '<span class="material-symbols-outlined text-[20px] animate-spin" aria-hidden="true">refresh</span><span>Kaydediliyor...</span>';
+        MacCareMotion.setButtonBusy(saveBtn, true, 'Kaydediliyor…');
 
         // Read the full DTO from the form; carry the remaining fields over from the prefs cache
         const appearanceFromForm = themeDarkRadio?.checked
@@ -3963,7 +3969,7 @@
 
         const saveRes = await invokeTauriDetailed('save_preferences', { preferences: updatedPrefs });
         saveBtn.disabled = false;
-        saveBtn.innerHTML = origHtml;
+        MacCareMotion.setButtonBusy(saveBtn, false);
 
         if (saveRes.ok && saveRes.data?.ok) {
           currentPrefs = updatedPrefs;
