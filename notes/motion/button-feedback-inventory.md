@@ -16,7 +16,7 @@ Hepsi: onay penceresi → `MacCareMotion.setButtonBusy(btn, true, 'Taşınıyor�
 | `dupCleanBtn` | Çift Dosyalar | uzun | var | `dupScanBtn` (ekran boş duruma döner) |
 | `photosCleanBtn` | Fotoğraflar | uzun | var | `photosScanBtn` (ekran boş duruma döner) |
 | `.app-uninstall-btn` | Uygulamalar | uzun | var (kalıntı penceresi + "Kaldırılıyor…" + "Taşındı ✓" ve satır uçuşu) | `appsRescanBtn` (satır kaybolur) |
-| `dmTrashBtn` | Disk Haritası | uzun | var (Faz 2 + 3) | `dmTrashBtn` |
+| `dmTrashBtn` | Disk Haritası | uzun | var (Faz 2 + 3; ≥ 100 öğede ek uyarı) | `dmTrashBtn` |
 
 ## Tarama başlatma (uzun) ve yeniden tarama (anlık)
 
@@ -59,7 +59,7 @@ Hepsi: onay penceresi → `MacCareMotion.setButtonBusy(btn, true, 'Taşınıyor�
 | Filtre/kategori çipleri (Tarayıcı, Çift Dosyalar türü, Fotoğraflar, İstatistik kategorileri), `appsFilterAll` / `appsFilterUser` / `appsFilterSystem`, `statsRangeAll` / `statsRange30` | seçili durum anında görünür (`syncChipGroupActive`, aktif sınıf) |
 | `dupSelectRecommendedBtn`, `dupSelectNoneBtn`, liste içi `[data-more]` / `[data-toggle]`, fotoğraf onay kutusu ve küçük resim | liste anında yeniden çizilir |
 | Işık kutusu (`photoLightboxClose`, arka plan), kalıntı penceresi (`appLeftoverConfirm`, `appLeftoverCancel`, arka plan), onay penceresi (`modalConfirmBtn`, `modalCancelBtn`, arka plan), satır içi uyarı kapatma | pencere/bant kapanması geri bildirimdir |
-| Disk Haritası: kırıntı yolu, sekmeler, karo ve satır dokunuşu | seçim/gezinme durumu karo, satır ve özet çubuğunda anında görünür |
+| Disk Haritası: kırıntı yolu, sekmeler, karo ve satır dokunuşu, "Tümünü seç", "Seçimi temizle" | seçim/gezinme durumu karo, satır ve özet çubuğunda anında görünür |
 
 ## Sonuç
 
