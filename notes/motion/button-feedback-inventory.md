@@ -10,8 +10,8 @@ Hepsi: onay penceresi → `MacCareMotion.setButtonBusy(btn, true, 'Taşınıyor�
 
 | Düğme | Ekran | Süre | Geri bildirim | Sonuç (sayaç + bant) |
 |---|---|---|---|---|
-| `cleanBtn` | Genel Bakış | uzun | var | `cleanBtn`; seçilenlerin hepsi temizlendiyse `quickScanBtn` |
-| `qcCleanBtn` | Hızlı Temizlik | uzun | var | `qcCleanBtn`; kartların hepsi temizlendiyse `qcScanBtn` |
+| `cleanBtn` | Genel Bakış | uzun | var | `cleanBtn`; hiç satır kalmadıysa `quickScanBtn` |
+| `qcCleanBtn` | Hızlı Temizlik | uzun | var | `qcCleanBtn`; hiç kart kalmadıysa `qcScanBtn` |
 | `browserCleanBtn` | Tarayıcı Temizliği | uzun | var | `browserCleanBtn` |
 | `dupCleanBtn` | Çift Dosyalar | uzun | var | `dupScanBtn` (ekran boş duruma döner) |
 | `photosCleanBtn` | Fotoğraflar | uzun | var | `photosScanBtn` (ekran boş duruma döner) |
