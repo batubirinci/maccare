@@ -14,8 +14,9 @@
   const CHILD_LIMIT = 60;
   const MIN_LABEL_W = 56;
   const MIN_LABEL_H = 20;
-  const INSET = 4;
-  const INNER_HEADER = 16;
+  const SIZE_LINE_MIN_H = 36;
+
+  const { layoutCells, keyOf } = window.MacCareDiskMapLogic;
 
   const KIND_COLORS = {
     dir: '#FFE9C7',
@@ -28,18 +29,6 @@
     package: '#8FB8FF',
     other: '#E6DFD2',
     folded: '#D9D2C5',
-  };
-  const KIND_ICONS = {
-    dir: 'folder',
-    image: 'image',
-    video: 'movie',
-    audio: 'music_note',
-    document: 'description',
-    archive: 'folder_zip',
-    code: 'code',
-    package: 'apps',
-    other: 'draft',
-    folded: 'more_horiz',
   };
   const KIND_TITLES = {
     image: 'Görsel',
@@ -77,7 +66,7 @@
     selection: new Map(),
     tab: 'folders',
     hover: -1,
-    rects: [],
+    focus: 0,
     busy: false,
     showAll: false,
   };
@@ -97,197 +86,150 @@
     return EXT_LOOKUP.get(ext) || 'other';
   }
 
-  function keyOf(segments) {
-    return segments.join('/');
-  }
-
   function selectable(node) {
     return state.writable && !node.protected && node.kind !== 'folded';
   }
 
   /* ----------------------------------------------------------------------
-   * Squarified treemap (Bruls, Huizing, van Wijk). items: [{value, ...}]
+   * SVG treemap (spec Faz 4): karo = <g role="option">; yerleşim saf mantıktan
+   * (diskmap-logic.js). Harita tek Tab durağıdır (roving tabindex).
    * ---------------------------------------------------------------------- */
-  function squarify(items, rect) {
-    const total = items.reduce((sum, item) => sum + (item.value > 0 ? item.value : 0), 0);
-    const out = [];
-    if (!total || rect.w <= 0 || rect.h <= 0) return out;
-    const scale = (rect.w * rect.h) / total;
-    let rest = items.filter((item) => item.value > 0).map((item) => ({ item, area: item.value * scale }));
-    let x = rect.x;
-    let y = rect.y;
-    let w = rect.w;
-    let h = rect.h;
-    let row = [];
-    const worst = (candidates, length) => {
-      const sum = candidates.reduce((acc, r) => acc + r.area, 0);
-      if (!sum || !length) return Infinity;
-      let max = 0;
-      candidates.forEach((r) => {
-        const ratio = Math.max((length * length * r.area) / (sum * sum), (sum * sum) / (length * length * r.area));
-        if (ratio > max) max = ratio;
-      });
-      return max;
-    };
-    const layoutRow = () => {
-      const sum = row.reduce((acc, r) => acc + r.area, 0);
-      if (!sum) { row = []; return; }
-      if (w >= h) {
-        const rowW = sum / h;
-        let yy = y;
-        row.forEach((r) => {
-          const rh = r.area / rowW;
-          out.push({ item: r.item, x, y: yy, w: rowW, h: rh });
-          yy += rh;
-        });
-        x += rowW;
-        w -= rowW;
-      } else {
-        const rowH = sum / w;
-        let xx = x;
-        row.forEach((r) => {
-          const rw = r.area / rowH;
-          out.push({ item: r.item, x: xx, y, w: rw, h: rowH });
-          xx += rw;
-        });
-        y += rowH;
-        h -= rowH;
-      }
-      row = [];
-    };
-    while (rest.length || row.length) {
-      if (rest.length) {
-        const length = Math.min(w, h);
-        const next = rest[0];
-        if (!row.length || worst(row.concat(next), length) <= worst(row, length)) {
-          row.push(next);
-          rest = rest.slice(1);
-          continue;
-        }
-      }
-      layoutRow();
-    }
-    return out;
+  function treemapBox() {
+    const svg = $('dmTreemap');
+    const wrap = svg ? svg.parentElement : null;
+    if (!svg || !wrap) return null;
+    return { svg, wrap, w: Math.max(10, wrap.clientWidth - 24), h: Math.max(10, wrap.clientHeight - 24) };
   }
 
-  /* ----------------------------------------------------------------------
-   * Canvas çizimi
-   * ---------------------------------------------------------------------- */
-  function truncateLabel(ctx, text, maxWidth) {
-    if (ctx.measureText(text).width <= maxWidth) return text;
-    let end = text.length;
-    while (end > 1 && ctx.measureText(`${text.slice(0, end)}…`).width > maxWidth) end -= 1;
-    return end > 1 ? `${text.slice(0, end)}…` : '';
+  function tileLabel(child, percent) {
+    const kind = kindOf(child);
+    const what = child.kind === 'dir' ? 'klasör' : (child.kind === 'package' ? 'paket' : (child.kind === 'folded' ? 'özet satırı' : (KIND_TITLES[kind] || 'dosya')));
+    return `${child.name}, ${bytes(child.allocated)}, yüzde ${percent}, ${what}${child.protected ? ', korunan konum' : ''}`;
   }
 
-  function drawCell(ctx, cell, color, stroke, labelText, subText) {
-    ctx.fillStyle = color;
-    ctx.fillRect(cell.x, cell.y, cell.w, cell.h);
-    ctx.strokeStyle = stroke;
-    ctx.lineWidth = 1;
-    ctx.strokeRect(cell.x + 0.5, cell.y + 0.5, Math.max(0, cell.w - 1), Math.max(0, cell.h - 1));
-    if (cell.w >= MIN_LABEL_W && cell.h >= MIN_LABEL_H) {
-      ctx.fillStyle = '#2C3442';
-      ctx.font = '600 12px Inter, "Helvetica Neue", Arial, sans-serif';
-      ctx.textBaseline = 'top';
-      const label = truncateLabel(ctx, labelText, cell.w - 10);
-      if (label) ctx.fillText(label, cell.x + 5, cell.y + 4);
-      if (cell.h >= 36 && subText) {
-        ctx.font = '500 11px Inter, "Helvetica Neue", Arial, sans-serif';
-        const sub = truncateLabel(ctx, subText, cell.w - 10);
-        if (sub) ctx.fillText(sub, cell.x + 5, cell.y + 20);
-      }
-    }
-  }
-
-  function draw() {
-    const canvas = $('dmCanvas');
-    const wrap = canvas ? canvas.parentElement : null;
-    if (!canvas || !wrap || !state.node) return;
-    const cssW = Math.max(10, wrap.clientWidth - 24);
-    const cssH = Math.max(10, wrap.clientHeight - 24);
-    const dpr = window.devicePixelRatio || 1;
-    if (canvas.width !== Math.round(cssW * dpr) || canvas.height !== Math.round(cssH * dpr)) {
-      canvas.width = Math.round(cssW * dpr);
-      canvas.height = Math.round(cssH * dpr);
-    }
-    canvas.style.width = `${cssW}px`;
-    canvas.style.height = `${cssH}px`;
-    const ctx = canvas.getContext('2d');
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, cssW, cssH);
-    ctx.fillStyle = '#FFF8EC';
-    ctx.fillRect(0, 0, cssW, cssH);
-
-    const children = state.node.children || [];
-    const items = children.map((child, index) => ({ value: child.allocated, index, child }));
-    const cells = squarify(items, { x: 0, y: 0, w: cssW, h: cssH });
-    state.rects = [];
-    cells.forEach((cell) => {
-      const child = cell.item.child;
-      const kind = kindOf(child);
-      const hovered = state.hover === cell.item.index;
-      const selected = state.selection.has(keyOf(state.path.concat(child.name)));
-      let color = KIND_COLORS[kind] || KIND_COLORS.other;
-      if (selected) color = '#FFB3B0';
-      if (hovered) color = '#FFD8A8';
-      const percent = state.node.allocated ? Math.round((child.allocated / state.node.allocated) * 100) : 0;
-      drawCell(ctx, cell, color, '#2C3442', child.name, `${bytes(child.allocated)} · %${percent}`);
-      if (child.kind === 'dir' && Array.isArray(child.children) && child.children.length && cell.w > 90 && cell.h > 60) {
-        const inner = { x: cell.x + INSET, y: cell.y + INNER_HEADER + INSET, w: cell.w - INSET * 2, h: cell.h - INNER_HEADER - INSET * 2 };
-        const innerCells = squarify(child.children.map((grand) => ({ value: grand.allocated, grand })), inner);
-        innerCells.forEach((innerCell) => {
-          const grand = innerCell.item.grand;
-          const innerKind = kindOf(grand);
-          drawCell(ctx, innerCell, KIND_COLORS[innerKind] || KIND_COLORS.other, 'rgba(44,52,66,0.35)', grand.name, null);
-        });
-      }
-      if (selected) {
-        ctx.strokeStyle = '#FF6B6B';
-        ctx.lineWidth = 3;
-        ctx.strokeRect(cell.x + 2, cell.y + 2, Math.max(0, cell.w - 4), Math.max(0, cell.h - 4));
-      }
-      if (child.protected) {
-        ctx.fillStyle = '#2C3442';
-        ctx.font = '11px "Material Symbols Outlined"';
-        ctx.textBaseline = 'top';
-        ctx.fillText('lock', cell.x + cell.w - 16, cell.y + 4);
-      }
-      state.rects.push({ index: cell.item.index, x: cell.x, y: cell.y, w: cell.w, h: cell.h });
+  function tileSvg(child, cell, order, selected, focusable) {
+    const kind = kindOf(child);
+    const x = cell.x + 1;
+    const y = cell.y + 1;
+    const w = Math.max(0, cell.w - 2);
+    const h = Math.max(0, cell.h - 2);
+    const percent = state.node.allocated ? Math.round((child.allocated / state.node.allocated) * 100) : 0;
+    const showName = w >= MIN_LABEL_W && h >= MIN_LABEL_H;
+    const showSize = showName && h >= SIZE_LINE_MIN_H && !cell.inner.length;
+    const inner = [];
+    cell.inner.forEach((g) => {
+      const grand = child.children[g.index];
+      const gw = Math.max(0, g.w);
+      const gh = Math.max(0, g.h);
+      const gLabel = gw >= MIN_LABEL_W && gh >= MIN_LABEL_H ? `<text class="dm-nm" x="5" y="15">${esc(grand.name)}</text>` : '';
+      // İç içe <svg> kendi sınırında kırpar: uzun ad komşu hücreye taşmaz.
+      inner.push(`<svg x="${g.x}" y="${g.y}" width="${gw}" height="${gh}"><rect width="${gw}" height="${gh}" fill="${KIND_COLORS[kindOf(grand)] || KIND_COLORS.other}" stroke="rgba(44,52,66,0.35)" stroke-width="1"></rect>${gLabel}</svg>`);
     });
-    if (!cells.length) {
-      ctx.fillStyle = '#697585';
-      ctx.font = '600 13px Inter, "Helvetica Neue", Arial, sans-serif';
-      ctx.textBaseline = 'middle';
-      ctx.textAlign = 'center';
-      ctx.fillText('Bu klasörde yer kaplayan öğe yok', cssW / 2, cssH / 2);
-      ctx.textAlign = 'start';
+    if (w >= 24 && h >= 22) inner.push(`<use class="dm-ico" href="#dm-i-${kind}" x="${x + 5}" y="${y + 4}" width="14" height="14"></use>`);
+    if (showName) inner.push(`<text class="dm-nm" x="${x + 23}" y="${y + 15}">${esc(child.name)}</text>`);
+    if (showSize) inner.push(`<text class="dm-sz" x="${x + 5}" y="${y + 31}">${esc(bytes(child.allocated))} · %${percent}</text>`);
+    const parts = [
+      `<rect class="dm-tile-bg" x="${x}" y="${y}" width="${w}" height="${h}" rx="6" fill="${KIND_COLORS[kind] || KIND_COLORS.other}"></rect>`,
+      `<clipPath id="dm-clip-${cell.index}"><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="6"></rect></clipPath>`,
+      `<g clip-path="url(#dm-clip-${cell.index})">${inner.join('')}</g>`,
+    ];
+    if (child.protected && w >= 40) parts.push(`<use class="dm-ico" href="#dm-i-lock" x="${x + w - 19}" y="${y + 4}" width="14" height="14"></use>`);
+    parts.push(`<rect class="dm-ring" x="${x + 1.5}" y="${y + 1.5}" width="${Math.max(0, w - 3)}" height="${Math.max(0, h - 3)}" rx="5"></rect>`);
+    if (w >= 36 && h >= 36) {
+      parts.push(`<g transform="translate(${x + w - 24} ${y + h - 24})"><g class="dm-check"><circle cx="9" cy="9" r="9" fill="#FF6B6B" stroke="#2C3442" stroke-width="2"></circle><use class="dm-ico" href="#dm-i-check" x="3" y="3" width="12" height="12" style="color:#141C29"></use></g></g>`);
     }
+    const classes = `dm-tile${selected ? ' is-selected' : ''}${child.protected ? ' is-protected' : ''}`;
+    return `<g class="${classes}" data-index="${cell.index}" style="--i:${Math.min(order, 30)}" role="option" aria-selected="${selected ? 'true' : 'false'}" aria-label="${esc(tileLabel(child, percent))}" tabindex="${focusable ? 0 : -1}">${parts.join('')}</g>`;
   }
 
-  function hitTest(event) {
-    const canvas = $('dmCanvas');
-    if (!canvas) return -1;
-    const box = canvas.getBoundingClientRect();
-    const x = event.clientX - box.left;
-    const y = event.clientY - box.top;
-    const hit = state.rects.find((r) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h);
-    return hit ? hit.index : -1;
+  function renderTreemap(animate) {
+    const box = treemapBox();
+    if (!box || !state.node) return;
+    // Ölçüm kancası: performance.getEntriesByName('dm-render') son çizimin süresini verir (bütçe < 16 ms).
+    performance.clearMeasures('dm-render');
+    performance.mark('dm-render-start');
+    const children = state.node.children || [];
+    const cells = layoutCells(children, { x: 0, y: 0, w: box.w, h: box.h });
+    if (!cells.some((cell) => cell.index === state.focus)) state.focus = cells.length ? cells[0].index : 0;
+    const keepFocus = box.svg.contains(document.activeElement);
+    const html = cells.map((cell, order) => {
+      const child = children[cell.index];
+      return tileSvg(child, cell, order, state.selection.has(keyOf(state.path.concat(child.name))), cell.index === state.focus);
+    }).join('');
+    box.svg.setAttribute('width', String(box.w));
+    box.svg.setAttribute('height', String(box.h));
+    box.svg.setAttribute('viewBox', `0 0 ${box.w} ${box.h}`);
+    box.svg.classList.toggle('enter', !!animate);
+    box.svg.innerHTML = html;
+    const empty = $('dmMapEmpty');
+    if (empty) empty.hidden = children.length > 0;
+    if (keepFocus) focusTile(state.focus);
+    performance.mark('dm-render-end');
+    performance.measure('dm-render', 'dm-render-start', 'dm-render-end');
+  }
+
+  /** Roving tabindex: yalnız odaktaki karo Tab durağıdır. */
+  function setRoving(index) {
+    state.focus = index;
+    document.querySelectorAll('#dmTreemap .dm-tile').forEach((tile) => {
+      tile.setAttribute('tabindex', Number(tile.dataset.index) === index ? '0' : '-1');
+    });
+  }
+
+  function focusTile(index) {
+    setRoving(index);
+    const tile = document.querySelector(`#dmTreemap .dm-tile[data-index="${index}"]`);
+    if (tile && typeof tile.focus === 'function') tile.focus({ preventScroll: true });
+  }
+
+  function neighbourTile(from, step) {
+    const indexes = Array.from(document.querySelectorAll('#dmTreemap .dm-tile')).map((tile) => Number(tile.dataset.index));
+    const at = indexes.indexOf(from);
+    if (!indexes.length) return -1;
+    if (step === 'first') return indexes[0];
+    if (step === 'last') return indexes[indexes.length - 1];
+    return indexes[Math.max(0, Math.min(indexes.length - 1, (at < 0 ? 0 : at) + step))];
+  }
+
+  function setHover(index) {
+    state.hover = index;
+    document.querySelectorAll('#dmTreemap .dm-tile.is-hover, #dmList .dm-row.is-hover').forEach((el) => el.classList.remove('is-hover'));
+    if (index < 0) return;
+    document.querySelector(`#dmTreemap .dm-tile[data-index="${index}"]`)?.classList.add('is-hover');
+    document.querySelector(`#dmList .dm-row[data-row="${index}"]`)?.classList.add('is-hover');
+  }
+
+  /** Seçim değişince karo ve satır durumunu yerinde günceller (yeniden çizim yok). */
+  function syncSelectionView() {
+    const children = state.node ? (state.node.children || []) : [];
+    document.querySelectorAll('#dmTreemap .dm-tile').forEach((tile) => {
+      const child = children[Number(tile.dataset.index)];
+      const on = !!child && state.selection.has(keyOf(state.path.concat(child.name)));
+      tile.classList.toggle('is-selected', on);
+      tile.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    const entries = currentChildren();
+    document.querySelectorAll('#dmList .dm-row').forEach((row) => {
+      const entry = entries[Number(row.dataset.row)];
+      const box = row.querySelector('input[data-select]');
+      if (entry && box) box.checked = state.selection.has(keyOf(entry.segments));
+    });
+    renderSelection();
   }
 
   function showTooltip(event, child) {
     const tip = $('dmTooltip');
-    const canvas = $('dmCanvas');
-    if (!tip || !canvas) return;
+    const svg = $('dmTreemap');
+    if (!tip || !svg) return;
     if (!child) { tip.setAttribute('hidden', ''); return; }
     const percent = state.node && state.node.allocated ? ((child.allocated / state.node.allocated) * 100).toFixed(1) : '0';
     const detail = child.kind === 'dir'
       ? `${child.files} dosya · ${child.dirs} klasör`
-      : (child.kind === 'package' ? `paket · ${child.files} dosya` : 'dosya');
+      : (child.kind === 'package' ? `paket · ${child.files} dosya` : (child.kind === 'folded' ? 'özet satırı' : 'dosya'));
     tip.textContent = `${child.name} — ${bytes(child.allocated)} (%${percent}) · ${detail}`;
     tip.removeAttribute('hidden');
-    const box = canvas.getBoundingClientRect();
-    const wrapBox = canvas.parentElement.getBoundingClientRect();
+    const box = svg.getBoundingClientRect();
+    const wrapBox = svg.parentElement.getBoundingClientRect();
     let left = event.clientX - wrapBox.left + 12;
     let top = event.clientY - wrapBox.top + 12;
     if (left + tip.offsetWidth > box.width) left = Math.max(0, left - tip.offsetWidth - 24);
@@ -333,7 +275,7 @@
     return [
       `<div role="listitem" data-row="${index}" class="dm-row flex items-center gap-2 p-2 rounded-xl border border-[#2C3442]/15 bg-surface-container-lowest">`,
       checkbox,
-      `<span class="w-7 h-7 rounded-lg border border-[#2C3442] flex items-center justify-center shrink-0" style="background:${KIND_COLORS[kind] || KIND_COLORS.other}"><span class="material-symbols-outlined text-[16px] text-on-surface" aria-hidden="true">${KIND_ICONS[kind] || KIND_ICONS.other}</span></span>`,
+      `<span class="w-7 h-7 rounded-lg border border-[#2C3442] flex items-center justify-center shrink-0" style="background:${KIND_COLORS[kind] || KIND_COLORS.other};color:#2C3442"><svg class="dm-ico" width="16" height="16" aria-hidden="true" focusable="false"><use href="#dm-i-${kind}"></use></svg></span>`,
       '<div class="flex-1 min-w-0">',
       `<div class="flex items-center justify-between gap-2 min-w-0"><span class="flex items-center gap-1.5 min-w-0"><span class="font-body-sm text-body-sm text-on-surface font-bold truncate">${esc(node.name)}</span>${lockBadge}</span><span class="font-label-md text-label-md text-on-surface font-bold whitespace-nowrap shrink-0">${esc(bytes(node.allocated))}</span></div>`,
       `<div class="flex items-center gap-2 mt-0.5 min-w-0 overflow-hidden"><span class="dm-bar shrink-0" style="width:${percent.toFixed(1)}%"></span><span class="font-label-sm text-label-sm text-on-surface-variant uppercase whitespace-nowrap truncate">%${percent.toFixed(percent < 10 ? 1 : 0)} · ${esc(meta)}</span></div>`,
@@ -370,7 +312,7 @@
         const percent = total ? (entry.allocated / total) * 100 : 0;
         return [
           '<div class="p-2.5 rounded-xl border border-[#2C3442]/15 bg-surface-container-lowest flex flex-col gap-1.5">',
-          `<div class="flex items-center justify-between gap-2"><span class="flex items-center gap-2 font-body-sm text-body-sm text-on-surface font-bold"><span class="w-3.5 h-3.5 rounded border border-[#2C3442]" style="background:${KIND_COLORS[entry.kind] || KIND_COLORS.other}"></span>${esc(entry.title)}</span><span class="font-label-md text-label-md font-bold">${esc(bytes(entry.allocated))}</span></div>`,
+          `<div class="flex items-center justify-between gap-2"><span class="flex items-center gap-2 font-body-sm text-body-sm text-on-surface font-bold"><span class="w-6 h-6 rounded-md border border-[#2C3442] flex items-center justify-center shrink-0" style="background:${KIND_COLORS[entry.kind] || KIND_COLORS.other};color:#2C3442"><svg class="dm-ico" width="14" height="14" aria-hidden="true" focusable="false"><use href="#dm-i-${entry.kind}"></use></svg></span>${esc(entry.title)}</span><span class="font-label-md text-label-md font-bold">${esc(bytes(entry.allocated))}</span></div>`,
           `<div class="w-full h-2.5 rounded-full bg-[#FFF8EC] border border-[#2C3442] overflow-hidden"><div class="h-full" style="width:${percent.toFixed(1)}%;background:${KIND_COLORS[entry.kind] || KIND_COLORS.other}"></div></div>`,
           `<span class="font-label-sm text-label-sm text-on-surface-variant uppercase">%${percent.toFixed(1)} · ${entry.count} öğe</span>`,
           '</div>',
@@ -411,7 +353,7 @@
     renderBreadcrumb();
     renderTabs();
     renderList();
-    draw();
+    renderTreemap(true);
     const note = $('dmIssuesNote');
     if (note) {
       if (state.issues && state.issues.length) {
@@ -436,8 +378,7 @@
     const key = keyOf(entry.segments);
     if (checked) state.selection.set(key, { segments: entry.segments, name: entry.node.name, bytes: entry.node.allocated || entry.node.logical || 0, isDir: entry.node.kind === 'dir' || entry.node.kind === 'package' });
     else state.selection.delete(key);
-    renderSelection();
-    draw();
+    syncSelectionView();
   }
 
   /* ----------------------------------------------------------------------
@@ -517,7 +458,7 @@
       renderAll();
       // Kök bir seviye derin gelir; iç içe harita dokusu için iki seviye iste.
       await loadNode([], CHILD_LIMIT);
-      ui().motion.applyOperationMotion('scan_complete', $('dmCanvas'), { active: true });
+      ui().motion.applyOperationMotion('scan_complete', $('dmTreemap'), { active: true });
       const heading = $('dmBreadcrumb');
       if (heading) heading.setAttribute('tabindex', '-1');
       if (heading) heading.focus({ preventScroll: true });
@@ -639,7 +580,6 @@
       state.path = [];
       state.topFiles = [];
       state.kinds = [];
-      state.rects = [];
       state.hover = -1;
       ui().resetScanFlow(PANE);
     });
@@ -681,37 +621,53 @@
     list?.addEventListener('mouseover', (event) => {
       const row = event.target.closest('[data-row]');
       if (!row || state.tab !== 'folders') return;
-      state.hover = Number(row.dataset.row);
-      draw();
+      setHover(Number(row.dataset.row));
     });
-    list?.addEventListener('mouseleave', () => { state.hover = -1; draw(); });
+    list?.addEventListener('mouseleave', () => setHover(-1));
 
-    const canvas = $('dmCanvas');
-    canvas?.addEventListener('mousemove', (event) => {
-      const index = hitTest(event);
-      if (index !== state.hover) {
-        state.hover = index;
-        draw();
-        document.querySelectorAll('#dmList .dm-row').forEach((row) => row.classList.toggle('is-hover', Number(row.dataset.row) === index));
-      }
+    const svg = $('dmTreemap');
+    svg?.addEventListener('mousemove', (event) => {
+      const tile = event.target.closest('.dm-tile');
+      const index = tile ? Number(tile.dataset.index) : -1;
+      if (index !== state.hover) setHover(index);
       showTooltip(event, index >= 0 ? state.node.children[index] : null);
     });
-    canvas?.addEventListener('mouseleave', () => {
-      state.hover = -1;
-      draw();
+    svg?.addEventListener('mouseleave', () => {
+      setHover(-1);
       showTooltip(null, null);
-      document.querySelectorAll('#dmList .dm-row.is-hover').forEach((row) => row.classList.remove('is-hover'));
     });
-    canvas?.addEventListener('click', (event) => {
-      const index = hitTest(event);
-      if (index < 0) return;
+    svg?.addEventListener('click', (event) => {
+      const tile = event.target.closest('.dm-tile');
+      if (!tile) return;
+      const index = Number(tile.dataset.index);
       const child = state.node.children[index];
+      setRoving(index);
+      // Faz 4: davranış canvas'takiyle aynı (klasör → gir, dosya/paket → seç); Faz 5 bunu değiştirir.
       if (child.kind === 'dir') drill(state.path.concat(child.name));
       else if (selectable(child) && state.tab === 'folders') toggleSelect(index, !state.selection.has(keyOf(state.path.concat(child.name))));
     });
-    canvas?.addEventListener('contextmenu', (event) => {
+    svg?.addEventListener('contextmenu', (event) => {
       event.preventDefault();
       if (state.path.length) drill(state.path.slice(0, -1));
+    });
+    svg?.addEventListener('focusin', (event) => {
+      const tile = event.target.closest('.dm-tile');
+      if (tile) setRoving(Number(tile.dataset.index));
+    });
+    svg?.addEventListener('keydown', (event) => {
+      const tile = event.target.closest('.dm-tile');
+      if (!tile) return;
+      const index = Number(tile.dataset.index);
+      const moves = new Map([['ArrowRight', 1], ['ArrowDown', 1], ['ArrowLeft', -1], ['ArrowUp', -1], ['Home', 'first'], ['End', 'last']]);
+      if (moves.has(event.key)) {
+        event.preventDefault();
+        const next = neighbourTile(index, moves.get(event.key));
+        if (next >= 0) focusTile(next);
+      } else if (event.key === 'Enter') {
+        event.preventDefault();
+        const child = state.node.children[index];
+        if (child && child.kind === 'dir') drill(state.path.concat(child.name));
+      }
     });
 
     document.addEventListener('keydown', (event) => {
@@ -723,15 +679,14 @@
         drill(state.path.slice(0, -1));
       } else if (event.key === 'Escape' && state.selection.size) {
         state.selection = new Map();
-        renderSelection();
-        draw();
+        syncSelectionView();
       }
     });
 
-    if (typeof ResizeObserver === 'function' && canvas) {
-      new ResizeObserver(() => { if (paneVisible()) draw(); }).observe(canvas.parentElement);
+    if (typeof ResizeObserver === 'function' && svg) {
+      new ResizeObserver(() => { if (paneVisible()) renderTreemap(false); }).observe(svg.parentElement);
     }
-    window.addEventListener('hashchange', () => { if (paneVisible()) setTimeout(draw, 50); });
+    window.addEventListener('hashchange', () => { if (paneVisible()) setTimeout(() => renderTreemap(false), 50); });
 
     updateDiskRing();
     renderSelection();

@@ -6,6 +6,8 @@ use std::collections::HashSet;
 
 const APP_JS: &str = include_str!("../ui/app.js");
 const DISKMAP_JS: &str = include_str!("../ui/diskmap.js");
+const DISKMAP_LOGIC_JS: &str = include_str!("../ui/diskmap-logic.js");
+const TAILWIND_CSS: &str = include_str!("../ui/assets/vendor/tailwind.css");
 const MAIN_RS: &str = include_str!("../src/main.rs");
 const INDEX_HTML: &str = include_str!("../ui/index.html");
 const TAURI_CONF: &str = include_str!("../tauri.conf.json");
@@ -861,11 +863,12 @@ fn csp_script_src_forbids_inline_scripts() {
     // Satır içi betik ve olay işleyici özniteliği olmadan CSP sıkı kalabilir.
     assert_eq!(
         INDEX_HTML.matches("<script").count(),
-        2,
-        "app.js + diskmap.js"
+        3,
+        "app.js + diskmap-logic.js + diskmap.js"
     );
-    assert_eq!(INDEX_HTML.matches("<script src=").count(), 2);
+    assert_eq!(INDEX_HTML.matches("<script src=").count(), 3);
     assert!(INDEX_HTML.contains("<script src=\"app.js\"></script>"));
+    assert!(INDEX_HTML.contains("<script src=\"diskmap-logic.js\"></script>"));
     assert!(INDEX_HTML.contains("<script src=\"diskmap.js\"></script>"));
     for handler in ["onclick=", "onerror=", "onload=", "onchange=", "oninput="] {
         assert!(
@@ -1093,7 +1096,7 @@ fn disk_map_pane_contract() {
     let results = element_with_attr(pane, "data-scan-results");
     for id in [
         "dmBreadcrumb",
-        "dmCanvas",
+        "dmTreemap",
         "dmList",
         "dmTabs",
         "dmStickyBar",
@@ -1557,4 +1560,111 @@ fn clean_flows_report_item_and_byte_metrics() {
         "birim sayaç boyunca son değerinki"
     );
     assert!(APP_JS.contains("function formatBytes(bytes, unitBytes = bytes)"));
+}
+
+/// Faz 4: Disk Haritası treemap'i erişilebilir bir SVG'dir (canvas yok): listbox + option
+/// karoları, sprite ikonları, varlıklar, DOM'suz saf mantık modülü, doğru yükleme sırası.
+#[test]
+fn disk_map_treemap_is_an_accessible_svg() {
+    let pane = pane_body(INDEX_HTML, "view-disk-haritasi");
+    assert!(!pane.contains("<canvas"), "Disk Haritası canvas kullanmaz");
+    assert!(!DISKMAP_JS.contains("getContext('2d')"));
+    let tree = opening_tag(INDEX_HTML, "dmTreemap");
+    assert!(tree.starts_with("<svg"), "treemap SVG olmalı: {tree}");
+    for attr in [
+        "role=\"listbox\"",
+        "aria-multiselectable=\"true\"",
+        "aria-label=",
+    ] {
+        assert!(tree.contains(attr), "treemap {attr} taşımalı: {tree}");
+    }
+    for needle in [
+        "role=\"option\"",
+        "aria-selected=",
+        "tabindex=\"${focusable ? 0 : -1}\"",
+        "function setRoving(",
+        "performance.mark('dm-render-start')",
+        "child.kind === 'folded' ? 'özet satırı'",
+    ] {
+        assert!(DISKMAP_JS.contains(needle), "diskmap.js {needle} içermeli");
+    }
+    for key in [
+        "ArrowRight",
+        "ArrowLeft",
+        "ArrowUp",
+        "ArrowDown",
+        "Home",
+        "End",
+        "Enter",
+    ] {
+        assert!(DISKMAP_JS.contains(&format!("'{key}'")), "klavye: {key}");
+    }
+    for id in [
+        "dir", "image", "video", "audio", "document", "archive", "code", "package", "other",
+        "folded", "lock", "check",
+    ] {
+        assert!(
+            INDEX_HTML.contains(&format!("<symbol id=\"dm-i-{id}\"")),
+            "sprite dm-i-{id} eksik"
+        );
+    }
+    for asset in [
+        "assets/icons/disk_map.svg",
+        "assets/illustrations/disk_map_empty.svg",
+    ] {
+        assert!(INDEX_HTML.contains(asset), "index.html {asset} kullanmalı");
+        let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("ui")
+            .join(asset);
+        assert!(file.is_file(), "eksik varlık: {}", file.display());
+    }
+    let app = INDEX_HTML
+        .find("<script src=\"app.js\">")
+        .expect("app.js betiği");
+    let logic = INDEX_HTML
+        .find("<script src=\"diskmap-logic.js\">")
+        .expect("diskmap-logic.js betiği");
+    let disk = INDEX_HTML
+        .find("<script src=\"diskmap.js\">")
+        .expect("diskmap.js betiği");
+    assert!(
+        app < logic && logic < disk,
+        "yükleme sırası: app.js, diskmap-logic.js, diskmap.js"
+    );
+    for forbidden in [
+        "document.",
+        "getElementById",
+        "innerHTML",
+        "addEventListener",
+    ] {
+        assert!(
+            !DISKMAP_LOGIC_JS.contains(forbidden),
+            "diskmap-logic.js DOM'a dokunmamalı: {forbidden}"
+        );
+    }
+    assert!(
+        DISKMAP_LOGIC_JS.contains("module.exports"),
+        "Node testleri modülü yükler"
+    );
+    for needle in [
+        ".dm-tile {",
+        "#dmTreemap.enter .dm-tile",
+        ".dm-tile:focus-visible .dm-tile-bg",
+        "body.reduce-motion .dm-scan rect { animation: none !important; }",
+    ] {
+        assert!(INDEX_HTML.contains(needle), "index.html {needle} içermeli");
+    }
+}
+
+/// Faz 4: yeni işaretlemenin kullandığı Tailwind sınıfları derlenmiş CSS'te bulunur
+/// (statik derleme: ui/tw.config.js içindeki komutla yeniden derle).
+#[test]
+fn compiled_tailwind_covers_disk_map_markup() {
+    for rule in [
+        ".h-auto{height:auto}",
+        ".h-6{height:1.5rem}",
+        ".w-6{width:1.5rem}",
+    ] {
+        assert!(TAILWIND_CSS.contains(rule), "tailwind.css {rule} içermeli");
+    }
 }

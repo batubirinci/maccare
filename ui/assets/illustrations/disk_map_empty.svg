@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 300" width="480" height="300">
+  <g id="background">
+    <circle cx="240" cy="150" r="118" fill="#F4ECE1" opacity="0.6" />
+    <ellipse cx="240" cy="236" rx="96" ry="16" fill="#EAE0D2" />
+  </g>
+  <g id="subject">
+    <!-- Boş klasör: sekme + kesik çizgili gövde -->
+    <rect x="150" y="86" width="66" height="30" rx="9" fill="#FFE9C7" stroke="#2C3442" stroke-width="3" />
+    <rect x="150" y="104" width="180" height="120" rx="14" fill="#FFF3DE" stroke="#2C3442" stroke-width="3" stroke-dasharray="10 8" />
+  </g>
+  <g id="face">
+    <circle cx="214" cy="160" r="5" fill="#2C3442" />
+    <circle cx="266" cy="160" r="5" fill="#2C3442" />
+    <path d="M 220 184 Q 240 200 260 184" fill="none" stroke="#2C3442" stroke-width="3.5" stroke-linecap="round" />
+  </g>
+  <g id="sparkles">
+    <path d="M 362 78 C 362 86 367 90 375 90 C 367 90 362 94 362 102 C 362 94 357 90 349 90 C 357 90 362 86 362 78 Z" fill="#FFC338" stroke="#2C3442" stroke-width="2" stroke-linejoin="round" />
+    <path d="M 120 120 C 120 125 123 127 128 127 C 123 127 120 129 120 134 C 120 129 117 127 112 127 C 117 127 120 125 120 120 Z" fill="#4ECDC4" stroke="#2C3442" stroke-width="1.8" stroke-linejoin="round" />
+  </g>
+</svg>
