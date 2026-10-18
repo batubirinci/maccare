@@ -1668,3 +1668,101 @@ fn compiled_tailwind_covers_disk_map_markup() {
         assert!(TAILWIND_CSS.contains(rule), "tailwind.css {rule} içermeli");
     }
 }
+
+/// Faz 5: seçim dokununca olur (tek tık seçer, çift tık klasöre girer); "tümünü seç",
+/// "seçimi temizle" ve Shift+tık aralığı var; dokunma hedefi en az 44 px.
+#[test]
+fn disk_map_selection_is_tap_to_select() {
+    let pane = pane_body(INDEX_HTML, "view-disk-haritasi");
+    let results = element_with_attr(pane, "data-scan-results");
+    for id in [
+        "dmListHeader",
+        "dmSelectAll",
+        "dmSelectAllLabel",
+        "dmClearSelection",
+        "dmListHint",
+    ] {
+        assert!(
+            results.contains(&format!("id=\"{id}\"")),
+            "{id} sonuç içinde"
+        );
+    }
+    assert!(
+        results.contains("Tümünü seç"),
+        "başlıkta Tümünü seç etiketi olmalı"
+    );
+    for needle in [
+        ".dm-row { min-height: 44px;",
+        ".dm-row.is-selected {",
+        "html.dark .dm-row.is-selected {",
+    ] {
+        assert!(INDEX_HTML.contains(needle), "index.html {needle} içermeli");
+    }
+    // Harita karosu ve liste satırı aynı işlevden geçer.
+    assert!(DISKMAP_JS.contains("activateEntry(childEntries(), index, 'tile', event)"));
+    assert!(
+        DISKMAP_JS
+            .contains("activateEntry(currentChildren(), Number(row.dataset.row), 'row', event)")
+    );
+    let activate = js_function_body(DISKMAP_JS, "function activateEntry(");
+    assert!(
+        activate.contains("event.detail >= 2"),
+        "çift tık klasöre girer"
+    );
+    assert!(
+        activate.contains("tapUndo"),
+        "çift tığın ilk seçimi geri alınır"
+    );
+    assert!(activate.contains("rangeSelect("), "Shift+tık aralık seçer");
+    // Klavye kısayolları yazı alanlarını ve onay penceresini bozmaz.
+    for needle in [
+        "const isEditable",
+        "yalnız yüklü ${selectableEntries.length} öğe seçilir",
+        "$('confirmModal')",
+        "event.key.toLowerCase() === 'a'",
+        "paneVisible()",
+    ] {
+        assert!(DISKMAP_JS.contains(needle), "diskmap.js {needle} içermeli");
+    }
+}
+
+/// Faz 5 güvenlik: seçim işlevleri yalnız seçimi değiştirir; taşıma tek yoldan ve ayrı
+/// onaydan sonra çalışır; korunan/folded öğeler tek karar noktasında elenir.
+#[test]
+fn disk_map_selection_never_skips_confirmation() {
+    for signature in [
+        "function activateEntry(",
+        "function toggleEntry(",
+        "function applySelection(",
+        "function selectAllVisible(",
+        "function deselectVisible(",
+        "function clearSelection(",
+    ] {
+        let body = js_function_body(DISKMAP_JS, signature);
+        for forbidden in ["invokeTauri", "trashSelected(", "showConfirmModal("] {
+            assert!(
+                !body.contains(forbidden),
+                "{signature} {forbidden} çağırmamalı"
+            );
+        }
+    }
+    assert_eq!(DISKMAP_JS.matches("'trash_disk_map_items'").count(), 1);
+    let trash = js_function_body(DISKMAP_JS, "async function trashSelected(");
+    let confirm = trash
+        .find("showConfirmModal(")
+        .expect("onay penceresi olmalı");
+    let invoke = trash
+        .find("'trash_disk_map_items'")
+        .expect("taşıma çağrısı olmalı");
+    assert!(confirm < invoke, "onay, taşıma çağrısından önce gelmeli");
+    assert!(trash.contains("BULK_WARN_COUNT"), "çok sayıda öğe uyarısı");
+    assert!(DISKMAP_JS.contains("const READONLY_MESSAGE"));
+    assert!(
+        DISKMAP_JS.contains("const FOLDED_MESSAGE"),
+        "özet satırı (… diğer N öğe) için ayrı mesaj olmalı"
+    );
+    assert!(
+        DISKMAP_LOGIC_JS.contains("!node.protected && node.kind !== 'folded'"),
+        "korunan/folded öğeler tek karar noktasında elenir"
+    );
+}

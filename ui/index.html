@@ -649,7 +649,10 @@
     body.reduce-motion .dm-scan rect { animation: none !important; }
     #dmTooltip { position: absolute; pointer-events: none; z-index: 20; max-width: 320px; }
     .dm-bar { display: inline-block; height: 6px; border-radius: 9999px; background: #2C3442; opacity: .85; min-width: 2px; max-width: 45%; }
-    .dm-row.is-hover { background: #FFF4DC; }
+    .dm-row { min-height: 44px; cursor: pointer; touch-action: manipulation; transition: background-color 150ms var(--ease-smooth), border-color 150ms var(--ease-smooth); }
+    .dm-row:hover, .dm-row.is-hover { background: #FFF4DC; }
+    .dm-row.is-selected { background: #CFF7F3; border-color: #2C3442; }
+    html.dark .dm-row.is-selected { background: #17403D; border-color: #F2EDE3; }
     @media (max-width: 940px) { .dm-split { grid-template-columns: minmax(0, 1fr) !important; } }
 
     /* (14) DÜĞME DURUMLARI (spec 2026-10-17 Faz 2): basma, klavye odağı, devre dışı, çalışıyor.
@@ -1358,7 +1361,7 @@
           <p id="dmIssuesNote" hidden class="font-body-sm text-body-sm text-on-surface-variant"></p>
           <div class="dm-split grid gap-4" style="grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);">
             <section aria-label="Klasör ağırlık haritası" class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-3 shadow-[3px_3px_0px_#2C3442] dm-canvas-wrap" style="height: 440px;">
-              <svg id="dmTreemap" role="listbox" aria-multiselectable="true" aria-label="Klasör ağırlık haritası: ok tuşlarıyla gez, Enter klasöre girer, sağ tık yukarı çıkar"></svg>
+              <svg id="dmTreemap" role="listbox" aria-multiselectable="true" aria-label="Klasör ağırlık haritası: tek tık seçer, çift tık ya da Enter klasöre girer, ok tuşlarıyla gez, sağ tık yukarı çıkar"></svg>
               <div id="dmMapEmpty" hidden class="absolute inset-0 flex flex-col items-center justify-center gap-2 pointer-events-none">
                 <img alt="" aria-hidden="true" class="w-48 h-auto" src="assets/illustrations/disk_map_empty.svg">
                 <p class="font-body-sm text-body-sm text-on-surface-variant">Bu klasörde yer kaplayan öğe yok</p>
@@ -1371,6 +1374,14 @@
                 <button type="button" role="tab" data-tab="top" aria-selected="false" class="px-2.5 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Büyük Dosyalar</button>
                 <button type="button" role="tab" data-tab="kinds" aria-selected="false" class="px-2.5 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Türler</button>
               </div>
+              <div id="dmListHeader" hidden class="flex items-center justify-between gap-2 flex-wrap px-1">
+                <label class="flex items-center gap-2 cursor-pointer font-label-sm text-label-sm uppercase font-bold text-on-surface">
+                  <input id="dmSelectAll" type="checkbox" aria-label="Görünen tüm öğeleri seç" class="w-4 h-4 accent-[#4ECDC4] border border-[#2C3442] shrink-0">
+                  <span id="dmSelectAllLabel">Tümünü seç</span>
+                </label>
+                <button id="dmClearSelection" type="button" disabled class="px-2.5 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Seçimi temizle</button>
+              </div>
+              <p id="dmListHint" class="px-1 font-body-sm text-body-sm text-on-surface-variant">Tek tık seçer · çift tık klasöre girer</p>
               <div id="dmList" role="list" class="flex flex-col gap-1.5 overflow-y-auto min-h-0 pr-1"></div>
             </section>
           </div>

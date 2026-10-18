@@ -16,7 +16,12 @@
   const MIN_LABEL_H = 20;
   const SIZE_LINE_MIN_H = 36;
 
-  const { layoutCells, keyOf } = window.MacCareDiskMapLogic;
+  const {
+    layoutCells, keyOf, isSelectable, normalizeSelection, selectAll, rangeSelect, selectionTotals,
+  } = window.MacCareDiskMapLogic;
+  const BULK_WARN_COUNT = 100;
+  const READONLY_MESSAGE = 'Bu disk yalnız analiz için açık: taşıma kapalı.';
+  const FOLDED_MESSAGE = 'Bu satır birçok küçük öğenin özeti: tek tek seçilemez.';
 
   const KIND_COLORS = {
     dir: '#FFE9C7',
@@ -67,6 +72,8 @@
     tab: 'folders',
     hover: -1,
     focus: 0,
+    anchorKey: '',
+    tapUndo: null,
     busy: false,
     showAll: false,
   };
@@ -87,7 +94,7 @@
   }
 
   function selectable(node) {
-    return state.writable && !node.protected && node.kind !== 'folded';
+    return isSelectable(node, state.writable);
   }
 
   /* ----------------------------------------------------------------------
@@ -212,7 +219,9 @@
     document.querySelectorAll('#dmList .dm-row').forEach((row) => {
       const entry = entries[Number(row.dataset.row)];
       const box = row.querySelector('input[data-select]');
-      if (entry && box) box.checked = state.selection.has(keyOf(entry.segments));
+      const on = !!entry && state.selection.has(keyOf(entry.segments));
+      row.classList.toggle('is-selected', on);
+      if (box) box.checked = on;
     });
     renderSelection();
   }
@@ -273,7 +282,7 @@
     const drill = isDir ? `<button type="button" data-drill="${index}" aria-label="${esc(node.name)} klasörüne gir" class="w-7 h-7 rounded-lg border border-[#2C3442]/30 hover:bg-[#FFF8EC] flex items-center justify-center cursor-pointer shrink-0"><span class="material-symbols-outlined text-[16px]" aria-hidden="true">chevron_right</span></button>` : '';
     const reveal = node.kind === 'folded' ? '' : `<button type="button" data-reveal="${index}" aria-label="${esc(node.name)} öğesini Finder'da göster" class="w-7 h-7 rounded-lg border border-[#2C3442]/30 hover:bg-[#FFF8EC] flex items-center justify-center cursor-pointer shrink-0"><span class="material-symbols-outlined text-[16px]" aria-hidden="true">folder_open</span></button>`;
     return [
-      `<div role="listitem" data-row="${index}" class="dm-row flex items-center gap-2 p-2 rounded-xl border border-[#2C3442]/15 bg-surface-container-lowest">`,
+      `<div role="listitem" data-row="${index}" class="dm-row${checked ? ' is-selected' : ''} flex items-center gap-2 p-2 rounded-xl border border-[#2C3442]/15 bg-surface-container-lowest">`,
       checkbox,
       `<span class="w-7 h-7 rounded-lg border border-[#2C3442] flex items-center justify-center shrink-0" style="background:${KIND_COLORS[kind] || KIND_COLORS.other};color:#2C3442"><svg class="dm-ico" width="16" height="16" aria-hidden="true" focusable="false"><use href="#dm-i-${kind}"></use></svg></span>`,
       '<div class="flex-1 min-w-0">',
@@ -327,14 +336,41 @@
   function renderSelection() {
     const summary = $('dmSelectionSummary');
     const button = $('dmTrashBtn');
-    let total = 0;
-    state.selection.forEach((entry) => { total += entry.bytes; });
+    const totals = selectionTotals(state.selection);
     if (summary) {
-      summary.textContent = state.selection.size
-        ? `Seçili: ${state.selection.size} öğe · ${bytes(total)}`
+      summary.textContent = totals.count
+        ? `Seçili: ${totals.count} öğe · ${bytes(totals.bytes)}`
         : (state.writable ? 'Seçili öğe yok' : 'Bu disk yalnız analiz: taşıma kapalı');
     }
-    if (button) button.disabled = state.busy || !state.writable || state.selection.size === 0;
+    if (button) button.disabled = state.busy || !state.writable || totals.count === 0;
+    updateSelectAllUi();
+  }
+
+  /** Liste başlığı: üç durumlu "Tümünü seç", temizle düğmesi ve ipucu (Türler sekmesinde gizli). */
+  function updateSelectAllUi() {
+    const header = $('dmListHeader');
+    const box = $('dmSelectAll');
+    if (!header || !box) return;
+    const entries = state.node ? currentChildren() : [];
+    header.hidden = state.tab === 'kinds' || entries.length === 0;
+    if (header.hidden) return;
+    const selectableEntries = entries.filter((entry) => selectable(entry.node));
+    const selected = selectableEntries.filter((entry) => state.selection.has(keyOf(entry.segments))).length;
+    box.disabled = state.busy || selectableEntries.length === 0;
+    box.checked = selectableEntries.length > 0 && selected === selectableEntries.length;
+    box.indeterminate = selected > 0 && selected < selectableEntries.length;
+    const label = $('dmSelectAllLabel');
+    if (label) label.textContent = `Tümünü seç (${selectableEntries.length})`;
+    const clear = $('dmClearSelection');
+    if (clear) clear.disabled = state.busy || state.selection.size === 0;
+    const hint = $('dmListHint');
+    if (hint) {
+      const loaded = ((state.node && state.node.children) || []).filter((child) => child.kind !== 'folded').length;
+      const truncated = state.tab === 'folders' && (state.node.childCount || 0) > loaded && !state.showAll;
+      hint.textContent = truncated
+        ? `Tek tık seçer · çift tık klasöre girer · yalnız yüklü ${selectableEntries.length} öğe seçilir ("Tüm öğeleri göster" ile gerisini yükle).`
+        : 'Tek tık seçer · çift tık klasöre girer';
+    }
   }
 
   function renderTabs() {
@@ -365,19 +401,124 @@
     }
   }
 
+  /** Haritadaki karoların karşılığı: geçerli klasörün çocukları (sekmeden bağımsız). */
+  function childEntries() {
+    return ((state.node && state.node.children) || []).map((child) => ({ node: child, segments: state.path.concat(child.name) }));
+  }
+
+  /** Görünen listenin öğeleri: Klasörler / Büyük Dosyalar sekmesi (Türler seçilemez). */
   function currentChildren() {
+    if (state.tab === 'kinds') return [];
     if (state.tab === 'top') {
       return state.topFiles.map((file) => ({ node: { name: file.path.join('/'), kind: file.kind === 'package' ? 'package' : 'file', allocated: file.allocated, logical: file.logical, protected: file.protected }, segments: file.path }));
     }
-    return (state.node.children || []).map((child) => ({ node: child, segments: state.path.concat(child.name) }));
+    return childEntries();
   }
 
-  function toggleSelect(index, checked) {
-    const entry = currentChildren()[index];
-    if (!entry || !selectable(entry.node)) return;
+  /* ----------------------------------------------------------------------
+   * Seçim (spec Faz 5): tek dokunuş seçer, çift tık girer; tümünü seç; Shift+tık aralık.
+   * Mantık saf modülde (diskmap-logic.js); burada yalnız arayüze bağlanır.
+   * ---------------------------------------------------------------------- */
+  function notify(message) {
+    ui().motion.showInlineAlert($('dmList'), message, 'warning', 3500);
+  }
+
+  function shakeEntry(index, source) {
+    if (ui().motion.isReduceMotionActive()) return;
+    const selector = source === 'tile' ? `#dmTreemap .dm-tile[data-index="${index}"]` : `#dmList .dm-row[data-row="${index}"]`;
+    const el = document.querySelector(selector);
+    if (!el) return;
+    el.classList.add('animate-shake');
+    setTimeout(() => el.classList.remove('animate-shake'), 540);
+  }
+
+  function describeSelection(result) {
+    const parts = [];
+    if (result.added) parts.push(`${result.added} öğe seçildi`);
+    if (result.absorbed) parts.push(`${result.absorbed} alt öğe üst klasöre katıldı`);
+    if (result.blocked && result.blocked.length) parts.push(`${result.blocked.length} öğe, seçili üst klasörün içinde olduğu için eklenmedi`);
+    if (result.skippedProtected) parts.push(`${result.skippedProtected} korunan veya özet satırı atlandı`);
+    return parts.join(' · ');
+  }
+
+  /** Seçim sonucunu uygular; yalnız dikkat çeken durumlar (emilme, engel, atlanan) satır içi bantla bildirilir. */
+  function applySelection(result) {
+    state.selection = result.selection;
+    syncSelectionView();
+    if (!state.writable) {
+      notify(READONLY_MESSAGE); // salt-okunur kökte hiçbir öğe seçilemez; "korunan" demek yanıltır
+    } else if (result.absorbed || (result.blocked && result.blocked.length) || result.skippedProtected) {
+      notify(`${describeSelection(result)}.`);
+    }
+  }
+
+  /** entries: dokunulan listenin öğeleri (harita: childEntries, liste: currentChildren); on: true seç, false bırak, yoksa değiştir. */
+  function toggleEntry(entries, index, source, on) {
+    const entry = entries[index];
+    if (!entry) return;
+    if (!selectable(entry.node)) {
+      if (!state.writable) notify(READONLY_MESSAGE);
+      else notify(entry.node.kind === 'folded' ? FOLDED_MESSAGE : 'Korunan konum: seçilemez, taşınamaz.');
+      shakeEntry(index, source);
+      return;
+    }
     const key = keyOf(entry.segments);
-    if (checked) state.selection.set(key, { segments: entry.segments, name: entry.node.name, bytes: entry.node.allocated || entry.node.logical || 0, isDir: entry.node.kind === 'dir' || entry.node.kind === 'package' });
-    else state.selection.delete(key);
+    const wantOn = on === undefined ? !state.selection.has(key) : on;
+    if (wantOn) {
+      applySelection(normalizeSelection(state.selection, [entry]));
+    } else {
+      const next = new Map(state.selection);
+      next.delete(key);
+      state.selection = next;
+      syncSelectionView();
+    }
+  }
+
+  /**
+   * Tek dokunuş seçer / bırakır; Shift+tık aralık seçer; klasörde çift tık içine girer.
+   * Çift tığın ilk tıkı klasörü seçmişti: girmeden önce geri alınır (aksi hâlde içeride
+   * seçtiğin dosya "seçili üst klasörün içinde" diye reddedilirdi).
+   */
+  function activateEntry(entries, index, source, event) {
+    if (state.busy) return;
+    const entry = entries[index];
+    if (!entry) return;
+    const key = keyOf(entry.segments);
+    const anchor = state.anchorKey ? entries.findIndex((item) => keyOf(item.segments) === state.anchorKey) : -1;
+    if (event.shiftKey && anchor >= 0 && anchor !== index) {
+      applySelection(rangeSelect(entries, anchor, index, state.writable, state.selection));
+      return;
+    }
+    if (event.detail >= 2 && entry.node.kind === 'dir') {
+      if (state.tapUndo && state.tapUndo.key === key) {
+        state.selection = state.tapUndo.selection;
+        syncSelectionView();
+      }
+      drill(entry.segments);
+      return;
+    }
+    state.anchorKey = key;
+    state.tapUndo = { key, selection: state.selection }; // Map hep yenisiyle değişir: referans = anlık görüntü
+    toggleEntry(entries, index, source);
+  }
+
+  function selectAllVisible() {
+    const entries = currentChildren();
+    if (!entries.length || state.busy) return;
+    applySelection(selectAll(entries, state.writable, state.selection));
+  }
+
+  function deselectVisible() {
+    const next = new Map(state.selection);
+    currentChildren().forEach((entry) => next.delete(keyOf(entry.segments)));
+    state.selection = next;
+    syncSelectionView();
+  }
+
+  function clearSelection() {
+    if (!state.selection.size) return;
+    state.selection = new Map();
+    state.anchorKey = '';
     syncSelectionView();
   }
 
@@ -409,6 +550,7 @@
       const el = $(id);
       if (el) el.disabled = busy || (id === 'dmTrashBtn' && (!state.writable || state.selection.size === 0));
     });
+    updateSelectAllUi();
   }
 
   async function startScan(trigger) {
@@ -452,6 +594,8 @@
       state.kinds = data.kinds || [];
       state.issues = data.issues || [];
       state.selection = new Map();
+      state.anchorKey = '';
+      state.tapUndo = null;
       state.tab = 'folders';
       state.hover = -1;
       state.showAll = false;
@@ -473,11 +617,16 @@
     let total = 0;
     entries.forEach((entry) => { total += entry.bytes; });
     const hasDir = entries.some((entry) => entry.isDir);
+    const warnings = [];
+    if (hasDir) warnings.push('Klasörler tüm içerikleriyle birlikte taşınır.');
+    if (entries.length >= BULK_WARN_COUNT) warnings.push(`Çok sayıda öğe seçili (${entries.length}). Listeyi gözden geçirdiğinizden emin olun.`);
+    const details = entries.slice(0, 20).map((entry) => `${state.displayRoot}/${entry.segments.join('/')}`);
+    if (entries.length > 20) details.push(`… ve ${entries.length - 20} öğe daha`);
     const confirmed = await ui().showConfirmModal({
       title: 'Çöp Sepeti\'ne taşı',
       description: `${entries.length} öğe (${bytes(total)}) macOS Çöp Sepeti'ne taşınacak. Kalıcı silme yapılmaz; Finder'dan geri alabilirsin.`,
-      warningText: hasDir ? 'Klasörler tüm içerikleriyle birlikte taşınır.' : null,
-      details: entries.slice(0, 20).map((entry) => `${state.displayRoot}/${entry.segments.join('/')}`),
+      warningText: warnings.length ? warnings.join(' ') : null,
+      details,
       confirmText: 'Onayla ve Çöpe Taşı',
     });
     if (!confirmed) return;
@@ -574,6 +723,8 @@
     $('dmRescanBtn')?.addEventListener('click', () => {
       if (state.busy) return;
       state.selection = new Map();
+      state.anchorKey = '';
+      state.tapUndo = null;
       state.node = null;
       state.root = null;
       state.scanId = null;
@@ -602,7 +753,9 @@
     const list = $('dmList');
     list?.addEventListener('change', (event) => {
       const input = event.target;
-      if (input && input.dataset && input.dataset.select !== undefined) toggleSelect(Number(input.dataset.select), input.checked);
+      if (!input || !input.dataset || input.dataset.select === undefined) return;
+      if (state.busy) { input.checked = !input.checked; return; }
+      toggleEntry(currentChildren(), Number(input.dataset.select), 'row', input.checked);
     });
     list?.addEventListener('click', async (event) => {
       const drillBtn = event.target.closest('[data-drill]');
@@ -616,7 +769,11 @@
       if (event.target.closest('[data-show-all]')) {
         state.showAll = true;
         await loadNode(state.path, 0);
+        return;
       }
+      if (event.target.closest('input[data-select]')) return; // onay kutusu 'change' ile işlenir
+      const row = event.target.closest('.dm-row');
+      if (row) activateEntry(currentChildren(), Number(row.dataset.row), 'row', event);
     });
     list?.addEventListener('mouseover', (event) => {
       const row = event.target.closest('[data-row]');
@@ -640,11 +797,8 @@
       const tile = event.target.closest('.dm-tile');
       if (!tile) return;
       const index = Number(tile.dataset.index);
-      const child = state.node.children[index];
       setRoving(index);
-      // Faz 4: davranış canvas'takiyle aynı (klasör → gir, dosya/paket → seç); Faz 5 bunu değiştirir.
-      if (child.kind === 'dir') drill(state.path.concat(child.name));
-      else if (selectable(child) && state.tab === 'folders') toggleSelect(index, !state.selection.has(keyOf(state.path.concat(child.name))));
+      activateEntry(childEntries(), index, 'tile', event);
     });
     svg?.addEventListener('contextmenu', (event) => {
       event.preventDefault();
@@ -663,6 +817,9 @@
         event.preventDefault();
         const next = neighbourTile(index, moves.get(event.key));
         if (next >= 0) focusTile(next);
+      } else if (event.key === ' ') {
+        event.preventDefault(); // sayfa kaymasın; Space = seç / bırak (Shift+Space aralık)
+        activateEntry(childEntries(), index, 'tile', { shiftKey: event.shiftKey, detail: 1 });
       } else if (event.key === 'Enter') {
         event.preventDefault();
         const child = state.node.children[index];
@@ -670,18 +827,34 @@
       }
     });
 
+    // Yazı alanları klavyeyi kendine alır; onay kutusu/radyo/düğme almaz.
+    const isEditable = (target) => !!target && (
+      target.isContentEditable
+      || target.tagName === 'TEXTAREA'
+      || target.tagName === 'SELECT'
+      || (target.tagName === 'INPUT' && !['checkbox', 'radio', 'button'].includes(target.type))
+    );
     document.addEventListener('keydown', (event) => {
-      if (!paneVisible() || !state.node || state.busy) return;
-      const target = event.target;
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT')) return;
-      if (event.key === 'Backspace' && state.path.length) {
+      if (!paneVisible() || !state.node || state.busy || isEditable(event.target)) return;
+      const modal = $('confirmModal');
+      if (modal && !modal.classList.contains('hidden')) return; // onay penceresi klavyeyi kendine alır
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'a') {
+        event.preventDefault();
+        selectAllVisible();
+      } else if (event.key === 'Backspace' && state.path.length) {
         event.preventDefault();
         drill(state.path.slice(0, -1));
-      } else if (event.key === 'Escape' && state.selection.size) {
-        state.selection = new Map();
-        syncSelectionView();
+      } else if (event.key === 'Escape') {
+        clearSelection();
       }
     });
+
+    $('dmSelectAll')?.addEventListener('change', (event) => {
+      if (state.busy) { event.target.checked = !event.target.checked; return; }
+      if (event.target.checked) selectAllVisible();
+      else deselectVisible();
+    });
+    $('dmClearSelection')?.addEventListener('click', () => { if (!state.busy) clearSelection(); });
 
     if (typeof ResizeObserver === 'function' && svg) {
       new ResizeObserver(() => { if (paneVisible()) renderTreemap(false); }).observe(svg.parentElement);
