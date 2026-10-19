@@ -92,3 +92,7 @@ Ayrıntılar: `AGENTS.md` → "Current handoff" (2026-10-16 maddesi) ve plan `do
 ## 2026-10-17 — Layout denetimi (L1–L10) ve Disk Haritası
 
 Ayrıntı: `AGENTS.md` → "Current handoff" (2026-10-17 maddesi), spec ve plan dosyaları (plan sonunda SDD kararları). Çalışma `claude/ui-audit-disk-size-ff5329` dalında; eski egui `/Applications/MacCare.app` Çöp Sepeti'ne taşındı, yerine Tauri release paketi kuruldu. Gerçek pencerede görsel doğrulama (ekran kaydı izni) ve gerçek bir klasörde harita taraması kullanıcıya bırakıldı; tarama yalnız kullanıcı tıklamasıyla başlar.
+
+## 2026-10-17 — Hareket, düğme durumları, sonuç yanıtı ve SVG Disk Haritası
+
+Ayrıntı: `AGENTS.md` → "Current handoff" (2026-10-17 "Hareket…" maddesi), spec `docs/superpowers/specs/2026-10-17-hareket-buton-disk-haritasi-design.md` ve plan `docs/superpowers/plans/2026-10-17-hareket-buton-disk-haritasi.md`. Çalışma `claude/hareket-buton-disk-haritasi` dalında. Disk Haritası artık SVG; seçim tek dokunuşla yapılır; "Tümünü seç" onay adımını atlamaz. Gerçek Tauri penceresinde görsel doğrulama (ekran kaydı izni) kullanıcıya bırakıldı; web önizlemede (IPC taslağı) tüm faz betikleri yeşildi. Paket (`tauri build`) bu işte yapılmadı.
