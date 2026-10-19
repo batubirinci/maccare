@@ -1,13 +1,14 @@
 # MacCare
 
-MacCare, macOS için Rust ve egui ile yazılmış açık kaynaklı bir bakım uygulamasıdır.
-CCleaner macOS uygulamasındaki güvenli iş akışlarını örnek alır; ancak bağımsız, yerel
-ve tamamen açık kaynaklıdır.
+MacCare, macOS için açık kaynaklı, tamamen yerel çalışan bir bakım uygulamasıdır.
+Arka uç Rust, arayüz [Tauri 2](https://tauri.app) üzerinde HTML/CSS/JavaScript'tir.
+CCleaner'ın macOS sürümündeki güvenli iş akışlarını örnek alır; ancak bağımsızdır.
 
 - Ağ bağlantısı yok, hesap girişi yok, telemetri yok, reklam yok.
 - Tarama yalnızca kullanıcı başlattığında çalışır; uygulama açılırken veya ekran
   değiştirirken hiçbir tarama başlamaz.
-- Silme yoktur: seçilen öğeler yalnızca onaydan sonra macOS Çöp Sepeti'ne taşınır.
+- Kalıcı silme yoktur: seçilen öğeler ayrı bir onaydan sonra macOS Çöp Sepeti'ne
+  taşınır ve Finder'dan geri alınabilir.
 
 ![MacCare Genel Bakış: tarama sonuçları ve Çöp Sepeti'ne taşıma](docs/screenshots/genel-bakis.jpg)
 
@@ -31,137 +32,130 @@ listesi içermez.
 
 | Ekran | Ne yapar |
 |---|---|
-| Genel Bakış | Güvenli işlem bildirimi ve hızlı araç kartları |
-| Hızlı Temizlik | `~/Library/Caches` ve `~/Library/Logs` içinde yaş filtresiyle tarama, inceleme, onaylı Çöp Sepeti taşıması |
-| Gereksiz Dosyaları Temizleyin | Seçilen klasörde büyük/eski dosyaları inceleme |
-| Tarayıcıyı Temizleyin | Bilgilendirme ekranı; tarayıcı geçmişi ve çerezleri taranmaz |
-| Yinelenen Dosyaları Bulun | Seçilen klasörde BLAKE3 ile yinelenen dosya grupları, korunan kopya seçimi |
-| Fotoğrafları Analiz Edin | Seçilen klasörde görsel çözünürlük ve tür incelemesi |
-| Uygulamaları Kaldırın | Uygulamalar klasöründe `.app` envanteri; yalnızca onaylı bütün paket taşıma |
-| Başlangıç Uygulamalarını Yönetin | LaunchAgent/LaunchDaemon envanteri (salt okunur) |
-| Sistem İzleme | CPU, bellek ve disk özeti |
-| İstatistikler | Yerel başarılı işlem geçmişi |
-| Ayarlar | Yaş/eşik değerleri ve yerel istatistik gizliliği |
+| Genel Bakış | Hızlı tarama veya Derin Analiz; sonuçları kategori kategori seçip Çöp Sepeti'ne taşıma. Derin Analiz isteğe bağlı olarak eski İndirilenler'i (≥ 30 gün) ve büyük dosyaları (≥ 500 MiB; Masaüstü, Belgeler, Filmler) da listeler |
+| Hızlı Temizlik | Sistem önbellekleri, günlükler ve geliştirme artıkları (ör. Xcode DerivedData); Çöp Sepeti boyutunu ölçme |
+| Disk Haritası | Seçilen klasörün SVG ağaç haritası ve listesi; içine inme, büyük dosyalar ve türler sekmeleri, tek tık seç / çift tık gir, ⌘A, Shift ile aralık seçimi |
+| Tarayıcı Temizliği | Safari, Chrome ve Firefox önbellek, geçmiş ve çerez dosyaları; çerezler varsayılan olarak seçilmez, açık tarayıcının dosyaları kilitlenir |
+| Çift Dosyalar | Seçilen klasörde BLAKE3 ile içerik eşleşmesi; her grupta bir kopya ("Bunu sakla") her zaman kalır |
+| Fotoğraflar | Seçilen klasörde benzer seri çekimler (dHash), bulanık, karanlık ve ekran görüntüsü adayları |
+| Uygulamalar | `/Applications` ve `~/Applications` envanteri; onaylı kaldırma ve ardından `~/Library` altındaki kalıntıların listelenip taşınması |
+| Başlangıç | LaunchAgent/LaunchDaemon envanteri; Apple dışı LaunchAgent'lar için aç/kapat |
+| Sistem İzleme | İşlemci, bellek, disk, pil ve sistem bilgisi (yenile ile güncellenir) |
+| İstatistikler | Yerel başarılı işlem geçmişi ve kazanılan alan |
+| Ayarlar | Tema (açık / koyu / sistem), hareketi azalt, temizlik eşikleri, yerel istatistik gizliliği |
+
+Disk Haritası, Hızlı Temizlik, Genel Bakış, Tarayıcı, Çift Dosyalar ve Fotoğraflar'da
+satıra dokunarak seçim ve "Tümünü seç (N)" vardır. Toplu seçim yalnız güvenli öğeleri
+kapsar (korunan konumlar, boş kategoriler, çerezler, kilitli tarayıcı dosyaları ve
+"saklanacak" kopya dışarıda kalır) ve hiçbir zaman taşıma onayını atlamaz.
 
 ## Güvenlik modeli
 
 - Dosya erişimi yetenek (capability) tabanlıdır: kök dizin tutamaçları `cap-std` ile
-  açılır, sembolik bağlantılar ve paket içi gezinme reddedilir, disk sınırı aşılmaz.
-- `.app` paketleri yalnızca yaklaşık boyut tahmini için salt okunur gezilir; tek
-  taşıma öğesi paketin tamamıdır. Paket dışındaki destek dosyalarına dokunulmaz.
-- Taşıma, kaynak yol yeniden doğrulandıktan sonra aynı disk üzerindeki `.Trash`
-  klasörüne `RENAME_EXCL` ile yapılır; mevcut bir Çöp Sepeti öğesi asla ezilmez.
-- Başka diskteki kökler v1'de yalnızca analiz edilir; güvenli bir birim başına
-  Çöp Sepeti uyarlayıcısı eklenene kadar taşıma yapılmaz.
-- Başlangıç ekranı yalnızca `LaunchAgents`/`LaunchDaemons` plist envanteridir. Modern
-  Giriş Öğeleri için tam liste iddiası yoktur; tam yönetim Sistem Ayarları > Genel >
-  Giriş Öğeleri altındadır.
+  açılır; sembolik bağlantılar, paket içi gezinme (salt okunur `.app` boyut tahmini
+  hariç) ve disk sınırı geçişleri reddedilir.
+- Taşıma, aynı disk üzerindeki `~/.Trash` klasörüne çakışmaya izin vermeyen bir
+  `rename` ile yapılır; mevcut bir Çöp Sepeti öğesi asla ezilmez. Taşınan öğenin
+  aygıt/inode bilgisi kaynakla eşleşmezse geri alınır.
+- macOS'un korumaya aldığı `.app` paketlerinde (App Management) taşıma, Finder
+  üzerinden Çöp Sepeti'ne düşer; bu yol da yalnız taşır, kalıcı silmez.
+- Uygulama kalıntıları yalnız sabit bir `~/Library` konum listesinden, paket
+  kimliğiyle birebir eşleşerek bulunur; `com.apple.*`, ev klasörü dışı ve paylaşılan
+  üretici klasörleri hiçbir zaman eşleşmez. Uygulama paketi yerindeyken kalıntı
+  temizlenmez.
+- Başka diskteki kökler yalnız analiz edilir; taşıma kapalıdır.
+- Başlangıç ekranı plist dosyalarını değiştirmez; tek değişiklik, Apple dışı
+  LaunchAgent'lar için `launchctl enable|disable gui/<uid>/<label>` çağrısıdır.
+
+## İzinler
+
+- **Tam Disk Erişimi:** macOS, `~/.Trash` klasörünü bu izin olmadan açtırmaz. Taşıma
+  gerektiren işlemler izni önceden denetler; izin yoksa uygulama Sistem Ayarları'na
+  yönlendiren bir uyarı gösterir.
+- **Uygulama Yönetimi (App Management):** bazı uygulamaları kaldırmak için gerekebilir;
+  izin yoksa uygulama Finder'dan elle taşımayı önerir.
 
 ## Veri ve gizlilik
 
-- Tercihler ve istatistikler yalnızca `~/Library/Application Support/MacCare`
-  altında (`preferences.toml`, `statistics.toml`) tutulur; depoya kullanıcı verisi
-  yazılmaz.
-- Yazmalar aynı dizinde geçici dosya + atomik `rename` ile, `flock` kilidi altında
-  yapılır. Okumalar sembolik bağlantıyı izlemeyen (`O_NOFOLLOW`) doğrulanmış dizin
-  tutamacı üzerinden çalışır.
-- "Yerel istatistikleri sakla" kapalıysa kayıt noktasında — kayıt anında okunan
-  güncel tercihle — yeni istatistik yazılmaz.
-- Bozuk veya aralık dışı ayar dosyaları kaynağı değiştirmeden güvenli varsayılanlara
-  döner.
+- Tercihler ve istatistikler yalnız `~/Library/Application Support/MacCare` altında
+  tutulur; depoya kullanıcı verisi yazılmaz.
+- Yazmalar geçici dosya + atomik `rename` ile, `flock` kilidi altında yapılır.
+- "İstatistikleri yalnızca yerel diskte sakla" kapalıysa yeni istatistik yazılmaz.
+- Arayüzün içerik güvenlik politikası (CSP) satır içi betiklere izin vermez; fotoğraf
+  önizlemeleri yalnız İndirilenler, Resimler, Masaüstü ve Belgeler'den salt okunur
+  okunur.
+
+## Proje yapısı
+
+| Yol | İçerik |
+|---|---|
+| `ui/` | Arayüz: `index.html`, `app.js`, `diskmap.js`, `diskmap-logic.js`, statik Tailwind çıktısı (`ui/assets/vendor/tailwind.css`) |
+| `src/tauri_commands/` | Arayüzün çağırdığı Tauri komutları |
+| `src/scanner/` | Tarayıcılar: hızlı/derin tarama kökleri, disk haritası, tarayıcı, çift dosya, fotoğraf, uygulama ve kalıntı |
+| `src/cleanup.rs` | Onaylı Çöp Sepeti taşıması |
+| `tests/` | Rust testleri, arayüz sözleşme testleri ve `tests/js/` altında Node testleri |
+| `tools/` | Web önizleme sunucusu ve IPC taslağı (`ui-preview-server.py`, `ui-preview-stub.js`) |
+
+`src/views`, `src/app.rs` ve ilgili modüller önceki egui arayüzünden kalmadır; hâlâ
+derlenir ve testlenir, ancak uygulama penceresi Tauri arayüzünü kullanır.
 
 ## Derleme ve çalıştırma
 
-Gereksinimler: macOS, Rust 1.95+ (Cargo). Proje yalnızca yerel kaynak kullanır.
+Gereksinimler: macOS, Rust 1.95+ (Cargo) ve Node.js (Node testleri ve Tauri CLI için).
 
 ```sh
-cargo run              # uygulamayı açar; hiçbir tarama kendiliğinden başlamaz
-tools/build-app.sh     # target/MacCare.app paketini üretir (çift tıklanabilir)
-cargo test             # 157 test (birim + kittest + güvenlik senaryoları)
+cargo run                                   # uygulamayı geliştirme modunda açar
+cargo test                                  # 615 test (31 suite), Node testleri dahil
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
+npx @tauri-apps/cli@2 build                 # target/release/bundle/macos/MacCare.app
 ```
 
-`tools/build-app.sh [--release]` derlemeyi yapar ve `target/MacCare.app` paketini
-kurar: ikili paketin içine kopyalanır, `Info.plist` sürümü `Cargo.toml`'dan gelir,
-Dock ikonu `assets/icons/svg/brand_maccare.svg`'den (arayüzün kullandığı kaynağın
-aynısı) üretilen `MacCare.icns`'tir. Paket `open target/MacCare.app` ile veya
-Finder'dan çift tıklanarak açılır; Dock'a ya da `/Applications` klasörüne
-sürüklenebilir. Uygulama ikonlarını gömülü taşıdığı için paket depodan bağımsız
-çalışır; ancak ikili kopyalandığından kodu değiştirdikten sonra betiği yeniden
-çalıştırmak gerekir (`target/` sürüm kontrolüne girmez, `cargo clean` paketi siler).
+Paket ad-hoc imzalıdır (`tauri.conf.json` → `bundle.macOS.signingIdentity: "-"`);
+kendi Mac'inizde çalışır, başka bir Mac'e dağıtmak için Developer ID imzası ve
+noterlik gerekir. Paketi `/Applications` klasörüne kopyalayarak kurabilirsiniz.
 
-Kısayollar: `⌘1`…`⌘9` ilgili ekranı açar. 650 px altındaki pencere genişliklerinde
-kenar çubuğu yerine "Araçlar" menüsü görünür.
-
-## İkonlar (vektörel)
-
-Kenar çubuğu, başlık ve kart ikonları `assets/icons/svg` altındaki SVG kaynaklarından
-çizim anında üretilir: `src/vector.rs` bir alt küme SVG ayrıştırıcısıdır (`path`,
-`circle`, `ellipse`, `rect`, `line`; `M L H V C S Q T A Z` komutları, yaydan kübik
-dönüşümü dahil), `src/icons.rs` ise kaynakları süreç başına bir kez ayrıştırır.
-`include_str!` ile gömülen kaynaklar hiçbir raster varlık, doku yüklemesi veya disk/ağ
-erişimi gerektirmez; vuruşlar çizim anında hedef renge boyanır.
-
-Bu yaklaşım ikonları her boyutta keskin tutar: 16 px kenar çubuğu çipi ile 30 px başlık
-işareti aynı geometriden ölçeklenir, Retina yoğunluklarında yeniden örnekleme olmaz ve
-tema değişiminde yeniden üretim gerekmez.
-
-Kaynak SVG'ler `assets/icons/svg` altında sürümlenir. (Geliştirme zamanına ait
-`tools/build-icons.sh` + `tools/svgtopng.swift` PNG üretimi, ikonların hâlâ raster
-kopyalarını üretmek isteyenler için depoda durur; çalışma zamanı bunları kullanmaz.)
+Arayüzü Tauri olmadan, örnek verilerle tarayıcıda görmek için:
 
 ```sh
-cargo test             # her kaynağın ayrıştığını, geometrinin viewBox içinde kaldığını
-                       # ve her hedefin kendine özgü vektör şekiller ürettiğini doğrular
+python3 -B tools/ui-preview-server.py 8767
 ```
 
-## Tema (açık / koyu / sistem)
+Ardından `http://127.0.0.1:8767/ui/index.html` adresini açıp sayfaya
+`tools/ui-preview-stub.js` betiğini yükleyin (senaryolar: `full`, `single`, `empty`,
+`protected`, `readonly`, `many`, `deep`, `bulk`).
 
-`src/theme.rs` iki tam palet tanımlar. Koyu palet `agy` CLI'ı (`gemini-3.8-flash`) ile
-önerildi ve `theme_text_contrast_meets_wcag_aa` testi iki temada da gövde, kart, soluk
-metin, seçili çip ve uyarı renkleri için WCAG AA (≥ 4.5:1) eşiğini doğrular.
-
-Görünüm Ayarlar ekranındaki "Görünüm" seçicisinden değiştirilir (Sistem / Açık / Koyu),
-`preferences.toml` içinde `appearance` anahtarı olarak saklanır ve değişim 0,28 s'lik bir
-palet geçişiyle animasyonlanır. "Sistem" seçiliyken macOS görünümü izlenir.
-
-## Hareket
-
-`src/motion.rs` zaman tabanlı, kare hızından bağımsız yardımcılar sağlar: seçili çip ve
-hover geçişleri, koyu/açık palet geçişi, tarama sırasındaki dönen halka ve sistem
-izleme göstergeleri. Hiçbir animasyon tarama, taşıma veya başka bir arka plan işi
-başlatmaz; yalnızca çizim katmanını etkiler.
+Tailwind sınıfı eklerseniz statik CSS'i `ui/tw.config.js` içindeki komutla yeniden
+derleyin.
 
 ## Lisanslar
 
 Uygulama kodu `MIT OR Apache-2.0` çift lisanslıdır (`LICENSE-MIT`, `LICENSE-APACHE`).
 
-Kullanılan çalışma zamanı bağımlılıkları ve lisansları:
+Başlıca çalışma zamanı bağımlılıkları:
 
 | Crate | Lisans |
 |---|---|
-| eframe / egui / epaint 0.36.2 | MIT OR Apache-2.0 |
+| tauri 2 | MIT OR Apache-2.0 |
 | cap-std 4.0.3 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
 | blake3 1.8.7 | CC0-1.0 OR Apache-2.0 OR Apache-2.0 WITH LLVM-exception |
 | image 0.25.10 | MIT OR Apache-2.0 |
+| trash 5.2.9 | MIT |
 | libc 0.2.190 | MIT OR Apache-2.0 |
 | plist 1.10.1 | MIT |
-| rfd 0.17.2 | MIT |
-| serde 1.0.229 | MIT OR Apache-2.0 |
+| serde 1.0.229 / serde_json 1 | MIT OR Apache-2.0 |
 | sysinfo 0.39.6 | MIT |
 | toml 1.1.6 | MIT OR Apache-2.0 |
 
-Geliştirme bağımlılıkları: `egui_kittest` (MIT OR Apache-2.0), `tempfile`
-(MIT OR Apache-2.0).
+Tam liste `Cargo.toml` ve `Cargo.lock` içindedir.
 
 ## Kapsam dışı
 
-- Windows'a özel sürücü/yazılım güncelleyicileri ve Recuva/Speccy panelleri yoktur.
-- Bulut hesabı girişi veya ağ API'si yoktur; bulut klasörleri yerel dosya olarak
-  incelenir.
-- Kalıcı silme, kopyalayıp silme, mevcut Çöp Sepeti öğesinin üzerine yazma yoktur.
-- Tarayıcı geçmişi/çerezleri v1'de taranmaz ve varsayılan olarak kapalıdır.
+- Windows'a özel sürücü/yazılım güncelleyicileri, Recuva ve Speccy yoktur.
+- Bulut hesabı girişi veya ağ API'si yoktur.
+- Kalıcı silme, kopyalayıp silme veya mevcut Çöp Sepeti öğesinin üzerine yazma yoktur.
+- Başlangıç ekranı tam bir Giriş Öğeleri listesi değildir; yalnız LaunchAgent ve
+  LaunchDaemon'ları gösterir.
 
 Ayrıntılı ekran/özellik durumu için `docs/feature-map.md`, doğrulama adımları için
 `docs/validation.md` dosyalarına bakın.
