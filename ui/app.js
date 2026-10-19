@@ -1341,6 +1341,57 @@
   }
 
   /**
+   * Faz 6 seçim yardımcıları (Disk Haritası'ndaki "satıra dokununca seç" + "Tümünü seç (N)").
+   * Yalnız seçimi değiştirir: taşıma her ekranın kendi onay penceresinden geçer, tarama başlatmaz.
+   */
+  // Satıra dokununca satırdaki kutuyu çevirir. İç kontrol/düğme/bağlantı/label tıklaması yerel
+  // davranışına bırakılır (çift sayılmaz); devre dışı kutu seçilmez. Klavye: kutu odaktayken
+  // Space (yerel) ve Enter çevirir.
+  function bindRowSelect(container, rowSelector, boxSelector) {
+    if (!container) return;
+    const flip = (box) => { if (box && !box.disabled) box.click(); };
+    container.addEventListener('click', (event) => {
+      if (event.target.closest('input, button, a, label, summary, details, select, textarea')) return;
+      const row = event.target.closest(rowSelector);
+      if (row && container.contains(row)) flip(row.querySelector(boxSelector));
+    });
+    container.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter' || !event.target.matches?.(boxSelector) || !event.target.closest(rowSelector)) return;
+      event.preventDefault();
+      flip(event.target);
+    });
+  }
+
+  function selectAllLabel(count, all) {
+    return `${all ? 'Seçimi kaldır' : 'Tümünü seç'} (${count})`;
+  }
+
+  // "Tümünü seç (N)": boxes() yalnız güvenli, etkin kutuları döndürür; hepsi seçiliyse kaldırır.
+  // Kutular `change` olayıyla değişir, ekranın kendi özet/düğme mantığı çalışır. Etiket tazeleyiciyi döndürür.
+  function bindSelectAll(btnId, boxes) {
+    const btn = document.getElementById(btnId);
+    if (!btn) return () => {};
+    const refresh = () => {
+      const list = boxes();
+      const count = list.length;
+      const all = count > 0 && list.every((b) => b.checked);
+      btn.textContent = selectAllLabel(count, all);
+      btn.disabled = count === 0;
+    };
+    btn.addEventListener('click', () => {
+      const list = boxes();
+      const on = !list.every((b) => b.checked);
+      list.forEach((b) => {
+        if (b.checked === on) return;
+        b.checked = on;
+        b.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+      refresh();
+    });
+    return refresh;
+  }
+
+  /**
    * EKRAN 1: Genel Bakış — Hızlı Tarama / Derin Analiz → kategori sonuçları → Çöp Sepeti.
    * Tarama yalnız kullanıcı tıklamasıyla başlar; sonuçlar ancak tarama bitince görünür.
    */
@@ -1366,6 +1417,7 @@
     document.querySelectorAll('#overviewResultList input[data-category]').forEach((input) => { input.disabled = busy; });
     const cleanBtn = document.getElementById('cleanBtn');
     if (busy && cleanBtn) cleanBtn.disabled = true;
+    refreshOverviewSelectAll();
     if (!busy) updateOverviewSelection();
   }
 
@@ -1417,7 +1469,15 @@
     return [...document.querySelectorAll('#overviewResultList input[data-category]:checked')].map((i) => i.dataset.category);
   }
 
+  // Toplu seçim: kişisel kategoriler (indirilenler, büyük dosyalar) yalnız tek tek seçilir.
+  function overviewSelectableBoxes() {
+    return [...document.querySelectorAll('#overviewResultList input[data-category]')]
+      .filter((box) => !box.disabled && !PERSONAL_CATEGORIES.includes(box.dataset.category));
+  }
+  let refreshOverviewSelectAll = () => {};
+
   function updateOverviewSelection() {
+    refreshOverviewSelectAll();
     const checked = [...document.querySelectorAll('#overviewResultList input[data-category]:checked')];
     const bytes = checked.reduce((sum, input) => sum + Number(input.dataset.bytes || 0), 0);
     const totalEl = document.getElementById('overviewCleanableTotal');
@@ -1528,6 +1588,8 @@
     document.getElementById('quickScanBtn')?.addEventListener('click', guardedScan(false));
     document.getElementById('deepScanBtn')?.addEventListener('click', guardedScan(true));
     document.getElementById('overviewRescanBtn')?.addEventListener('click', guarded(() => resetScanFlow('view-genel-bakis')));
+    refreshOverviewSelectAll = bindSelectAll('overviewSelectAllBtn', overviewSelectableBoxes);
+    bindRowSelect(document.getElementById('overviewResultList'), '[data-overview-row]', 'input[data-category]');
     const cleanBtn = document.getElementById('cleanBtn');
     cleanBtn?.addEventListener('click', guarded(() => runOverviewClean(cleanBtn)));
 
@@ -1574,7 +1636,14 @@
     return qcLiveCards().filter((c) => document.getElementById(c.check).checked).map((c) => c.category);
   }
 
+  // Toplu seçim: yalnız dolu, görünür ve etkin kategori kutuları (boş kategori seçilmez).
+  function qcSelectableBoxes() {
+    return qcLiveCards().map((c) => document.getElementById(c.check)).filter((box) => !box.disabled);
+  }
+  let refreshQcSelectAll = () => {};
+
   function updateQcSelection() {
+    refreshQcSelectAll();
     const cleanBtn = document.getElementById('qcCleanBtn');
     if (cleanBtn) cleanBtn.disabled = qcBusy || qcSelectedCategories().length === 0;
   }
@@ -1677,7 +1746,11 @@
       });
     }
 
-    QC_CARDS.forEach((c) => document.getElementById(c.check)?.addEventListener('change', updateQcSelection));
+    QC_CARDS.forEach((c) => {
+      document.getElementById(c.check)?.addEventListener('change', updateQcSelection);
+      bindRowSelect(document.getElementById(c.card), `#${c.card}`, `#${c.check}`);
+    });
+    refreshQcSelectAll = bindSelectAll('qcSelectAllBtn', qcSelectableBoxes);
 
     scanBtn?.addEventListener('click', async () => {
       if (qcBusy) return;
@@ -1808,6 +1881,7 @@
         const visible = !activeBrowserCategory || rowCategory === activeBrowserCategory;
         row.classList.toggle('hidden', !visible);
       });
+      updateBrowserSelection();
     }
 
     // Tarayıcı filtresi çipleri (A-W1 markup'ı yoksa liste boş → sessiz kapalı)
@@ -1837,7 +1911,16 @@
     let browserBusy = false;
     const browserBoxes = () => Array.from(document.querySelectorAll('#view-tarayici-temizligi input[type="checkbox"][data-browser][data-category]'));
 
+    // Toplu seçim yalnız temizleme kutuları (önbellek, geçmiş): çerez kutusu, kilitli (açık
+    // tarayıcı), boş ve filtreyle gizlenen satırlar dışarıda kalır.
+    function browserSelectableBoxes() {
+      return browserBoxes().filter((cb) => ['Cache', 'History'].includes(cb.dataset.category)
+        && !cb.disabled && cb.dataset.locked !== '1' && !cb.closest('.hidden'));
+    }
+    const refreshBrowserSelectAll = bindSelectAll('browserSelectAllBtn', browserSelectableBoxes);
+
     function updateBrowserSelection() {
+      refreshBrowserSelectAll();
       if (cleanBtn) cleanBtn.disabled = browserBusy || !browserBoxes().some((cb) => cb.checked);
     }
 
@@ -1881,6 +1964,7 @@
       browserBoxes().forEach((cb) => {
         const data = categoryMap[`${cb.getAttribute('data-browser')}:${cb.getAttribute('data-category')}`];
         cb.dataset.empty = data ? '0' : '1';
+        cb.dataset.locked = data && data.locked ? '1' : '0';
         cb.disabled = browserBusy || !data;
         if (!data || data.locked) cb.checked = false;
       });
@@ -1891,6 +1975,8 @@
     }
 
     browserBoxes().forEach((cb) => cb.addEventListener('change', updateBrowserSelection));
+    // Satırlar zaten <label>: dokunuş yereldir; yardımcı Enter tuşunu ekler.
+    bindRowSelect(document.getElementById('view-tarayici-temizligi'), 'label', 'input[data-browser][data-category]');
 
     scanBtn?.addEventListener('click', async () => {
       if (browserBusy) return;
@@ -2169,11 +2255,28 @@
     setText('dupStickySummary', copies
       ? `${included.length} grup · ${copies} kopya · ${formatBytes(bytes)}${hidden ? ` (${hidden})` : ''}`
       : 'Seçili kopya yok');
+    const allBtn = document.getElementById('dupSelectAllBtn');
+    if (allBtn) {
+      allBtn.textContent = selectAllLabel(dupView.groups.length, dupAllIncluded());
+      allBtn.disabled = dupView.busy || dupView.groups.length === 0;
+    }
     const cleanBtn = document.getElementById('dupCleanBtn');
     if (cleanBtn) {
       cleanBtn.disabled = dupView.busy || copies === 0;
       syncCtaPulse(cleanBtn, !cleanBtn.disabled);
     }
+  }
+
+  // Toplu seçim tüm grupları dahil eder; her grupta "saklanacak" kopya (g.keep) hep dışarıda kalır.
+  function dupIncludeAll() {
+    dupView.groups.forEach((g) => {
+      g.included = true;
+      if (g.remove.size === 0) g.remove = new Set(g.files.map((_, i) => i).filter((i) => i !== g.keep));
+    });
+  }
+
+  function dupAllIncluded() {
+    return dupView.groups.length > 0 && dupView.groups.every((g) => g.included && g.remove.size > 0);
   }
 
   function setDupBusy(busy) {
@@ -2333,6 +2436,12 @@
       dupView.groups.forEach((g) => { g.included = false; });
       renderDupResults();
     });
+    document.getElementById('dupSelectAllBtn')?.addEventListener('click', () => {
+      if (dupView.busy) return;
+      if (dupAllIncluded()) dupView.groups.forEach((g) => { g.included = false; });
+      else dupIncludeAll();
+      renderDupResults();
+    });
 
     const typeChips = Array.from(document.querySelectorAll('#dupTypeFilterChips [data-kind]'));
     typeChips.forEach((chip) => {
@@ -2348,6 +2457,10 @@
     });
 
     if (!list) return;
+    // Satıra dokununca: grup başlığı grubu dahil eder, kopya satırı "Çöpe taşı"yı çevirir.
+    // "Saklanacak" satırda çöpe taşı kutusu yoktur; radyo yalnız kendi label'ıyla değişir.
+    bindRowSelect(list, 'article > header', 'input[data-include]');
+    bindRowSelect(list, 'li', 'input[data-remove]');
     // Küçük resim yüklenemezse (kapsam dışı, silinmiş) tür ikonuna dön; error olayı kabarmaz → capture.
     list.addEventListener('error', (event) => {
       const img = event.target;
@@ -2407,6 +2520,8 @@
   let currentPhotos = [];
   let currentPhotoSimilarGroups = [];
   let photoSelection = new Set();
+  // Filtreye uyan, listede görünen aday indeksleri ("Tümünü seç" yalnız bunları seçer).
+  let photosVisibleIndexes = [];
   // Aktif bulgu filtresi (W2-2): 'all' | 'similar' | 'blurry' | 'dark' | 'screenshot'
   // Filtre yalnızca satır görünürlüğünü etkiler; seçim kümesi korunur.
   let photosActiveFilter = 'all';
@@ -2484,7 +2599,7 @@
     function setPhotosBusy(busy) {
       photosBusy = busy;
       [scanBtn, selectFolderBtn, document.getElementById('photosRescanBtn'), ...photosPresetChips].forEach((el) => { if (el) el.disabled = busy; });
-      document.querySelectorAll('#photosReviewPanel .photo-select-cb').forEach((cb) => { cb.disabled = busy; });
+      document.querySelectorAll('#photosReviewPanel .photo-select-cb, #photosSelectAllBtn').forEach((cb) => { cb.disabled = busy; });
       updatePhotosCleanButtonState();
     }
 
@@ -2677,6 +2792,8 @@
       if (summaryEl) summaryEl.textContent = summaryText;
       const stickySummaryEl = document.getElementById('photosStickySummary');
       if (stickySummaryEl) stickySummaryEl.textContent = summaryText;
+      const allBtn = document.getElementById('photosSelectAllBtn');
+      if (allBtn) allBtn.textContent = selectAllLabel(photosVisibleIndexes.length, photosVisibleIndexes.every((idx) => photoSelection.has(idx)));
     }
 
     function renderPhotosReviewPanel(message = null) {
@@ -2733,6 +2850,7 @@
       // Aktif bulgu filtresi satır görünürlüğünü belirler (W2-2); seçim kümesi
       // ve temizlik akışı filtrelenmemiş adayların tamamı üzerinden çalışır.
       const visibleCandidates = candidates.filter(({ reasons }) => photosFilterMatchesReasons(photosActiveFilter, reasons));
+      photosVisibleIndexes = visibleCandidates.map(({ index }) => index);
       if (visibleCandidates.length === 0) {
         panel.innerHTML = `${headerHtml}<div class="p-4 rounded-xl bg-[#FFF8EC] border border-[#2C3442]/20 text-center font-body-sm text-on-surface-variant">Bu bulgu türüne uyan fotoğraf yok.</div>`;
         updatePhotosSelectionSummary();
@@ -2761,7 +2879,9 @@
         `;
       }).join('');
 
-      panel.innerHTML = `${headerHtml}<div class="flex flex-col gap-2 max-h-96 overflow-y-auto">${rows}</div>`;
+      // Etiketi updatePhotosSelectionSummary yazar.
+      const selectAllHtml = `<div class="flex justify-end"><button id="photosSelectAllBtn" type="button"${photosBusy ? ' disabled' : ''} class="px-3 py-1.5 rounded-lg bg-surface-container-lowest text-on-surface font-label-sm text-label-sm uppercase font-bold border border-[#2C3442] cursor-pointer"></button></div>`;
+      panel.innerHTML = `${headerHtml}${selectAllHtml}<div class="flex flex-col gap-2 max-h-96 overflow-y-auto">${rows}</div>`;
 
       panel.querySelectorAll('.photo-select-cb').forEach((cb) => {
         // Onay kutusu tıklaması lightbox tetiklemez (W2-1): yalnız seçim değiştirir
@@ -2792,6 +2912,21 @@
       updatePhotosSelectionSummary();
       updatePhotosCleanButtonState();
     }
+
+    // "Tümünü seç": yalnız görünen adaylar; hepsi seçiliyse görünenlerin seçimini kaldırır.
+    // Filtre dışındaki seçimler korunur; taşıma yine ayrı onay penceresinden geçer.
+    function photosToggleVisible() {
+      const all = photosVisibleIndexes.every((idx) => photoSelection.has(idx));
+      photosVisibleIndexes.forEach((idx) => (all ? photoSelection.delete(idx) : photoSelection.add(idx)));
+      renderPhotosReviewPanel();
+      document.getElementById('photosSelectAllBtn')?.focus();
+    }
+    const photosPanel = ensurePhotosReviewPanel();
+    photosPanel?.addEventListener('click', (event) => {
+      if (!photosBusy && event.target.closest('#photosSelectAllBtn')) photosToggleVisible();
+    });
+    // Satırlar zaten <label>: dokunuş yereldir; yardımcı Enter tuşunu ekler.
+    bindRowSelect(photosPanel, 'label', '.photo-select-cb');
 
     // Bulgu filtresi çipleri (W2-2): Tümü/Benzer/Bulanık/Karanlık/Ekran Görüntüsü.
     // Filtre değişimi seçimi sıfırlamaz, tarama tetiklemez; yalnız render.
@@ -3048,6 +3183,8 @@
   }
 
   function initApplicationsControls() {
+    // Kalıntı anahtarı zaten satır <label>'ı: toplu anahtar yeterli; yardımcı Enter tuşunu ekler.
+    bindRowSelect(document.getElementById('appLeftoverModal'), '#appLeftoverToggleRow', '#appLeftoverToggle');
     const scanBtn = document.getElementById('appsScanBtn');
     const container = document.getElementById('appsListContainer');
     const searchInput = document.getElementById('appSearchInput');

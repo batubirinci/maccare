@@ -8,7 +8,8 @@
  * Senaryo (sonraki "Haritayı Çıkar" taramasında geçerli):
  *   window.__MC_STUB__.setScenario('full' | 'single' | 'empty' | 'protected' | 'readonly' | 'many' | 'deep' | 'bulk')
  *
- * Yalnız Disk Haritası komutlarını (ve onun açılışta çağırdığı sistem komutlarını) taklit eder;
+ * Disk Haritası, Hızlı Temizlik/Genel Bakış, Tarayıcı, Çift Dosyalar ve Fotoğraflar komutlarını taklit eder
+ * (öteki ekranların verisi senaryodan bağımsızdır);
  * başka komut çağrılırsa hata fırlatır, böylece eksik taklit sessiz kalmaz.
  */
 (function () {
@@ -156,6 +157,78 @@
 
   const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+  /* ---- öteki ekranlar: sahte tarama sonuçları (Rust DTO'ları, camelCase) ---- */
+  const review = (category, path, sizeBytes) => ({ category, path, sizeBytes });
+  // Logs bilerek boş: boş kategori seçilemez olmalı.
+  const QUICK_ITEMS = [
+    review('Caches', '~/Library/Caches/com.spotify.client', 1.2 * GB),
+    review('Caches', '~/Library/Caches/com.tinyspeck.slackmacgap', 640 * MB),
+    review('Caches', '~/Library/Caches/Homebrew', 2.1 * GB),
+    review('Development', '~/Library/Developer/Xcode/DerivedData/MacCare-abc', 3.4 * GB),
+    review('Development', '~/Library/Developer/CoreSimulator/Caches', 900 * MB),
+  ];
+  const PERSONAL_ITEMS = {
+    downloads: [review('Downloads', '~/Downloads/eski-kurulum.dmg', 1.8 * GB), review('Downloads', '~/Downloads/fatura-2024.pdf', 2 * MB)],
+    largeFiles: [review('LargeFiles', '~/Movies/tatil-2025.mov', 6 * GB)],
+  };
+  function quickScanResult(items) {
+    const categories = ['Caches', 'Logs', 'Development', 'Downloads', 'LargeFiles']
+      .map((category) => {
+        const own = items.filter((item) => item.category === category);
+        return { category, itemCount: own.length, totalBytes: own.reduce((sum, item) => sum + item.sizeBytes, 0) };
+      })
+      .filter((c) => c.itemCount > 0 || c.category === 'Logs');
+    return {
+      totalItems: items.length, totalBytes: items.reduce((sum, item) => sum + item.sizeBytes, 0),
+      categories, issues: [], items,
+    };
+  }
+  const cleanReport = (movedCount, freedBytes) => ({ movedCount, failedCount: 0, cancelledCount: 0, freedBytes, issues: [] });
+
+  // Chrome açık: dosyaları kilitli (lockedHint). Firefox'ta yalnız önbellek var (Geçmiş/Çerez boş).
+  const browserEntry = (browser, category, name, sizeBytes, lockedHint = false) => ({
+    browser, profile: 'Default', category, path: `~/Library/${browser}/${name}`, sizeBytes, lockedHint,
+  });
+  const BROWSER_ENTRIES = [
+    browserEntry('Safari', 'Cache', 'Cache.db', 420 * MB),
+    browserEntry('Safari', 'History', 'History.db', 18 * MB),
+    browserEntry('Safari', 'Cookies', 'Cookies.binarycookies', 3 * MB),
+    browserEntry('Chrome', 'Cache', 'Cache_Data', 1.1 * GB, true),
+    browserEntry('Chrome', 'History', 'History', 40 * MB, true),
+    browserEntry('Chrome', 'Cookies', 'Cookies', 6 * MB, true),
+    browserEntry('Firefox', 'Cache', 'cache2', 260 * MB),
+  ];
+
+  const dupFile = (path, sizeBytes, kind, daysAgo) => ({
+    path: `/Users/demo/${path}`, sizeBytes, modifiedUnixSeconds: 1760000000 - daysAgo * 86400, kind,
+    displayFolder: `~/${path.split('/').slice(0, -1).join('/')}`,
+  });
+  const DUP_GROUPS = [
+    { keep: 0, files: [dupFile('Downloads/tatil.mov', 2.4 * GB, 'Video', 400), dupFile('Desktop/tatil.mov', 2.4 * GB, 'Video', 30)] },
+    { keep: 1, files: [dupFile('Downloads/sozlesme.pdf', 3 * MB, 'Document', 20), dupFile('Documents/sozlesme.pdf', 3 * MB, 'Document', 200), dupFile('Desktop/sozlesme (1).pdf', 3 * MB, 'Document', 2)] },
+    { keep: 0, files: [dupFile('Downloads/IMG_0042.jpg', 6 * MB, 'Image', 90), dupFile('Pictures/IMG_0042.jpg', 6 * MB, 'Image', 10)] },
+  ];
+
+  // 10 fotoğraf, 8 aday (bulanık/karanlık/ekran görüntüsü/benzer kopya); 0 ve 5 temiz (benzer grupların ilki saklanır).
+  const photo = (name, sizeBytes, flags = {}) => ({
+    path: `/Users/demo/Pictures/${name}`, width: 4032, height: 3024, sizeBytes,
+    blurry: !!flags.blurry, dark: !!flags.dark, error: null,
+  });
+  const PHOTOS = [
+    photo('IMG_1001.heic', 3.1 * MB),
+    photo('IMG_1002.heic', 2.8 * MB, { blurry: true }),
+    photo('IMG_1003.heic', 2.2 * MB, { dark: true }),
+    photo('Screenshot 2025-03-01.png', 900 * 1024),
+    photo('Ekran Resmi 2025-04-11.png', 1.1 * MB),
+    photo('IMG_1006.heic', 3.0 * MB),
+    photo('IMG_1007.heic', 3.0 * MB),
+    photo('IMG_1008.heic', 2.5 * MB, { blurry: true, dark: true }),
+    photo('IMG_1009.heic', 2.9 * MB, { blurry: true }),
+    photo('IMG_1010.heic', 3.3 * MB),
+  ];
+  const PHOTO_SIMILAR = [[5, 6], [0, 9]];
+  let folderStateId = 100;
+
   /* ---- taklit komutlar ---- */
   const handlers = {
     get_battery: () => null,
@@ -166,6 +239,29 @@
     pick_folder: () => null,
     open_in_finder: () => ({ ok: true }),
     cancel_disk_map_scan: () => { state.cancelled = true; },
+
+    async start_quick_scan() { await delay(400); return quickScanResult(QUICK_ITEMS); },
+    async start_deep_scan({ options }) {
+      await delay(400);
+      const opts = options || {};
+      return quickScanResult(QUICK_ITEMS
+        .concat(opts.downloads ? PERSONAL_ITEMS.downloads : [])
+        .concat(opts.largeFiles ? PERSONAL_ITEMS.largeFiles : []));
+    },
+    async perform_quick_clean({ categories }) {
+      await delay(400);
+      const moved = QUICK_ITEMS.filter((item) => (categories || []).includes(item.category));
+      return cleanReport(moved.length, moved.reduce((sum, item) => sum + item.sizeBytes, 0));
+    },
+    async scan_browser() { await delay(400); return { entries: BROWSER_ENTRIES, issues: [], inspected: 3 }; },
+    async clean_browser({ selection }) { await delay(400); return cleanReport((selection || []).length, 0); },
+    async scan_duplicates() { await delay(400); folderStateId += 1; return { stateId: folderStateId, groups: DUP_GROUPS, issues: [] }; },
+    async clean_duplicates({ groups }) {
+      await delay(400);
+      return { movedCount: (groups || []).reduce((n, g) => n + g.removeIndexes.length, 0), freedBytes: 0, issues: [] };
+    },
+    async scan_photos() { await delay(400); folderStateId += 1; return { stateId: folderStateId, photos: PHOTOS, similarGroups: PHOTO_SIMILAR, issues: [] }; },
+    async clean_photos({ selection }) { await delay(400); return { movedCount: (selection || []).length, freedBytes: 0, issues: [] }; },
 
     async start_disk_map_scan(args) {
       state.cancelled = false;

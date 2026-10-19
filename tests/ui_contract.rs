@@ -1766,3 +1766,106 @@ fn disk_map_selection_never_skips_confirmation() {
         "korunan/folded öğeler tek karar noktasında elenir"
     );
 }
+
+/// Faz 6: "satıra dokununca seç" ortak yardımcısı iç kontrolleri çift saymaz, devre dışı
+/// kutuyu seçmez, Enter ile de çalışır; seçim yardımcıları onay/tarama çağırmaz.
+#[test]
+fn row_select_helper_is_safe_and_keyboard_accessible() {
+    let row = js_function_body(APP_JS, "function bindRowSelect(");
+    assert!(
+        row.contains("closest('input, button, a, label, summary, details, select, textarea')"),
+        "iç kontrol/düğme/bağlantı tıklaması yerel davranışa bırakılmalı"
+    );
+    assert!(row.contains("!box.disabled"), "devre dışı kutu seçilmemeli");
+    assert!(
+        row.contains("event.key !== 'Enter'"),
+        "Enter ile çevrilmeli"
+    );
+    let all = js_function_body(APP_JS, "function bindSelectAll(");
+    assert!(all.contains("new Event('change', { bubbles: true })"));
+    for signature in [
+        "function bindRowSelect(",
+        "function bindSelectAll(",
+        "function qcSelectableBoxes(",
+        "function overviewSelectableBoxes(",
+        "function browserSelectableBoxes(",
+        "function dupIncludeAll(",
+        "function photosToggleVisible(",
+    ] {
+        let body = js_function_body(APP_JS, signature);
+        for forbidden in ["invokeTauri", "showConfirmModal(", "runScanFlow("] {
+            assert!(
+                !body.contains(forbidden),
+                "{signature} {forbidden} çağırmamalı"
+            );
+        }
+    }
+    for id in [
+        "id=\"qcSelectAllBtn\"",
+        "id=\"overviewSelectAllBtn\"",
+        "id=\"browserSelectAllBtn\"",
+        "id=\"dupSelectAllBtn\"",
+    ] {
+        assert!(INDEX_HTML.contains(id), "index.html {id} içermeli");
+    }
+    assert!(APP_JS.contains("id=\"photosSelectAllBtn\""));
+    assert!(APP_JS.contains("`${all ? 'Seçimi kaldır' : 'Tümünü seç'} (${count})`"));
+}
+
+/// Faz 6 Hızlı Temizlik / Genel Bakış: boş, devre dışı ve kişisel kategoriler toplu seçilmez.
+#[test]
+fn select_all_quick_clean_and_overview_pick_only_safe_boxes() {
+    let qc = js_function_body(APP_JS, "function qcSelectableBoxes(");
+    assert!(qc.contains("qcLiveCards()"), "yalnız dolu, görünür kartlar");
+    assert!(qc.contains("!box.disabled"));
+    let ov = js_function_body(APP_JS, "function overviewSelectableBoxes(");
+    assert!(
+        ov.contains("!PERSONAL_CATEGORIES.includes("),
+        "kişisel kategoriler dışarıda"
+    );
+    assert!(ov.contains("!box.disabled"));
+}
+
+/// Faz 6 Tarayıcı: yalnız önbellek ve geçmiş; çerez kutusu ve kilitli/boş satırlar asla.
+#[test]
+fn select_all_browser_never_touches_cookies() {
+    let body = js_function_body(APP_JS, "function browserSelectableBoxes(");
+    assert!(body.contains("['Cache', 'History'].includes("));
+    assert!(
+        !body.contains("Cookies"),
+        "çerez kutusu toplu seçime girmemeli"
+    );
+    assert!(
+        body.contains("dataset.locked !== '1'"),
+        "kilitli (açık tarayıcı) satır seçilmez"
+    );
+    assert!(body.contains("!cb.disabled"));
+}
+
+/// Faz 6 Çift Dosyalar: tüm gruplar dahil edilir, "saklanacak" kopya hep dışarıda kalır.
+#[test]
+fn select_all_duplicates_keeps_the_kept_copy_out() {
+    let body = js_function_body(APP_JS, "function dupIncludeAll(");
+    assert!(body.contains("g.included = true"));
+    assert!(!body.contains(".keep ="), "saklanacak kopya değişmemeli");
+    assert!(
+        body.contains("i !== g.keep"),
+        "saklanacak kopya silinecekler kümesine girmez"
+    );
+}
+
+/// Faz 6 Fotoğraflar: yalnız görünen (filtreye uyan) adaylar; Başlangıç'ta seçim yok.
+#[test]
+fn select_all_photos_visible_only_and_startup_has_no_selection() {
+    let body = js_function_body(APP_JS, "function photosToggleVisible(");
+    assert!(body.contains("photosVisibleIndexes"));
+    assert!(body.contains("photoSelection"));
+    let startup = js_function_body(APP_JS, "function initStartupControls(");
+    for needle in ["bindRowSelect(", "bindSelectAll(", "SelectAll"] {
+        assert!(
+            !startup.contains(needle),
+            "Başlangıç salt okunur: {needle} olmamalı"
+        );
+    }
+    assert!(!INDEX_HTML.contains("startupSelectAll"));
+}
