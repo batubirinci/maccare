@@ -148,13 +148,15 @@
 
   /**
    * Adayları seçime ekler ve üst/alt çakışmasını normalleştirir. Girdi Map değişmez.
-   * candidates: [{ node, segments }] — hepsi seçilebilir varsayılır (çağıran süzer).
+   * candidates: [{ node, segments }]. Seçilemeyen aday (korunan / folded / salt-okunur kök)
+   * çağıran süzmese de sessizce atlanır: güvenlik bu fonksiyondan geçmez.
    * Atası zaten seçiliyse aday ENGELLENİR; adayın seçili torunları varsa torunlar EMİLİR.
    */
-  function normalizeSelection(selection, candidates) {
+  function normalizeSelection(selection, candidates, writable = true) {
     const next = new Map(selection);
     const result = { selection: next, added: 0, absorbed: 0, blocked: [] };
     candidates.forEach(({ node, segments }) => {
+      if (!isSelectable(node, writable)) return;
       const key = keyOf(segments);
       if (next.has(key)) return;
       const cover = coveringKey(next, key);
@@ -177,7 +179,7 @@
   /** entries: [{ node, segments }] (görünen liste). Seçilemeyenler atlanır ve sayılır. */
   function selectAll(entries, writable, selection) {
     const selectable = entries.filter((entry) => isSelectable(entry.node, writable));
-    const result = normalizeSelection(selection, selectable);
+    const result = normalizeSelection(selection, selectable, writable);
     result.skippedProtected = entries.length - selectable.length;
     return result;
   }
@@ -195,8 +197,26 @@
     return { count: selection.size, bytes };
   }
 
+  /** Karonun ARIA durumu: seçilemeyen karo seçilebilir sanılmasın diye aria-selected taşımaz. */
+  function tileAria(node, writable, selected) {
+    return isSelectable(node, writable) ? `aria-selected="${selected ? 'true' : 'false'}"` : 'aria-disabled="true"';
+  }
+
+  /**
+   * Adı `maxPx` genişliğe sığdırır; sığmazsa kısaltıp "…" ekler. charPx: ortalama glif
+   * genişliği (12 px Inter yarı kalın için ~7). Kod noktası bazlı: vekil çift bölünmez.
+   */
+  function fitLabel(text, maxPx, charPx) {
+    const chars = Array.from(String(text));
+    const fit = Math.floor(Math.max(0, maxPx) / charPx);
+    if (chars.length <= fit) return chars.join('');
+    return fit >= 2 ? `${chars.slice(0, fit - 1).join('')}…` : '';
+  }
+
   return {
     squarify,
+    tileAria,
+    fitLabel,
     keyOf,
     layoutCells,
     isSelectable,

@@ -212,3 +212,75 @@ test('selectionTotals: emilen torunlar çift sayılmaz', () => {
   assert.deepEqual(selectionTotals(second.selection), { count: 1, bytes: 12 });
   assert.deepEqual(selectionTotals(new Map()), { count: 0, bytes: 0 });
 });
+
+/* ------------------------------------- seçim güvenliği: keskin mutasyon testleri */
+const logic = require('../../ui/diskmap-logic.js');
+const forbidden = () => [
+  entry('kilitli', 'file', 10, { protected: true }),
+  entry('kilitli-klasör', 'dir', 10, { protected: true }),
+  entry('kilitli-paket', 'package', 10, { protected: true }),
+  entry('… 12 küçük dosya', 'folded'),
+];
+
+test('normalizeSelection: korunan ve folded aday çağıran süzmese de asla eklenmez', () => {
+  const result = normalizeSelection(new Map(), forbidden(), true);
+  assert.equal(result.selection.size, 0);
+  assert.equal(result.added, 0);
+});
+
+test('normalizeSelection: salt-okunur kökte hiçbir aday eklenmez', () => {
+  const result = normalizeSelection(new Map(), [entry('a'), entry('b', 'dir')], false);
+  assert.equal(result.selection.size, 0);
+  assert.equal(result.added, 0);
+});
+
+test('normalizeSelection: korunan ata seçili torunları emmez', () => {
+  const start = normalizeSelection(new Map(), [entry('Library/x')], true).selection;
+  const result = normalizeSelection(start, [entry('Library', 'dir', 50, { protected: true })], true);
+  assert.deepEqual([...result.selection.keys()], ['Library/x']);
+  assert.equal(result.absorbed, 0);
+});
+
+test('selectAll: yalnız yasaklı öğeler varken seçim boş kalır, mevcut seçim korunur', () => {
+  const start = new Map([['z', { bytes: 1 }]]);
+  const result = selectAll(forbidden(), true, start);
+  assert.deepEqual([...result.selection.keys()], ['z']);
+  assert.equal(result.added, 0);
+  assert.equal(result.skippedProtected, 4);
+});
+
+test('selectAll: her yasak koşulu tek başına yeterlidir', () => {
+  assert.equal(selectAll([entry('p', 'file', 1, { protected: true })], true, new Map()).selection.size, 0);
+  assert.equal(selectAll([entry('f', 'folded')], true, new Map()).selection.size, 0);
+  assert.equal(selectAll([entry('r')], false, new Map()).selection.size, 0);
+  assert.equal(selectAll([entry('ok')], true, new Map()).selection.size, 1);
+});
+
+test('rangeSelect: aralık uçları yasaklı olsa da yalnız arada kalan serbest öğe seçilir', () => {
+  const entries = [...forbidden().slice(0, 2), entry('serbest'), ...forbidden().slice(2)];
+  const result = rangeSelect(entries, 0, entries.length - 1, true, new Map());
+  assert.deepEqual([...result.selection.keys()], ['serbest']);
+  assert.equal(rangeSelect(entries, 0, entries.length - 1, false, new Map()).selection.size, 0);
+});
+
+/* --------------------------------------------------------- karo erişilebilirliği */
+test('tileAria: seçilemeyen karo aria-disabled taşır, aria-selected taşımaz', () => {
+  const { tileAria } = logic;
+  assert.equal(tileAria({ kind: 'file', protected: true }, true, false), 'aria-disabled="true"');
+  assert.equal(tileAria({ kind: 'folded', protected: false }, true, false), 'aria-disabled="true"');
+  assert.equal(tileAria({ kind: 'file', protected: false }, false, false), 'aria-disabled="true"');
+  assert.equal(tileAria({ kind: 'file', protected: false }, true, false), 'aria-selected="false"');
+  assert.equal(tileAria({ kind: 'dir', protected: false }, true, true), 'aria-selected="true"');
+});
+
+/* ----------------------------------------------------------------- etiket kısaltma */
+test('fitLabel: sığan ad aynen döner, sığmayan … ile kısalır', () => {
+  const { fitLabel } = logic;
+  assert.equal(fitLabel('abc', 100, 7), 'abc');
+  assert.equal(fitLabel('abcdefghij', 70, 7), 'abcdefghij', 'tam sınır sığar');
+  assert.equal(fitLabel('abcdefghijk', 70, 7), 'abcdefghi…');
+  assert.equal(fitLabel('abcdef', 7, 7), '', 'yalnız üç noktaya yer varsa boş');
+  assert.equal(fitLabel('abcdef', 0, 7), '');
+  assert.equal(fitLabel('çğışöü-uzun-ad', 49, 7), 'çğışöü…');
+  assert.equal(fitLabel('😀😀😀😀', 21, 7), '😀😀…', 'vekil çift bölünmez');
+});

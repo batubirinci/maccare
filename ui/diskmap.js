@@ -15,9 +15,12 @@
   const MIN_LABEL_W = 56;
   const MIN_LABEL_H = 20;
   const SIZE_LINE_MIN_H = 36;
+  const LABEL_CHAR_PX = 7; // 12 px Inter 600 ortalama glif genişliği (fitLabel tahmini)
+  // ponytail: liste ilk LIST_PAGE satırı çizer, "daha göster" ile büyür; çok binlerce satırda sanallaştırma gerekir.
+  const LIST_PAGE = 300;
 
   const {
-    layoutCells, keyOf, isSelectable, normalizeSelection, selectAll, rangeSelect, selectionTotals,
+    layoutCells, keyOf, isSelectable, normalizeSelection, selectAll, rangeSelect, selectionTotals, tileAria, fitLabel,
   } = window.MacCareDiskMapLogic;
   const BULK_WARN_COUNT = 100;
   const READONLY_MESSAGE = 'Bu disk yalnız analiz için açık: taşıma kapalı.';
@@ -76,6 +79,7 @@
     tapUndo: null,
     busy: false,
     showAll: false,
+    listLimit: LIST_PAGE,
   };
 
   const $ = (id) => document.getElementById(id);
@@ -128,12 +132,12 @@
       const grand = child.children[g.index];
       const gw = Math.max(0, g.w);
       const gh = Math.max(0, g.h);
-      const gLabel = gw >= MIN_LABEL_W && gh >= MIN_LABEL_H ? `<text class="dm-nm" x="5" y="15">${esc(grand.name)}</text>` : '';
+      const gLabel = gw >= MIN_LABEL_W && gh >= MIN_LABEL_H ? `<text class="dm-nm" x="5" y="15">${esc(fitLabel(grand.name, gw - 10, LABEL_CHAR_PX))}</text>` : '';
       // İç içe <svg> kendi sınırında kırpar: uzun ad komşu hücreye taşmaz.
       inner.push(`<svg x="${g.x}" y="${g.y}" width="${gw}" height="${gh}"><rect width="${gw}" height="${gh}" fill="${KIND_COLORS[kindOf(grand)] || KIND_COLORS.other}" stroke="rgba(44,52,66,0.35)" stroke-width="1"></rect>${gLabel}</svg>`);
     });
     if (w >= 24 && h >= 22) inner.push(`<use class="dm-ico" href="#dm-i-${kind}" x="${x + 5}" y="${y + 4}" width="14" height="14"></use>`);
-    if (showName) inner.push(`<text class="dm-nm" x="${x + 23}" y="${y + 15}">${esc(child.name)}</text>`);
+    if (showName) inner.push(`<text class="dm-nm" x="${x + 23}" y="${y + 15}">${esc(fitLabel(child.name, w - 29 - (child.protected && w >= 40 ? 20 : 0), LABEL_CHAR_PX))}</text>`);
     if (showSize) inner.push(`<text class="dm-sz" x="${x + 5}" y="${y + 31}">${esc(bytes(child.allocated))} · %${percent}</text>`);
     const parts = [
       `<rect class="dm-tile-bg" x="${x}" y="${y}" width="${w}" height="${h}" rx="6" fill="${KIND_COLORS[kind] || KIND_COLORS.other}"></rect>`,
@@ -146,7 +150,8 @@
       parts.push(`<g transform="translate(${x + w - 24} ${y + h - 24})"><g class="dm-check"><circle cx="9" cy="9" r="9" fill="#FF6B6B" stroke="#2C3442" stroke-width="2"></circle><use class="dm-ico" href="#dm-i-check" x="3" y="3" width="12" height="12" style="color:#141C29"></use></g></g>`);
     }
     const classes = `dm-tile${selected ? ' is-selected' : ''}${child.protected ? ' is-protected' : ''}`;
-    return `<g class="${classes}" data-index="${cell.index}" style="--i:${Math.min(order, 30)}" role="option" aria-selected="${selected ? 'true' : 'false'}" aria-label="${esc(tileLabel(child, percent))}" tabindex="${focusable ? 0 : -1}">${parts.join('')}</g>`;
+    // Seçilebilir karo aria-selected="true|false", seçilemeyen (korunan/folded/salt-okunur) aria-disabled="true" taşır.
+    return `<g class="${classes}" data-index="${cell.index}" style="--i:${Math.min(order, 30)}" role="option" ${tileAria(child, state.writable, selected)} aria-label="${esc(tileLabel(child, percent))}" tabindex="${focusable ? 0 : -1}">${parts.join('')}</g>`;
   }
 
   function renderTreemap(animate) {
@@ -216,7 +221,8 @@
       const child = children[Number(tile.dataset.index)];
       const on = !!child && state.selection.has(keyOf(state.path.concat(child.name)));
       tile.classList.toggle('is-selected', on);
-      tile.setAttribute('aria-selected', on ? 'true' : 'false');
+      if (child && selectable(child)) tile.setAttribute('aria-selected', on ? 'true' : 'false');
+      else tile.removeAttribute('aria-selected');
     });
     const entries = currentChildren();
     document.querySelectorAll('#dmList .dm-row').forEach((row) => {
@@ -298,6 +304,22 @@
     ].join('');
   }
 
+  /** Liste boş durumu: haritadaki boş durum çizimiyle aynı desen. */
+  function emptyHtml(text) {
+    return `<div class="flex flex-col items-center justify-center gap-2 p-4"><img alt="" aria-hidden="true" class="w-48 h-auto" src="assets/illustrations/disk_map_empty.svg"><p class="font-body-sm text-body-sm text-on-surface-variant">${esc(text)}</p></div>`;
+  }
+
+  /** Büyük listede yalnız ilk `state.listLimit` satır çizilir; kalanı için "daha göster" satırı. */
+  function cappedRows(count, row) {
+    const shown = Math.min(count, state.listLimit);
+    let html = '';
+    for (let index = 0; index < shown; index += 1) html += row(index);
+    if (count > shown) {
+      html += `<button type="button" data-list-more="1" class="mt-1 px-3 py-2 rounded-xl bg-surface-container-lowest text-on-surface border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-sm text-label-sm uppercase font-bold cursor-pointer">${(count - shown).toLocaleString('tr-TR')} öğe daha göster</button>`;
+    }
+    return html;
+  }
+
   function renderList() {
     const list = $('dmList');
     if (!list || !state.node) return;
@@ -305,19 +327,20 @@
     if (state.tab === 'folders') {
       const children = state.node.children || [];
       const total = state.node.allocated || 0;
-      html = children.map((child, index) => rowHtml(child, state.path.concat(child.name), index, total)).join('');
+      html = cappedRows(children.length, (index) => rowHtml(children[index], state.path.concat(children[index].name), index, total));
       // DTO katlaması: sunucu çocuk sayısı gelen listeden büyükse "tümünü göster" sun.
       if ((state.node.childCount || 0) > children.filter((child) => child.kind !== 'folded').length && !state.showAll) {
         html += '<button type="button" data-show-all="1" class="mt-1 px-3 py-2 rounded-xl bg-surface-container-lowest text-on-surface border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-sm text-label-sm uppercase font-bold cursor-pointer">Tüm öğeleri göster</button>';
       }
-      if (!children.length) html = '<p class="p-4 text-center font-body-sm text-body-sm text-on-surface-variant">Bu klasörde yer kaplayan öğe yok.</p>';
+      if (!children.length) html = emptyHtml('Bu klasörde yer kaplayan öğe yok.');
     } else if (state.tab === 'top') {
       const total = state.root ? state.root.allocated : 0;
-      html = state.topFiles.map((file, index) => {
+      html = cappedRows(state.topFiles.length, (index) => {
+        const file = state.topFiles[index];
         const node = { name: file.path.join('/'), kind: file.kind === 'package' ? 'package' : 'file', allocated: file.allocated, logical: file.logical, files: 1, dirs: 0, protected: file.protected };
         return rowHtml(node, file.path, index, total);
-      }).join('');
-      if (!state.topFiles.length) html = '<p class="p-4 text-center font-body-sm text-body-sm text-on-surface-variant">Dosya bulunamadı.</p>';
+      });
+      if (!state.topFiles.length) html = emptyHtml('Dosya bulunamadı.');
     } else {
       const total = state.root ? state.root.allocated : 0;
       html = state.kinds.map((entry) => {
@@ -330,7 +353,7 @@
           '</div>',
         ].join('');
       }).join('');
-      if (!state.kinds.length) html = '<p class="p-4 text-center font-body-sm text-body-sm text-on-surface-variant">Tür bilgisi yok.</p>';
+      if (!state.kinds.length) html = emptyHtml('Tür bilgisi yok.');
     }
     list.innerHTML = html;
     renderSelection();
@@ -468,7 +491,7 @@
     const key = keyOf(entry.segments);
     const wantOn = on === undefined ? !state.selection.has(key) : on;
     if (wantOn) {
-      applySelection(normalizeSelection(state.selection, [entry]));
+      applySelection(normalizeSelection(state.selection, [entry], state.writable));
     } else {
       const next = new Map(state.selection);
       next.delete(key);
@@ -536,6 +559,7 @@
     }
     state.node = res.data;
     state.focus = 0;
+    if (keyOf(segments) !== keyOf(state.path)) state.listLimit = LIST_PAGE;
     state.path = segments.slice();
     state.hover = -1;
     renderAll();
@@ -604,6 +628,7 @@
       state.tab = 'folders';
       state.hover = -1;
       state.showAll = false;
+      state.listLimit = LIST_PAGE;
       renderAll();
       // Kök bir seviye derin gelir; iç içe harita dokusu için iki seviye iste.
       await loadNode([], CHILD_LIMIT);
@@ -750,6 +775,7 @@
     document.querySelectorAll('#dmTabs [data-tab]').forEach((tab) => {
       tab.addEventListener('click', () => {
         state.tab = tab.dataset.tab || 'folders';
+        state.listLimit = LIST_PAGE;
         renderTabs();
         renderList();
       });
@@ -769,6 +795,11 @@
       if (revealBtn) {
         const entry = currentChildren()[Number(revealBtn.dataset.reveal)];
         if (entry) await reveal(entry.segments, revealBtn);
+        return;
+      }
+      if (event.target.closest('[data-list-more]')) {
+        state.listLimit += LIST_PAGE;
+        renderList();
         return;
       }
       if (event.target.closest('[data-show-all]')) {
