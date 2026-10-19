@@ -9,6 +9,24 @@ ve tamamen açık kaynaklıdır.
   değiştirirken hiçbir tarama başlamaz.
 - Silme yoktur: seçilen öğeler yalnızca onaydan sonra macOS Çöp Sepeti'ne taşınır.
 
+![MacCare Genel Bakış: tarama sonuçları ve Çöp Sepeti'ne taşıma](docs/screenshots/genel-bakis.jpg)
+
+## Görseller
+
+Görüntüler web önizlemesinden (örnek verili IPC taslağı) alınmıştır; gerçek dosya
+listesi içermez.
+
+| | |
+|---|---|
+| ![Disk Haritası: klasörlerin kapladığı alanı gösteren SVG ağaç haritası ve liste](docs/screenshots/disk-haritasi.jpg) | ![Disk Haritası koyu temada](docs/screenshots/disk-haritasi-koyu.jpg) |
+| **Disk Haritası** — ağaç haritası, tek tık seç, çift tık klasöre gir | **Disk Haritası (koyu tema)** |
+| ![Hızlı Temizlik: önbellek, günlük ve geliştirme artıkları kartları](docs/screenshots/hizli-temizlik.jpg) | ![Tarayıcı Temizliği: Safari, Chrome ve Firefox kartları](docs/screenshots/tarayici.jpg) |
+| **Hızlı Temizlik** — boş kategori seçilmez | **Tarayıcı Temizliği** — çerezler varsayılan olarak seçilmez, açık tarayıcı kilitli |
+| ![Çift Dosyalar: kopya grupları ve saklanacak kopya](docs/screenshots/cift-dosyalar.jpg) | ![Fotoğraflar: benzer, bulanık ve ekran görüntüsü adayları](docs/screenshots/fotograflar.jpg) |
+| **Çift Dosyalar** — her grupta bir kopya saklanır | **Fotoğraflar** — inceleme listesi ve "Tümünü seç" |
+| ![Uygulama Yöneticisi: uygulamaları kalıntılarıyla birlikte tarama](docs/screenshots/uygulamalar.jpg) | ![Ayarlar: tema, hareket, eşikler ve gizlilik](docs/screenshots/ayarlar.jpg) |
+| **Uygulamalar** — kalıntılarla birlikte kaldırma | **Ayarlar** |
+
 ## Ekranlar
 
 | Ekran | Ne yapar |
