@@ -2783,7 +2783,9 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 
 > **K8 notu (işlem başına yetki; yardımcı tarafı Görev 7'de):** her sistem temizliği işleminde (onaydan sonra, ilk `erase`'ten önce) bir kez **yeni** bir başvuru: `AuthorizationCreate(NULL, NULL, kAuthorizationFlagDefaults)` → `AuthorizationCopyRights({com.maccare.helper.erase}, kAuthorizationFlagInteractionAllowed | kAuthorizationFlagExtendRights)` (**PreAuthorize YOK**; parola/Touch ID burada; iptal → işlem yapılmaz) → `AuthorizationMakeExternalForm` → 32 bayt onaltılık olarak o işlemin **tüm** `erase` isteklerinin `auth` alanına; işlem bitince (başarı, hata ya da iptal) `AuthorizationFree(ref, kAuthorizationFlagDestroyRights)`. Kural `timeout=300`: işlem 300 sn'den uzun sürer ve yardımcı "yetki geçersiz" dönerse istemci eski başvuruyu `DestroyRights` ile bırakır, yeni başvuruyla bir kez daha sorar (parola/Touch ID) ve aynı öğeyi yeniden dener; yine "yetki geçersiz" ya da iptal → işlem durur, kalanlar "atlandı". `size`/`ping` `auth` taşımaz. Dış biçim yalnız yardımcı soketine gider, günlüğe/arayüze yazılmaz.
 
-Yardımcıyla konuşma `HelperTransport` arkasındadır (`SocketTransport` gerçek, testte sahte). Sistem kökleri için uygulama yalnız **okuyabildiği** üst düzey girdileri listeler (onay penceresinde gösterilir), boyutu yardımcıdan `size` ile ister; yardımcı yoksa satır `needsAdmin: true` ("Yönetici izni gerekli") olur ve temizlenemez. Silme isteği girdinin adını ve tarama anındaki dev/ino'sunu taşır; yardımcı ikisini yeniden doğrular. Sistem köklerinde Çöp Sepeti biçimi yoktur (root'a ait öğe kullanıcının Çöp'üne taşınamaz).
+Yardımcıyla konuşma `HelperTransport` arkasındadır (`SocketTransport` gerçek, testte sahte), yetki `Authorizer` arkasındadır (`SecAuthorizer` gerçek, testte sahte). Sistem köklerinde (`/Library/Caches`, `/Library/Logs`) yardımcı üst düzey öğeyi ve paylaşımlı (grup/herkes yazılabilir) üst klasördeki öğeyi silmez; bu yüzden uygulama yalnız **okuyabildiği satıcı klasörlerinin içeriğini** listeler (`rel` = `<satıcı>/<öğe>`, en az iki bileşen): üst düzey dosyalar, `com.apple*` (büyük-küçük harf duyarsız), paylaşımlı klasörler, başka diskler ve bağlantılar listelenmez; okunamayan satıcı klasörleri `unlistedFolders` ile sayılır (içerikleri seçilemez ama `size` toplamına dahildir). Harici Çöp'te (`.Trashes` ve `<uid>` bağlantı olmayan gerçek klasör) üst düzey girdiler listelenir. Kök başına en çok 5000 öğe; fazlası `truncatedCount`. Boyut her kök için yardımcıdan `size` ile istenir; yardımcı yoksa satır `needsAdmin: true` ("Yönetici izni gerekli") olur ve temizlenemez. Son tarama saklanır; temizlik yalnız o taramanın aynı kökündeki öğeleri (rel+dev+ino) kabul eder, diğerleri "taramada olmayan öğe" ile atlanır. İstemci soketin karşı ucunun root olduğunu `getpeereid` ile tek bayt alışverişinden önce denetler. Silme isteği öğenin `rel`'ini ve tarama anındaki dev/ino'sunu taşır; yardımcı ikisini yeniden doğrular. Sistem köklerinde Çöp Sepeti biçimi yoktur (root'a ait öğe kullanıcının Çöp'üne taşınamaz).
+
+> **Uygulama notu (083b23c, 5973d7f):** Aşağıdaki Adım 2 ve Adım 4 kod blokları ilk taslaktır; güncel kod ve testler `src/tauri_commands/helper.rs` ve `tests/helper_client.rs`'dedir. Görev 9 için sözleşme: `SystemItemDto {rel, dev, ino}`; `SystemRootDto {root, title, path, bytes, needsAdmin, items, unlistedFolders, truncatedCount, issue}`; `SystemCleanDto {movedCount, failedCount, skippedCount, freedBytes, issues}`; yardımcı "yetki kuralı kurulamadı" dönerse istemci ikinci parola sormadan durur; yanıt istekten sonra kesilirse öğe sorunu "Süre sınırı aşıldı; öğe kısmen silinmiş olabilir." olur.
 
 **Files:**
 - Create: `src/tauri_commands/helper.rs`
@@ -3688,6 +3690,18 @@ fn trash_card_offers_empty_and_system_roots_mark_admin_rows() {
     assert!(INDEX_HTML.contains("id=\"systemRootsList\""));
     assert!(APP_JS.contains("invokeTauriDetailed('scan_system_roots')"));
     assert!(APP_JS.contains("Yönetici izni gerekli"));
+    // Görev 8 sözleşmesi: öğe `rel`'i, tüm öğeler onayda, atlanan/kesilen sayıları.
+    for needle in [
+        "row.items.map((item) => item.rel)",
+        "row.unlistedFolders",
+        "row.truncatedCount",
+        "report.skippedCount",
+        "setSystemBusy(true)",
+        "setSystemBusy(false)",
+    ] {
+        assert!(APP_JS.contains(needle), "app.js {needle} içermeli");
+    }
+    assert!(!APP_JS.contains("item.name"), "sistem öğesi adı `rel`'dir");
     assert!(
         APP_JS.matches("allowTrash: false").count() >= 2,
         "Çöp'ü boşaltma ve sistem konumunda Çöp Sepeti seçeneği olmaz"
@@ -4436,7 +4450,7 @@ Değiştir:
             <div class="flex items-center justify-between flex-wrap gap-3 border-b-2 border-[#2C3442]/10 pb-3">
               <div>
                 <span class="font-headline-sm text-headline-sm text-on-surface">Sistem konumları</span>
-                <span class="font-body-sm text-body-sm text-on-surface-variant block">Sistem önbellekleri, sistem günlükleri ve harici disklerdeki Çöp Sepetleri. Temizlemek yönetici izni ister.</span>
+                <span class="font-body-sm text-body-sm text-on-surface-variant block">Sistem önbellekleri, sistem günlükleri ve harici disklerdeki Çöp Sepetleri. Her temizlik yönetici parolası ya da Touch ID ister; yalnız uygulama klasörlerinin içi silinir, macOS bileşenlerine dokunulmaz.</span>
               </div>
               <button id="systemRootsScanBtn" type="button" class="flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-surface-container-lowest text-on-surface font-label-md uppercase border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] hover:bg-[#FFF8EC] cursor-pointer">
                 <span class="material-symbols-outlined text-[18px]" aria-hidden="true">straighten</span>
@@ -4487,8 +4501,30 @@ Değiştir (önüne iki işleyici eklenir; `trashDisplay` aynı fonksiyonun baş
       }
     });
 
+    // Sistem konumları (Görev 8 sözleşmesi): öğe `{rel, dev, ino}`; `rel` sistem
+    // köklerinde `<satıcı>/<öğe>`. `unlistedFolders`: uygulamanın okuyamadığı
+    // satıcı klasörleri (seçilemez, ama `bytes` toplamına dahil). `truncatedCount`:
+    // 5000 öğe sınırından sonra listelenmeyenler. Temizlik yalnız son taramadaki
+    // öğeleri kabul eder; denenen öğeler taramadan düşer (yeniden ölçmek gerekir).
     let systemRoots = [];
     const systemList = document.getElementById('systemRootsList');
+    const systemScanBtn = document.getElementById('systemRootsScanBtn');
+    // İşlem sürerken (parola istemi + öğe başına yardımcı çağrısı) ölçme ve diğer
+    // "Temizle" düğmeleri kapalı: aynı anda iki yetki/işlem açılmaz.
+    const setSystemBusy = (busy) => {
+      if (systemScanBtn) systemScanBtn.disabled = busy;
+      systemList?.querySelectorAll('[data-system-root-index]').forEach((btn) => {
+        const row = systemRoots[Number(btn.dataset.systemRootIndex)];
+        btn.disabled = busy || !row || row.needsAdmin || !row.items.length;
+      });
+    };
+    const systemRowNote = (row) => {
+      const notes = [];
+      if (row.truncatedCount) notes.push(`+${row.truncatedCount} öğe daha listelenmedi`);
+      if (row.unlistedFolders) notes.push(`${row.unlistedFolders} klasör okunamadı; içerikleri seçilemez ama toplam boyuta dahildir`);
+      if (row.issue) notes.push(row.issue);
+      return notes.map((note) => ` · ${escapeHtml(note)}`).join('');
+    };
     const renderSystemRoots = () => {
       if (!systemList) return;
       systemList.innerHTML = systemRoots.map((row, index) => {
@@ -4498,13 +4534,13 @@ Değiştir (önüne iki işleyici eklenir; `trashDisplay` aynı fonksiyonun baş
         const disabled = row.needsAdmin || !row.items.length ? ' disabled' : '';
         return `<li class="flex items-center justify-between gap-3 p-3 rounded-xl bg-[#FFF8EC] border border-[#2C3442]/20">
           <div class="min-w-0"><span class="font-bold text-on-surface">${escapeHtml(row.title)}</span>
-          <span class="block truncate text-body-sm text-on-surface-variant">${escapeHtml(row.path)}${row.issue ? ` · ${escapeHtml(row.issue)}` : ''}</span></div>
+          <span class="block text-body-sm text-on-surface-variant">${escapeHtml(row.path)} · ${row.items.length} öğe${systemRowNote(row)}</span></div>
           <div class="flex items-center gap-3 shrink-0">${size}
           <button type="button" data-system-root-index="${index}"${disabled} aria-label="${escapeAttr(row.title)} konumunu onaydan sonra temizle" class="maccare-disableable px-4 py-2 rounded-xl bg-error text-on-primary font-label-md uppercase font-bold border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] cursor-pointer">Temizle</button></div>
         </li>`;
       }).join('');
     };
-    document.getElementById('systemRootsScanBtn')?.addEventListener('click', async (event) => {
+    systemScanBtn?.addEventListener('click', async (event) => {
       const button = event.currentTarget;
       MacCareMotion.setButtonBusy(button, true, 'Ölçülüyor…');
       const res = await invokeTauriDetailed('scan_system_roots');
@@ -4520,27 +4556,35 @@ Değiştir (önüne iki işleyici eklenir; `trashDisplay` aynı fonksiyonun baş
       const button = event.target.closest('[data-system-root-index]');
       const row = button && systemRoots[Number(button.dataset.systemRootIndex)];
       if (!row || button.disabled) return;
-      const details = row.items.slice(0, 20).map((item) => item.name);
-      if (row.items.length > 20) details.push(`… ve ${row.items.length - 20} öğe daha`);
+      // Onay penceresinde TÜM öğeler (#modalDetails kaydırılabilir: max-h-40 overflow-y-auto).
+      const details = row.items.map((item) => item.rel);
+      if (row.truncatedCount) details.push(`+${row.truncatedCount} öğe daha listelenmedi ve silinmeyecek`);
       const confirmed = await showConfirmModal({
         title: `${row.title} temizlensin mi?`,
-        description: `${row.items.length} öğe yönetici yardımcısıyla silinecek.`,
+        description: `${row.items.length} öğe yönetici yardımcısıyla silinecek. Parola ya da Touch ID istenir; işlem 5 dakikayı aşarsa bir kez daha istenebilir. Güvenli silmede öğe başına 2 dakika sınırı vardır; aşılırsa öğe kısmen silinmiş kalabilir.`,
         details,
         disposal: true,
         allowTrash: false,
       });
       if (!confirmed) return;
       const mode = confirmed;
+      setSystemBusy(true);
       MacCareMotion.setButtonBusy(button, true, busyText(mode));
       const res = await invokeTauriDetailed('clean_system_root', { root: row.root, items: row.items, mode });
       MacCareMotion.setButtonBusy(button, false);
       if (!res.ok) {
+        setSystemBusy(false);
         showInvokeError(button, res);
         return;
       }
-      const { moved, freed, failed, issues } = readCleanReport(res.data || {});
-      if (failed > 0 || moved === 0) {
-        showResultMotion(button, false, `${moved} öğe ${doneText(mode)}, ${failed} öğe atlandı. İlk sorun: ${issues[0] || 'bilinmiyor'}`);
+      // Denenen öğeler sunucu taramasından düştü: yeniden ölçülene dek bu satır temizlenemez.
+      row.items = [];
+      setSystemBusy(false);
+      const report = res.data || {};
+      const skipped = report.skippedCount ?? 0;
+      const { moved, freed, failed, issues } = readCleanReport(report);
+      if (failed > 0 || skipped > 0 || moved === 0) {
+        showResultMotion(button, false, `${moved} öğe ${doneText(mode)}, ${failed} öğe silinemedi, ${skipped} öğe atlandı. İlk sorun: ${issues[0] || 'bilinmiyor'}`);
       } else {
         showResultMotion(button, true, `${moved} öğe · ${formatBytes(freed)} ${doneText(mode)}.`, { metrics: { items: moved, bytes: freed } });
       }
@@ -4716,11 +4760,11 @@ Değiştir:
     async scan_system_roots() {
       await delay(400);
       return [
-        { root: 'SystemCaches', title: 'Sistem önbellekleri', path: '/Library/Caches', bytes: null, needsAdmin: true, items: [{ name: 'com.example.app', dev: 1, ino: 2 }], issue: 'Yönetici izni gerekli' },
-        { root: 'SystemLogs', title: 'Sistem günlükleri', path: '/Library/Logs', bytes: 640 * MB, needsAdmin: false, items: [{ name: 'DiagnosticReports', dev: 1, ino: 3 }, { name: 'install.log', dev: 1, ino: 4 }], issue: null },
+        { root: 'SystemCaches', title: 'Sistem önbellekleri', path: '/Library/Caches', bytes: null, needsAdmin: true, items: [{ rel: 'com.example.app/Cache.db', dev: 1, ino: 2 }], unlistedFolders: 0, truncatedCount: 0, issue: 'Yönetici izni gerekli' },
+        { root: 'SystemLogs', title: 'Sistem günlükleri', path: '/Library/Logs', bytes: 640 * MB, needsAdmin: false, items: [{ rel: 'DiagnosticReports/a.ips', dev: 1, ino: 3 }, { rel: 'Vendor/install.log', dev: 1, ino: 4 }], unlistedFolders: 2, truncatedCount: 0, issue: null },
       ];
     },
-    async clean_system_root({ items }) { await delay(400); return { movedCount: (items || []).length, failedCount: 0, freedBytes: 640 * MB, issues: [] }; },
+    async clean_system_root({ items }) { await delay(400); return { movedCount: (items || []).length, failedCount: 0, skippedCount: 0, freedBytes: 640 * MB, issues: [] }; },
 ```
 
 Taslağın başlık yorumundaki komut listesine "Çöp'ü boşalt, yönetici izni ve sistem konumları" ekleyin. (Uygulama kaldırma komutları taslakta yoktur; o akış yalnız yerel pencerede doğrulanır.)
