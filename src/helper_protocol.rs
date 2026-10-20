@@ -554,10 +554,12 @@ pub fn serve_connection(
                 Err(reason) => Response::fail(reason),
                 // İsteği yazan, doğrulanan süreç görüntüsü olmalı.
                 Ok(request) => match verifier.token(stream) {
-                    Ok(again) if again == token => match check_right(&request, verifier) {
-                        Ok(()) => handle(&request, peer.uid, roots),
-                        Err(reason) => Response::fail(reason),
-                    },
+                    Ok(again) if again == token => {
+                        match pending_bytes(stream).and_then(|_| check_right(&request, verifier)) {
+                            Ok(()) => handle(&request, peer.uid, roots),
+                            Err(reason) => Response::fail(reason),
+                        }
+                    }
                     _ => Response::fail("yönetici izni geçersiz: gönderen değişti"),
                 },
             }
@@ -565,6 +567,27 @@ pub fn serve_connection(
     };
     write_line(stream, &response)?;
     Ok(response)
+}
+
+const TRAILING: &str = "istekten sonra fazla veri";
+
+/// İstek satırından sonra sokette okunmamış bayt varsa ret (`FIONREAD`):
+/// okuma parçasının tam sonunda biten satırın ardındaki veri `read_request`'e
+/// hiç gelmez.
+fn pending_bytes(stream: &UnixStream) -> Result<(), String> {
+    let mut pending: libc::c_int = 0;
+    // SAFETY: canlı soket ve `int` çıktı arabelleği.
+    if unsafe { libc::ioctl(stream.as_raw_fd(), libc::FIONREAD, &mut pending) } != 0 {
+        eprintln!(
+            "maccare-helper: FIONREAD başarısız: {}",
+            io::Error::last_os_error()
+        );
+        return Err("geçersiz istek".to_owned());
+    }
+    if pending > 0 {
+        return Err(TRAILING.to_owned());
+    }
+    Ok(())
 }
 
 /// `erase` her istekte yetki dış biçimini taşır (spec K8); diğerleri sormaz.
@@ -648,8 +671,11 @@ pub fn read_request(
             }
         }
     }
-    if let Some(end) = line.iter().position(|byte| *byte == b'\n') {
-        line.truncate(end + 1);
+    // Bağlantı başına tek satır: ardından gelen bayt sessizce atılmaz.
+    if let Some(end) = line.iter().position(|byte| *byte == b'\n')
+        && line.len() > end + 1
+    {
+        return Err(TRAILING.to_owned());
     }
     let line = String::from_utf8(line).map_err(|_| "geçersiz istek".to_owned())?;
     parse_envelope(&line, nonce)

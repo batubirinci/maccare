@@ -712,6 +712,44 @@ fn erase_runs_only_when_the_authorization_is_accepted() {
     assert!(!base.join("caches/vendor/a.bin").exists());
 }
 
+/// Tam 512 bayt (yardımcının okuma parçası) ile biten geçerli ping zarfı.
+fn padded_ping(nonce: &str) -> Vec<u8> {
+    let mut line = envelope(nonce, r#"{"op":"ping"}"#);
+    line.truncate(line.len() - 2);
+    line.resize(510, b' ');
+    line.extend_from_slice(b"}\n");
+    line
+}
+
+#[test]
+fn bytes_after_the_request_line_are_refused() {
+    const EXTRA: &str = "istekten sonra fazla veri";
+    // Aynı okumada gelen ikinci satır.
+    let (_guard, _base, roots) = fake_roots();
+    let same_read = exchange(FakeVerifier(maccare_peer()), roots, |nonce| {
+        let mut bytes = envelope(nonce, r#"{"op":"ping"}"#);
+        bytes.extend_from_slice(b"{\"op\":\"ping\"}\n");
+        bytes
+    });
+    assert_eq!(same_read.reason.as_deref(), Some(EXTRA), "{same_read:?}");
+
+    // Satır okuma parçasının sonunda biter; fazla bayt sokette kalır (FIONREAD).
+    let (_guard, _base, roots) = fake_roots();
+    let exact = exchange(FakeVerifier(maccare_peer()), roots, padded_ping);
+    assert!(exact.ok, "dolgulu satır tek başına geçerli: {exact:?}");
+    let (_guard, _base, roots) = fake_roots();
+    let left_in_socket = exchange(FakeVerifier(maccare_peer()), roots, |nonce| {
+        let mut bytes = padded_ping(nonce);
+        bytes.push(b'x');
+        bytes
+    });
+    assert_eq!(
+        left_in_socket.reason.as_deref(),
+        Some(EXTRA),
+        "{left_in_socket:?}"
+    );
+}
+
 #[test]
 fn each_connection_gets_a_fresh_random_nonce() {
     let nonces = std::sync::Mutex::new(Vec::new());

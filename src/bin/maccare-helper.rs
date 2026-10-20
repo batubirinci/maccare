@@ -145,21 +145,34 @@ unsafe extern "C" {
     ) -> i32;
 }
 
-/// `ERASE_RIGHT` kuralı: sistemin `authenticate-admin` kuralıyla aynı
-/// anahtarlar (`security authorizationdb read authenticate-admin`), farkla
-/// `shared = false` (kimlik bilgisi oturumla paylaşılmaz) ve açık
-/// `allow-root = false` (yardımcı root'tur; true olsaydı her denetim
-/// kendiliğinden geçerdi). `timeout = 0`: her işlemde yeniden parola/Touch ID.
+/// Kimlik bilgisinin geçerlilik süresi (sn). 0 olamaz: authd `timeout = 0`
+/// kuralda PreAuthorize'ı parola sormadan başarılı döndürür (engine.m
+/// "authorization that timeout immediately cannot be preauthorized") ve
+/// yardımcıdaki denetimde `now - creation > timeout` her zaman doğrudur
+/// (engine.m `_evaluate_credential_for_rule`); yetki hiç geçmezdi. İstemci
+/// her işlemde yeni bir `AuthorizationRef` ile parola/Touch ID ister;
+/// `shared = false` olduğundan kimlik bilgisi başka başvurulara geçmez.
+const ERASE_RULE_TIMEOUT: i64 = 300;
+
+/// `ERASE_RIGHT` kuralı: `security authorizationdb read
+/// authenticate-admin-nonshared` ile aynı anahtarlar, farkla `timeout`
+/// (`ERASE_RULE_TIMEOUT`). `allow-root = false`: authd bu anahtarda yetkiyi
+/// OLUŞTURAN sürecin uid'ine bakar (engine.m: "Creator of authorization has
+/// uid == 0, granting right"); false iken root bir sürecin oluşturduğu
+/// başvuru da parola/Touch ID ile alınmış kimlik bilgisi ister.
 /// Kural adı yerine sözlük: `rule = authenticate-admin` devretmek, o paylaşımlı
 /// sistem kuralının değişmesine bağlı kalırdı.
 /// Kaynak: SDK `Security/AuthorizationDB.h` (`AuthorizationRightSet` tanımı
 /// "a CFDictionary containing keys defining one", `kAuthorizationComment`,
-/// `kAuthorizationRuleClassAllow`).
+/// `kAuthorizationRuleClassAllow`); authd `engine.m`, `rule.c`.
 fn erase_rule() -> Dictionary {
     let mut rule = Dictionary::new();
     rule.insert("class".to_owned(), Value::String("user".to_owned()));
     rule.insert("group".to_owned(), Value::String("admin".to_owned()));
-    rule.insert("timeout".to_owned(), Value::Integer(0.into()));
+    rule.insert(
+        "timeout".to_owned(),
+        Value::Integer(ERASE_RULE_TIMEOUT.into()),
+    );
     rule.insert("shared".to_owned(), Value::Boolean(false));
     rule.insert("authenticate-user".to_owned(), Value::Boolean(true));
     rule.insert("allow-root".to_owned(), Value::Boolean(false));
@@ -173,8 +186,12 @@ fn erase_rule() -> Dictionary {
 }
 
 /// Güvenlik anahtarları birebir beklenen değerde mi; bilinmeyen anahtar
-/// (ör. `rule` devri, `k-of-n`, `mechanisms`) varsa eşleşmez. Açıklama ve
-/// authd'nin eklediği zaman damgaları/sürüm karşılaştırılmaz.
+/// (ör. `rule` devri, `k-of-n`, `mechanisms`, `entitled`) varsa eşleşmez.
+/// Yok sayılanlar authd'nin `rule_copy_to_cfobject` (rule.c) çıktısındaki
+/// değerlendirmeyi etkilemeyen alanlardır: açıklama, zaman damgaları, sürüm,
+/// `tries` (user sınıfında her zaman), açıklama metninden `default-prompt`,
+/// `default-button`, ekleyen sürecin `identifier`/`requirement`'ı (engine.m
+/// değerlendirmede kullanmaz).
 fn erase_rule_matches(actual: &Dictionary) -> bool {
     const SECURITY: [&str; 7] = [
         "class",
@@ -185,7 +202,17 @@ fn erase_rule_matches(actual: &Dictionary) -> bool {
         "allow-root",
         "session-owner",
     ];
-    const IGNORED: [&str; 4] = ["comment", "created", "modified", "version"];
+    const IGNORED: [&str; 9] = [
+        "comment",
+        "created",
+        "modified",
+        "version",
+        "tries",
+        "default-prompt",
+        "default-button",
+        "identifier",
+        "requirement",
+    ];
     let expected = erase_rule();
     SECURITY
         .iter()
@@ -700,21 +727,13 @@ mod tests {
         }
     }
 
-    /// Saldırı: süreç bağlanır, isteği tampona yazar ve izinli ikiliye
-    /// `execv` yapar. Doğrulama izinli ikiliyi görür; tampondaki istek yine
-    /// de işlenmemelidir.
-    #[test]
-    fn request_buffered_before_exec_into_allowed_binary_is_refused() {
-        use std::io::{BufRead, BufReader};
-        if !is_admin(current_euid()) {
-            eprintln!("atlandı: test kullanıcısı yönetici değil");
-            return;
-        }
-        // sockaddr_un 104 bayt sınırı: kısa bir geçici klasör.
+    /// Kısa geçici klasörde (sockaddr_un 104 bayt sınırı) dinleyen soket ve
+    /// çocuğun `connect` için kullanacağı hazır adres: fork sonrası çocukta
+    /// yalnız async-signal-safe çağrılar kalsın diye her şey önceden hazırlanır.
+    fn listening_socket() -> (tempfile::TempDir, UnixListener, libc::sockaddr_un) {
         let dir = tempfile::Builder::new().tempdir_in("/tmp").unwrap();
         let socket_path = dir.path().join("s");
         let listener = UnixListener::bind(&socket_path).unwrap();
-        // Çocukta yalnız async-signal-safe çağrılar: her şey fork'tan önce hazırlanır.
         // SAFETY: sıfırlanmış sockaddr_un geçerli bir başlangıç değeridir.
         let mut address: libc::sockaddr_un = unsafe { std::mem::zeroed() };
         address.sun_family = libc::AF_UNIX as libc::sa_family_t;
@@ -725,6 +744,140 @@ mod tests {
         {
             *slot = *byte as c_char;
         }
+        (dir, listener, address)
+    }
+
+    /// Doğrulanan her süreci MacCare sayar ve ilk doğrulamada kardeşe işaret
+    /// verir (yalnız test).
+    struct AnyPeerIsMacCare {
+        verified: c_int,
+    }
+
+    impl PeerVerifier for AnyPeerIsMacCare {
+        fn token(&self, stream: &UnixStream) -> io::Result<Token> {
+            VERIFIER.token(stream)
+        }
+
+        fn identify(&self, token: &Token) -> io::Result<Peer> {
+            let mut peer = VERIFIER.identify(token)?;
+            peer.path = PathBuf::from(helper_protocol::APP_EXECUTABLE);
+            peer.identifier = Some(helper_protocol::APP_IDENTIFIER.to_owned());
+            peer.signature_valid = true;
+            // SAFETY: borunun yazma ucu; tek bayt.
+            unsafe { libc::write(self.verified, b"g".as_ptr().cast(), 1) };
+            Ok(peer)
+        }
+
+        fn check_erase_right(&self, _external_form: &[u8; 32]) -> Result<(), String> {
+            Err("test".to_owned())
+        }
+    }
+
+    /// A bağlanır ve doğrulanır; aynı soketin kopyasını tutan kardeş B nonce'u
+    /// okuyup isteği yazar. İstekten sonraki jeton B'yi gösterir: ret.
+    #[test]
+    fn sibling_that_answers_the_nonce_is_refused() {
+        if !is_admin(current_euid()) {
+            eprintln!("atlandı: test kullanıcısı yönetici değil");
+            return;
+        }
+        let (_dir, listener, address) = listening_socket();
+        let mut go = [0 as c_int; 2];
+        // SAFETY: iki öğelik dizi; boru ve soket tanımlayıcıları fork'tan önce açılır.
+        let client = unsafe {
+            assert_eq!(libc::pipe(go.as_mut_ptr()), 0);
+            libc::socket(libc::AF_UNIX, libc::SOCK_STREAM, 0)
+        };
+        assert!(client >= 0);
+        // `{"nonce":"` 10 bayt + 64 hex + `"}\n` = 77 bayt; şablonda nonce 10..74.
+        let mut request =
+            br#"{"nonce":"0000000000000000000000000000000000000000000000000000000000000000","request":{"op":"ping"}}"#
+                .to_vec();
+        request.push(b'\n');
+        let size = size_of::<libc::sockaddr_un>() as libc::socklen_t;
+        // SAFETY: A yalnız connect/pause/_exit çağırır.
+        let a = unsafe { libc::fork() };
+        if a == 0 {
+            // SAFETY: fork sonrası çocuk; hazır adres.
+            unsafe {
+                if libc::connect(client, (&raw const address).cast(), size) != 0 {
+                    libc::_exit(1);
+                }
+                loop {
+                    libc::pause();
+                }
+            }
+        }
+        assert!(a > 0);
+        // SAFETY: B yalnız read/write/pause/_exit ve yığın kopyası kullanır.
+        let b = unsafe { libc::fork() };
+        if b == 0 {
+            // SAFETY: fork sonrası çocuk; tamponlar önceden ayrıldı.
+            unsafe {
+                let mut signal = 0u8;
+                if libc::read(go[0], (&raw mut signal).cast(), 1) != 1 {
+                    libc::_exit(2);
+                }
+                let mut challenge = [0u8; 77];
+                let mut got = 0usize;
+                while got < challenge.len() {
+                    let read = libc::read(
+                        client,
+                        challenge.as_mut_ptr().add(got).cast(),
+                        challenge.len() - got,
+                    );
+                    if read <= 0 {
+                        libc::_exit(3);
+                    }
+                    got += read as usize;
+                }
+                std::ptr::copy_nonoverlapping(
+                    challenge.as_ptr().add(10),
+                    request.as_mut_ptr().add(10),
+                    64,
+                );
+                libc::write(client, request.as_ptr().cast(), request.len());
+                loop {
+                    libc::pause();
+                }
+            }
+        }
+        assert!(b > 0);
+        let (server, _) = listener.accept().unwrap();
+
+        let served = helper_protocol::serve_connection(
+            &server,
+            &AnyPeerIsMacCare { verified: go[1] },
+            &SystemRoots,
+        );
+
+        // SAFETY: kendi çocuklarımız ve tanımlayıcılarımız.
+        unsafe {
+            for child in [a, b] {
+                libc::kill(child, libc::SIGKILL);
+                libc::waitpid(child, std::ptr::null_mut(), 0);
+            }
+            libc::close(client);
+            libc::close(go[0]);
+            libc::close(go[1]);
+        }
+        assert_eq!(
+            served.unwrap().reason.as_deref(),
+            Some("yönetici izni geçersiz: gönderen değişti")
+        );
+    }
+
+    /// Saldırı: süreç bağlanır, isteği tampona yazar ve izinli ikiliye
+    /// `execv` yapar. Doğrulama izinli ikiliyi görür; tampondaki istek yine
+    /// de işlenmemelidir.
+    #[test]
+    fn request_buffered_before_exec_into_allowed_binary_is_refused() {
+        use std::io::{BufRead, BufReader};
+        if !is_admin(current_euid()) {
+            eprintln!("atlandı: test kullanıcısı yönetici değil");
+            return;
+        }
+        let (_dir, listener, address) = listening_socket();
         let request = b"{\"op\":\"ping\"}\n";
         let program = c"/bin/sleep";
         let argv = [program.as_ptr(), c"30".as_ptr(), std::ptr::null()];
@@ -789,29 +942,71 @@ mod tests {
     #[test]
     fn erase_rule_must_match_the_expected_definition() {
         use plist::{Dictionary, Value};
-        let expected = erase_rule();
-        assert!(erase_rule_matches(&expected));
-        // authd'nin eklediği zaman damgaları ve farklı açıklama sorun değildir.
-        let mut stored = expected.clone();
-        stored.insert("created".to_owned(), Value::Real(1.0));
-        stored.insert("modified".to_owned(), Value::Real(2.0));
-        stored.insert("version".to_owned(), Value::Integer(3.into()));
-        stored.insert("comment".to_owned(), Value::String("x".to_owned()));
-        assert!(erase_rule_matches(&stored));
+        assert!(erase_rule_matches(&erase_rule()));
+        assert_eq!(
+            erase_rule().get("timeout"),
+            Some(&Value::Integer(300.into())),
+            "timeout 0 PreAuthorize'ı parolasız geçirir, yardımcıda hep reddeder"
+        );
+        // `AuthorizationRightGet` çıktısının biçimi: `security authorizationdb
+        // read authenticate-admin-nonshared` + rule.c `rule_copy_to_cfobject`
+        // (tries her zaman; açıklama verildiği için default-prompt; ekleyen
+        // sürecin identifier/requirement'ı).
+        let stored = Value::from_reader_xml(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>allow-root</key><false/>
+	<key>authenticate-user</key><true/>
+	<key>class</key><string>user</string>
+	<key>comment</key><string>MacCare yardımcısı: sistem konumlarında öğe silme.</string>
+	<key>created</key><real>779086251.96544194</real>
+	<key>default-prompt</key>
+	<dict><key></key><string>MacCare sistem konumlarındaki seçili öğeleri silmek istiyor.</string></dict>
+	<key>group</key><string>admin</string>
+	<key>identifier</key><string>maccare-helper-555549441a35abcd</string>
+	<key>modified</key><real>779086251.96544194</real>
+	<key>requirement</key><string>cdhash H"555549441a35abcd133f3d9682c356e95297d07d"</string>
+	<key>session-owner</key><false/>
+	<key>shared</key><false/>
+	<key>timeout</key><integer>300</integer>
+	<key>tries</key><integer>10000</integer>
+	<key>version</key><integer>1</integer>
+</dict>
+</plist>"#
+                .as_bytes(),
+        )
+        .unwrap()
+        .into_dictionary()
+        .unwrap();
+        assert!(
+            erase_rule_matches(&stored),
+            "authd çıktısı yeniden yazılmamalı"
+        );
+        let mut with_button = stored.clone();
+        with_button.insert(
+            "default-button".to_owned(),
+            Value::Dictionary(Dictionary::new()),
+        );
+        assert!(erase_rule_matches(&with_button));
 
         let changed = |key: &str, value: Value| {
-            let mut rule = expected.clone();
+            let mut rule = stored.clone();
             rule.insert(key.to_owned(), value);
             rule
         };
-        let mut missing = expected.clone();
+        let mut missing = stored.clone();
         missing.remove("authenticate-user");
         for loosened in [
             changed("class", Value::String("allow".to_owned())),
             changed("group", Value::String("staff".to_owned())),
             changed("allow-root", Value::Boolean(true)),
             changed("shared", Value::Boolean(true)),
-            changed("timeout", Value::Integer(300.into())),
+            changed("timeout", Value::Integer(0.into())),
+            changed("timeout", Value::Integer(86_400.into())),
+            changed("entitled", Value::Boolean(true)),
+            changed("mechanisms", Value::Array(Vec::new())),
             changed("authenticate-user", Value::Boolean(false)),
             changed("session-owner", Value::Boolean(true)),
             changed(
