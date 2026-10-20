@@ -5,6 +5,9 @@ mod charts;
 #[path = "../src/cleanup.rs"]
 mod cleanup;
 #[allow(dead_code)]
+#[path = "../src/eraser.rs"]
+mod eraser;
+#[allow(dead_code)]
 #[path = "../src/icons.rs"]
 mod icons;
 #[allow(dead_code)]
@@ -130,6 +133,7 @@ fn category_breakdown_aggregates_and_sorts() {
         logical_bytes: bytes,
         at_unix_seconds: at,
         category,
+        disposal: model::DisposalMode::Trash,
     };
     let history = vec![
         entry(StatsCategory::Cache, 100, 10),

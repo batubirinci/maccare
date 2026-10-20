@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     cleanup::{SelectedTrashBackend, SystemTrash},
+    model::DisposalMode,
     persistence::{OperationKind, StatsCategory},
     scanner::{
         self, FileIdentity,
@@ -329,13 +330,27 @@ pub(crate) fn get_disk_map_children_at(
     Ok(to_dto(node, &state.scope, path, depth.clamp(1, 2), limit))
 }
 
+// Mevcut testlerin çağırdığı Çöp Sepeti yolu; uygulama `_with_mode` kullanır.
+#[allow(dead_code)]
 pub(crate) fn trash_disk_map_items_at(
     home: &Path,
     scan_id: u64,
     paths: &[Vec<String>],
 ) -> io::Result<DiskTrashReportDto> {
+    trash_disk_map_items_with_mode(home, scan_id, paths, DisposalMode::Trash)
+}
+
+/// Seçili Disk Haritası öğelerini doğrulayıp seçilen biçimle temizler.
+pub(crate) fn trash_disk_map_items_with_mode(
+    home: &Path,
+    scan_id: u64,
+    paths: &[Vec<String>],
+    mode: DisposalMode,
+) -> io::Result<DiskTrashReportDto> {
     let home_dir = scanner::open_verified_home(home)?;
-    scanner::trash_probe::check_trash(&home_dir)?;
+    if mode == DisposalMode::Trash {
+        scanner::trash_probe::check_trash(&home_dir)?;
+    }
     let home_device = cap_std::fs::MetadataExt::dev(&home_dir.metadata(".")?);
     let mut states = STATES
         .lock()
@@ -351,7 +366,7 @@ pub(crate) fn trash_disk_map_items_at(
         ));
     }
     state.root.revalidate_identity()?;
-    let mut backend = SystemTrash::default();
+    let mut backend = SystemTrash::with_mode(mode);
     let mut report = DiskTrashReportDto::default();
     let mut moved_sizes = Vec::new();
     for segments in paths {
@@ -408,6 +423,7 @@ pub(crate) fn trash_disk_map_items_at(
         home,
         OperationKind::SelectedFolder,
         StatsCategory::Other,
+        mode,
         &moved_sizes,
         &mut report.issues,
     );
@@ -473,7 +489,9 @@ pub fn get_disk_map_children(
 pub fn trash_disk_map_items(
     scan_id: u64,
     paths: Vec<Vec<String>>,
+    mode: Option<DisposalMode>,
 ) -> Result<DiskTrashReportDto, String> {
     let home = super::get_verified_home()?;
-    trash_disk_map_items_at(&home, scan_id, &paths).map_err(|error| error.to_string())
+    let mode = super::resolve_mode(&home, mode);
+    trash_disk_map_items_with_mode(&home, scan_id, &paths, mode).map_err(|error| error.to_string())
 }

@@ -140,6 +140,9 @@ pub struct HistoryEntry {
     pub at_unix_seconds: u64,
     #[serde(default)]
     pub category: StatsCategory,
+    /// Eski kayıtlarda yoktur → `Trash` (o sürümler yalnız taşırdı).
+    #[serde(default)]
+    pub disposal: DisposalMode,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
@@ -257,19 +260,31 @@ impl LocalStore {
         category: StatsCategory,
         sizes: &[u64],
     ) -> io::Result<()> {
-        self.record_batch(kind, Some(category), sizes)
+        self.record_batch(kind, Some(category), DisposalMode::Trash, sizes)
+    }
+
+    /// Record successful items with category and disposal mode in one transaction.
+    pub fn record_disposed_batch(
+        &self,
+        kind: OperationKind,
+        category: StatsCategory,
+        disposal: DisposalMode,
+        sizes: &[u64],
+    ) -> io::Result<()> {
+        self.record_batch(kind, Some(category), disposal, sizes)
     }
 
     /// Persist successful items in one transaction and honor the current opt-out.
     #[allow(dead_code)]
     pub fn record_success_batch(&self, kind: OperationKind, sizes: &[u64]) -> io::Result<()> {
-        self.record_batch(kind, None, sizes)
+        self.record_batch(kind, None, DisposalMode::Trash, sizes)
     }
 
     fn record_batch(
         &self,
         kind: OperationKind,
         category: Option<StatsCategory>,
+        disposal: DisposalMode,
         sizes: &[u64],
     ) -> io::Result<()> {
         if sizes.is_empty() {
@@ -300,6 +315,7 @@ impl LocalStore {
                     logical_bytes,
                     at_unix_seconds: timestamp,
                     category: category.unwrap_or_default(),
+                    disposal,
                 });
             }
             let text = toml::to_string(&statistics).map_err(io::Error::other)?;

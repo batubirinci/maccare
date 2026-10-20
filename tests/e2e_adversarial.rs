@@ -22,6 +22,9 @@
 #[path = "../src/cleanup.rs"]
 mod cleanup;
 #[allow(dead_code)]
+#[path = "../src/eraser.rs"]
+mod eraser;
+#[allow(dead_code)]
 #[path = "../src/model.rs"]
 mod model;
 #[allow(dead_code)]
@@ -765,7 +768,11 @@ fn broken_home_and_corrupted_store_return_defined_errors() {
         "hata iletisi depo açılmamasını belirtmeli: {stats_error}"
     );
     assert!(
-        block_on(quick_cmd::perform_quick_clean(vec!["Caches".to_owned()])).is_err(),
+        block_on(quick_cmd::perform_quick_clean(
+            vec!["Caches".to_owned()],
+            None
+        ))
+        .is_err(),
         "taramasız temizlik tanımlı hata dönmeli"
     );
     assert!(prefs_cmd::get_preferences().is_err());

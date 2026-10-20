@@ -12,6 +12,9 @@
 
 #[path = "../src/cleanup.rs"]
 mod cleanup;
+#[allow(dead_code)]
+#[path = "../src/eraser.rs"]
+mod eraser;
 #[path = "../src/model.rs"]
 mod model;
 #[path = "../src/motion.rs"]

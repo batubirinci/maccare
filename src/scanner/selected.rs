@@ -288,12 +288,17 @@ pub struct ClutterResult {
     pub cancelled: bool,
 }
 
-pub fn verify_leaf(parent: &Dir, name: &OsStr, file: &SelectedFile) -> io::Result<()> {
+pub fn verify_leaf(
+    parent: &Dir,
+    name: &OsStr,
+    file: &SelectedFile,
+) -> io::Result<cap_std::fs::Metadata> {
     let metadata = parent.symlink_metadata(name)?;
     if metadata.file_type().is_symlink() || !metadata.is_file() {
         return Err(invalid("selected file is no longer regular"));
     }
-    verify_metadata(&metadata, file)
+    verify_metadata(&metadata, file)?;
+    Ok(metadata)
 }
 
 fn verify_metadata(metadata: &cap_std::fs::Metadata, file: &SelectedFile) -> io::Result<()> {

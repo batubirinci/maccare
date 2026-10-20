@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     cleanup::SystemTrash,
+    model::DisposalMode,
     persistence::{OperationKind, StatsCategory},
     scanner::browser::{self, BrowserCategory, BrowserEntry, BrowserKind},
 };
@@ -101,9 +102,20 @@ pub(crate) fn scan_browser_at(home: &Path) -> std::io::Result<BrowserScanDto> {
 }
 
 /// Move the explicitly selected browser files to Trash after revalidation.
+// Mevcut testlerin çağırdığı Çöp Sepeti yolu; uygulama `_with_mode` kullanır.
+#[allow(dead_code)]
 pub(crate) fn clean_browser_at(
     home: &Path,
     selection: &[BrowserSelectionDto],
+) -> std::io::Result<CleanReportDto> {
+    clean_browser_with_mode(home, selection, DisposalMode::Trash)
+}
+
+/// Seçili tarayıcı dosyalarını doğrulayıp seçilen biçimle temizler.
+pub(crate) fn clean_browser_with_mode(
+    home: &Path,
+    selection: &[BrowserSelectionDto],
+    mode: DisposalMode,
 ) -> std::io::Result<CleanReportDto> {
     let cached = cached_entries().ok_or_else(|| {
         std::io::Error::new(
@@ -112,8 +124,10 @@ pub(crate) fn clean_browser_at(
         )
     })?;
     let home_dir = crate::scanner::open_verified_home(home)?;
-    crate::scanner::trash_probe::check_trash(&home_dir)?;
-    let mut trash = SystemTrash::default();
+    if mode == DisposalMode::Trash {
+        crate::scanner::trash_probe::check_trash(&home_dir)?;
+    }
+    let mut trash = SystemTrash::with_mode(mode);
     let mut report = CleanReportDto::default();
     let mut recorded: std::collections::BTreeMap<StatsCategory, Vec<u64>> = Default::default();
 
@@ -154,6 +168,7 @@ pub(crate) fn clean_browser_at(
             home,
             OperationKind::QuickClean,
             category,
+            mode,
             &sizes,
             &mut report.issues,
         );
@@ -185,7 +200,11 @@ pub fn scan_browser() -> Result<BrowserScanDto, String> {
 
 /// FE entry point: move the confirmed browser selection to Trash.
 #[tauri::command]
-pub fn clean_browser(selection: Vec<BrowserSelectionDto>) -> Result<CleanReportDto, String> {
+pub fn clean_browser(
+    selection: Vec<BrowserSelectionDto>,
+    mode: Option<DisposalMode>,
+) -> Result<CleanReportDto, String> {
     let home = super::get_verified_home()?;
-    clean_browser_at(&home, &selection).map_err(|error| error.to_string())
+    let mode = super::resolve_mode(&home, mode);
+    clean_browser_with_mode(&home, &selection, mode).map_err(|error| error.to_string())
 }

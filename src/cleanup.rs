@@ -8,7 +8,7 @@ use std::{
 };
 
 use crate::{
-    model::ReviewState,
+    model::{DisposalMode, ReviewState},
     scanner::{
         self, FileCandidate, FileIdentity,
         apps::{self, AppBundle},
@@ -24,6 +24,7 @@ pub trait TrashBackend {
 #[derive(Default)]
 pub struct SystemTrash {
     next_name: AtomicU64,
+    mode: DisposalMode,
 }
 
 impl TrashBackend for SystemTrash {
@@ -33,6 +34,14 @@ impl TrashBackend for SystemTrash {
 }
 
 impl SystemTrash {
+    /// Aynı doğrulanmış hat; `Delete`/`SecureDelete` taşımak yerine siler.
+    pub fn with_mode(mode: DisposalMode) -> Self {
+        Self {
+            mode,
+            ..Self::default()
+        }
+    }
+
     pub fn move_to_trash_with_hook(
         &mut self,
         home: &Dir,
@@ -86,7 +95,7 @@ impl SystemTrash {
                         "kalıntı taramadan sonra değişti",
                     ));
                 }
-                Ok(())
+                Ok(meta)
             },
             (|| {}, &mut || {}),
         )
@@ -130,7 +139,7 @@ impl SystemTrash {
                         "klasör taramadan sonra değişti",
                     ));
                 }
-                Ok(())
+                Ok(meta)
             },
             (|| {}, &mut || {}),
         )
@@ -142,10 +151,25 @@ impl SystemTrash {
         parent: &Dir,
         name: &std::ffi::OsStr,
         source_device: u64,
-        verify: impl Fn(&Dir, &std::ffi::OsStr) -> io::Result<()>,
+        verify: impl Fn(&Dir, &std::ffi::OsStr) -> io::Result<cap_std::fs::Metadata>,
         hooks: (impl FnOnce(), &mut impl FnMut()),
     ) -> io::Result<()> {
         let (after_revalidation, before_rename) = hooks;
+        if self.mode != DisposalMode::Trash {
+            // Kalıcı biçim Çöp Sepeti'ne hiç dokunmaz; `erase` aynı kimlik
+            // doğrulamasının döndürdüğü dev/ino'yu silmeden hemen önce yeniden
+            // karşılaştırır.
+            after_revalidation();
+            before_rename();
+            return crate::eraser::erase(
+                parent,
+                name,
+                source_device,
+                self.mode == DisposalMode::SecureDelete,
+                verify,
+            )
+            .map(|_| ());
+        }
         // `~/.Trash` is never opened: macOS TCC blocks reading it without Full
         // Disk Access but allows renaming into it. The destination is resolved
         // relative to the verified home descriptor and checked with lstat-style
@@ -282,7 +306,7 @@ impl AppTrashBackend for SystemTrash {
                         "bundle changed since scan",
                     ));
                 }
-                Ok(())
+                Ok(metadata)
             },
             (|| {}, &mut || {}),
         )
@@ -455,6 +479,7 @@ pub fn move_selected_plan(
                             .and_then(|(parent, name)| {
                                 scanner::selected::verify_leaf(&parent, &name, keeper)
                             })
+                            .map(|_| ())
                             .map_err(|error| {
                                 io::Error::other(format!("keeper missing or changed: {error}"))
                             })
@@ -464,7 +489,7 @@ pub fn move_selected_plan(
                             .and_then(|(parent, name)| {
                                 scanner::selected::verify_leaf(&parent, &name, file)
                             })
-                            .and_then(|()| backend.move_selected(home, root, file))
+                            .and_then(|_| backend.move_selected(home, root, file))
                     });
                 match &result {
                     Ok(()) => report.moved += 1,

@@ -8,6 +8,7 @@ use cap_std::fs::MetadataExt;
 
 use crate::{
     cleanup::{self, FallbackAppTrash, SystemTrash, TrashRecycle},
+    model::DisposalMode,
     persistence::{OperationKind, StatsCategory},
     scanner::{self, apps::AppBundle, selected::SelectedRoot},
 };
@@ -131,15 +132,20 @@ pub(crate) fn scan_apps_roots(roots: &[AppScanRoot]) -> std::io::Result<AppScanD
     Ok(merged)
 }
 
-fn verified_home_for(home: &Path, root: &SelectedRoot) -> std::io::Result<cap_std::fs::Dir> {
+/// Kalıcı biçim Çöp'e dokunmaz: `.Trash` yalnız `Trash` biçiminde denetlenir;
+/// aynı disk şartı her biçimde geçerlidir.
+fn verified_home_for(
+    home: &Path,
+    root: &SelectedRoot,
+    mode: DisposalMode,
+) -> std::io::Result<cap_std::fs::Dir> {
     let home_dir = scanner::open_verified_home(home)?;
     let home_device = home_dir.metadata(".")?.dev();
-    let trash = home_dir.symlink_metadata(".Trash")?;
-    if root.device != home_device
-        || trash.file_type().is_symlink()
-        || !trash.is_dir()
-        || trash.dev() != home_device
-    {
+    let trash_ok = mode != DisposalMode::Trash || {
+        let trash = home_dir.symlink_metadata(".Trash")?;
+        !trash.file_type().is_symlink() && trash.is_dir() && trash.dev() == home_device
+    };
+    if root.device != home_device || !trash_ok {
         return Err(std::io::Error::new(
             std::io::ErrorKind::Unsupported,
             "aygıtlar-arası Çöp Sepeti taşıması desteklenmiyor (yalnız analiz)",
@@ -151,10 +157,23 @@ fn verified_home_for(home: &Path, root: &SelectedRoot) -> std::io::Result<cap_st
 /// Move the selected whole `.app` bundles to Trash after revalidation. The
 /// selection may span every Applications root; each root is revalidated
 /// against the verified home Trash pipeline before anything moves.
+// Mevcut testlerin çağırdığı Çöp Sepeti yolu; uygulama `_with_mode` kullanır.
+#[allow(dead_code)]
 pub(crate) fn uninstall_apps_at(
     home: &Path,
     roots: &[AppScanRoot],
     selection: &[String],
+) -> std::io::Result<AppCleanReportDto> {
+    uninstall_apps_with_mode(home, roots, selection, DisposalMode::Trash)
+}
+
+/// `uninstall_apps_at` gövdesi; kalıcı biçimde Finder geri dönüşümüne düşülmez
+/// (Çöp'e düşmek kullanıcının seçimini çiğner), hata olduğu gibi raporlanır.
+pub(crate) fn uninstall_apps_with_mode(
+    home: &Path,
+    roots: &[AppScanRoot],
+    selection: &[String],
+    mode: DisposalMode,
 ) -> std::io::Result<AppCleanReportDto> {
     // Phase 1: match the selection against each root that exists, and
     // validate the same-device Trash pipeline before any mutation.
@@ -185,7 +204,7 @@ pub(crate) fn uninstall_apps_at(
             continue;
         }
         matched_any = true;
-        let home_dir = verified_home_for(home, &root)?;
+        let home_dir = verified_home_for(home, &root, mode)?;
         plans.push((root, home_dir, bundles));
     }
     if !matched_any {
@@ -204,16 +223,27 @@ pub(crate) fn uninstall_apps_at(
             confirmed: true,
         };
         let cancelled = AtomicBool::new(false);
-        let report = cleanup::move_app_plan(
-            &home_dir,
-            &root,
-            &plan,
-            &cancelled,
-            |_| {},
-            // SystemTrash rename yolu korunur; macOS App Management EPERM'inde
-            // native recycle (Finder) fallback'e düşer (spec madde 6).
-            &mut FallbackAppTrash::new(SystemTrash::default(), TrashRecycle),
-        )?;
+        let report = if mode == DisposalMode::Trash {
+            cleanup::move_app_plan(
+                &home_dir,
+                &root,
+                &plan,
+                &cancelled,
+                |_| {},
+                // SystemTrash rename yolu korunur; macOS App Management EPERM'inde
+                // native recycle (Finder) fallback'e düşer (spec madde 6).
+                &mut FallbackAppTrash::new(SystemTrash::default(), TrashRecycle),
+            )?
+        } else {
+            cleanup::move_app_plan(
+                &home_dir,
+                &root,
+                &plan,
+                &cancelled,
+                |_| {},
+                &mut SystemTrash::with_mode(mode),
+            )?
+        };
         for (position, (_path, outcome)) in report.outcomes.iter().enumerate() {
             match outcome {
                 Ok(()) => {
@@ -234,6 +264,7 @@ pub(crate) fn uninstall_apps_at(
         home,
         OperationKind::Application,
         StatsCategory::Application,
+        mode,
         &moved_sizes,
         &mut dto.issues,
     );
@@ -247,9 +278,14 @@ pub fn scan_apps() -> Result<AppScanDto, String> {
 }
 
 #[tauri::command(async)]
-pub fn uninstall_apps(selection: Vec<String>) -> Result<AppCleanReportDto, String> {
+pub fn uninstall_apps(
+    selection: Vec<String>,
+    mode: Option<DisposalMode>,
+) -> Result<AppCleanReportDto, String> {
     let home = super::get_verified_home()?;
-    uninstall_apps_at(&home, &app_roots(&home), &selection).map_err(|error| error.to_string())
+    let mode = super::resolve_mode(&home, mode);
+    uninstall_apps_with_mode(&home, &app_roots(&home), &selection, mode)
+        .map_err(|error| error.to_string())
 }
 
 /// One reviewed leftover scan plus the identity of the app it belongs to.
@@ -373,9 +409,20 @@ pub(crate) fn scan_app_leftovers_at(
 /// the scanned app is still in place this fails and keeps the scan state;
 /// past that check the state is consumed, even when `indexes` is rejected
 /// (out of range or duplicated) or a move fails.
+// Mevcut testlerin çağırdığı Çöp Sepeti yolu; uygulama `_with_mode` kullanır.
+#[allow(dead_code)]
 pub(crate) fn clean_app_leftovers_at(
     state_id: u64,
     indexes: &[usize],
+) -> std::io::Result<AppCleanReportDto> {
+    clean_app_leftovers_with_mode(state_id, indexes, DisposalMode::Trash)
+}
+
+/// `clean_app_leftovers_at` gövdesi; biçim kalıntı başına aynı doğrulamadan geçer.
+pub(crate) fn clean_app_leftovers_with_mode(
+    state_id: u64,
+    indexes: &[usize],
+    mode: DisposalMode,
 ) -> std::io::Result<AppCleanReportDto> {
     let mut guard = LEFTOVERS
         .lock()
@@ -404,8 +451,10 @@ pub(crate) fn clean_app_leftovers_at(
         return Err(invalid_input("geçersiz veya yinelenen kalıntı indeksi"));
     }
     let home_dir = scanner::open_verified_home(&home)?;
-    scanner::trash_probe::check_trash(&home_dir)?;
-    let mut trash = SystemTrash::default();
+    if mode == DisposalMode::Trash {
+        scanner::trash_probe::check_trash(&home_dir)?;
+    }
+    let mut trash = SystemTrash::with_mode(mode);
     let mut dto = AppCleanReportDto::default();
     let mut sizes = Vec::new();
     for &index in indexes {
@@ -426,6 +475,7 @@ pub(crate) fn clean_app_leftovers_at(
         &home,
         OperationKind::Application,
         StatsCategory::Application,
+        mode,
         &sizes,
         &mut dto.issues,
     );
@@ -442,6 +492,9 @@ pub fn scan_app_leftovers(app_path: String) -> Result<LeftoverScanDto, String> {
 pub fn clean_app_leftovers(
     state_id: u64,
     indexes: Vec<usize>,
+    mode: Option<DisposalMode>,
 ) -> Result<AppCleanReportDto, String> {
-    clean_app_leftovers_at(state_id, &indexes).map_err(|error| error.to_string())
+    let home = super::get_verified_home()?;
+    let mode = super::resolve_mode(&home, mode);
+    clean_app_leftovers_with_mode(state_id, &indexes, mode).map_err(|error| error.to_string())
 }

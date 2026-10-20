@@ -3,7 +3,6 @@ mod app;
 #[allow(dead_code)]
 mod charts;
 mod cleanup;
-#[allow(dead_code)]
 mod eraser;
 #[allow(dead_code)]
 mod icons;

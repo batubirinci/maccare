@@ -12,7 +12,7 @@ use sysinfo::Disks;
 
 use crate::{
     cleanup::SystemTrash,
-    model::CleanCategory,
+    model::{CleanCategory, DisposalMode},
     persistence::{OperationKind, StatsCategory},
     scanner::{self, FileCandidate, ScanConfig, roots::RootKind},
 };
@@ -305,7 +305,19 @@ pub async fn start_quick_scan() -> Result<QuickScanResultDto, String> {
 /// Moves selected candidates to macOS Trash using existing `cleanup::move_to_trash_with_hook`.
 /// Seçilen kategorilerin aday durumunu tüketir; seçilmeyenler sonraki temizlik için korunur.
 #[tauri::command]
-pub async fn perform_quick_clean(categories: Vec<String>) -> Result<CleanReportDto, String> {
+pub async fn perform_quick_clean(
+    categories: Vec<String>,
+    mode: Option<DisposalMode>,
+) -> Result<CleanReportDto, String> {
+    perform_quick_clean_at(&categories, mode)
+}
+
+/// `perform_quick_clean` gövdesi. Biçim gelmezse varsayılan, taramanın
+/// kendi ev klasörünün tercihlerinden okunur (HOME çevresine bakılmaz).
+pub(crate) fn perform_quick_clean_at(
+    categories: &[String],
+    mode: Option<DisposalMode>,
+) -> Result<CleanReportDto, String> {
     let allowed_categories: Vec<CleanCategory> = categories
         .iter()
         .filter_map(|c| match c.to_lowercase().as_str() {
@@ -322,16 +334,20 @@ pub async fn perform_quick_clean(categories: Vec<String>) -> Result<CleanReportD
 
     // Tek kilit altında: okuma, ön kontrol ve tüketme aynı taramaya ait kalır.
     // Blok içinde .await yok (future Send kalır).
-    let (home_path, home_dir, candidates) = {
+    let (home_path, home_dir, candidates, mode) = {
         let mut guard = LAST_SCAN.lock().map_err(|e| format!("Kilit hatası: {e}"))?;
         let state = guard
             .as_ref()
             .ok_or_else(|| "Önce tarama yapılmalıdır (Aday bulunamadı)".to_string())?;
         let home_path = state.home_path.clone();
+        let mode = super::resolve_mode(&home_path, mode);
         let home_dir = scanner::open_verified_home(&home_path)
             .map_err(|e| format!("Kullanıcı klasörü açılamadı: {e}"))?;
-        // İzin hatası tarama durumunu tüketmemeli: önce Çöp Sepeti kontrolü.
-        scanner::trash_probe::check_trash(&home_dir).map_err(|error| error.to_string())?;
+        // İzin hatası tarama durumunu tüketmemeli: önce Çöp Sepeti kontrolü
+        // (yalnız taşımada; kalıcı biçim Çöp'e dokunmaz).
+        if mode == DisposalMode::Trash {
+            scanner::trash_probe::check_trash(&home_dir).map_err(|error| error.to_string())?;
+        }
         // Seçili kategori yoksa hiçbir şey tüketilmez.
         let (selected, rest) = if allowed_categories.is_empty() {
             (Vec::new(), None)
@@ -349,10 +365,10 @@ pub async fn perform_quick_clean(categories: Vec<String>) -> Result<CleanReportD
                 home_path: home_path.clone(),
             });
         }
-        (home_path, home_dir, selected)
+        (home_path, home_dir, selected, mode)
     };
 
-    let mut system_trash = SystemTrash::default();
+    let mut system_trash = SystemTrash::with_mode(mode);
     let mut moved_count = 0usize;
     let mut failed_count = 0usize;
     let mut freed_bytes = 0u64;
@@ -384,6 +400,7 @@ pub async fn perform_quick_clean(categories: Vec<String>) -> Result<CleanReportD
             &home_path,
             OperationKind::QuickClean,
             category,
+            mode,
             &sizes,
             &mut issues,
         );

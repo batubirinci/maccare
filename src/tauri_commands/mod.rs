@@ -13,6 +13,8 @@ pub mod system;
 
 use std::path::{Path, PathBuf};
 
+use crate::model::DisposalMode;
+
 pub(crate) fn get_verified_home() -> Result<PathBuf, String> {
     std::env::var_os("HOME")
         .map(PathBuf::from)
@@ -27,6 +29,7 @@ pub(crate) fn record_stats_or_issue(
     home: &Path,
     kind: crate::persistence::OperationKind,
     category: crate::persistence::StatsCategory,
+    disposal: DisposalMode,
     sizes: &[u64],
     issues: &mut Vec<String>,
 ) {
@@ -34,10 +37,19 @@ pub(crate) fn record_stats_or_issue(
         return;
     }
     let record = crate::persistence::LocalStore::for_home(home)
-        .and_then(|store| store.record_success_batch_with_category(kind, category, sizes));
+        .and_then(|store| store.record_disposed_batch(kind, category, disposal, sizes));
     if let Err(error) = record {
         issues.push(format!("İstatistik kaydı yapılamadı: {error}"));
     }
+}
+
+/// Komut biçim göndermezse Ayarlar'daki varsayılan; okunamazsa `Trash`.
+pub(crate) fn resolve_mode(home: &Path, mode: Option<DisposalMode>) -> DisposalMode {
+    mode.unwrap_or_else(|| {
+        crate::persistence::LocalStore::for_home(home)
+            .map(|store| store.load_preferences().value.default_disposal)
+            .unwrap_or_default()
+    })
 }
 
 /// Fresh state handle for scan → review → clean flows.

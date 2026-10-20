@@ -25,6 +25,9 @@ use std::{
 #[path = "../src/cleanup.rs"]
 mod cleanup;
 #[allow(dead_code)]
+#[path = "../src/eraser.rs"]
+mod eraser;
+#[allow(dead_code)]
 #[path = "../src/model.rs"]
 mod model;
 #[allow(dead_code)]

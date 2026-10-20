@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     cleanup::{self, SystemTrash},
+    model::DisposalMode,
     persistence::{OperationKind, StatsCategory},
     scanner::{
         self,
@@ -220,14 +221,29 @@ pub(crate) fn scan_duplicates_at(home: &Path, folder: &Path) -> std::io::Result<
 }
 
 /// Move the reviewed duplicate copies to Trash, keeping the chosen keeper.
+// Mevcut testlerin çağırdığı Çöp Sepeti yolu; uygulama `_with_mode` kullanır.
+#[allow(dead_code)]
 pub(crate) fn clean_duplicates_at(
+    home: &Path,
+    folder: &Path,
+    state_id: u64,
+    selection: &[DuplicateCleanSelection],
+) -> std::io::Result<FolderCleanReportDto> {
+    clean_duplicates_with_mode(home, folder, state_id, selection, DisposalMode::Trash)
+}
+
+/// İncelenen kopyaları, saklanacak kopyayı koruyarak seçilen biçimle temizler.
+pub(crate) fn clean_duplicates_with_mode(
     home: &Path,
     _folder: &Path,
     state_id: u64,
     selection: &[DuplicateCleanSelection],
+    mode: DisposalMode,
 ) -> std::io::Result<FolderCleanReportDto> {
     let home_dir = scanner::open_verified_home(home)?;
-    scanner::trash_probe::check_trash(&home_dir)?;
+    if mode == DisposalMode::Trash {
+        scanner::trash_probe::check_trash(&home_dir)?;
+    }
     let FolderState::Duplicates { root, mut groups } = take_state(state_id).ok_or_else(|| {
         std::io::Error::new(std::io::ErrorKind::NotFound, "Tarama durumu bulunamadı")
     })?
@@ -289,9 +305,15 @@ pub(crate) fn clean_duplicates_at(
         &plan,
         &cancelled,
         |_| {},
-        &mut SystemTrash::default(),
+        &mut SystemTrash::with_mode(mode),
     );
-    finish_folder_report(home, outcome, &planned_sizes, StatsCategory::Duplicate)
+    finish_folder_report(
+        home,
+        outcome,
+        &planned_sizes,
+        StatsCategory::Duplicate,
+        mode,
+    )
 }
 
 /// Scan a folder (or `~/Downloads` when unset) for photos with quality flags.
@@ -333,14 +355,29 @@ pub(crate) fn scan_photos_at(home: &Path, folder: &Path) -> std::io::Result<Phot
 }
 
 /// Move the reviewed photos to Trash.
+// Mevcut testlerin çağırdığı Çöp Sepeti yolu; uygulama `_with_mode` kullanır.
+#[allow(dead_code)]
 pub(crate) fn clean_photos_at(
+    home: &Path,
+    folder: &Path,
+    state_id: u64,
+    selection: &[usize],
+) -> std::io::Result<FolderCleanReportDto> {
+    clean_photos_with_mode(home, folder, state_id, selection, DisposalMode::Trash)
+}
+
+/// İncelenen fotoğrafları seçilen biçimle temizler.
+pub(crate) fn clean_photos_with_mode(
     home: &Path,
     _folder: &Path,
     state_id: u64,
     selection: &[usize],
+    mode: DisposalMode,
 ) -> std::io::Result<FolderCleanReportDto> {
     let home_dir = scanner::open_verified_home(home)?;
-    scanner::trash_probe::check_trash(&home_dir)?;
+    if mode == DisposalMode::Trash {
+        scanner::trash_probe::check_trash(&home_dir)?;
+    }
     let FolderState::Photos { root, files } = take_state(state_id).ok_or_else(|| {
         std::io::Error::new(std::io::ErrorKind::NotFound, "Tarama durumu bulunamadı")
     })?
@@ -382,9 +419,9 @@ pub(crate) fn clean_photos_at(
         &plan,
         &cancelled,
         |_| {},
-        &mut SystemTrash::default(),
+        &mut SystemTrash::with_mode(mode),
     );
-    finish_folder_report(home, outcome, &planned_sizes, StatsCategory::Photo)
+    finish_folder_report(home, outcome, &planned_sizes, StatsCategory::Photo, mode)
 }
 
 /// Convert a move outcome into a DTO and record successful sizes locally.
@@ -393,6 +430,7 @@ fn finish_folder_report(
     outcome: std::io::Result<cleanup::CleanupReport>,
     planned_sizes: &[u64],
     category: StatsCategory,
+    mode: DisposalMode,
 ) -> std::io::Result<FolderCleanReportDto> {
     let report = outcome?;
     let mut dto = FolderCleanReportDto::default();
@@ -413,6 +451,7 @@ fn finish_folder_report(
         home,
         OperationKind::SelectedFolder,
         category,
+        mode,
         &moved_sizes,
         &mut dto.issues,
     );
@@ -430,9 +469,12 @@ pub fn scan_duplicates(folder: Option<String>) -> Result<DuplicateScanDto, Strin
 pub fn clean_duplicates(
     state_id: u64,
     groups: Vec<DuplicateCleanSelection>,
+    mode: Option<DisposalMode>,
 ) -> Result<FolderCleanReportDto, String> {
     let home = super::get_verified_home()?;
-    clean_duplicates_at(&home, &home, state_id, &groups).map_err(|error| error.to_string())
+    let mode = super::resolve_mode(&home, mode);
+    clean_duplicates_with_mode(&home, &home, state_id, &groups, mode)
+        .map_err(|error| error.to_string())
 }
 
 #[tauri::command(async)]
@@ -442,9 +484,15 @@ pub fn scan_photos(folder: Option<String>) -> Result<PhotoScanDto, String> {
 }
 
 #[tauri::command(async)]
-pub fn clean_photos(state_id: u64, selection: Vec<usize>) -> Result<FolderCleanReportDto, String> {
+pub fn clean_photos(
+    state_id: u64,
+    selection: Vec<usize>,
+    mode: Option<DisposalMode>,
+) -> Result<FolderCleanReportDto, String> {
     let home = super::get_verified_home()?;
-    clean_photos_at(&home, &home, state_id, &selection).map_err(|error| error.to_string())
+    let mode = super::resolve_mode(&home, mode);
+    clean_photos_with_mode(&home, &home, state_id, &selection, mode)
+        .map_err(|error| error.to_string())
 }
 
 /// Native folder picker for custom scan roots (rfd, no shell-out).

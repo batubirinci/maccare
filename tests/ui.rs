@@ -8,6 +8,9 @@ mod charts;
 #[allow(dead_code)]
 mod cleanup;
 #[allow(dead_code)]
+#[path = "../src/eraser.rs"]
+mod eraser;
+#[allow(dead_code)]
 #[path = "../src/icons.rs"]
 mod icons;
 #[allow(dead_code)]
@@ -1626,6 +1629,7 @@ fn statistics_history_uses_turkish_names_and_readable_time() {
                 logical_bytes: 5,
                 at_unix_seconds: 0,
                 category: persistence::StatsCategory::Cache,
+                disposal: model::DisposalMode::Trash,
             }],
         },
         ..Default::default()

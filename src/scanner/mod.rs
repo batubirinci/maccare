@@ -330,7 +330,7 @@ pub fn open_components(home: &Dir, components: &[&str]) -> std::io::Result<Optio
 
 pub fn revalidate(home: &Dir, candidate: &FileCandidate) -> std::io::Result<()> {
     let (parent, name) = open_candidate_parent(home, candidate)?;
-    verify_candidate_leaf(&parent, &name, candidate)
+    verify_candidate_leaf(&parent, &name, candidate).map(|_| ())
 }
 
 pub fn ensure_same_device(actual: u64, expected: u64) -> std::io::Result<()> {
@@ -385,7 +385,7 @@ pub fn verify_candidate_leaf(
     parent: &Dir,
     name: &std::ffi::OsStr,
     candidate: &FileCandidate,
-) -> std::io::Result<()> {
+) -> std::io::Result<cap_std::fs::Metadata> {
     let metadata = parent.symlink_metadata(name)?;
     if metadata.file_type().is_symlink() || !metadata.is_file() {
         return Err(invalid("candidate changed to a non-regular file"));
@@ -398,7 +398,7 @@ pub fn verify_candidate_leaf(
     {
         return Err(invalid("candidate changed since scan"));
     }
-    Ok(())
+    Ok(metadata)
 }
 
 fn invalid(message: &str) -> std::io::Error {

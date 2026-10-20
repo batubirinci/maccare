@@ -8,6 +8,9 @@ mod charts;
 #[allow(dead_code)]
 mod cleanup;
 #[allow(dead_code)]
+#[path = "../src/eraser.rs"]
+mod eraser;
+#[allow(dead_code)]
 #[path = "../src/icons.rs"]
 mod icons;
 #[allow(dead_code)]
