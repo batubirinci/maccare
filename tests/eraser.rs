@@ -5,14 +5,22 @@
 mod eraser;
 
 use std::{
-    ffi::OsStr,
+    ffi::{CString, OsStr},
     fs,
     io::{self, Read},
-    os::unix::fs::MetadataExt as _,
+    os::unix::{
+        ffi::OsStrExt as _,
+        fs::{MetadataExt as _, PermissionsExt as _},
+    },
     path::{Path, PathBuf},
+    sync::mpsc,
+    time::Duration,
 };
 
-use cap_std::{ambient_authority, fs::Dir};
+use cap_std::{
+    ambient_authority,
+    fs::{Dir, Metadata},
+};
 
 fn temp_root() -> (tempfile::TempDir, PathBuf, Dir, u64) {
     let guard = tempfile::tempdir().unwrap();
@@ -22,8 +30,8 @@ fn temp_root() -> (tempfile::TempDir, PathBuf, Dir, u64) {
     (guard, path, dir, device)
 }
 
-fn accept(_: &Dir, _: &OsStr) -> io::Result<()> {
-    Ok(())
+fn accept(parent: &Dir, name: &OsStr) -> io::Result<Metadata> {
+    parent.symlink_metadata(name)
 }
 
 fn write(path: &Path, bytes: &[u8]) {
@@ -72,8 +80,9 @@ fn changed_item_is_skipped_when_verify_fails() {
         device,
         false,
         |parent, name| {
-            if parent.symlink_metadata(name)?.len() == recorded {
-                Ok(())
+            let meta = parent.symlink_metadata(name)?;
+            if meta.len() == recorded {
+                Ok(meta)
             } else {
                 Err(io::Error::new(io::ErrorKind::InvalidData, "değişmiş"))
             }
@@ -142,4 +151,153 @@ fn secure_delete_refuses_hard_linked_file() {
     assert!(error.to_string().contains("başka bağlantıları"), "{error}");
     assert_eq!(fs::read(path.join("a.bin")).unwrap(), b"shared");
     assert_eq!(fs::read(path.join("b.bin")).unwrap(), b"shared");
+}
+
+#[test]
+fn secure_delete_unlinks_fifo_without_blocking() {
+    let (_guard, path, dir, device) = temp_root();
+    fs::create_dir(path.join("a")).unwrap();
+    let fifo = CString::new(path.join("a/pipe").as_os_str().as_bytes()).unwrap();
+    // SAFETY: NUL ile biten geçici klasör yolu.
+    assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o600) }, 0);
+
+    let (sender, receiver) = mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = sender.send(eraser::erase(&dir, OsStr::new("a"), device, true, accept));
+    });
+    let result = receiver
+        .recv_timeout(Duration::from_secs(5))
+        .expect("güvenli silme FIFO'da takıldı");
+
+    assert_eq!(result.unwrap(), 0);
+    assert!(!path.join("a").exists());
+}
+
+#[test]
+fn item_replaced_after_verify_is_refused() {
+    let (_guard, path, dir, device) = temp_root();
+    write(&path.join("cache.bin"), b"old");
+
+    let error = eraser::erase(
+        &dir,
+        OsStr::new("cache.bin"),
+        device,
+        false,
+        |parent, name| {
+            let meta = parent.symlink_metadata(name)?;
+            fs::rename(path.join("cache.bin"), path.join("moved.bin"))?;
+            fs::write(path.join("cache.bin"), b"new")?;
+            Ok(meta)
+        },
+    )
+    .unwrap_err();
+
+    assert!(error.to_string().contains("değişmiş"), "{error}");
+    assert_eq!(fs::read(path.join("cache.bin")).unwrap(), b"new");
+    assert_eq!(fs::read(path.join("moved.bin")).unwrap(), b"old");
+}
+
+#[test]
+fn secure_delete_refuses_sparse_file_but_plain_delete_removes_it() {
+    let (_guard, path, dir, device) = temp_root();
+    let size = 64 * 1024 * 1024;
+    fs::File::create(path.join("sparse.bin"))
+        .unwrap()
+        .set_len(size)
+        .unwrap();
+    let meta = fs::metadata(path.join("sparse.bin")).unwrap();
+    assert!(
+        meta.blocks() * 512 < meta.len(),
+        "dosya sistemi seyrek değil"
+    );
+
+    let error = eraser::erase(&dir, OsStr::new("sparse.bin"), device, true, accept).unwrap_err();
+
+    assert!(error.to_string().contains("seyrek"), "{error}");
+    assert_eq!(fs::metadata(path.join("sparse.bin")).unwrap().len(), size);
+    let freed = eraser::erase(&dir, OsStr::new("sparse.bin"), device, false, accept).unwrap();
+    assert_eq!(freed, size);
+    assert!(!path.join("sparse.bin").exists());
+}
+
+#[test]
+fn secure_delete_zeroes_files_inside_folders() {
+    let (_guard, path, dir, device) = temp_root();
+    write(&path.join("a/b/secret.bin"), &[0xCD; 4099]);
+    let mut held = fs::File::open(path.join("a/b/secret.bin")).unwrap();
+
+    eraser::erase(&dir, OsStr::new("a"), device, true, accept).unwrap();
+
+    let mut after = Vec::new();
+    held.read_to_end(&mut after).unwrap();
+    assert_eq!(after.len(), 4099);
+    assert!(after.iter().all(|byte| *byte == 0));
+}
+
+#[test]
+fn folder_whose_identity_changed_is_not_emptied() {
+    let (_guard, path, dir, device) = temp_root();
+    write(&path.join("a/keep.txt"), b"keep");
+    fs::create_dir(path.join("b")).unwrap();
+    let other = dir.symlink_metadata("b").unwrap();
+
+    let error = eraser::erase_known(&dir, OsStr::new("a"), &other, device, false).unwrap_err();
+
+    assert!(error.to_string().contains("değişti"), "{error}");
+    assert_eq!(fs::read(path.join("a/keep.txt")).unwrap(), b"keep");
+}
+
+#[test]
+fn invalid_names_are_rejected() {
+    let (_guard, path, dir, device) = temp_root();
+    write(&path.join("a/keep.txt"), b"keep");
+
+    for name in [
+        OsStr::new(""),
+        OsStr::new("."),
+        OsStr::new(".."),
+        OsStr::new("a/keep.txt"),
+        OsStr::from_bytes(b"a\0b"),
+    ] {
+        let error = eraser::erase(&dir, name, device, false, accept).unwrap_err();
+        assert_eq!(
+            error.kind(),
+            io::ErrorKind::InvalidInput,
+            "{name:?}: {error}"
+        );
+        let error = eraser::erase_entry(&dir, name, device, false).unwrap_err();
+        assert_eq!(
+            error.kind(),
+            io::ErrorKind::InvalidInput,
+            "{name:?}: {error}"
+        );
+    }
+    assert_eq!(fs::read(path.join("a/keep.txt")).unwrap(), b"keep");
+}
+
+#[test]
+fn nested_error_names_the_failing_item() {
+    let (_guard, path, dir, device) = temp_root();
+    write(&path.join("a/inner.bin"), b"shared");
+    fs::hard_link(path.join("a/inner.bin"), path.join("outside.bin")).unwrap();
+
+    let error = eraser::erase(&dir, OsStr::new("a"), device, true, accept).unwrap_err();
+
+    let message = error.to_string();
+    assert!(message.contains("inner.bin: "), "{message}");
+    assert!(message.contains("başka bağlantıları"), "{message}");
+    assert_eq!(fs::read(path.join("outside.bin")).unwrap(), b"shared");
+}
+
+#[test]
+fn secure_delete_of_read_only_file_explains_permission() {
+    let (_guard, path, dir, device) = temp_root();
+    write(&path.join("ro.bin"), b"data");
+    fs::set_permissions(path.join("ro.bin"), fs::Permissions::from_mode(0o444)).unwrap();
+
+    let error = eraser::erase(&dir, OsStr::new("ro.bin"), device, true, accept).unwrap_err();
+
+    assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
+    assert!(error.to_string().contains("yazma izni"), "{error}");
+    assert_eq!(fs::read(path.join("ro.bin")).unwrap(), b"data");
 }

@@ -4,6 +4,11 @@
 //! Kapılar taşımayla aynıdır: dizin tutamacına göreli işlem, sembolik bağlantı
 //! asla izlenmez (bağlantının yalnız kendisi silinir), alt klasörler açılırken
 //! dev/ino doğrulanır, başka diske geçilmez.
+//!
+//! Kalan yarış: macOS'ta `funlinkat` yok; `unlinkat` ada göre çalışır. Son
+//! `lstat` ile `unlinkat` arasında ad başka öğeyle değiştirilirse araya konan
+//! öğe silinebilir (bağlantı izlenmez, kök dışına çıkılmaz). Güvenli silmede
+//! sıfırlanan içerik açık tutamaçta ino ile doğrulanır.
 
 use std::{
     ffi::{CString, OsStr, OsString},
@@ -22,17 +27,43 @@ use cap_std::fs::{Dir, Metadata, MetadataExt};
 const ZERO_CHUNK: usize = 1024 * 1024;
 
 /// `verify` incelenen kimliği yeniden doğruladıktan sonra `parent` içindeki
-/// `name` öğesini siler. Dönen değer silinen normal dosyaların mantıksal
-/// boyutudur.
+/// `name` öğesini siler. `verify` doğruladığı `lstat` sonucunu döner; silmeden
+/// hemen önceki `lstat` aynı dev/ino'yu göstermezse öğe "değişmiş" sayılır.
+/// Dönen değer silinen normal dosyaların mantıksal boyutudur.
 pub fn erase(
     parent: &Dir,
     name: &OsStr,
     device: u64,
     secure: bool,
-    verify: impl Fn(&Dir, &OsStr) -> io::Result<()>,
+    verify: impl Fn(&Dir, &OsStr) -> io::Result<Metadata>,
 ) -> io::Result<u64> {
-    verify(parent, name)?;
-    erase_entry(parent, name, device, secure)
+    check_name(name)?;
+    let verified = verify(parent, name)?;
+    let meta = parent.symlink_metadata(name)?;
+    if meta.dev() != verified.dev() || meta.ino() != verified.ino() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "doğrulamadan sonra değişmiş; silinmedi",
+        ));
+    }
+    erase_known(parent, name, &meta, device, secure)
+}
+
+/// Tek bileşenli, gerçek bir girdi adı olmalı.
+fn check_name(name: &OsStr) -> io::Result<()> {
+    let bytes = name.as_bytes();
+    if bytes.is_empty()
+        || name == "."
+        || name == ".."
+        || bytes.contains(&b'/')
+        || bytes.contains(&0)
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "geçersiz öğe adı; silinmedi",
+        ));
+    }
+    Ok(())
 }
 
 /// Doğrulama olmadan tek girdiyi siler (Çöp'ü boşaltma ve klasör içi).
@@ -40,7 +71,20 @@ pub fn erase(
 /// bırakır ve nedeni döner.
 // ponytail: yarıda kalan klasör silmesi kalan içeriği yerinde bırakır; geri alma yok.
 pub fn erase_entry(parent: &Dir, name: &OsStr, device: u64, secure: bool) -> io::Result<u64> {
+    check_name(name)?;
     let meta = parent.symlink_metadata(name)?;
+    erase_known(parent, name, &meta, device, secure)
+}
+
+/// `meta`, `name`'in silmeden hemen önce alınmış `lstat` sonucudur.
+pub(crate) fn erase_known(
+    parent: &Dir,
+    name: &OsStr,
+    meta: &Metadata,
+    device: u64,
+    secure: bool,
+) -> io::Result<u64> {
+    check_name(name)?;
     if meta.dev() != device {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
@@ -67,13 +111,21 @@ pub fn erase_entry(parent: &Dir, name: &OsStr, device: u64, secure: bool) -> io:
             .collect::<io::Result<Vec<OsString>>>()?;
         let mut freed = 0u64;
         for child_name in names {
-            freed = freed.saturating_add(erase_entry(&child, &child_name, device, secure)?);
+            let erased = erase_entry(&child, &child_name, device, secure).map_err(|error| {
+                io::Error::new(
+                    error.kind(),
+                    format!("{}: {error}", child_name.to_string_lossy()),
+                )
+            })?;
+            freed = freed.saturating_add(erased);
         }
         parent.remove_dir(name)?;
         return Ok(freed);
     }
-    if secure {
-        overwrite(parent, name, &meta)?;
+    // FIFO, soket ve aygıt yalnız bağlantısı kaldırılarak silinir: açmak bekletir
+    // ve sıfırlanacak içerikleri yoktur.
+    if secure && meta.is_file() {
+        overwrite(parent, name, meta)?;
         parent.remove_file(name).map_err(|error| {
             io::Error::new(
                 error.kind(),
@@ -102,7 +154,14 @@ pub(crate) fn overwrite(parent: &Dir, name: &OsStr, expected: &Metadata) -> io::
         )
     };
     if fd < 0 {
-        return Err(io::Error::last_os_error());
+        let error = io::Error::last_os_error();
+        if error.kind() == io::ErrorKind::PermissionDenied {
+            return Err(io::Error::new(
+                error.kind(),
+                format!("dosyaya yazma izni yok; güvenli silinmedi: {error}"),
+            ));
+        }
+        return Err(error);
     }
     // SAFETY: `fd` az önce açıldı ve başka sahibi yok.
     let mut file = unsafe { File::from_raw_fd(fd) };
@@ -119,6 +178,13 @@ pub(crate) fn overwrite(parent: &Dir, name: &OsStr, expected: &Metadata) -> io::
             "dosyanın başka bağlantıları var; güvenli silinmedi",
         ));
     }
+    // Delikleri yazmak yeni blok ayırır, eski blokları sıfırlamaz; disk de dolabilir.
+    if opened.blocks().saturating_mul(512) < opened.len() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "seyrek dosya; güvenli silinemez",
+        ));
+    }
     let zeros = vec![0u8; ZERO_CHUNK];
     let mut left = opened.len();
     while left > 0 {
@@ -128,5 +194,7 @@ pub(crate) fn overwrite(parent: &Dir, name: &OsStr, expected: &Metadata) -> io::
         })?;
         left -= step as u64;
     }
-    file.sync_all()
+    file.sync_all().map_err(|error| {
+        io::Error::new(error.kind(), format!("güvenli silme yarıda kaldı: {error}"))
+    })
 }
