@@ -1059,7 +1059,7 @@
         MacCareMotion.setButtonBusy(grantBtn, false);
         grantBtn.disabled = false;
         modal.hidden = true;
-        document.removeEventListener('keydown', onKey);
+        window.removeEventListener('keydown', onKey, true);
         modal.removeEventListener('click', onBackdrop);
         grantBtn.onclick = null;
         cancelBtn.onclick = null;
@@ -1068,6 +1068,8 @@
         resolve(granted);
       };
       const onKey = (event) => {
+        // Pencere açıkken genel kısayollar (ör. Disk Haritası ⌘A, onay penceresinin Esc'i) çalışmaz.
+        event.stopPropagation();
         if (event.key === 'Escape') {
           event.preventDefault();
           finish(false);
@@ -1098,8 +1100,10 @@
         grantBtn.focus();
       };
       cancelBtn.onclick = () => finish(false);
-      // Belgede dinlenir: odak pencere dışına düşse de Esc kapatır, Tab pencereye döner.
-      document.addEventListener('keydown', onKey);
+      // Pencere (window) yakalama evresinde dinlenir: odak pencere dışına düşse de Esc kapatır,
+      // Tab pencereye döner; stopPropagation belgedeki ve öğelerdeki diğer keydown dinleyicilerine
+      // olayı ulaştırmaz (belgedeki dinleyici önce kaydedildiği için kabarcık evresi yetmez).
+      window.addEventListener('keydown', onKey, true);
       modal.addEventListener('click', onBackdrop);
     });
     permissionPending = { kind, promise };

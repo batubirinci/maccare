@@ -623,6 +623,9 @@
     .maccare-switch:disabled { opacity: 0.6; cursor: progress; }
     /* L2: ekran geçişinde programatik başlık odağı görsel halka çizmesin */
     .view-pane h1[tabindex="-1"]:focus { outline: none; }
+    /* İzin penceresi: boş canlı bölge flex `gap-4` boşluğu bırakmasın. display:none değil:
+       gizli canlı bölge metinle aynı anda görünür olunca ekran okuyucu okumayabilir. */
+    #permissionStatus:empty { margin-top: -1rem; }
     /* Disk Haritası (diskmap.js) */
     .dm-canvas-wrap { position: relative; min-height: 320px; }
     #dmTreemap { display: block; border-radius: 12px; user-select: none; -webkit-user-select: none; }

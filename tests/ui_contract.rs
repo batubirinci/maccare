@@ -742,6 +742,9 @@ fn permission_modal_markup_and_kinds() {
     assert!(status.contains("aria-live=\"polite\""));
     // İnceleme minör 3: canlı bölge hep DOM'da ve görünür (gizli→görünür + metin aynı anda okunmaz).
     assert!(!status.contains("hidden"));
+    // Görev 10: boşken flex boşluğu bırakmaz, ama display:none ile ağaçtan da çıkmaz.
+    assert!(INDEX_HTML.contains("#permissionStatus:empty { margin-top: -1rem; }"));
+    assert!(!INDEX_HTML.contains("#permissionStatus:empty { display: none"));
     assert!(!js_function_body(APP_JS, "function requestPermission(").contains("statusEl.hidden"));
     let kinds = &APP_JS[APP_JS
         .find("const PERMISSION_KINDS")
@@ -819,8 +822,10 @@ fn permission_resumes_the_confirmed_call_or_cancels_quietly() {
         "cancelBtn.onclick = () => finish(false)",
         "token.cancelled = true",
         // İnceleme Ö-A: Esc/Tab pencere açıkken belgede dinlenir, kapanınca kalkar.
-        "document.addEventListener('keydown', onKey)",
-        "document.removeEventListener('keydown', onKey)",
+        // Görev 10: yakalama evresi + stopPropagation → açıkken genel kısayollar (⌘A) çalışmaz.
+        "window.addEventListener('keydown', onKey, true)",
+        "window.removeEventListener('keydown', onKey, true)",
+        "event.stopPropagation();",
         "trapFocus(modal, event)",
         // Minör 1: farklı türde ikinci istek ilk pencere kapanana dek bekler.
         "permissionPending.kind === kind",
