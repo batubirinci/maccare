@@ -4,6 +4,8 @@ mod app;
 mod charts;
 mod cleanup;
 #[allow(dead_code)]
+mod eraser;
+#[allow(dead_code)]
 mod icons;
 #[allow(dead_code)]
 mod illustration;
