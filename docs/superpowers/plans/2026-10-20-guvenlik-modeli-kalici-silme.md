@@ -5069,3 +5069,35 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 - `/var/tmp/maccare-helper-spike.txt` → `euid=0` (launchd yardımcıyı root olarak başlattı).
 - Görev 7 için düzeltme: `beforeBundleCommand` düz metin verilince `tauri.conf.json`'ın üst klasöründe çalışıyor; çalışan biçim `{"script": "cargo build --release --bin maccare-helper", "cwd": "."}`. Yardımcıya sabit kimlik için `codesign --force -s - -i com.maccare.helper` eki isteğe bağlı (Tauri yeniden imzalıyor; denenmedi).
 - Sonuç: K6-B varyantlarına gerek yok; Görev 7–10 K6-A metniyle uygulanır.
+
+## SDD kayıt defteri
+
+Dal `worktree-alt-proje-1-guvenlik-modeli`. Görev başına commit'ler (eski → yeni):
+
+| Görev | Commit'ler |
+|---|---|
+| Spec + plan | `7d1c4ac`, `9fffd7c` |
+| 1 Spike (K6-A) | `4780736` |
+| 2 `DisposalMode` + `default_disposal` | `520e1b5` |
+| 3 `src/eraser.rs` | `e3e6e48`, `db438a6`, `4779690`, `baef35f` |
+| 4 Temizlik yollarına biçim | `ea2238b`, `d0a106e`, `e270c9e`, `cebe551`, `14814d9` |
+| 5 Çöp'ü boşalt | `ec0a365`, `da330fe` |
+| 6 Yardımcı protokolü | `ce3d1cd`, `8b02605`, `5583dfd` |
+| 7 Yardımcı ikilisi | `8e8ead9`, `c158231` (spec K8), `9024076`, `2d2af7b`, `c0e1350` (spec K8 timeout), `72b89f9` |
+| 8 İstemci, kayıt, sistem kökü satırları | `083b23c`, `5973d7f`, `a5f7a94`, `b871324`, `13bee0f` |
+| 9 Arayüz + K9 izin penceresi | `3569867`, `99d644d`, `9b7e324` (spec K9), `a4fbabb`, `80c517d` |
+| 10 Kurallar ve belgeler | `63296f4`, `b48a020`, ardından `docs:` commit'i (AGENTS.md, README.md, docs/feature-map.md, Info.plist, bu bölüm) |
+
+Bilinçli sapmalar (inceleme kararlarıyla kabul edildi):
+
+- **Eraser imzası:** `erase(…, verify: impl Fn(&Dir, &OsStr) -> io::Result<Metadata>)`; plandaki `-> io::Result<()>` yerine doğrulanan `lstat` döner ve silmeden hemen önceki `lstat` aynı dev/ino'yu göstermezse "değişmiş" reddi verilir (`4779690`). Ayrıca salt okunur ön denetim (`d0a106e`): tek sorunlu girdi seçili öğenin tamamını reddeder; güvenli silmede seyrek/sıkıştırılmış ve `nlink > 1` dosyalar reddedilir; üzerine yazma `openat(O_NOFOLLOW)` ile (`db438a6`).
+- **Ö2 — korunan ağacın üst klasörü:** Disk Haritası'nda korunan bir ağacı içeren üst klasör (ör. `Library/Application Support`) artık her biçimde, Çöp Sepeti dahil, reddedilir (`e270c9e`). Bu, P2'nin "mevcut taşıma davranışı değişmez" ilkesinden bilinçli sapmadır: üst klasörü seçmek korunan ağacı (ör. MacCare deposu, anahtar zinciri) da kapsar; kalıcı biçimde geri alınamaz, Çöp biçiminde de korunan veriyi yerinden taşırdı. Koruma kimlik tabanlı (`cebe551`) ve harf duyarsızdır (`14814d9`).
+- **Sistem köklerinde ≥ 2 bileşen:** P12'deki `com.apple*` ilk bileşen reddine ek olarak `SystemCaches`/`SystemLogs` altında üst düzey öğe silinmez (`8b02605`): root'a ait satıcı klasörü silinirse herhangi bir kullanıcı aynı adı yeniden oluşturup bağlantı koyabilir. Uygulama listesi de yalnız satıcı klasörlerinin içini gösterir, grup/herkes yazılabilir klasörleri atlar.
+- **K8 (işlem başına parola):** İnceleme sonrası spec'e eklendi (`c158231`): her sistem temizliği işlemi `com.maccare.helper.erase` hakkı için yeni bir `AuthorizationRef` alır, işlem sonunda `DestroyRights`. Kural `timeout 300`, `shared false`; plan/spec'teki ilk `timeout 0` authd'de ön yetkilendirmeyi atlayıp yardımcıda her denetimi süresi dolmuş saydığı için değiştirildi (`c0e1350`). Nonce el sıkışması + istek sonrası denetim jetonu eşitliği (`9024076`); istemci `getpeereid` ile root sunucuyu doğrular (`5973d7f`).
+- **K9 (uygulama içi izin penceresi):** Kullanıcı kararıyla spec'e eklendi (`9b7e324`); `#fdaBanner` kaldırıldı, `#permissionModal` + `ui/permission-logic.js` yalnız durum yoklar ve onaylı işlemi sürdürür.
+- **P1 — biçim menüsü onay penceresinde:** Spec'teki "ana düğmede menü" yerine tek `showConfirmModal` içinde `#modalDisposal` (uygulama kaldırmada `#appLeftoverDisposal`).
+- **Ana düğme etiketleri biçimden bağımsız** (`99d644d`): seçim pencerede yapıldığı için düğme metinleri "Çöp'e taşı" demez; onay metinleri biçime göre kuyruk ekler; yıkıcı pencerede ilk odak "Vazgeç"tedir.
+- **Görev 10 arayüz düzeltmeleri** (`63296f4`): izin penceresi klavyeyi `window` yakalama evresinde dinleyip `stopPropagation` yapar (belgedeki Disk Haritası ⌘A dinleyicisi önce kaydedildiği için kabarcık evresinde durdurmak yetmezdi). Boş `#permissionStatus` için `display: none` yerine `margin-top: -1rem`: gizli canlı bölge metinle aynı anda görünür olunca ekran okuyucu okumayabilir (Görev 9 inceleme minör 3).
+- **Zaman sınırları:** yardımcı bağlantı başına 120 sn, istemci yanıt bekleme 130 sn; aşımda arayüz olası kısmi silmeyi bildirir.
+
+Doğrulanmadı (Görev 11'e kalır): yerel pencerede parola/Touch ID akışı, gerçek SMAppService kaydı + yardımcıyla uçtan uca sistem konumu temizliği, Tam Disk Erişimi sonrası yeniden açma gereksinimi, kırmızı onay penceresinin yerel compact/wide ve koyu mod görünümü.

@@ -10,8 +10,23 @@ Durum işaretleri: **var** (kullanıcı akışı tamam), **bilgi** (salt bilgile
 Ortak kurallar (her ekranda):
 
 - Tarama yalnız kullanıcı düğmeye bastığında başlar; açılış ve gezinme tarama başlatmaz.
-- Taşıma yalnız seçili öğeleri, ayrı bir onay penceresinden sonra Çöp Sepeti'ne yapar;
-  Disk Haritası'nda ≥ 100 öğede ek uyarı gösterilir. Kalıcı silme yoktur.
+- Temizlik yalnız seçili öğeleri, ayrı bir onay penceresinden sonra yapar; silme biçimi
+  aynı pencerede seçilir (Çöp Sepeti'ne taşı varsayılan; Kalıcı sil / Güvenli sil kırmızı
+  pencere ve "geri alınamaz" bandıyla; güvenli silmede SSD/APFS notu). Ayarlar'daki
+  varsayılan yalnız ilk seçimi belirler. Disk Haritası'nda ≥ 100 öğede ek uyarı gösterilir
+  (`tests/ui_contract.rs`: `disposal_menu_lives_in_confirm_modal_with_default_first`,
+  `every_clean_flow_sends_the_chosen_mode`; `tests/disposal_commands.rs`).
+- Kalıcı ve güvenli silme `src/eraser.rs` üzerinden: yetenek-göreli, sembolik bağlantı
+  izlenmez, disk sınırı geçilmez, silmeden önce kimlik (dev/ino) yeniden doğrulanır;
+  salt okunur ön denetimde tek sorunlu girdi seçili öğenin tamamını reddeder; seyrek,
+  sıkıştırılmış ya da birden çok bağlantısı olan dosya güvenli silinmez (`tests/eraser.rs`:
+  `secure_delete_preflight_keeps_folder_with_hard_linked_file_intact`,
+  `secure_delete_refuses_sparse_file_but_plain_delete_removes_it`,
+  `symlink_is_removed_without_touching_its_target`).
+- Tam Disk Erişimi ya da yönetici yardımcısının arka plan izni eksikse hata yerine
+  uygulama içi izin penceresi açılır; yalnız durumu yoklar, izin gelince onaylı işlemi
+  sürdürür, "Vazgeç" iptal eder (`permission_modal_markup_and_kinds`,
+  `tests/js/permission_logic.test.mjs`).
 - "Tümünü seç (N)" ve satıra dokunarak seçim yalnız güvenli öğeleri kapsar ve onayı
   atlamaz (`tests/ui_contract.rs`: `row_select_helper_is_safe_and_keyboard_accessible`,
   `select_all_*`).
@@ -21,8 +36,8 @@ Ortak kurallar (her ekranda):
 | # | Ekran | Durum | Kullanıcı akışı | Güvenlik sınırı | Ana testler |
 |---|---|---|---|---|---|
 | 1 | Genel Bakış | var | Hızlı tarama veya Derin Analiz → kategori sonuçları ("Dosyaları gör") → seçim → onaylı taşıma | Derin Analiz'in kişisel kökleri (eski İndirilenler ≥ 30 gün, büyük dosyalar ≥ 500 MiB) isteğe bağlıdır, nokta ile başlayan ve paket dizinlerini atlar, her aday taşımadan önce listelenir ve "Tümünü seç"e girmez | `deep_scan_adds_opt_in_downloads_and_large_files`, `quick_scan_skips_browser_cache_trees`, `select_all_quick_clean_and_overview_pick_only_safe_boxes` |
-| 2 | Hızlı Temizlik | var | Tarama → üç kategori kartı (önbellek, günlük, geliştirme artıkları) → seçim → onaylı taşıma; Çöp Sepeti boyutunu ölçme / Finder'da açma | `~/Library/Caches`, `~/Library/Logs` ve geliştirme kökleri (DerivedData, iOS DeviceSupport, Simülatör önbellekleri); tarayıcı önbellek ağaçları atlanır; boş kategori seçilemez; sembolik bağ reddi | `development_root_yields_development_category`, `device_support_and_simulator_caches_are_separate_roots`, `trash_probe_sums_regular_files_and_skips_symlinks` |
-| 3 | Disk Haritası | var | Kök seç → ilerlemeli tarama (iptal edilebilir) → SVG ağaç haritası + liste (Klasörler / Büyük Dosyalar / Türler) → içine inme, breadcrumb → tek tık seç, çift tık gir, ⌘A, Shift aralığı → onaylı taşıma | Yetenek-göreli ağaç; hard link tek sayılır; paketler yaprak; 200'den fazla dosya tek özet satırına katlanır; korunan yollar (ev kökü, `~/Library`, nokta dosyaları), katlanmış satırlar ve salt okunur kökler asla seçilmez; klasör taşıma dev/ino doğrulamalı | `tests/disk_map.rs` (`tree_aggregates_sizes_counts_hardlinks_once_and_skips_symlinks`, `protected_paths_cover_home_root_library_and_dotfiles`, `cancelled_scan_is_flagged`), `tests/js/diskmap_logic.test.mjs` (yerleşim ve seçim), `tests/ui_diskmap_minor.rs` |
+| 2 | Hızlı Temizlik | var | Tarama → üç kategori kartı (önbellek, günlük, geliştirme artıkları) → seçim → onaylı taşıma; Çöp Sepeti boyutunu ölçme / Finder'da açma / boşaltma (Kalıcı sil ya da Güvenli sil); Sistem konumları: "Sistem Konumlarını Ölç" → satırlar → onay → yönetici parolası/Touch ID → yardımcıyla temizlik | `~/Library/Caches`, `~/Library/Logs` ve geliştirme kökleri (DerivedData, iOS DeviceSupport, Simülatör önbellekleri); tarayıcı önbellek ağaçları atlanır; boş kategori seçilemez; sembolik bağ reddi. Çöp'ü boşaltma Tam Disk Erişimi ister, `.Trash` klasörü kalır. Yardımcı yalnız `/Library/Caches`, `/Library/Logs`, `/Volumes/<ad>/.Trashes/<uid>`; sistem köklerinde üst düzey klasör ve `com.apple*` silinmez; her silme işleminde parola, yalnız son ölçümdeki öğeler | `development_root_yields_development_category`, `device_support_and_simulator_caches_are_separate_roots`, `trash_probe_sums_regular_files_and_skips_symlinks`, `empty_trash_removes_contents_and_keeps_folder`, `rows_need_admin_when_helper_is_missing_and_list_vendor_contents`, `one_grant_per_operation_is_sent_with_every_erase_and_destroyed_once`, `system_roots_keep_top_level_and_shared_folders` |
+| 3 | Disk Haritası | var | Kök seç → ilerlemeli tarama (iptal edilebilir) → SVG ağaç haritası + liste (Klasörler / Büyük Dosyalar / Türler) → içine inme, breadcrumb → tek tık seç, çift tık gir, ⌘A, Shift aralığı → onaylı taşıma | Yetenek-göreli ağaç; hard link tek sayılır; paketler yaprak; 200'den fazla dosya tek özet satırına katlanır; korunan yollar (ev kökü, `~/Library`, nokta dosyaları), katlanmış satırlar ve salt okunur kökler asla seçilmez; koruma yol yazımına değil kimliğe (dev/ino) göredir (ev klasörünün üstündeki ya da başka yazımla ona ulaşan kök de evi korur), korunan ağacı içeren üst klasör her biçimde reddedilir, adlar harf duyarsız karşılaştırılır; klasör taşıma dev/ino doğrulamalı | `tests/disk_map.rs` (`tree_aggregates_sizes_counts_hardlinks_once_and_skips_symlinks`, `protected_paths_cover_home_root_library_and_dotfiles`, `cancelled_scan_is_flagged`), `disk_map_secure_delete_refuses_hard_linked_file`, `tests/js/diskmap_logic.test.mjs` (yerleşim ve seçim), `tests/ui_diskmap_minor.rs` |
 | 4 | Tarayıcı Temizliği | var | Tarama → Safari / Chrome / Firefox kartları (önbellek, geçmiş, çerez) → tarayıcı ve kategori filtreleri → seçim → onaylı taşıma | Keşif salt okunur; çerezler varsayılan olarak seçilmez ve "Tümünü seç"e girmez; açık tarayıcının dosyaları kilitli işaretlenir; taşımadan önce dosya yeniden doğrulanır | `scan_finds_chrome_firefox_and_safari_entries_with_categories`, `locked_files_are_flagged_and_scan_continues`, `revalidate_rejects_changed_files`, `select_all_browser_never_touches_cookies` |
 | 5 | Çift Dosyalar | var | Klasör seç → BLAKE3 gruplama → tür filtresi ve sıralama → önerilen seçim (en eski kopya saklanır) → onaylı taşıma | Her grupta "Bunu sakla" kopyası asla taşınmaz; en küçük boyut ve gizli dosyaları yok say Ayarlar'dan | `protect_newest_and_oldest_keep_one_copy_and_select_rest`, `reviewed_files_rejects_selecting_the_keeper`, `select_all_duplicates_keeps_the_kept_copy_out` |
 | 6 | Fotoğraflar | var | Klasör seç → benzer seri çekimler (dHash), bulanık, karanlık ve ekran görüntüsü adayları → filtre → büyük önizleme → seçim → onaylı taşıma | Bozuk görsel diğer sonuçları durdurmaz; eşikler sabit ve yerel; önizlemeler yalnız İndirilenler, Resimler, Masaüstü ve Belgeler'den salt okunur okunur | `identical_and_scaled_copies_share_dhash`, `detail_free_gradient_is_flagged_blurry_but_sharp_checker_is_not`, `dark_image_is_flagged_dark`, `select_all_photos_visible_only_and_startup_has_no_selection` |
@@ -30,11 +45,12 @@ Ortak kurallar (her ekranda):
 | 8 | Başlangıç | var (sınırlı) | Tarama → LaunchAgent / LaunchDaemon listesi → Apple dışı LaunchAgent'lar için aç/kapat | Plist dosyaları değiştirilmez; tek değişiklik `launchctl enable|disable gui/<uid>/<label>`; LaunchDaemon'lar ve Apple öğeleri salt okunur; seçim yok | `toggles_only_known_non_apple_user_agents`, `daemons_and_macos_items_are_not_toggleable`, `label_shared_with_apple_item_is_rejected` |
 | 9 | Sistem İzleme | var | Yenile → işlemci, bellek, disk, pil ve sistem bilgisi | Değer yoksa "—"; telemetri yok | `battery_plist_sample_parses_health_cycles_and_temperature`, `disk_recommendations_trigger_above_threshold_only` |
 | 10 | İstatistikler | var | Kazanılan alan, başarılı işlem sayısı, gizlilik durumu ve işlem geçmişi | Yalnız başarılı öğeler; gizlilik kapalıyken kayıt yok | `equivalence_converts_bytes_to_photos_and_video_minutes`, `old_statistics_entries_decode_with_default_category` |
-| 11 | Ayarlar | var | Görünüm (açık / koyu / sistem), hareketi azalt, temizlik eşikleri (gizli dosyalar, hızlı temizlik yaşı, büyük dosya eşiği MB), yerel istatistik gizliliği → Kaydet | Aralık doğrulaması; güvenli varsayılanlar | `new_preferences_have_safe_defaults_and_validate`, `out_of_range_new_preferences_are_rejected`, `new_preferences_survive_toml_round_trip` |
+| 11 | Ayarlar | var | Görünüm (açık / koyu / sistem), hareketi azalt, temizlik eşikleri (gizli dosyalar, hızlı temizlik yaşı, büyük dosya eşiği MB), yerel istatistik gizliliği, varsayılan silme biçimi → Kaydet; yönetici yardımcısı: "Durumu yenile" / "İzin ver" / "İzni kaldır" | Aralık doğrulaması; güvenli varsayılanlar (silme biçimi Çöp Sepeti, bilinmeyen değer Çöp Sepeti'ne düşer); yardımcı durumu açılışta sorgulanmaz | `new_preferences_have_safe_defaults_and_validate`, `tests/disposal_prefs.rs`, `out_of_range_new_preferences_are_rejected`, `new_preferences_survive_toml_round_trip` |
 
-Tam Disk Erişimi olmadan macOS `~/.Trash` klasörünü açtırmaz; taşıma gerektiren
-komutlar izni önceden denetler ve arayüz Sistem Ayarları'na yönlendiren bir uyarı
-gösterir (`tests/trash_permission.rs`).
+Çöp Sepeti'ne taşımak Tam Disk Erişimi istemez: komutlar `~/.Trash`'i okumadan
+(`lstat` + `faccessat`) denetler, kalıcı biçimlerde Çöp'e hiç dokunulmaz. Yalnız Çöp
+Sepeti boyutunu ölçmek ve Çöp'ü boşaltmak klasörü açtığı için bu izni ister; izin yoksa
+izin penceresi açılır (`tests/trash_permission.rs`, `full_disk_access_uses_the_permission_modal`).
 
 ## Yerel durum deposu
 
@@ -67,8 +83,9 @@ gösterir (`tests/trash_permission.rs`).
 - Windows'a özel sürücü/yazılım güncelleyicileri, Recuva ve Speccy ekranları.
 - Ağ API'si, bulut hesabı girişi, telemetri, arka plan/otomatik tarama,
   zamanlanmış temizlik (CCleaner "Smart Cleaning" bilinçli olarak yok).
-- Kalıcı silme ve Çöp Sepeti'ni boşaltma; Hızlı Temizlik'teki Çöp Sepeti kartı yalnız
-  boyut gösterir ve Finder'da açar.
+- Çöp Sepeti'ni yaşa göre otomatik boşaltma ve zamanlanmış silme.
+- Yardımcıyla tarama ya da listeleme; yardımcı yalnız kök boyutu ölçer ve tek öğe siler
+  (listeyi uygulama kendi okuyabildiği kadarıyla gösterir).
 - Tek tek çerez koruma (SQLite yeniden yazımı yok); çerez temizliği tüm çerez
   dosyasını kapsar ve varsayılan olarak seçilmez.
 - Başlangıç öğesi kaldırma, LaunchDaemon ve Apple öğelerini değiştirme.
@@ -88,5 +105,17 @@ gösterir (`tests/trash_permission.rs`).
 - Paket ad-hoc imzalıdır; Gatekeeper (`spctl`) reddeder, başka Mac'e dağıtım için
   Developer ID imzası ve noterlik gerekir. İmza kimliği değişince Tam Disk Erişimi
   yeniden verilmesi gerekebilir.
+- Güvenli silme SSD ve APFS'te tam yok etmeyi garanti etmez (disk eski blokları başka
+  yerde tutabilir, APFS klonlarında diğer kopyanın blokları kalır); FileVault önerilir.
+- Yardımcı bir bağlantıya (tek öğe) en çok 120 sn ayırır; çok büyük bir klasörün güvenli
+  silmesi bunu aşabilir ve arayüz hata gösterir. Bilinen her ret nedeni silmeden önce
+  aranır, ama ön denetimden sonra değişen ağaç (ör. değişmez bayrak, yeni bağlantı)
+  klasörü yarım silinmiş bırakabilir; geri alma yoktur.
+- Ad-hoc imza riski (plan P10-risk): imza kimliği sabitlenemediği için yardımcının etkin
+  kapısı yönetici uid'i ve her silme işlemindeki parolayla sınırlıdır; aynı kullanıcıyla
+  çalışan bir süreç `/Applications/MacCare.app`'i değiştirirse yardımcıyı sabit köklerde
+  kullanabilir. Developer ID imzasıyla gereksinim tek satırla sabitlenir.
+- Tam Disk Erişimi verildikten sonra macOS izni ancak uygulama yeniden açılınca
+  uygulayabilir; izin penceresi bu durumda yeniden açmayı önerir.
 - Gerçek Tauri penceresinde VoiceOver ve koyu mod doğrulaması kullanıcıya bırakılmıştır
   (ajan oturumunda ekran kaydı izni yok); web önizlemede doğrulanmıştır.

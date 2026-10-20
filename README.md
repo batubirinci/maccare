@@ -7,8 +7,9 @@ CCleaner'ın macOS sürümündeki güvenli iş akışlarını örnek alır; anca
 - Ağ bağlantısı yok, hesap girişi yok, telemetri yok, reklam yok.
 - Tarama yalnızca kullanıcı başlattığında çalışır; uygulama açılırken veya ekran
   değiştirirken hiçbir tarama başlamaz.
-- Kalıcı silme yoktur: seçilen öğeler ayrı bir onaydan sonra macOS Çöp Sepeti'ne
-  taşınır ve Finder'dan geri alınabilir.
+- Varsayılan Çöp Sepeti'dir: seçilen öğeler ayrı bir onaydan sonra macOS Çöp Sepeti'ne
+  taşınır ve Finder'dan geri alınabilir. Kalıcı ve güvenli silme yalnız onay
+  penceresinde açıkça seçildiğinde yapılır.
 
 ![MacCare Genel Bakış: tarama sonuçları ve Çöp Sepeti'ne taşıma](docs/screenshots/genel-bakis.jpg)
 
@@ -33,7 +34,7 @@ listesi içermez.
 | Ekran | Ne yapar |
 |---|---|
 | Genel Bakış | Hızlı tarama veya Derin Analiz; sonuçları kategori kategori seçip Çöp Sepeti'ne taşıma. Derin Analiz isteğe bağlı olarak eski İndirilenler'i (≥ 30 gün) ve büyük dosyaları (≥ 500 MiB; Masaüstü, Belgeler, Filmler) da listeler |
-| Hızlı Temizlik | Sistem önbellekleri, günlükler ve geliştirme artıkları (ör. Xcode DerivedData); Çöp Sepeti boyutunu ölçme |
+| Hızlı Temizlik | `~/Library` önbellekleri, günlükler ve geliştirme artıkları (ör. Xcode DerivedData); Çöp Sepeti boyutunu ölçme ve boşaltma; Sistem konumları (`/Library/Caches`, `/Library/Logs`, harici disk Çöp Sepetleri) yetkili yardımcıyla |
 | Disk Haritası | Seçilen klasörün SVG ağaç haritası ve listesi; içine inme, büyük dosyalar ve türler sekmeleri, tek tık seç / çift tık gir, ⌘A, Shift ile aralık seçimi |
 | Tarayıcı Temizliği | Safari, Chrome ve Firefox önbellek, geçmiş ve çerez dosyaları; çerezler varsayılan olarak seçilmez, açık tarayıcının dosyaları kilitlenir |
 | Çift Dosyalar | Seçilen klasörde BLAKE3 ile içerik eşleşmesi; her grupta bir kopya ("Bunu sakla") her zaman kalır |
@@ -42,12 +43,12 @@ listesi içermez.
 | Başlangıç | LaunchAgent/LaunchDaemon envanteri; Apple dışı LaunchAgent'lar için aç/kapat |
 | Sistem İzleme | İşlemci, bellek, disk, pil ve sistem bilgisi (yenile ile güncellenir) |
 | İstatistikler | Yerel başarılı işlem geçmişi ve kazanılan alan |
-| Ayarlar | Tema (açık / koyu / sistem), hareketi azalt, temizlik eşikleri, yerel istatistik gizliliği |
+| Ayarlar | Tema (açık / koyu / sistem), hareketi azalt, temizlik eşikleri, yerel istatistik gizliliği, varsayılan silme biçimi, yönetici yardımcısının durumu (izin ver / kaldır) |
 
 Disk Haritası, Hızlı Temizlik, Genel Bakış, Tarayıcı, Çift Dosyalar ve Fotoğraflar'da
 satıra dokunarak seçim ve "Tümünü seç (N)" vardır. Toplu seçim yalnız güvenli öğeleri
 kapsar (korunan konumlar, boş kategoriler, çerezler, kilitli tarayıcı dosyaları ve
-"saklanacak" kopya dışarıda kalır) ve hiçbir zaman taşıma onayını atlamaz.
+"saklanacak" kopya dışarıda kalır) ve hiçbir zaman onay penceresini atlamaz.
 
 ## Güvenlik modeli
 
@@ -58,7 +59,36 @@ kapsar (korunan konumlar, boş kategoriler, çerezler, kilitli tarayıcı dosyal
   `rename` ile yapılır; mevcut bir Çöp Sepeti öğesi asla ezilmez. Taşınan öğenin
   aygıt/inode bilgisi kaynakla eşleşmezse geri alınır.
 - macOS'un korumaya aldığı `.app` paketlerinde (App Management) taşıma, Finder
-  üzerinden Çöp Sepeti'ne düşer; bu yol da yalnız taşır, kalıcı silmez.
+  üzerinden Çöp Sepeti'ne düşer; bu yol yalnız Çöp Sepeti biçiminde kullanılır.
+- Silme biçimini kullanıcı her temizlikte onay penceresinde seçer: Çöp Sepeti'ne taşı
+  (varsayılan), Kalıcı sil, Güvenli sil. Ayarlar'daki varsayılan yalnız menünün ilk
+  seçimini belirler. Kalıcı biçimlerde pencere kırmızıdır ve "geri alınamaz" der.
+- Kalıcı ve güvenli silme yalnız seçili öğelere uygulanır: öğe silinmeden hemen önce
+  taşımadaki kimlik denetiminden geçer, sembolik bağlantının yalnız kendisi silinir,
+  disk sınırı geçilmez. Önce bütün öğe salt okunur olarak denetlenir; tek bir sorunlu
+  girdi (başka disk, değişmiş öğe, yazma izni yok) seçili öğenin tamamını reddeder,
+  hiçbir şey silinmez.
+- Güvenli silme dosyanın üzerine sıfır yazar, diske zorla yazdırır (`F_FULLFSYNC`) ve
+  sonra siler. SSD ve APFS'te eski blokların yok edildiği garanti edilmez; FileVault
+  önerilir. Seyrek, sıkıştırılmış ya da birden çok sabit bağlantısı olan dosya güvenli
+  silinmez.
+- Çöp'ü boşaltma yalnız "Boşalt" düğmesi ve onayla çalışır; `~/.Trash` içeriğini siler,
+  klasörü bırakır.
+- Disk Haritası'nda ev klasörü ve korunan ağaçlar (`~/Library`, anahtar zincirleri,
+  `.ssh` vb.) yol yazımına değil kimliğe (aygıt/inode) göre korunur; korunan bir ağacı
+  içeren üst klasör hiçbir biçimde seçilemez.
+- Sistem önbellekleri (`/Library/Caches`), sistem günlükleri (`/Library/Logs`) ve harici
+  disklerdeki Çöp Sepetleri (`/Volumes/<ad>/.Trashes/<uid>`) root yetkili bir
+  yardımcıyla (`com.maccare.helper`, SMAppService LaunchDaemon) temizlenir. Yardımcı
+  yalnız bu sabit kökleri tanır; tarama, listeleme ve kabuk çalıştırma yapmaz; sistem
+  köklerinde üst düzey (paylaşılan) klasörleri ve `com.apple*` öğelerini silmez. Her
+  bağlantıda gönderenin yönetici olduğunu, yolunu ve kod imzasını doğrular.
+- Yardımcıyla her silme işleminde yönetici parolası ya da Touch ID istenir; izin yalnız
+  o işlem için geçerlidir ve işlem bitince bırakılır. Boyut ölçmek parola istemez.
+- Uygulama ad-hoc imzalı olduğundan imza kimliği sabitlenemez: aynı kullanıcıyla
+  çalışan bir süreç `/Applications/MacCare.app` içeriğini değiştirirse yardımcıyı
+  kullanabilir; yine de yalnız bu sabit köklerde tek öğe silme (her seferinde parola
+  ile) ve boyut okuma yapabilir.
 - Uygulama kalıntıları yalnız sabit bir `~/Library` konum listesinden, paket
   kimliğiyle birebir eşleşerek bulunur; `com.apple.*`, ev klasörü dışı ve paylaşılan
   üretici klasörleri hiçbir zaman eşleşmez. Uygulama paketi yerindeyken kalıntı
@@ -69,9 +99,18 @@ kapsar (korunan konumlar, boş kategoriler, çerezler, kilitli tarayıcı dosyal
 
 ## İzinler
 
-- **Tam Disk Erişimi:** macOS, `~/.Trash` klasörünü bu izin olmadan açtırmaz. Taşıma
-  gerektiren işlemler izni önceden denetler; izin yoksa uygulama Sistem Ayarları'na
-  yönlendiren bir uyarı gösterir.
+- **Tam Disk Erişimi:** Çöp Sepeti'ne taşımak bu izni gerektirmez. macOS `~/.Trash`
+  klasörünün içeriğini bu izin olmadan okutmadığı için yalnız Çöp Sepeti boyutunu
+  ölçmek ve Çöp'ü boşaltmak ister. İzin verildikten sonra macOS uygulamanın yeniden
+  açılmasını isteyebilir.
+- **Arka planda izin ver (yönetici yardımcısı):** Sistem konumlarını temizlemek için
+  Sistem Ayarları → Genel → Giriş Öğeleri ve Uzantılar'da MacCare'in arka planda
+  çalışmasına izin verilmelidir. Ayarlar'dan durum görülür, izin istenir ya da kaldırılır.
+- **İzin penceresi:** Bu iki izinden biri eksikse hata yerine uygulama içi bir pencere
+  açılır: neden gerektiğini söyler, "İzin ver" Sistem Ayarları'nın doğru sayfasını açar
+  (yardımcı gerekiyorsa önce kaydeder), izin gelene dek yalnız durumu denetler ve izin
+  gelince onaylanmış işlemi kaldığı yerden sürdürür; "Vazgeç" işlemi iptal eder. İzni
+  macOS'ta anahtarı açarak kullanıcı verir.
 - **Uygulama Yönetimi (App Management):** bazı uygulamaları kaldırmak için gerekebilir;
   izin yoksa uygulama Finder'dan elle taşımayı önerir.
 
@@ -92,7 +131,9 @@ kapsar (korunan konumlar, boş kategoriler, çerezler, kilitli tarayıcı dosyal
 | `ui/` | Arayüz: `index.html`, `app.js`, `diskmap.js`, `diskmap-logic.js`, statik Tailwind çıktısı (`ui/assets/vendor/tailwind.css`) |
 | `src/tauri_commands/` | Arayüzün çağırdığı Tauri komutları |
 | `src/scanner/` | Tarayıcılar: hızlı/derin tarama kökleri, disk haritası, tarayıcı, çift dosya, fotoğraf, uygulama ve kalıntı |
-| `src/cleanup.rs` | Onaylı Çöp Sepeti taşıması |
+| `src/cleanup.rs` | Onaylı temizlik: Çöp Sepeti taşıması ya da seçilen biçime göre `src/eraser.rs` |
+| `src/eraser.rs` | Kalıcı ve güvenli silme (yardımcıyla paylaşılır) |
+| `src/helper_protocol.rs`, `src/bin/maccare-helper.rs`, `macos/com.maccare.helper.plist` | Yetkili yardımcı: protokol, root ikilisi, LaunchDaemon tanımı |
 | `tests/` | Rust testleri, arayüz sözleşme testleri ve `tests/js/` altında Node testleri |
 | `tools/` | Web önizleme sunucusu ve IPC taslağı (`ui-preview-server.py`, `ui-preview-stub.js`) |
 
@@ -105,7 +146,7 @@ Gereksinimler: macOS, Rust 1.95+ (Cargo) ve Node.js (Node testleri ve Tauri CLI 
 
 ```sh
 cargo run                                   # uygulamayı geliştirme modunda açar
-cargo test                                  # 615 test (31 suite), Node testleri dahil
+cargo test                                  # 765 test (38 suite), Node testleri dahil
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
 npx @tauri-apps/cli@2 build                 # target/release/bundle/macos/MacCare.app
@@ -153,7 +194,8 @@ Tam liste `Cargo.toml` ve `Cargo.lock` içindedir.
 
 - Windows'a özel sürücü/yazılım güncelleyicileri, Recuva ve Speccy yoktur.
 - Bulut hesabı girişi veya ağ API'si yoktur.
-- Kalıcı silme, kopyalayıp silme veya mevcut Çöp Sepeti öğesinin üzerine yazma yoktur.
+- Kopyalayıp silme veya mevcut Çöp Sepeti öğesinin üzerine yazma yoktur; kullanıcının
+  seçmediği hiçbir şey silinmez.
 - Başlangıç ekranı tam bir Giriş Öğeleri listesi değildir; yalnız LaunchAgent ve
   LaunchDaemon'ları gösterir.
 
