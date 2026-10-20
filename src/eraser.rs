@@ -57,7 +57,8 @@ pub fn erase(
 // ponytail: ön tarama ile silme arasında ağaç değişebilir (yeni sabit
 // bağlantı, izin, bağlama noktası); ayrıca `faccessat` değişmez bayrakları
 // (uchg), yapışkan klasörde başkasına ait girdiyi ve macOS App Management
-// (TCC) EPERM'ini görmez. Bu durumlarda silme yine yarıda kalabilir.
+// (TCC) EPERM'ini görmez. Bu durumlarda silme yine yarıda kalabilir. Ağaç
+// iki kez yürünür (ön tarama + silme); çok büyük klasörde süre ikiye katlanır.
 fn preflight(
     parent: &Dir,
     name: &OsStr,
@@ -112,8 +113,15 @@ fn preflight_entry(
                 "klasör denetlenirken değişti",
             ));
         }
-        for entry in child.entries().map_err(fail)? {
-            let child_name = entry.map_err(fail)?.file_name();
+        // Adları önce topla: yineleyici açık kalırsa derinlik başına iki fd
+        // tutulur (derin ağaçta EMFILE).
+        let names = child
+            .entries()
+            .map_err(fail)?
+            .map(|entry| entry.map(|entry| entry.file_name()))
+            .collect::<io::Result<Vec<OsString>>>()
+            .map_err(fail)?;
+        for child_name in names {
             let child_relative = relative.join(&child_name);
             let child_meta = child
                 .symlink_metadata(&child_name)

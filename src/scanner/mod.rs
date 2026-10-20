@@ -79,10 +79,22 @@ pub struct ScanResult {
 
 /// Open home by walking from `/` without following any component symlink.
 pub fn open_verified_home(path: &Path) -> std::io::Result<Dir> {
+    open_verified_chain(path).map(|(dir, _)| dir)
+}
+
+/// One step of a verified walk: a directory's (dev, ino) and the name that
+/// leads to it from the previous step (`None` for `/`).
+pub type ChainStep = ((u64, u64), Option<String>);
+
+/// `open_verified_home` plus the identity of `/`, every ancestor and the
+/// target itself, in walk order (last step is the target).
+pub fn open_verified_chain(path: &Path) -> std::io::Result<(Dir, Vec<ChainStep>)> {
     if !path.is_absolute() {
         return Err(invalid("home directory must be absolute"));
     }
     let root = Dir::open_ambient_dir("/", ambient_authority())?;
+    let meta = root.metadata(".")?;
+    let mut chain = vec![((meta.dev(), meta.ino()), None)];
     let mut current = root;
     for component in path.components() {
         match component {
@@ -97,6 +109,10 @@ pub fn open_verified_home(path: &Path) -> std::io::Result<Dir> {
                 if before.dev() != after.dev() || before.ino() != after.ino() {
                     return Err(invalid("home ancestor changed while opening"));
                 }
+                chain.push((
+                    (after.dev(), after.ino()),
+                    Some(name.to_string_lossy().into_owned()),
+                ));
                 current = opened;
             }
             Component::ParentDir | Component::Prefix(_) => {
@@ -104,7 +120,7 @@ pub fn open_verified_home(path: &Path) -> std::io::Result<Dir> {
             }
         }
     }
-    Ok(current)
+    Ok((current, chain))
 }
 
 pub fn scan(

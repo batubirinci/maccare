@@ -12,6 +12,7 @@ use std::{
     time::{Instant, SystemTime, UNIX_EPOCH},
 };
 
+use cap_std::fs::{Dir, MetadataExt as _};
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -99,41 +100,96 @@ pub struct DiskTrashReportDto {
     pub kinds: Vec<KindTotalDto>,
 }
 
-/// Where the scanned root sits relative to the home folder; drives the
-/// protected-path rules so `~/Library` scanned directly still locks
-/// `Keychains`, and a root outside home only protects itself.
+/// Where the scanned root sits relative to the home folder, found by (dev,
+/// ino) identity, never by path spelling (`/System/Volumes/Data/...`,
+/// firmlinks). Drives the protected-path rules so `~/Library` scanned
+/// directly still locks `Keychains`, a root above home locks home and its
+/// protected trees, and a root outside home only protects itself.
 #[derive(Clone, Debug)]
-struct Scope {
-    home_prefix: Option<Vec<String>>,
+pub(crate) enum Scope {
+    /// Root is below home: home-relative names of the root.
+    InsideHome(Vec<String>),
+    /// Root is home (empty offset) or an ancestor of it: every name path
+    /// from root that reaches home's identity (firmlinks give several).
+    AboveHome(Vec<Vec<String>>),
+    /// Neither: only the root itself is protected.
+    Outside,
+    /// Root identity changed during the walk: everything is protected.
+    Unknown,
 }
 
 impl Scope {
-    fn new(home: &Path, path: &Path, root_is_home: bool) -> Self {
-        let home_prefix = if root_is_home {
-            Some(Vec::new())
-        } else {
-            path.strip_prefix(home).ok().map(|rest| {
-                rest.components()
-                    .map(|c| c.as_os_str().to_string_lossy().into_owned())
-                    .collect()
-            })
+    pub(crate) fn locate(home_chain: &[scanner::ChainStep], root: &SelectedRoot) -> Self {
+        let root_id = (root.device, root.inode);
+        let Some(&(home_id, _)) = home_chain.last() else {
+            return Self::Unknown;
         };
-        Self { home_prefix }
+        let home_names: Vec<String> = home_chain.iter().filter_map(|(_, n)| n.clone()).collect();
+        // Above (or equal to) home: some suffix of home's spelled path,
+        // opened from the root capability without following symlinks, lands
+        // on home's identity. `/System/Volumes/Data` + `Users/<u>` → home,
+        // although no `..` or path walk from home ever passes that root.
+        let offsets: Vec<Vec<String>> = (0..=home_names.len())
+            .map(|k| home_names[k..].to_vec())
+            .filter(|names| identity_at(&root.dir, names) == Some(home_id))
+            .collect();
+        if !offsets.is_empty() {
+            return Self::AboveHome(offsets);
+        }
+        // Below home: walking down to the root passes through home's
+        // directory, whatever the spelling (firmlinks keep its identity).
+        let Ok((_, root_chain)) = scanner::open_verified_chain(&root.path) else {
+            return Self::Unknown;
+        };
+        if root_chain.last().map(|(id, _)| *id) != Some(root_id) {
+            return Self::Unknown;
+        }
+        match root_chain.iter().position(|(id, _)| *id == home_id) {
+            Some(j) => root_chain[j + 1..]
+                .iter()
+                .map(|(_, name)| name.clone())
+                .collect::<Option<Vec<_>>>()
+                .map_or(Self::Unknown, Self::InsideHome),
+            None => Self::Outside,
+        }
     }
 
-    fn is_protected(&self, segments: &[String]) -> bool {
+    pub(crate) fn is_protected(&self, segments: &[String]) -> bool {
         if segments.is_empty() {
             return true;
         }
-        match &self.home_prefix {
-            Some(prefix) => {
+        match self {
+            Self::InsideHome(prefix) => {
                 let mut full = prefix.clone();
                 full.extend_from_slice(segments);
                 disk_map::is_protected(true, &full)
             }
-            None => false,
+            // Home and the chain leading to it, plus home's own rules below it.
+            Self::AboveHome(offsets) => offsets.iter().any(|offset| {
+                offset.starts_with(segments)
+                    || segments
+                        .strip_prefix(offset.as_slice())
+                        .is_some_and(|rest| disk_map::is_protected(true, rest))
+            }),
+            Self::Outside => false,
+            Self::Unknown => true,
         }
     }
+}
+
+/// (dev, ino) of `names` under `dir`, every component a real directory
+/// (no symlink followed); `None` when any step is missing or not a directory.
+fn identity_at(dir: &Dir, names: &[String]) -> Option<(u64, u64)> {
+    let mut current = dir.try_clone().ok()?;
+    for name in names {
+        let meta = current.symlink_metadata(name).ok()?;
+        if meta.file_type().is_symlink() || !meta.is_dir() {
+            return None;
+        }
+        current = current.open_dir(name).ok()?;
+    }
+    let meta = current.metadata(".").ok()?;
+    Some((meta.dev(), meta.ino()))
 }
 
 struct DiskState {
@@ -260,9 +316,10 @@ pub(crate) fn scan_disk_map_at(
 ) -> io::Result<DiskMapScanDto> {
     let path = resolve_folder(home, folder)?;
     let root = SelectedRoot::open(&path)?;
-    let home_meta = scanner::open_verified_home(home)?.metadata(".")?;
-    let home_device = cap_std::fs::MetadataExt::dev(&home_meta);
-    let home_inode = cap_std::fs::MetadataExt::ino(&home_meta);
+    let (home_dir, home_chain) = scanner::open_verified_chain(home)?;
+    let home_meta = home_dir.metadata(".")?;
+    let home_device = home_meta.dev();
+    let home_inode = home_meta.ino();
     let started = Instant::now();
     let tree = disk_map::scan_tree(&root, cancelled, progress);
     if tree.cancelled {
@@ -273,7 +330,7 @@ pub(crate) fn scan_disk_map_at(
     }
     // Identity, not spelling: `~` reached through any path form is still home.
     let root_is_home = root.device == home_device && root.inode == home_inode;
-    let scope = Scope::new(home, &path, root_is_home);
+    let scope = Scope::locate(&home_chain, &root);
     let top_files = disk_map::top_files(&tree.root, TOP_FILES)
         .into_iter()
         .map(|(segments, node)| TopFileDto {
@@ -292,7 +349,8 @@ pub(crate) fn scan_disk_map_at(
     let dto_root = to_dto(&tree.root, &scope, &[], 1, MAX_CHILDREN);
     let issues = tree.issues.clone();
     let entries = tree.entries;
-    let writable = root.device == home_device;
+    // Kimlikle konum belirlenemeyen kök yalnız analiz edilir.
+    let writable = root.device == home_device && !matches!(scope, Scope::Unknown);
     let scan_id = store_state(DiskState { root, tree, scope });
     Ok(DiskMapScanDto {
         scan_id,
@@ -351,7 +409,10 @@ pub(crate) fn trash_disk_map_items_with_mode(
     if mode == DisposalMode::Trash {
         scanner::trash_probe::check_trash(&home_dir)?;
     }
-    let home_device = cap_std::fs::MetadataExt::dev(&home_dir.metadata(".")?);
+    let home_device = home_dir.metadata(".")?.dev();
+    // ponytail: STATES kilidi taşıma/silme (ön tarama + güvenli sıfırlama
+    // dahil) boyunca tutulur; büyük klasörde diğer Disk Haritası komutları
+    // bekler. Durumu çıkarıp sonra geri koymak gerekirse kilit daraltılır.
     let mut states = STATES
         .lock()
         .map_err(|_| io::Error::other("durum kilidi"))?;

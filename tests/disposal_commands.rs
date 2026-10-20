@@ -370,3 +370,161 @@ fn disk_map_refuses_parent_of_protected_tree_in_every_mode() {
         );
     }
 }
+
+/// Ev, tempdir'in içindeki `u` klasörüdür; böylece evin üstü ve kardeşi de
+/// yalnız bu testin geçici klasörüdür.
+fn nested_home() -> (tempfile::TempDir, PathBuf, PathBuf) {
+    let guard = tempfile::tempdir().unwrap();
+    let base = guard.path().canonicalize().unwrap();
+    let home = base.join("u");
+    fs::create_dir_all(home.join(".Trash")).unwrap();
+    write(&home.join(".ssh/id_rsa"), b"key");
+    write(&home.join("Library/Keychains/login.keychain-db"), b"kc");
+    write(&home.join("Downloads/free.bin"), b"free");
+    (guard, base, home)
+}
+
+fn seg(parts: &[&str]) -> Vec<String> {
+    parts.iter().map(|part| (*part).to_owned()).collect()
+}
+
+/// Seçimlerin hepsi "korunan konum" ile reddedilmeli ve dosyalar yerinde kalmalı.
+fn assert_refused(home: &Path, root: &Path, selections: &[Vec<String>]) {
+    for mode in [DisposalMode::Delete, DisposalMode::Trash] {
+        let dto = disk_cmd::scan_disk_map_at(home, root, &AtomicBool::new(false), |_| {}).unwrap();
+        let report =
+            disk_cmd::trash_disk_map_items_with_mode(home, dto.scan_id, selections, mode).unwrap();
+        assert_eq!(report.moved_count, 0, "{mode:?}: {:?}", report.issues);
+        assert_eq!(
+            report
+                .issues
+                .iter()
+                .filter(|issue| issue.contains("korunan konum"))
+                .count(),
+            selections.len(),
+            "{mode:?}: {:?}",
+            report.issues
+        );
+        assert_eq!(fs::read(home.join(".ssh/id_rsa")).unwrap(), b"key");
+        assert_eq!(
+            fs::read(home.join("Library/Keychains/login.keychain-db")).unwrap(),
+            b"kc"
+        );
+    }
+}
+
+#[test]
+fn disk_map_root_above_home_protects_home_and_its_trees() {
+    let _serial = disk_map_serial();
+    let (_guard, base, home) = nested_home();
+
+    assert_refused(
+        &home,
+        &base,
+        &[
+            seg(&["u"]),
+            seg(&["u", ".ssh"]),
+            seg(&["u", "Library", "Keychains"]),
+            seg(&["u", "Library"]),
+            seg(&["u", ".Trash"]),
+        ],
+    );
+
+    let dto = disk_cmd::scan_disk_map_at(&home, &base, &AtomicBool::new(false), |_| {}).unwrap();
+    let report = disk_cmd::trash_disk_map_items_with_mode(
+        &home,
+        dto.scan_id,
+        &[seg(&["u", "Downloads", "free.bin"])],
+        DisposalMode::Delete,
+    )
+    .unwrap();
+    assert_eq!(report.moved_count, 1, "{:?}", report.issues);
+}
+
+#[test]
+fn disk_map_root_inside_home_with_other_spelling_keeps_protection() {
+    let _serial = disk_map_serial();
+    let (_guard, _base, home) = nested_home();
+    // Aynı Data birimine firmlink'siz ikinci yazım (sembolik bağlantı yok).
+    let alias = Path::new("/System/Volumes/Data").join(home.strip_prefix("/").unwrap());
+    let same = |a: &Path, b: &Path| {
+        use std::os::unix::fs::MetadataExt as _;
+        match (fs::symlink_metadata(a), fs::symlink_metadata(b)) {
+            (Ok(a), Ok(b)) => a.dev() == b.dev() && a.ino() == b.ino(),
+            _ => false,
+        }
+    };
+    if !same(&alias, &home) {
+        eprintln!("atlandı: {} ev ile aynı klasör değil", alias.display());
+        return;
+    }
+
+    assert_refused(
+        &home,
+        &alias.join("Library"),
+        &[
+            seg(&["Keychains"]),
+            seg(&["Keychains", "login.keychain-db"]),
+        ],
+    );
+}
+
+#[test]
+fn scope_locates_home_under_volume_root_by_identity() {
+    let (_guard, base, home) = nested_home();
+    let (_, home_chain) = scanner::open_verified_chain(&home).unwrap();
+    let locate = |root: &Path| {
+        disk_cmd::Scope::locate(
+            &home_chain,
+            &scanner::selected::SelectedRoot::open(root).unwrap(),
+        )
+    };
+
+    let above = locate(&base);
+    assert!(above.is_protected(&seg(&["u", "Library", "Keychains", "x"])));
+    assert!(!above.is_protected(&seg(&["u", "Downloads", "free.bin"])));
+    assert!(!locate(&base.join("u/Downloads")).is_protected(&seg(&["free.bin"])));
+
+    // Firmlink: `/System/Volumes/Data` ne evin yol yürüyüşünde ne de `..`
+    // zincirinde görünür; yalnız açılıp kimlikle yerleştirilir (taranmaz).
+    let data = Path::new("/System/Volumes/Data");
+    if !home.starts_with("/private") || !data.is_dir() {
+        eprintln!("atlandı: Data birimi yok");
+        return;
+    }
+    let mut via_data: Vec<String> = home
+        .components()
+        .skip(1)
+        .map(|part| part.as_os_str().to_string_lossy().into_owned())
+        .collect();
+    let scope = locate(data);
+    assert!(scope.is_protected(&via_data), "ev klasörü");
+    assert!(scope.is_protected(&via_data[..2]), "eve giden zincir");
+    via_data.push(".ssh".to_owned());
+    assert!(scope.is_protected(&via_data));
+    via_data.pop();
+    via_data.extend(seg(&["Downloads", "free.bin"]));
+    assert!(!scope.is_protected(&via_data));
+}
+
+#[test]
+fn disk_map_root_beside_home_stays_cleanable() {
+    let _serial = disk_map_serial();
+    let (_guard, base, home) = nested_home();
+    write(&base.join("Shared/x.bin"), b"x");
+    let dto =
+        disk_cmd::scan_disk_map_at(&home, &base.join("Shared"), &AtomicBool::new(false), |_| {})
+            .unwrap();
+    assert!(dto.writable);
+
+    let report = disk_cmd::trash_disk_map_items_with_mode(
+        &home,
+        dto.scan_id,
+        &[seg(&["x.bin"])],
+        DisposalMode::Delete,
+    )
+    .unwrap();
+
+    assert_eq!(report.moved_count, 1, "{:?}", report.issues);
+    assert!(!base.join("Shared/x.bin").exists());
+}
