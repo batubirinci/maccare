@@ -80,7 +80,8 @@ kapsar (korunan konumlar, boş kategoriler, çerezler, kilitli tarayıcı dosyal
 - Sistem önbellekleri (`/Library/Caches`), sistem günlükleri (`/Library/Logs`) ve harici
   disklerdeki Çöp Sepetleri (`/Volumes/<ad>/.Trashes/<uid>`) root yetkili bir
   yardımcıyla (`com.maccare.helper`, SMAppService LaunchDaemon) temizlenir. Yardımcı
-  yalnız bu sabit kökleri tanır; tarama, listeleme ve kabuk çalıştırma yapmaz; sistem
+  yalnız bu sabit kökleri tanır; hiçbir öğe adı döndürmez (boyut isteği yalnız toplam
+  bayt döner) ve kabuk çalıştırmaz; sistem
   köklerinde üst düzey (paylaşılan) klasörleri ve `com.apple*` öğelerini silmez. Her
   bağlantıda gönderenin yönetici olduğunu, yolunu ve kod imzasını doğrular.
 - Yardımcıyla her silme işleminde yönetici parolası ya da Touch ID istenir; izin yalnız

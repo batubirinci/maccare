@@ -115,7 +115,8 @@ izin penceresi açılır (`tests/trash_permission.rs`, `full_disk_access_uses_th
   kapısı yönetici uid'i ve her silme işlemindeki parolayla sınırlıdır; aynı kullanıcıyla
   çalışan bir süreç `/Applications/MacCare.app`'i değiştirirse yardımcıyı sabit köklerde
   kullanabilir. Developer ID imzasıyla gereksinim tek satırla sabitlenir.
-- Tam Disk Erişimi verildikten sonra macOS izni ancak uygulama yeniden açılınca
-  uygulayabilir; izin penceresi bu durumda yeniden açmayı önerir.
+- Tam Disk Erişimi verildikten sonra macOS izni uygulamanın yeniden açılmasından sonra
+  uygulayabilir (doğrulanmadı); izin 5 dakika içinde algılanmazsa pencere yeniden açmayı
+  önerir.
 - Gerçek Tauri penceresinde VoiceOver ve koyu mod doğrulaması kullanıcıya bırakılmıştır
   (ajan oturumunda ekran kaydı izni yok); web önizlemede doğrulanmıştır.

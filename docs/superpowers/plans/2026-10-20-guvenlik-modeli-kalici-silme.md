@@ -4831,7 +4831,7 @@ Only the Trash size probe may open `~/.Trash`. Never permanently delete, copy-de
 Değiştir:
 
 ```markdown
-Only the Trash size probe and "Empty Trash" may open `~/.Trash` (both behind the Full Disk Access gate `trash_probe::open_trash`). Never copy-delete or overwrite an existing Trash item. Permanent and secure delete go through `src/eraser.rs` only, after the same identity revalidation as the move (dev/ino + size/mtime), never follow symlinks (a symlink is unlinked itself), never cross devices, and never secure-overwrite a file with more than one hard link. Secure delete must say it cannot guarantee destruction on SSD/APFS.
+Only the Trash size probe, "Empty Trash" and the K9 status poll `check_full_disk_access` (opens the folder, never lists it) may open `~/.Trash` (all behind the Full Disk Access gate `trash_probe::open_trash`). Never copy-delete or overwrite an existing Trash item. Permanent and secure delete go through `src/eraser.rs` only, after the same identity revalidation as the move (dev/ino + size/mtime), never follow symlinks (a symlink is unlinked itself), never cross devices, and never secure-overwrite a file with more than one hard link. Secure delete must say it cannot guarantee destruction on SSD/APFS.
 ```
 
 "Selected roots on another device …" maddesinden sonra yeni madde:
@@ -5086,7 +5086,7 @@ Dal `worktree-alt-proje-1-guvenlik-modeli`. Görev başına commit'ler (eski →
 | 7 Yardımcı ikilisi | `8e8ead9`, `c158231` (spec K8), `9024076`, `2d2af7b`, `c0e1350` (spec K8 timeout), `72b89f9` |
 | 8 İstemci, kayıt, sistem kökü satırları | `083b23c`, `5973d7f`, `a5f7a94`, `b871324`, `13bee0f` |
 | 9 Arayüz + K9 izin penceresi | `3569867`, `99d644d`, `9b7e324` (spec K9), `a4fbabb`, `80c517d` |
-| 10 Kurallar ve belgeler | `63296f4`, `b48a020`, ardından `docs:` commit'i (AGENTS.md, README.md, docs/feature-map.md, Info.plist, bu bölüm) |
+| 10 Kurallar ve belgeler | `63296f4`, `b48a020`, `8907069`; belge incelemesi: `9f0e0e4` (test: -60008'de Authorization kısmı atlanır), ardından `docs:` düzeltme commit'i |
 
 Bilinçli sapmalar (inceleme kararlarıyla kabul edildi):
 
