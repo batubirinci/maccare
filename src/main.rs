@@ -4,7 +4,8 @@ mod app;
 mod charts;
 mod cleanup;
 mod eraser;
-// Sunucu tarafı (SystemRoots, serve_connection) yalnız yardımcı ikilisinde kullanılır.
+// Sunucu tarafı (SystemRoots, serve_connection) yalnız yardımcı ikilisinde
+// kullanılır; uygulama istemci tiplerini ve sabitleri kullanır.
 #[allow(dead_code)]
 mod helper_protocol;
 #[allow(dead_code)]
@@ -59,6 +60,11 @@ fn main() {
             tauri_commands::disk_map::cancel_disk_map_scan,
             tauri_commands::disk_map::get_disk_map_children,
             tauri_commands::disk_map::trash_disk_map_items,
+            tauri_commands::helper::helper_status,
+            tauri_commands::helper::register_helper,
+            tauri_commands::helper::unregister_helper,
+            tauri_commands::helper::scan_system_roots,
+            tauri_commands::helper::clean_system_root,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

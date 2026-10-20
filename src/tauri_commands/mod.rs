@@ -7,6 +7,7 @@ pub mod apps;
 pub mod browser;
 pub mod disk_map;
 pub mod folders;
+pub mod helper;
 pub mod prefs;
 pub mod quick;
 pub mod system;

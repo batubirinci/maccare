@@ -1,0 +1,692 @@
+//! Uygulama tarafı yardımcı istemcisi: sahte taşıyıcı, sahte yetkilendirici,
+//! geçici klasörler ve geçici sokette `serve_connection` çalıştıran sahte
+//! yardımcı. Gerçek yardımcı soketi, SMAppService kaydı, AuthorizationCopyRights
+//! ve root işlemi kullanılmaz.
+#![allow(dead_code)]
+
+#[path = "../src/cleanup.rs"]
+mod cleanup;
+#[path = "../src/eraser.rs"]
+mod eraser;
+#[path = "../src/helper_protocol.rs"]
+mod helper_protocol;
+#[path = "../src/model.rs"]
+mod model;
+#[path = "../src/motion.rs"]
+mod motion;
+#[path = "../src/persistence.rs"]
+mod persistence;
+#[path = "../src/scanner/mod.rs"]
+mod scanner;
+#[path = "../src/startup.rs"]
+mod startup;
+#[path = "../src/system_metrics.rs"]
+mod system_metrics;
+#[path = "../src/tauri_commands/mod.rs"]
+mod tauri_commands;
+#[path = "../src/theme.rs"]
+mod theme;
+
+use std::{
+    cell::{Cell, RefCell},
+    collections::VecDeque,
+    fs, io,
+    os::unix::{
+        fs::{MetadataExt as _, PermissionsExt as _},
+        net::{UnixListener, UnixStream},
+    },
+    path::{Path, PathBuf},
+    rc::Rc,
+    thread::JoinHandle,
+};
+
+use cap_std::{ambient_authority, fs::Dir};
+use helper_protocol::{
+    APP_EXECUTABLE, APP_IDENTIFIER, AUTH_INVALID, EraseMode, HelperRoot, Peer, PeerVerifier,
+    Request, Response, RootOpener, Token,
+};
+use model::DisposalMode;
+use tauri_commands::helper::{
+    self, Authorizer, HelperTransport, SocketTransport, SystemCleanDto, SystemItemDto,
+};
+
+/// İstekleri kaydeder; yanıtı verilen işlevle üretir.
+struct FakeTransport<F: Fn(&Request) -> io::Result<Response>> {
+    seen: RefCell<Vec<Request>>,
+    reply: F,
+}
+
+impl<F: Fn(&Request) -> io::Result<Response>> HelperTransport for FakeTransport<F> {
+    fn call(&self, request: &Request) -> io::Result<Response> {
+        self.seen.borrow_mut().push(request.clone());
+        (self.reply)(request)
+    }
+}
+
+fn fake<F: Fn(&Request) -> io::Result<Response>>(reply: F) -> FakeTransport<F> {
+    FakeTransport {
+        seen: RefCell::new(Vec::new()),
+        reply,
+    }
+}
+
+fn unreachable_helper(_: &Request) -> io::Result<Response> {
+    Err(io::Error::from(io::ErrorKind::NotFound))
+}
+
+fn ok_with(response: Response) -> impl Fn(&Request) -> io::Result<Response> {
+    move |_| {
+        Ok(Response {
+            ok: true,
+            ..response.clone()
+        })
+    }
+}
+
+fn freed(bytes: u64) -> io::Result<Response> {
+    Ok(Response {
+        ok: true,
+        freed: Some(bytes),
+        ..Response::default()
+    })
+}
+
+/// Sırayla verilen sonuçları döner; her yetki bırakıldığında sayaç artar.
+struct FakeAuthorizer {
+    results: RefCell<VecDeque<Result<String, String>>>,
+    acquired: Cell<usize>,
+    released: Rc<Cell<usize>>,
+}
+
+struct FakeGrant {
+    hex: String,
+    released: Rc<Cell<usize>>,
+}
+
+impl AsRef<str> for FakeGrant {
+    fn as_ref(&self) -> &str {
+        &self.hex
+    }
+}
+
+impl Drop for FakeGrant {
+    fn drop(&mut self) {
+        self.released.set(self.released.get() + 1);
+    }
+}
+
+impl Authorizer for FakeAuthorizer {
+    type Grant = FakeGrant;
+
+    fn acquire(&self) -> Result<FakeGrant, String> {
+        self.acquired.set(self.acquired.get() + 1);
+        let next = self
+            .results
+            .borrow_mut()
+            .pop_front()
+            .expect("beklenmeyen yetki isteği");
+        next.map(|hex| FakeGrant {
+            hex,
+            released: Rc::clone(&self.released),
+        })
+    }
+}
+
+fn authorizer(results: &[Result<&str, &str>]) -> FakeAuthorizer {
+    FakeAuthorizer {
+        results: RefCell::new(
+            results
+                .iter()
+                .map(|result| result.map(str::to_owned).map_err(str::to_owned))
+                .collect(),
+        ),
+        acquired: Cell::new(0),
+        released: Rc::new(Cell::new(0)),
+    }
+}
+
+const HEX_A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+const HEX_B: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+
+fn temp() -> (tempfile::TempDir, PathBuf) {
+    let guard = tempfile::tempdir().unwrap();
+    let path = guard.path().canonicalize().unwrap();
+    (guard, path)
+}
+
+fn item(rel: &str, ino: u64) -> SystemItemDto {
+    SystemItemDto {
+        rel: rel.to_owned(),
+        dev: 7,
+        ino,
+    }
+}
+
+fn erases(transport_seen: &[Request]) -> Vec<(String, String)> {
+    transport_seen
+        .iter()
+        .filter_map(|request| match request {
+            Request::Erase { rel, auth, .. } => Some((rel.clone(), auth.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
+fn clean(
+    home: &Path,
+    items: &[SystemItemDto],
+    mode: DisposalMode,
+    transport: &impl HelperTransport,
+    auth: &FakeAuthorizer,
+) -> Result<SystemCleanDto, String> {
+    helper::clean_system_root_with(home, &HelperRoot::SystemLogs, items, mode, transport, auth)
+}
+
+// --- Sistem kökü satırları ---------------------------------------------------
+
+#[test]
+fn rows_need_admin_when_helper_is_missing_and_list_vendor_contents() {
+    let (_guard, base) = temp();
+    let caches = base.join("caches");
+    fs::create_dir_all(caches.join("com.example.app/sub")).unwrap();
+    fs::write(caches.join("com.example.app/a.cache"), b"x").unwrap();
+    std::os::unix::fs::symlink(base.join("elsewhere"), caches.join("com.example.app/link"))
+        .unwrap();
+    fs::create_dir_all(caches.join("com.apple.iconservices")).unwrap();
+    fs::write(caches.join("com.apple.iconservices/x"), b"x").unwrap();
+    fs::create_dir_all(caches.join("COM.APPLE.Other")).unwrap();
+    fs::write(caches.join("COM.APPLE.Other/y"), b"x").unwrap();
+    fs::write(caches.join("stale.db"), b"x").unwrap();
+    std::os::unix::fs::symlink(base.join("elsewhere"), caches.join("link")).unwrap();
+    let shared = caches.join("shared");
+    fs::create_dir_all(&shared).unwrap();
+    fs::write(shared.join("z"), b"x").unwrap();
+    fs::set_permissions(&shared, fs::Permissions::from_mode(0o777)).unwrap();
+    let locked = caches.join("locked");
+    fs::create_dir_all(&locked).unwrap();
+    fs::write(locked.join("w"), b"x").unwrap();
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
+
+    let rows = helper::scan_system_roots_with(
+        &[(HelperRoot::SystemCaches, caches)],
+        &fake(unreachable_helper),
+    );
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
+
+    assert_eq!(rows.len(), 1);
+    assert!(rows[0].needs_admin);
+    assert_eq!(rows[0].bytes, None);
+    assert_eq!(rows[0].issue.as_deref(), Some("Yönetici izni gerekli"));
+    let rels: Vec<_> = rows[0].items.iter().map(|item| item.rel.as_str()).collect();
+    assert_eq!(
+        rels,
+        ["com.example.app/a.cache", "com.example.app/sub"],
+        "üst düzey dosya, com.apple*, paylaşımlı klasör ve bağlantılar listelenmez"
+    );
+    assert_eq!(rows[0].unlisted_folders, 1, "okunamayan satıcı klasörü");
+}
+
+#[test]
+fn external_trash_rows_list_top_level_entries() {
+    let (_guard, base) = temp();
+    let trash = base.join("trash");
+    fs::create_dir_all(trash.join("Old Folder")).unwrap();
+    fs::write(trash.join("old.zip"), b"x").unwrap();
+
+    let rows = helper::scan_system_roots_with(
+        &[(HelperRoot::ExternalTrash("Disk".to_owned()), trash.clone())],
+        &fake(unreachable_helper),
+    );
+
+    let rels: Vec<_> = rows[0].items.iter().map(|item| item.rel.as_str()).collect();
+    assert_eq!(rels, ["Old Folder", "old.zip"]);
+    let meta = fs::symlink_metadata(trash.join("old.zip")).unwrap();
+    assert_eq!(
+        (rows[0].items[1].dev, rows[0].items[1].ino),
+        (meta.dev(), meta.ino())
+    );
+}
+
+#[test]
+fn rows_take_size_from_helper() {
+    let (_guard, base) = temp();
+    fs::create_dir_all(base.join("logs")).unwrap();
+    let transport = fake(ok_with(Response {
+        bytes: Some(4096),
+        ..Response::default()
+    }));
+
+    let rows =
+        helper::scan_system_roots_with(&[(HelperRoot::SystemLogs, base.join("logs"))], &transport);
+
+    assert!(!rows[0].needs_admin);
+    assert_eq!(rows[0].bytes, Some(4096));
+    assert_eq!(
+        transport.seen.borrow().as_slice(),
+        [Request::Size {
+            root: HelperRoot::SystemLogs
+        }]
+    );
+}
+
+#[test]
+fn volume_on_same_device_is_not_an_external_trash() {
+    let (_guard, base) = temp();
+    let volumes = base.join("Volumes");
+    fs::create_dir_all(volumes.join("Fake/.Trashes/501")).unwrap();
+    std::os::unix::fs::symlink("/", volumes.join("Macintosh HD")).unwrap();
+
+    let roots = helper::system_root_paths(&volumes, 501);
+
+    assert_eq!(
+        roots
+            .iter()
+            .map(|(root, _)| root.clone())
+            .collect::<Vec<_>>(),
+        [HelperRoot::SystemCaches, HelperRoot::SystemLogs]
+    );
+}
+
+// --- Sistem kökü temizliği (K8) ----------------------------------------------
+
+#[test]
+fn trash_mode_is_refused_before_any_request_or_prompt() {
+    let (_guard, home) = temp();
+    let transport = fake(|_: &Request| freed(1));
+    let auth = authorizer(&[]);
+
+    assert!(
+        clean(
+            &home,
+            &[item("v/a.log", 70)],
+            DisposalMode::Trash,
+            &transport,
+            &auth
+        )
+        .is_err()
+    );
+    assert!(transport.seen.borrow().is_empty());
+    assert_eq!(auth.acquired.get(), 0);
+}
+
+#[test]
+fn missing_helper_fails_before_the_password_prompt() {
+    let (_guard, home) = temp();
+    let transport = fake(unreachable_helper);
+    let auth = authorizer(&[]);
+
+    let error = clean(
+        &home,
+        &[item("v/a.log", 70)],
+        DisposalMode::Delete,
+        &transport,
+        &auth,
+    )
+    .unwrap_err();
+
+    assert!(error.contains("Yönetici izni gerekli"), "{error}");
+    assert_eq!(auth.acquired.get(), 0);
+}
+
+#[test]
+fn cancelled_prompt_sends_no_erase() {
+    let (_guard, home) = temp();
+    let transport = fake(|_: &Request| freed(1));
+    let auth = authorizer(&[Err("Yönetici izni verilmedi; hiçbir öğe silinmedi.")]);
+
+    let error = clean(
+        &home,
+        &[item("v/a.log", 70)],
+        DisposalMode::Delete,
+        &transport,
+        &auth,
+    )
+    .unwrap_err();
+
+    assert!(error.contains("verilmedi"), "{error}");
+    assert!(erases(&transport.seen.borrow()).is_empty());
+}
+
+#[test]
+fn one_grant_per_operation_is_sent_with_every_erase_and_destroyed_once() {
+    let (_guard, home) = temp();
+    let items = [item("v/a.log", 70), item("v/b.log", 71)];
+    let transport = fake(|request: &Request| match request {
+        Request::Erase { rel, .. } if rel == "v/b.log" => {
+            Ok(Response::fail("öğe taramadan sonra değişti"))
+        }
+        _ => freed(10),
+    });
+    let auth = authorizer(&[Ok(HEX_A)]);
+
+    let report = clean(&home, &items, DisposalMode::SecureDelete, &transport, &auth).unwrap();
+
+    assert_eq!(report.moved_count, 1);
+    assert_eq!(report.failed_count, 1);
+    assert_eq!(report.skipped_count, 0);
+    assert_eq!(report.freed_bytes, 10);
+    assert!(report.issues[0].contains("v/b.log"), "{:?}", report.issues);
+    assert!(
+        report.issues.iter().all(|issue| !issue.contains(HEX_A)),
+        "yetki dış biçimi rapora yazılmaz"
+    );
+    assert_eq!(transport.seen.borrow()[0], Request::Ping {});
+    assert_eq!(
+        transport.seen.borrow()[1],
+        Request::Erase {
+            root: HelperRoot::SystemLogs,
+            rel: "v/a.log".to_owned(),
+            dev: 7,
+            ino: 70,
+            mode: EraseMode::SecureDelete,
+            auth: HEX_A.to_owned(),
+        }
+    );
+    assert_eq!(
+        erases(&transport.seen.borrow()),
+        [
+            ("v/a.log".to_owned(), HEX_A.to_owned()),
+            ("v/b.log".to_owned(), HEX_A.to_owned())
+        ]
+    );
+    assert_eq!(auth.acquired.get(), 1);
+    assert_eq!(auth.released.get(), 1);
+}
+
+#[test]
+fn expired_grant_is_destroyed_renewed_once_and_the_same_item_retried() {
+    let (_guard, home) = temp();
+    let items = [item("v/a.log", 70), item("v/b.log", 71)];
+    let transport = fake(|request: &Request| match request {
+        Request::Erase { auth, .. } if auth == HEX_A => Ok(Response::fail(AUTH_INVALID)),
+        _ => freed(5),
+    });
+    let auth = authorizer(&[Ok(HEX_A), Ok(HEX_B)]);
+
+    let report = clean(&home, &items, DisposalMode::Delete, &transport, &auth).unwrap();
+
+    assert_eq!(report.moved_count, 2);
+    assert_eq!(report.failed_count, 0);
+    assert_eq!(
+        erases(&transport.seen.borrow()),
+        [
+            ("v/a.log".to_owned(), HEX_A.to_owned()),
+            ("v/a.log".to_owned(), HEX_B.to_owned()),
+            ("v/b.log".to_owned(), HEX_B.to_owned())
+        ]
+    );
+    assert_eq!(auth.acquired.get(), 2);
+    assert_eq!(auth.released.get(), 2, "eski ve yeni yetki bırakıldı");
+}
+
+#[test]
+fn second_invalid_grant_stops_and_skips_the_rest() {
+    let (_guard, home) = temp();
+    let items = [
+        item("v/a.log", 70),
+        item("v/b.log", 71),
+        item("v/c.log", 72),
+    ];
+    let transport = fake(|request: &Request| match request {
+        Request::Erase { rel, .. } if rel == "v/a.log" => freed(3),
+        Request::Erase { .. } => Ok(Response::fail(AUTH_INVALID)),
+        _ => freed(0),
+    });
+    let auth = authorizer(&[Ok(HEX_A), Ok(HEX_B)]);
+
+    let report = clean(&home, &items, DisposalMode::Delete, &transport, &auth).unwrap();
+
+    assert_eq!(report.moved_count, 1);
+    assert_eq!(report.skipped_count, 2);
+    assert_eq!(
+        erases(&transport.seen.borrow()),
+        [
+            ("v/a.log".to_owned(), HEX_A.to_owned()),
+            ("v/b.log".to_owned(), HEX_A.to_owned()),
+            ("v/b.log".to_owned(), HEX_B.to_owned())
+        ],
+        "durduktan sonra istek gitmez"
+    );
+    assert!(
+        report.issues.iter().any(|issue| issue.contains("atlandı")),
+        "{:?}",
+        report.issues
+    );
+    assert_eq!(auth.released.get(), 2);
+}
+
+#[test]
+fn cancelled_renewal_stops_and_skips_the_rest() {
+    let (_guard, home) = temp();
+    let items = [item("v/a.log", 70), item("v/b.log", 71)];
+    let transport = fake(|request: &Request| match request {
+        Request::Erase { .. } => Ok(Response::fail(AUTH_INVALID)),
+        _ => freed(0),
+    });
+    let auth = authorizer(&[Ok(HEX_A), Err("Yönetici izni verilmedi.")]);
+
+    let report = clean(&home, &items, DisposalMode::Delete, &transport, &auth).unwrap();
+
+    assert_eq!(report.moved_count, 0);
+    assert_eq!(report.skipped_count, 2);
+    assert_eq!(erases(&transport.seen.borrow()).len(), 1);
+    assert_eq!(auth.released.get(), 1);
+}
+
+#[test]
+fn grant_is_destroyed_when_the_operation_panics() {
+    let (_guard, home) = temp();
+    let transport = fake(|request: &Request| match request {
+        Request::Ping {} => freed(0),
+        _ => panic!("taşıyıcı çöktü"),
+    });
+    let auth = authorizer(&[Ok(HEX_A)]);
+
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        clean(
+            &home,
+            &[item("v/a.log", 70)],
+            DisposalMode::Delete,
+            &transport,
+            &auth,
+        )
+    }));
+
+    assert!(result.is_err());
+    assert_eq!(auth.released.get(), 1);
+}
+
+#[test]
+fn empty_selection_asks_for_nothing() {
+    let (_guard, home) = temp();
+    let transport = fake(|_: &Request| freed(0));
+    let auth = authorizer(&[]);
+
+    let report = clean(&home, &[], DisposalMode::Delete, &transport, &auth).unwrap();
+
+    assert_eq!(report.moved_count, 0);
+    assert!(transport.seen.borrow().is_empty());
+}
+
+// --- Durum ------------------------------------------------------------------
+
+#[test]
+fn status_reports_reachability_version_approval_and_rejection() {
+    let same = helper::status_with(
+        "enabled",
+        &fake(ok_with(Response {
+            version: Some(env!("CARGO_PKG_VERSION").to_owned()),
+            ..Response::default()
+        })),
+    );
+    assert!(same.reachable);
+    assert_eq!(same.issue, None);
+
+    let stale = helper::status_with(
+        "enabled",
+        &fake(ok_with(Response {
+            version: Some("0.0.1".to_owned()),
+            ..Response::default()
+        })),
+    );
+    assert!(stale.issue.unwrap().contains("sürümü"));
+
+    let rejected = helper::status_with(
+        "enabled",
+        &fake(|_: &Request| {
+            Ok(Response::fail(
+                "yönetici izni geçersiz: beklenmeyen istemci",
+            ))
+        }),
+    );
+    assert!(!rejected.reachable);
+    assert!(rejected.issue.unwrap().contains("yönetici izni geçersiz"));
+
+    let pending = helper::status_with("requiresApproval", &fake(unreachable_helper));
+    assert!(pending.issue.unwrap().contains("onay bekliyor"));
+
+    let missing = helper::status_with("notRegistered", &fake(unreachable_helper));
+    assert!(!missing.reachable);
+    assert_eq!(
+        missing.issue, None,
+        "kayıtsızken bağlantı hatası sorun sayılmaz"
+    );
+}
+
+// --- Uçtan uca: geçici sokette gerçek protokol sunucusu -----------------------
+
+struct FakeRoots(PathBuf);
+
+impl RootOpener for FakeRoots {
+    fn open(&self, root: &HelperRoot, _uid: u32) -> io::Result<Dir> {
+        let name = match root {
+            HelperRoot::SystemCaches => "caches",
+            HelperRoot::SystemLogs => "logs",
+            HelperRoot::ExternalTrash(_) => "trash",
+        };
+        Dir::open_ambient_dir(self.0.join(name), ambient_authority())
+    }
+}
+
+/// Uygulama kimliği; yetki yalnız `HEX_A` dış biçimiyle geçer.
+struct AppVerifier {
+    accept: bool,
+}
+
+impl PeerVerifier for AppVerifier {
+    fn token(&self, _stream: &UnixStream) -> io::Result<Token> {
+        Ok([1; 8])
+    }
+
+    fn identify(&self, _token: &Token) -> io::Result<Peer> {
+        Ok(Peer {
+            uid: 501,
+            admin: true,
+            path: PathBuf::from(if self.accept {
+                APP_EXECUTABLE
+            } else {
+                "/tmp/evil"
+            }),
+            identifier: Some(APP_IDENTIFIER.to_owned()),
+            signature_valid: true,
+        })
+    }
+
+    fn check_erase_right(&self, external_form: &[u8; 32]) -> Result<(), String> {
+        if external_form == &[0xaa; 32] {
+            Ok(())
+        } else {
+            Err("yanlış yetki".to_owned())
+        }
+    }
+}
+
+/// `connections` bağlantıya `serve_connection` ile hizmet eden sahte yardımcı.
+fn serve(
+    dir: &Path,
+    roots: PathBuf,
+    connections: usize,
+    accept: bool,
+) -> (PathBuf, JoinHandle<()>) {
+    let socket = dir.join("h.sock");
+    let listener = UnixListener::bind(&socket).unwrap();
+    let handle = std::thread::spawn(move || {
+        let roots = FakeRoots(roots);
+        let verifier = AppVerifier { accept };
+        for _ in 0..connections {
+            let (stream, _) = listener.accept().unwrap();
+            helper_protocol::serve_connection(&stream, &verifier, &roots).unwrap();
+        }
+    });
+    (socket, handle)
+}
+
+#[test]
+fn socket_transport_completes_the_nonce_handshake() {
+    let (_guard, base) = temp();
+    let (socket, server) = serve(&base, base.clone(), 1, true);
+
+    let response = SocketTransport(socket).call(&Request::Ping {}).unwrap();
+
+    server.join().unwrap();
+    assert!(response.ok);
+    assert_eq!(response.version.as_deref(), Some(env!("CARGO_PKG_VERSION")));
+}
+
+#[test]
+fn socket_transport_returns_the_rejection_line() {
+    let (_guard, base) = temp();
+    let (socket, server) = serve(&base, base.clone(), 1, false);
+
+    let response = SocketTransport(socket).call(&Request::Ping {}).unwrap();
+
+    server.join().unwrap();
+    assert!(!response.ok);
+    assert!(
+        response
+            .reason
+            .unwrap()
+            .starts_with("yönetici izni geçersiz")
+    );
+}
+
+#[test]
+fn system_clean_erases_through_the_real_protocol() {
+    let (_guard, base) = temp();
+    let logs = base.join("logs");
+    fs::create_dir_all(logs.join("vendor")).unwrap();
+    fs::write(logs.join("vendor/old.log"), vec![0u8; 300]).unwrap();
+    fs::write(logs.join("vendor/keep.log"), b"k").unwrap();
+    let home = base.join("home");
+    fs::create_dir_all(&home).unwrap();
+    let rows = helper::scan_system_roots_with(
+        &[(HelperRoot::SystemLogs, logs.clone())],
+        &fake(unreachable_helper),
+    );
+    let selected: Vec<_> = rows[0]
+        .items
+        .iter()
+        .filter(|item| item.rel == "vendor/old.log")
+        .cloned()
+        .collect();
+    // Ping + tek erase = iki bağlantı.
+    let (socket, server) = serve(&base, base.clone(), 2, true);
+    let auth = authorizer(&[Ok(HEX_A)]);
+
+    let report = helper::clean_system_root_with(
+        &home,
+        &HelperRoot::SystemLogs,
+        &selected,
+        DisposalMode::Delete,
+        &SocketTransport(socket),
+        &auth,
+    )
+    .unwrap();
+
+    server.join().unwrap();
+    assert_eq!(report.moved_count, 1, "{:?}", report.issues);
+    assert_eq!(report.freed_bytes, 300);
+    assert!(!logs.join("vendor/old.log").exists());
+    assert!(logs.join("vendor/keep.log").exists());
+    assert_eq!(auth.released.get(), 1);
+}

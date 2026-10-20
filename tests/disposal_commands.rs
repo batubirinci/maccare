@@ -7,6 +7,9 @@
 mod cleanup;
 #[path = "../src/eraser.rs"]
 mod eraser;
+#[allow(dead_code)]
+#[path = "../src/helper_protocol.rs"]
+mod helper_protocol;
 #[path = "../src/model.rs"]
 mod model;
 #[path = "../src/motion.rs"]

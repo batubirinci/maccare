@@ -98,6 +98,9 @@ pub enum Request {
 
 /// Her `erase` için istemcinin aldığı yetki hakkı (spec K8).
 pub const ERASE_RIGHT: &str = "com.maccare.helper.erase";
+/// Yetki dış biçimi eksik, bozuk ya da `ERASE_RIGHT`'ı vermiyor; istemci bu
+/// yanıtta yetkiyi bir kez yeniler.
+pub const AUTH_INVALID: &str = "yetki geçersiz";
 
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 pub struct Response {
@@ -238,7 +241,7 @@ fn validate_request(request: Request) -> Result<Request, String> {
 
 /// 64 onaltılık karakter → 32 baytlık `AuthorizationExternalForm`.
 pub fn decode_auth(hex: &str) -> Result<[u8; 32], String> {
-    const INVALID: &str = "yetki geçersiz";
+    const INVALID: &str = AUTH_INVALID;
     let bytes = hex.as_bytes();
     // `from_str_radix` baştaki `+`'yı da kabul eder: önce yalnız onaltılık rakam.
     if bytes.len() != 64 || !bytes.iter().all(u8::is_ascii_hexdigit) {
@@ -296,7 +299,7 @@ fn is_system_root(root: &HelperRoot) -> bool {
 
 /// `com.apple` ya da `com.apple.*`; APFS büyük-küçük harf duyarsız olduğu için
 /// karşılaştırma küçük harfle yapılır (`COM.APPLE.x` aynı klasördür).
-fn is_apple_name(name: &OsStr) -> bool {
+pub fn is_apple_name(name: &OsStr) -> bool {
     let lower = name.to_string_lossy().to_lowercase();
     lower == "com.apple" || lower.starts_with("com.apple.")
 }
@@ -598,7 +601,7 @@ fn check_right(request: &Request, verifier: &impl PeerVerifier) -> Result<(), St
     let form = decode_auth(auth)?;
     verifier.check_erase_right(&form).map_err(|error| {
         eprintln!("maccare-helper: yetki reddedildi: {error}");
-        "yetki geçersiz".to_owned()
+        AUTH_INVALID.to_owned()
     })
 }
 
