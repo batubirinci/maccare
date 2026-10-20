@@ -26,12 +26,15 @@ mod theme;
 
 use std::{
     fs,
+    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     sync::{Mutex, MutexGuard, atomic::AtomicBool},
 };
 
 use model::DisposalMode;
-use tauri_commands::{disk_map as disk_cmd, folders as folders_cmd, quick as quick_cmd};
+use tauri_commands::{
+    disk_map as disk_cmd, folders as folders_cmd, quick as quick_cmd, system as system_cmd,
+};
 
 /// Disk Haritası yalnız son iki taramayı tutar; paralel testler birbirinin
 /// durumunu düşürmesin diye sıraya girer.
@@ -558,4 +561,71 @@ fn disk_map_root_beside_home_stays_cleanable() {
 
     assert_eq!(report.moved_count, 1, "{:?}", report.issues);
     assert!(!base.join("Shared/x.bin").exists());
+}
+
+#[test]
+fn empty_trash_removes_contents_and_keeps_folder() {
+    let (_guard, home) = home();
+    write(&home.join(".Trash/a.bin"), &[1u8; 10]);
+    write(&home.join(".Trash/folder/b.bin"), &[1u8; 5]);
+    write(&home.join("outside/keep.txt"), b"keep");
+    std::os::unix::fs::symlink(home.join("outside"), home.join(".Trash/link")).unwrap();
+
+    let report = system_cmd::empty_trash_at(&home, false).unwrap();
+
+    assert_eq!(report.removed_count, 3, "{:?}", report.issues);
+    assert_eq!(report.freed_bytes, 15);
+    assert!(home.join(".Trash").is_dir(), ".Trash klasörü kalmalı");
+    assert_eq!(fs::read_dir(home.join(".Trash")).unwrap().count(), 0);
+    assert_eq!(fs::read(home.join("outside/keep.txt")).unwrap(), b"keep");
+}
+
+#[test]
+fn empty_trash_without_full_disk_access_changes_nothing() {
+    if unsafe { libc::geteuid() } == 0 {
+        return; // root izin bitlerini aşar
+    }
+    let (_guard, home) = home();
+    write(&home.join(".Trash/a.bin"), b"x");
+    fs::set_permissions(home.join(".Trash"), fs::Permissions::from_mode(0o300)).unwrap();
+
+    let error = system_cmd::empty_trash_at(&home, false).unwrap_err();
+
+    fs::set_permissions(home.join(".Trash"), fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(error.to_string().contains("Tam Disk Erişimi"), "{error}");
+    assert!(home.join(".Trash/a.bin").exists());
+}
+
+#[test]
+fn empty_trash_skips_a_failing_entry_and_reports_it() {
+    if unsafe { libc::geteuid() } == 0 {
+        return;
+    }
+    let (_guard, home) = home();
+    write(&home.join(".Trash/ok.bin"), &[1u8; 4]);
+    write(&home.join(".Trash/locked/inner.bin"), b"x");
+    fs::set_permissions(
+        home.join(".Trash/locked"),
+        fs::Permissions::from_mode(0o500),
+    )
+    .unwrap();
+
+    let report = system_cmd::empty_trash_at(&home, false).unwrap();
+
+    fs::set_permissions(
+        home.join(".Trash/locked"),
+        fs::Permissions::from_mode(0o755),
+    )
+    .unwrap();
+    assert_eq!(report.removed_count, 1, "{:?}", report.issues);
+    assert_eq!(report.freed_bytes, 4);
+    assert_eq!(report.issues.len(), 1, "{:?}", report.issues);
+    assert!(
+        report.issues[0].starts_with("locked: "),
+        "{:?}",
+        report.issues
+    );
+    assert!(report.issues[0].contains("hiçbir şey silinmedi"));
+    assert!(home.join(".Trash/locked/inner.bin").exists());
+    assert!(!home.join(".Trash/ok.bin").exists());
 }

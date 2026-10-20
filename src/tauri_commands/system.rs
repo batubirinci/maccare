@@ -83,6 +83,46 @@ pub(crate) fn trash_size_at(home: &Path) -> std::io::Result<TrashSizeDto> {
     scanner::trash_probe::trash_bytes(home).map(|bytes| TrashSizeDto { bytes })
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct EmptyTrashDto {
+    pub removed_count: usize,
+    pub freed_bytes: u64,
+    pub issues: Vec<String>,
+}
+
+/// `~/.Trash` içindeki her girdiyi siler; klasörün kendisi kalır. İçeriği
+/// okumak Tam Disk Erişimi ister: kapı boyut ölçümüyle aynı `open_trash`.
+/// Sembolik bağlantı izlenmez (yalnız bağlantı silinir). Bir girdi
+/// başarısız olursa diğerleri sürer. İstatistiğe yazılmaz (öğeler Çöp'e
+/// taşınırken zaten sayıldı).
+pub(crate) fn empty_trash_at(home: &Path, secure: bool) -> std::io::Result<EmptyTrashDto> {
+    let home_dir = scanner::open_verified_home(home)?;
+    let (trash, before) = scanner::trash_probe::open_trash(&home_dir)?;
+    let device = cap_std::fs::MetadataExt::dev(&before);
+    let names = trash
+        .entries()?
+        .map(|entry| entry.map(|entry| entry.file_name()))
+        .collect::<std::io::Result<Vec<_>>>()?;
+    let mut dto = EmptyTrashDto::default();
+    for name in names {
+        // Çöp içeriği kullanıcı seçimi değil, "hepsini boşalt": doğrulama
+        // silmeden hemen önceki taze lstat'tır; `erase` ayrıca ön tarama yapar.
+        match crate::eraser::erase(&trash, &name, device, secure, |parent, name| {
+            parent.symlink_metadata(name)
+        }) {
+            Ok(bytes) => {
+                dto.removed_count += 1;
+                dto.freed_bytes = dto.freed_bytes.saturating_add(bytes);
+            }
+            Err(error) => dto
+                .issues
+                .push(format!("{}: {error}", name.to_string_lossy())),
+        }
+    }
+    Ok(dto)
+}
+
 pub(crate) fn open_in_finder_at(path: &str) -> FinderOpenDto {
     // `open`, kabuk üzerinden geçmediği için '~' önekini kendimiz genişletiyoruz.
     let expanded = if let Some(rest) = path.strip_prefix("~/") {
@@ -173,6 +213,13 @@ pub fn set_startup_item_enabled(label: String, enabled: bool) -> Result<StartupT
 pub fn get_trash_size() -> Result<TrashSizeDto, String> {
     let home = super::get_verified_home()?;
     trash_size_at(&home).map_err(|error| error.to_string())
+}
+
+/// Çöp'ü boşalt: `secure` yalnız güvenli silme seçildiğinde true.
+#[tauri::command(async)]
+pub fn empty_trash(secure: bool) -> Result<EmptyTrashDto, String> {
+    let home = super::get_verified_home()?;
+    empty_trash_at(&home, secure).map_err(|error| error.to_string())
 }
 
 /// Open a fixed System Settings privacy pane. Only whitelisted panes; the
