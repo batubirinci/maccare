@@ -51,7 +51,7 @@ use core_foundation_sys::{
         CFStringCreateWithBytes, CFStringGetCString, CFStringGetTypeID, CFStringRef,
         kCFStringEncodingUTF8,
     },
-    url::{CFURLGetFileSystemRepresentation, CFURLRef},
+    url::{CFURLGetFileSystemRepresentation, CFURLGetTypeID},
 };
 use helper_protocol::{Peer, PeerVerifier, SystemRoots, Token};
 use plist::{Dictionary, Value};
@@ -378,6 +378,7 @@ fn check_external_form(external_form: &[u8; 32]) -> Result<(), String> {
 unsafe extern "C" {
     static kSecGuestAttributeAudit: CFStringRef;
     static kSecCodeInfoIdentifier: CFStringRef;
+    static kSecCodeInfoMainExecutable: CFStringRef;
     fn SecCodeCopyGuestWithAttributes(
         host: *const c_void,
         attributes: CFDictionaryRef,
@@ -390,7 +391,6 @@ unsafe extern "C" {
         flags: u32,
         static_code: *mut *const c_void,
     ) -> i32;
-    fn SecCodeCopyPath(static_code: *const c_void, flags: u32, path: *mut CFURLRef) -> i32;
     fn SecCodeCopySigningInformation(
         static_code: *const c_void,
         flags: u32,
@@ -536,49 +536,70 @@ impl PeerVerifier for SecPeerVerifier {
                 "SecCodeCopyStaticCode",
             )?;
             let static_code = Owned(static_code.cast());
-            let mut url = std::ptr::null();
-            status(
-                SecCodeCopyPath(static_code.0.cast(), 0, &mut url),
-                "SecCodeCopyPath",
-            )?;
-            let url = Owned(url.cast());
-            let mut buffer = [0u8; 4096];
-            if CFURLGetFileSystemRepresentation(
-                url.0.cast(),
-                1,
-                buffer.as_mut_ptr(),
-                buffer.len() as CFIndex,
-            ) == 0
-            {
-                return Err(io::Error::other("istemci yolu okunamadı"));
-            }
-            peer.path = PathBuf::from(OsStr::from_bytes(
-                CStr::from_ptr(buffer.as_ptr().cast()).to_bytes(),
-            ));
-            let mut info = std::ptr::null();
-            status(
-                SecCodeCopySigningInformation(static_code.0.cast(), 0, &mut info),
-                "SecCodeCopySigningInformation",
-            )?;
-            let info = Owned(info.cast());
-            let value = CFDictionaryGetValue(info.0.cast(), kSecCodeInfoIdentifier.cast());
-            if !value.is_null() && CFGetTypeID(value) == CFStringGetTypeID() {
-                let mut text = [0 as c_char; 256];
-                if CFStringGetCString(
-                    value.cast(),
-                    text.as_mut_ptr(),
-                    text.len() as CFIndex,
-                    kCFStringEncodingUTF8,
-                ) != 0
-                {
-                    peer.identifier =
-                        Some(CStr::from_ptr(text.as_ptr()).to_string_lossy().into_owned());
-                }
-            }
+            (peer.path, peer.identifier) = signing_identity(static_code.0)?;
             // En pahalı denetim en sonda: çalışan kodun dinamik geçerliliği.
             peer.signature_valid = SecCodeCheckValidity(code.0.cast(), 0, std::ptr::null()) == 0;
         }
         Ok(peer)
+    }
+}
+
+/// `kSecCSSigningInformation` (SDK `SecCode.h`, `1 << 1`).
+const SEC_CS_SIGNING_INFORMATION: u32 = 1 << 1;
+
+/// Statik kodun ana yürütülebilir yolu ve imza kimliği, ikisi de aynı imza
+/// bilgisi sözlüğünden. `SecCodeCopyPath` paketli kodda paket kökünü
+/// döndürür (canlı denemede `/Applications/MacCare.app`);
+/// `kSecCodeInfoMainExecutable` ise SDK `SecCode.h`'a göre "For bundles, it
+/// is the main executable as identified by its Info.plist".
+///
+/// # Safety
+/// `static_code` geçerli bir `SecStaticCodeRef` olmalı.
+unsafe fn signing_identity(static_code: CFTypeRef) -> io::Result<(PathBuf, Option<String>)> {
+    // SAFETY: çağıranın sözleşmesi; +1 nesneler `Owned` ile bırakılır;
+    // sözlük değerleri tür denetiminden sonra kullanılır.
+    unsafe {
+        let mut info = std::ptr::null();
+        status(
+            SecCodeCopySigningInformation(static_code, SEC_CS_SIGNING_INFORMATION, &mut info),
+            "SecCodeCopySigningInformation",
+        )?;
+        let info = Owned(info.cast());
+        if info.0.is_null() {
+            return Err(io::Error::other("imza bilgisi yok"));
+        }
+        let url = CFDictionaryGetValue(info.0.cast(), kSecCodeInfoMainExecutable.cast());
+        if url.is_null() || CFGetTypeID(url) != CFURLGetTypeID() {
+            return Err(io::Error::other("istemci ana yürütülebilir yolu yok"));
+        }
+        let mut buffer = [0u8; 4096];
+        if CFURLGetFileSystemRepresentation(
+            url.cast(),
+            1,
+            buffer.as_mut_ptr(),
+            buffer.len() as CFIndex,
+        ) == 0
+        {
+            return Err(io::Error::other("istemci yolu okunamadı"));
+        }
+        let path = PathBuf::from(OsStr::from_bytes(
+            CStr::from_ptr(buffer.as_ptr().cast()).to_bytes(),
+        ));
+        let mut identifier = None;
+        let value = CFDictionaryGetValue(info.0.cast(), kSecCodeInfoIdentifier.cast());
+        if !value.is_null() && CFGetTypeID(value) == CFStringGetTypeID() {
+            let mut text = [0 as c_char; 256];
+            if CFStringGetCString(
+                value.cast(),
+                text.as_mut_ptr(),
+                text.len() as CFIndex,
+                kCFStringEncodingUTF8,
+            ) != 0
+            {
+                identifier = Some(CStr::from_ptr(text.as_ptr()).to_string_lossy().into_owned());
+            }
+        }
+        Ok((path, identifier))
     }
 }
 
@@ -678,6 +699,75 @@ mod tests {
     fn erase_is_refused_when_the_rule_could_not_be_installed() {
         assert_eq!(ERASE_RIGHT_C.to_str(), Ok(helper_protocol::ERASE_RIGHT));
         assert!(VERIFIER.check_erase_right(&[0; 32]).is_err());
+    }
+
+    #[link(name = "Security", kind = "framework")]
+    unsafe extern "C" {
+        fn SecStaticCodeCreateWithPath(
+            path: core_foundation_sys::url::CFURLRef,
+            flags: u32,
+            static_code: *mut *const c_void,
+        ) -> i32;
+    }
+
+    /// Paketli istemcide yol, paket kökü değil Info.plist'teki ana
+    /// yürütülebilir olmalı (`authorize` `APP_EXECUTABLE`'ı bekler). Canlı
+    /// denemede `SecCodeCopyPath` `/Applications/MacCare.app` döndürdü.
+    #[test]
+    fn bundled_client_path_is_the_main_executable() {
+        let dir = tempfile::tempdir().unwrap();
+        let bundle = dir.path().canonicalize().unwrap().join("Foo.app");
+        let macos = bundle.join("Contents/MacOS");
+        std::fs::create_dir_all(&macos).unwrap();
+        std::fs::copy("/bin/sleep", macos.join("foo")).unwrap();
+        std::fs::write(
+            bundle.join("Contents/Info.plist"),
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleIdentifier</key><string>com.maccare.test</string>
+	<key>CFBundleExecutable</key><string>foo</string>
+	<key>CFBundlePackageType</key><string>APPL</string>
+</dict>
+</plist>
+"#,
+        )
+        .unwrap();
+        let signed = std::process::Command::new("codesign")
+            .args(["--force", "-s", "-"])
+            .arg(&bundle)
+            .output();
+        match signed {
+            Ok(output) if output.status.success() => {}
+            other => {
+                eprintln!("atlandı: codesign kullanılamadı: {other:?}");
+                return;
+            }
+        }
+        let bytes = bundle.as_os_str().as_bytes();
+        // SAFETY: CF çağrıları; +1 nesneler `Owned` ile bırakılır.
+        let (path, identifier) = unsafe {
+            let url = Owned(
+                core_foundation_sys::url::CFURLCreateFromFileSystemRepresentation(
+                    kCFAllocatorDefault,
+                    bytes.as_ptr(),
+                    bytes.len() as CFIndex,
+                    1,
+                )
+                .cast(),
+            );
+            assert!(!url.0.is_null());
+            let mut static_code = std::ptr::null();
+            assert_eq!(
+                SecStaticCodeCreateWithPath(url.0.cast(), 0, &mut static_code),
+                0
+            );
+            let static_code = Owned(static_code.cast());
+            signing_identity(static_code.0).unwrap()
+        };
+        assert_eq!(path, macos.join("foo"));
+        assert_eq!(identifier.as_deref(), Some("com.maccare.test"));
     }
 
     /// Soket çiftinde karşı taraf bu test sürecidir: jeton → SecCode yolu
