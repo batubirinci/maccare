@@ -118,6 +118,20 @@ fn secure_delete_zeroes_content_then_removes_file() {
 }
 
 #[test]
+fn overwrite_never_follows_a_symlink_name() {
+    let (_guard, path, dir, _device) = temp_root();
+    write(&path.join("target.bin"), b"keep");
+    std::os::unix::fs::symlink("target.bin", path.join("link")).unwrap();
+    // Hedefin kimliği: bağlantı izlenseydi ino denetimi geçerdi.
+    let expected = dir.metadata("link").unwrap();
+
+    let result = eraser::overwrite(&dir, OsStr::new("link"), &expected);
+
+    assert!(result.is_err());
+    assert_eq!(fs::read(path.join("target.bin")).unwrap(), b"keep");
+}
+
+#[test]
 fn secure_delete_refuses_hard_linked_file() {
     let (_guard, path, dir, device) = temp_root();
     write(&path.join("a.bin"), b"shared");

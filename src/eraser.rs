@@ -6,11 +6,17 @@
 //! dev/ino doğrulanır, başka diske geçilmez.
 
 use std::{
-    ffi::{OsStr, OsString},
+    ffi::{CString, OsStr, OsString},
+    fs::File,
     io::{self, Write},
+    os::unix::{
+        ffi::OsStrExt as _,
+        fs::MetadataExt as _,
+        io::{AsRawFd as _, FromRawFd as _},
+    },
 };
 
-use cap_std::fs::{Dir, Metadata, MetadataExt, OpenOptions, OpenOptionsExt};
+use cap_std::fs::{Dir, Metadata, MetadataExt};
 
 // ponytail: tek sıfır geçişi; SSD/APFS'te çok geçiş ek güvence vermez.
 const ZERO_CHUNK: usize = 1024 * 1024;
@@ -80,13 +86,26 @@ pub fn erase_entry(parent: &Dir, name: &OsStr, device: u64, secure: bool) -> io:
     Ok(meta.len())
 }
 
-/// Aynı dizin tutamacından `O_NOFOLLOW|O_WRONLY` açar, açılan dosyanın
-/// kimliğini doğrular ve boyu kadar sıfır yazar. `sync_all` Apple
-/// hedeflerinde `F_FULLFSYNC` kullanır (std).
-fn overwrite(parent: &Dir, name: &OsStr, expected: &Metadata) -> io::Result<()> {
-    let mut options = OpenOptions::new();
-    options.write(true).custom_flags(libc::O_NOFOLLOW);
-    let mut file = parent.open_with(name, &options)?;
+/// Aynı dizin tutamacından `openat(O_WRONLY|O_NOFOLLOW)` ile açar, açılan
+/// dosyanın kimliğini doğrular ve boyu kadar sıfır yazar. cap-std'nin
+/// `custom_flags(O_NOFOLLOW)`'u bağlantıyı yine izlediği için doğrudan libc.
+/// `sync_all` Apple hedeflerinde `F_FULLFSYNC` kullanır (std).
+pub(crate) fn overwrite(parent: &Dir, name: &OsStr, expected: &Metadata) -> io::Result<()> {
+    let c_name = CString::new(name.as_bytes())
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "geçersiz ad"))?;
+    // SAFETY: geçerli dizin tutamacı ve NUL ile biten ad; dönen fd'nin sahibi `File` olur.
+    let fd = unsafe {
+        libc::openat(
+            parent.as_raw_fd(),
+            c_name.as_ptr(),
+            libc::O_WRONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC,
+        )
+    };
+    if fd < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: `fd` az önce açıldı ve başka sahibi yok.
+    let mut file = unsafe { File::from_raw_fd(fd) };
     let opened = file.metadata()?;
     if !opened.is_file() || opened.dev() != expected.dev() || opened.ino() != expected.ino() {
         return Err(io::Error::new(
