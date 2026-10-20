@@ -1378,7 +1378,7 @@ fn button_states_have_one_rule_set_and_one_state_machine() {
     ] {
         assert!(APP_JS.contains(label), "app.js {label} içermeli");
     }
-    assert!(DISKMAP_JS.contains("ui().motion.setButtonBusy(button, true, 'Taşınıyor…')"));
+    assert!(DISKMAP_JS.contains("ui().motion.setButtonBusy(button, true, ui().busyText(mode))"));
     assert!(DISKMAP_JS.contains("ui().motion.setButtonBusy(button, false)"));
     let trash = js_function_body(DISKMAP_JS, "async function trashSelected(");
     assert!(
@@ -1527,19 +1527,19 @@ fn clean_flows_report_item_and_byte_metrics() {
     assert!(APP_JS.contains("function showResultMotion(triggerButton, ok, message, opts = {})"));
     assert_eq!(
         APP_JS.matches("{ metrics: { items:").count(),
-        6,
-        "6 temizleme akışı sayaç verir"
+        8,
+        "6 temizleme akışı + Çöp'ü boşalt + sistem konumu sayaç verir"
     );
     assert_eq!(
         APP_JS
             .matches("{ metrics: { items: moved, bytes: freed } }")
             .count(),
-        5,
-        "beş akış taşınan öğe sayısını verir"
+        6,
+        "beş akış + sistem konumu taşınan öğe sayısını verir"
     );
     assert_eq!(
         APP_JS.matches("bytes: freed } }").count(),
-        6,
+        8,
         "sayaç bayt değeri serbest kalan alandır"
     );
     assert!(
@@ -1868,4 +1868,247 @@ fn select_all_photos_visible_only_and_startup_has_no_selection() {
         );
     }
     assert!(!INDEX_HTML.contains("startupSelectAll"));
+}
+
+/// Güvenlik modeli: biçim menüsü onay penceresindedir, ilk seçenek Ayarlar'daki
+/// varsayılandır; kalıcı biçimde pencere kırmızıya döner ve "geri alınamaz" der.
+#[test]
+fn disposal_menu_lives_in_confirm_modal_with_default_first() {
+    for id in [
+        "id=\"modalDisposal\"",
+        "id=\"modalDisposalRow\" hidden",
+        "id=\"modalIrreversible\" hidden",
+        "id=\"modalSecureNote\" hidden",
+        "id=\"appLeftoverDisposal\"",
+        "id=\"appLeftoverIrreversible\" hidden",
+    ] {
+        assert!(INDEX_HTML.contains(id), "index.html {id} içermeli");
+    }
+    assert!(INDEX_HTML.contains("Bu işlem geri alınamaz."));
+    let fill = js_function_body(APP_JS, "function fillDisposalSelect(");
+    assert!(
+        fill.contains("[defaultDisposal, ..."),
+        "ilk seçenek varsayılan olmalı"
+    );
+    assert!(fill.contains("allowTrash || mode !== 'Trash'"));
+    for label in ["'Çöp Sepeti\\'ne taşı'", "'Kalıcı sil'", "'Güvenli sil'"] {
+        assert!(APP_JS.contains(label), "app.js {label} içermeli");
+    }
+    let modal = js_function_body(APP_JS, "function showConfirmModal(");
+    for needle in [
+        "confirmBtn.classList.toggle('bg-error', danger)",
+        "card?.classList.toggle('border-error', danger)",
+        "irreversibleEl.hidden = !danger",
+        "secureNoteEl.hidden = mode !== 'SecureDelete'",
+    ] {
+        assert!(modal.contains(needle), "showConfirmModal {needle} içermeli");
+    }
+    // Trash biçiminde pencere eski görünümünde kalır: kırmızı yalnız kalıcı biçimde.
+    assert!(modal.contains("const danger = mode !== 'Trash'"));
+}
+
+/// Kalıcı biçimde klasör silmesi taramadan sonra eklenenleri de götürür; iki
+/// onay penceresi bunu "geri alınamaz" bandında söyler.
+#[test]
+fn irreversible_band_warns_about_files_added_after_the_scan() {
+    for id in ["modalIrreversible", "appLeftoverIrreversible"] {
+        let band = opening_tag(INDEX_HTML, id);
+        let start = INDEX_HTML.find(band).unwrap();
+        let text = &INDEX_HTML[start..start + INDEX_HTML[start..].find("</p>").unwrap()];
+        assert!(text.contains("geri alınamaz"), "{id} geri alınamaz demeli");
+        assert!(
+            text.contains("taramadan sonra klasöre eklenen dosyalar da silinir"),
+            "{id} klasör uyarısı içermeli"
+        );
+    }
+}
+
+#[test]
+fn secure_delete_note_is_honest_about_ssd_and_apfs() {
+    let note = APP_JS
+        .lines()
+        .find(|line| line.contains("const SECURE_DELETE_NOTE"))
+        .expect("SECURE_DELETE_NOTE tanımlı olmalı");
+    for needle in [
+        "SSD",
+        "APFS",
+        "garanti edilmez",
+        "FileVault",
+        "seyrek ya da sıkıştırılmış dosyalar güvenli silinemez, atlanır",
+        "APFS klonlarında diğer kopyanın blokları kalabilir",
+    ] {
+        assert!(
+            note.contains(needle),
+            "güvenli silme notu {needle} içermeli"
+        );
+    }
+}
+
+/// Her temizlik akışı onay penceresinden seçilen biçimi komuta iletir.
+#[test]
+fn every_clean_flow_sends_the_chosen_mode() {
+    assert!(
+        APP_JS.matches("disposal: true").count() >= 7,
+        "Genel Bakış, Hızlı Temizlik, Tarayıcı, Çift, Fotoğraf, Çöp'ü boşalt, sistem konumu"
+    );
+    assert!(DISKMAP_JS.contains("disposal: true"));
+    for call in [
+        "invokeTauriDetailed('perform_quick_clean', { categories, mode })",
+        "invokeTauriDetailed('perform_quick_clean', { categories: selected, mode })",
+        "invokeTauriDetailed('clean_browser', { selection, mode })",
+        "invokeTauriDetailed('clean_duplicates', { stateId, groups: selection, mode })",
+        "invokeTauriDetailed('uninstall_apps', { selection: [app.path], mode })",
+        "invokeTauriDetailed('clean_system_root', { root: row.root, items: row.items, mode })",
+    ] {
+        assert!(APP_JS.contains(call), "app.js {call} içermeli");
+    }
+    let photos = &APP_JS[APP_JS.find("invokeTauriDetailed('clean_photos'").unwrap()..];
+    assert!(
+        photos[..200].contains("mode"),
+        "fotoğraf temizliği biçimi iletmeli"
+    );
+    let leftovers = &APP_JS[APP_JS
+        .find("invokeTauriDetailed('clean_app_leftovers'")
+        .unwrap()..];
+    assert!(
+        leftovers[..200].contains("mode,"),
+        "kalıntı temizliği biçimi iletmeli"
+    );
+    assert!(DISKMAP_JS.contains("entries.map((entry) => entry.segments), mode }"));
+}
+
+#[test]
+fn trash_card_offers_empty_and_system_roots_mark_admin_rows() {
+    assert!(INDEX_HTML.contains("id=\"trashEmptyBtn\""));
+    assert!(!INDEX_HTML.contains("MacCare kalıcı silme yapmaz"));
+    assert!(
+        APP_JS.contains("invokeTauriDetailed('empty_trash', { secure: mode === 'SecureDelete' })")
+    );
+    assert!(INDEX_HTML.contains("id=\"systemRootsScanBtn\""));
+    assert!(INDEX_HTML.contains("id=\"systemRootsList\""));
+    assert!(APP_JS.contains("invokeTauriDetailed('scan_system_roots')"));
+    assert!(APP_JS.contains("Yönetici izni gerekli"));
+    // Görev 8 sözleşmesi: öğe `rel`'i, tüm öğeler onayda, atlanan/kesilen sayıları.
+    for needle in [
+        "row.items.map((item) => item.rel)",
+        "row.unlistedFolders",
+        "row.truncatedCount",
+        "report.skippedCount",
+        "report.attempted",
+        "setSystemBusy(true)",
+        "setSystemBusy(false)",
+        "öğe başına 2 dk sınırı",
+        "5 dakikayı aşarsa parola yeniden istenebilir",
+    ] {
+        assert!(APP_JS.contains(needle), "app.js {needle} içermeli");
+    }
+    assert!(!APP_JS.contains("item.name"), "sistem öğesi adı `rel`'dir");
+    assert!(
+        APP_JS.matches("allowTrash: false").count() >= 2,
+        "Çöp'ü boşaltma ve sistem konumunda Çöp Sepeti seçeneği olmaz"
+    );
+    // Sistem konumu ölçümü açılışta değil, yalnız düğmeyle.
+    let quick = js_function_body(APP_JS, "function initQuickCleanControls(");
+    let scan = quick
+        .find("invokeTauriDetailed('scan_system_roots')")
+        .unwrap();
+    assert!(
+        quick[..scan].contains("systemScanBtn?.addEventListener('click'"),
+        "sistem konumları yalnız tıklamayla ölçülür"
+    );
+}
+
+/// Ayarlar varsayılan biçimi kaydeder; yönetici izni yalnız düğmeyle sorgulanır.
+#[test]
+fn settings_store_default_disposal_and_show_helper_status() {
+    for id in [
+        "id=\"prefDefaultDisposal\"",
+        "id=\"helperStatusText\"",
+        "id=\"helperRefreshBtn\"",
+        "id=\"helperRegisterBtn\"",
+        "id=\"helperUnregisterBtn\"",
+        "id=\"helperApproveBtn\" hidden",
+    ] {
+        assert!(INDEX_HTML.contains(id), "index.html {id} içermeli");
+    }
+    assert!(INDEX_HTML.contains(">İzni kaldır<"));
+    assert!(APP_JS.contains("defaultDisposal: document.getElementById('prefDefaultDisposal')"));
+    for text in [
+        "Yönetici izni: verildi",
+        "Yönetici izni: verilmedi",
+        "Sistem Ayarları\\'nda onay bekliyor",
+    ] {
+        assert!(APP_JS.contains(text), "app.js {text} içermeli");
+    }
+    let render = js_function_body(APP_JS, "function renderHelperStatus(");
+    assert!(
+        render.contains("approveBtn.hidden = status.registration !== 'requiresApproval'"),
+        "onay bekliyorsa Sistem Ayarları düğmesi görünür"
+    );
+    assert!(
+        render.contains("status.issue"),
+        "kural/sürüm sorunu gösterilir"
+    );
+    let init = js_function_body(APP_JS, "function initHelperControls(");
+    assert!(
+        init.contains("addEventListener('click'"),
+        "durum yalnız tıklamayla sorgulanır"
+    );
+    assert!(init.contains("invokeTauriDetailed('open_system_settings', { pane: 'loginItems' })"));
+    for command in [
+        "helper_status",
+        "register_helper",
+        "unregister_helper",
+        "scan_system_roots",
+        "clean_system_root",
+        "empty_trash",
+    ] {
+        assert!(
+            registered_commands().contains(command),
+            "{command} kayıtlı olmalı"
+        );
+    }
+}
+
+/// Disk Haritası: korunan ağacın üst klasörü de her biçimde reddedilir; bant
+/// ve rozet "taşınamaz" değil "hiçbir biçimde silinmez" der.
+#[test]
+fn disk_map_protected_band_covers_every_disposal_mode() {
+    let message = DISKMAP_JS
+        .lines()
+        .find(|line| line.contains("const PROTECTED_MESSAGE"))
+        .expect("PROTECTED_MESSAGE tanımlı olmalı");
+    assert!(message.contains("korunan bir klasörü içerir"));
+    assert!(message.contains("hiçbir biçimde silinmez"));
+    assert!(
+        DISKMAP_JS
+            .contains("notify(entry.node.kind === 'folded' ? FOLDED_MESSAGE : PROTECTED_MESSAGE)")
+    );
+    assert!(
+        !DISKMAP_JS.contains("taşınamaz"),
+        "korunan konum yalnız taşımayla sınırlı değil"
+    );
+}
+
+/// Önizleme taslağı yeni komutları taklit eder ve biçimi kaydeder.
+#[test]
+fn preview_stub_mimics_security_model_commands() {
+    const STUB: &str = include_str!("../tools/ui-preview-stub.js");
+    for command in [
+        "helper_status",
+        "register_helper",
+        "unregister_helper",
+        "scan_system_roots",
+        "clean_system_root",
+        "empty_trash",
+        "open_system_settings",
+        "get_preferences",
+        "save_preferences",
+    ] {
+        assert!(STUB.contains(command), "taslak {command} taklit etmeli");
+    }
+    assert!(
+        STUB.contains("calls.push({ command, args })"),
+        "biçim parametreleri kaydedilir"
+    );
 }

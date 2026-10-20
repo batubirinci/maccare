@@ -8,8 +8,12 @@
  * Senaryo (sonraki "Haritayı Çıkar" taramasında geçerli):
  *   window.__MC_STUB__.setScenario('full' | 'single' | 'empty' | 'protected' | 'readonly' | 'many' | 'deep' | 'bulk')
  *
- * Disk Haritası, Hızlı Temizlik/Genel Bakış, Tarayıcı, Çift Dosyalar ve Fotoğraflar komutlarını taklit eder
- * (öteki ekranların verisi senaryodan bağımsızdır);
+ * Disk Haritası, Hızlı Temizlik/Genel Bakış, Tarayıcı, Çift Dosyalar ve Fotoğraflar komutlarını; Çöp'ü boşalt,
+ * yönetici izni (helper_status/register/unregister), sistem konumları ve Ayarlar tercihlerini taklit eder
+ * (öteki ekranların verisi senaryodan bağımsızdır). Silme biçimi: `window.__MC_STUB__.calls` her çağrının
+ * `{ command, args }` kaydıdır (ör. args.mode === 'Delete'); `__MC_STUB__.options.partialSystemClean = true`
+ * sistem temizliğinde durma senaryosu; `__MC_STUB__.setHelper({ registration: 'enabled' })` izin durumu.
+ * Uygulama kaldırma komutları taklit edilmez: o akış yalnız yerel pencerede doğrulanır;
  * başka komut çağrılırsa hata fırlatır, böylece eksik taklit sessiz kalmaz.
  */
 (function () {
@@ -229,11 +233,27 @@
   const PHOTO_SIMILAR = [[5, 6], [0, 9]];
   let folderStateId = 100;
 
+  /* ---- güvenlik modeli: tercihler, yönetici izni, çağrı kaydı ---- */
+  // PreferencesDto (camelCase) varsayılanları; Ayarlar kaydı burada kalır.
+  let prefs = {
+    quickCleanAgeDays: 30, clutterMinimumBytes: 500 * MB, clutterMinimumAgeDays: 30,
+    keepLocalStatistics: true, reduceMotion: false, duplicateMinimumBytes: MB,
+    largeAppBytes: 100 * MB, diskWarningPercent: 85, ignoreHiddenFiles: true,
+    protectedCookieDomains: [], appearance: 'Açık', defaultDisposal: 'Trash',
+  };
+  let helper = { registration: 'notRegistered', reachable: false, version: null, issue: null };
+  // Her çağrı `{ command, args }` olarak kaydedilir: `mode`/`secure` parametreleri buradan doğrulanır.
+  const calls = [];
+  // true → clean_system_root yalnız ilk öğeyi dener, kalanı atlar (durma senaryosu).
+  const options = { partialSystemClean: false };
+
   /* ---- taklit komutlar ---- */
   const handlers = {
     get_battery: () => null,
     get_system_info: () => null,
-    get_preferences: () => null,
+    get_preferences: () => ({ ...prefs }),
+    save_preferences({ preferences }) { prefs = { ...preferences }; return { ok: true }; },
+    open_system_settings: () => ({ ok: true }),
     get_statistics: () => null,
     get_system_metrics: () => ({ diskUsedGb: 412, diskTotalGb: 494 }),
     pick_folder: () => null,
@@ -262,6 +282,28 @@
     },
     async scan_photos() { await delay(400); folderStateId += 1; return { stateId: folderStateId, photos: PHOTOS, similarGroups: PHOTO_SIMILAR, issues: [] }; },
     async clean_photos({ selection }) { await delay(400); return { movedCount: (selection || []).length, freedBytes: 0, issues: [] }; },
+
+    // Güvenlik modeli: biçim (`mode`/`secure`) taklitte yalnız `calls`'a kaydedilir; gerçek silme yok.
+    async empty_trash() { await delay(400); return { removedCount: 12, freedBytes: 3 * GB, issues: [] }; },
+    helper_status: () => ({ ...helper }),
+    async register_helper() { await delay(300); helper = { ...helper, registration: 'requiresApproval', issue: 'Sistem Ayarları\'nda onay bekliyor: Giriş Öğeleri ve Uzantılar → Arka planda izin ver altında MacCare\'i açın.' }; return { ...helper }; },
+    async unregister_helper() { await delay(300); helper = { registration: 'notRegistered', reachable: false, version: null, issue: null }; return { ...helper }; },
+    async scan_system_roots() {
+      await delay(400);
+      return [
+        { root: 'SystemCaches', title: 'Sistem önbellekleri', path: '/Library/Caches', bytes: null, needsAdmin: true, items: [{ rel: 'com.example.app/Cache.db', dev: 1, ino: 2 }], unlistedFolders: 0, truncatedCount: 0, issue: 'Yönetici izni gerekli' },
+        { root: 'SystemLogs', title: 'Sistem günlükleri', path: '/Library/Logs', bytes: 640 * MB, needsAdmin: false, items: [{ rel: 'DiagnosticReports/a.ips', dev: 1, ino: 3 }, { rel: 'Vendor/install.log', dev: 1, ino: 4 }, { rel: 'Vendor/old.log', dev: 1, ino: 5 }], unlistedFolders: 2, truncatedCount: 3, issue: null },
+        { root: { ExternalTrash: 'Yedek' }, title: 'Yedek · Çöp Sepeti', path: '/Volumes/Yedek/.Trashes/501', bytes: 2 * GB, needsAdmin: false, items: [{ rel: 'eski.dmg', dev: 9, ino: 10 }], unlistedFolders: 0, truncatedCount: 0, issue: null },
+      ];
+    },
+    // İlk öğe denenir (attempted), kalanı "durdu" senaryosuyla atlanır: satırda yalnız denenmeyenler kalır.
+    async clean_system_root({ items }) {
+      await delay(400);
+      const list = items || [];
+      const attempted = options.partialSystemClean ? list.slice(0, 1) : list;
+      const skippedCount = list.length - attempted.length;
+      return { movedCount: attempted.length, failedCount: 0, skippedCount, freedBytes: 640 * MB, issues: skippedCount ? ['Yetki iptal edildi; kalan öğeler atlandı'] : [], attempted };
+    },
 
     async start_disk_map_scan(args) {
       state.cancelled = false;
@@ -315,6 +357,7 @@
         if (!Object.prototype.hasOwnProperty.call(handlers, command)) {
           throw new Error(`ui-preview-stub: ${command} taklit edilmiyor`);
         }
+        calls.push({ command, args });
         return handlers[command](args || {});
       },
     },
@@ -322,6 +365,10 @@
 
   window.__MC_STUB__ = {
     state,
+    calls,
+    options,
+    /** Yönetici izni durumunu ayarlar, ör. { registration: 'enabled', issue: 'Yardımcıda yetki kuralı kurulamadı…' }. */
+    setHelper(next) { helper = { ...helper, ...next }; },
     setScenario(name) {
       if (name !== 'readonly' && !SCENARIOS[name]) throw new Error(`bilinmeyen senaryo: ${name}`);
       state.scenario = name;

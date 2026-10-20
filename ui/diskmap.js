@@ -23,8 +23,10 @@
     layoutCells, keyOf, isSelectable, normalizeSelection, selectAll, rangeSelect, selectionTotals, tileAria, fitLabel,
   } = window.MacCareDiskMapLogic;
   const BULK_WARN_COUNT = 100;
-  const READONLY_MESSAGE = 'Bu disk yalnız analiz için açık: taşıma kapalı.';
+  const READONLY_MESSAGE = 'Bu disk yalnız analiz için açık: taşıma ve silme kapalı.';
   const FOLDED_MESSAGE = 'Bu satır birçok küçük öğenin özeti: tek tek seçilemez.';
+  // Arka uç korunan ağacı ve onu içeren üst klasörü her biçimde (taşı/kalıcı/güvenli) reddeder.
+  const PROTECTED_MESSAGE = 'Korunan konum ya da korunan bir klasörü içerir: seçilemez, hiçbir biçimde silinmez.';
 
   const KIND_COLORS = {
     dir: '#FFE9C7',
@@ -286,7 +288,7 @@
     const meta = isDir
       ? `${node.files} dosya`
       : (node.kind === 'package' ? 'paket' : (node.kind === 'folded' ? 'küçük dosyalar' : KIND_TITLES[kind] || 'dosya'));
-    const lockBadge = node.protected ? '<span class="material-symbols-outlined text-[16px] text-on-surface-variant" aria-label="Korunan konum" title="Korunan konum: taşınamaz">lock</span>' : '';
+    const lockBadge = node.protected ? '<span class="material-symbols-outlined text-[16px] text-on-surface-variant" aria-label="Korunan konum" title="Korunan konum: hiçbir biçimde silinmez">lock</span>' : '';
     const checkbox = `<input type="checkbox" data-select="${index}" aria-label="${esc(node.name)} seç" class="w-4 h-4 accent-[#4ECDC4] border border-[#2C3442] shrink-0" ${checked ? 'checked' : ''} ${canSelect ? '' : 'disabled'}>`;
     const drill = isDir ? `<button type="button" data-drill="${index}" aria-label="${esc(node.name)} klasörüne gir" class="w-7 h-7 rounded-lg border border-[#2C3442]/30 hover:bg-[#FFF8EC] flex items-center justify-center cursor-pointer shrink-0"><span class="material-symbols-outlined text-[16px]" aria-hidden="true">chevron_right</span></button>` : '';
     const reveal = node.kind === 'folded' ? '' : `<button type="button" data-reveal="${index}" aria-label="${esc(node.name)} öğesini Finder'da göster" class="w-7 h-7 rounded-lg border border-[#2C3442]/30 hover:bg-[#FFF8EC] flex items-center justify-center cursor-pointer shrink-0"><span class="material-symbols-outlined text-[16px]" aria-hidden="true">folder_open</span></button>`;
@@ -366,7 +368,7 @@
     if (summary) {
       summary.textContent = totals.count
         ? `Seçili: ${totals.count} öğe · ${bytes(totals.bytes)}`
-        : (state.writable ? 'Seçili öğe yok' : 'Bu disk yalnız analiz: taşıma kapalı');
+        : (state.writable ? 'Seçili öğe yok' : 'Bu disk yalnız analiz: taşıma ve silme kapalı');
     }
     if (button) button.disabled = state.busy || !state.writable || totals.count === 0;
     updateSelectAllUi();
@@ -484,7 +486,7 @@
     if (!entry) return;
     if (!selectable(entry.node)) {
       if (!state.writable) notify(READONLY_MESSAGE);
-      else notify(entry.node.kind === 'folded' ? FOLDED_MESSAGE : 'Korunan konum: seçilemez, taşınamaz.');
+      else notify(entry.node.kind === 'folded' ? FOLDED_MESSAGE : PROTECTED_MESSAGE);
       shakeEntry(index, source);
       return;
     }
@@ -648,22 +650,24 @@
     entries.forEach((entry) => { total += entry.bytes; });
     const hasDir = entries.some((entry) => entry.isDir);
     const warnings = [];
-    if (hasDir) warnings.push('Klasörler tüm içerikleriyle birlikte taşınır.');
+    if (hasDir) warnings.push('Klasörler tüm içerikleriyle birlikte temizlenir.');
     if (entries.length >= BULK_WARN_COUNT) warnings.push(`Çok sayıda öğe seçili (${entries.length}). Listeyi gözden geçirdiğinizden emin olun.`);
     const details = entries.slice(0, 20).map((entry) => `${state.displayRoot}/${entry.segments.join('/')}`);
     if (entries.length > 20) details.push(`… ve ${entries.length - 20} öğe daha`);
     const confirmed = await ui().showConfirmModal({
-      title: 'Çöp Sepeti\'ne taşı',
+      title: 'Seçilenleri temizle',
       description: `${entries.length} öğe (${bytes(total)}) macOS Çöp Sepeti'ne taşınacak. Kalıcı silme yapılmaz; Finder'dan geri alabilirsin.`,
       warningText: warnings.length ? warnings.join(' ') : null,
       details,
       confirmText: 'Onayla ve Çöpe Taşı',
+      disposal: true,
     });
     if (!confirmed) return;
-    ui().motion.setButtonBusy(button, true, 'Taşınıyor…');
+    const mode = confirmed;
+    ui().motion.setButtonBusy(button, true, ui().busyText(mode));
     setBusy(true);
     try {
-      const res = await ui().invokeTauriDetailed('trash_disk_map_items', { scanId: state.scanId, paths: entries.map((entry) => entry.segments) });
+      const res = await ui().invokeTauriDetailed('trash_disk_map_items', { scanId: state.scanId, paths: entries.map((entry) => entry.segments), mode });
       ui().motion.setButtonBusy(button, false);
       if (!res.ok) {
         ui().showInvokeError(button, res);
@@ -677,7 +681,7 @@
         report.issues.forEach((issue) => ui().maybeShowTrashAccessHelp(issue));
         ui().showToast(`${report.issues.length} öğe taşınamadı: ${report.issues[0]}`, 'error');
       }
-      ui().showResultMotion(button, (report.movedCount || 0) > 0, `${report.movedCount || 0} öğe Çöp Sepeti'ne taşındı · ${bytes(report.freedBytes)} serbest`, { metrics: { items: report.movedCount || 0, bytes: report.freedBytes || 0 } });
+      ui().showResultMotion(button, (report.movedCount || 0) > 0, `${report.movedCount || 0} öğe ${ui().doneText(mode)} · ${bytes(report.freedBytes)} serbest`, { metrics: { items: report.movedCount || 0, bytes: report.freedBytes || 0 } });
       // Geçerli klasör ağaçta hâlâ var (yalnız çocuklar seçilebilir); yerinde yenile.
       const ok = await loadNode(state.path, state.showAll ? 0 : CHILD_LIMIT);
       if (!ok) await loadNode([], CHILD_LIMIT);

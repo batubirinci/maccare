@@ -665,3 +665,27 @@ fn trash_on_another_device_than_home_is_refused() {
     assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
     assert!(error.to_string().contains("başka bir diskte"), "{error}");
 }
+
+/// Arayüz `defaultDisposal` göndermezse Çöp Sepeti; seçilen biçim DTO →
+/// `preferences.toml` → DTO yolunda (`to_preferences` / `From<&Preferences>`)
+/// aynen geri gelir.
+#[test]
+fn preferences_dto_maps_default_disposal_both_ways() {
+    use tauri_commands::prefs as prefs_cmd;
+    let (_guard, home) = home();
+    let mut json = serde_json::to_value(prefs_cmd::get_preferences_at(&home).unwrap()).unwrap();
+    assert_eq!(json["defaultDisposal"], "Trash");
+    json.as_object_mut().unwrap().remove("defaultDisposal");
+    let legacy: prefs_cmd::PreferencesDto = serde_json::from_value(json).unwrap();
+    assert_eq!(legacy.default_disposal, DisposalMode::Trash);
+
+    let mut dto = legacy;
+    dto.default_disposal = DisposalMode::SecureDelete;
+    prefs_cmd::save_preferences_at(&home, &dto).unwrap();
+    assert_eq!(
+        prefs_cmd::get_preferences_at(&home)
+            .unwrap()
+            .default_disposal,
+        DisposalMode::SecureDelete
+    );
+}

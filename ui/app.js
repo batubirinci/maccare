@@ -963,8 +963,37 @@
    * Standalone Neo-Brutalist confirmation modal controller
    */
   let modalResolveCallback = null;
+  let modalDisposalActive = false;
 
-  function showConfirmModal({ title, description, warningText = null, details = [], confirmText = 'Onayla ve Çöpe Taşı', cancelText = 'Vazgeç' }) {
+  /* Silme biçimi: seçim onay penceresinde yapılır, ilk seçenek Ayarlar'daki
+   * varsayılandır. Kalıcı biçimlerde pencere kırmızıya döner ve "geri alınamaz" der. */
+  const DISPOSAL_LABELS = { Trash: 'Çöp Sepeti\'ne taşı', Delete: 'Kalıcı sil', SecureDelete: 'Güvenli sil' };
+  const DISPOSAL_CONFIRM = { Trash: 'Onayla ve Çöpe Taşı', Delete: 'Kalıcı Olarak Sil', SecureDelete: 'Güvenli Sil' };
+  const DISPOSAL_DONE = { Trash: 'Çöp Sepeti\'ne taşındı', Delete: 'kalıcı olarak silindi', SecureDelete: 'güvenli silindi' };
+  const DISPOSAL_BUSY = { Trash: 'Taşınıyor…', Delete: 'Siliniyor…', SecureDelete: 'Güvenli siliniyor…' };
+  const SECURE_DELETE_NOTE = 'Güvenli silme dosya içeriğinin üzerine sıfır yazar. SSD ve APFS disklerde tam yok etme garanti edilmez: disk eski blokları başka yerde tutabilir; APFS klonlarında diğer kopyanın blokları kalabilir. Not: seyrek ya da sıkıştırılmış dosyalar güvenli silinemez, atlanır. Hassas veriler için en güvenli yol FileVault\'tur.';
+  let defaultDisposal = 'Trash';
+
+  function setDefaultDisposal(mode) {
+    defaultDisposal = DISPOSAL_LABELS[mode] ? mode : 'Trash';
+  }
+
+  /** Seçenekleri doldurur: ilk seçenek varsayılan; `allowTrash` false ise Çöp Sepeti yok. */
+  function fillDisposalSelect(select, allowTrash = true) {
+    const order = [defaultDisposal, ...Object.keys(DISPOSAL_LABELS).filter((mode) => mode !== defaultDisposal)]
+      .filter((mode) => allowTrash || mode !== 'Trash');
+    select.innerHTML = order.map((mode) => `<option value="${mode}">${DISPOSAL_LABELS[mode]}</option>`).join('');
+    select.value = order[0];
+  }
+
+  const doneText = (mode) => DISPOSAL_DONE[mode] || DISPOSAL_DONE.Trash;
+  const busyText = (mode) => DISPOSAL_BUSY[mode] || DISPOSAL_BUSY.Trash;
+
+  /**
+   * `disposal: true` → pencere biçim menüsünü gösterir ve onayda seçilen biçimi
+   * ('Trash' | 'Delete' | 'SecureDelete') döndürür; vazgeçte false. Tek onay (K4).
+   */
+  function showConfirmModal({ title, description, warningText = null, details = [], confirmText = 'Onayla ve Çöpe Taşı', cancelText = 'Vazgeç', disposal = false, allowTrash = true }) {
     const modal = document.getElementById('confirmModal');
     const titleEl = document.getElementById('modalTitle');
     const descEl = document.getElementById('modalDesc');
@@ -972,13 +1001,43 @@
     const detailsEl = document.getElementById('modalDetails');
     const confirmBtn = document.getElementById('modalConfirmBtn');
     const cancelBtn = document.getElementById('modalCancelBtn');
+    const disposalRow = document.getElementById('modalDisposalRow');
+    const disposalSelect = document.getElementById('modalDisposal');
+    const irreversibleEl = document.getElementById('modalIrreversible');
+    const secureNoteEl = document.getElementById('modalSecureNote');
+    const card = document.getElementById('modalCard');
 
-    if (!modal) return Promise.resolve(true);
+    // Pencere yoksa kalıcı biçim asla sessizce seçilmez: yalnız Çöp Sepeti varsayılanı geçer.
+    if (!modal) return Promise.resolve(disposal ? (allowTrash && defaultDisposal === 'Trash' ? 'Trash' : false) : true);
 
+    modalDisposalActive = disposal && !!disposalSelect;
     if (titleEl) titleEl.textContent = title;
-    if (descEl) descEl.textContent = description;
-    if (confirmBtn) confirmBtn.textContent = confirmText;
     if (cancelBtn) cancelBtn.textContent = cancelText;
+    if (disposalRow) disposalRow.hidden = !modalDisposalActive;
+    if (secureNoteEl) secureNoteEl.textContent = SECURE_DELETE_NOTE;
+    const applyTone = () => {
+      const mode = modalDisposalActive ? disposalSelect.value : 'Trash';
+      const danger = mode !== 'Trash';
+      // Çöp Sepeti'ni anlatan akış metni kalıcı biçimde yanıltır; `allowTrash: false`
+      // akışları (Çöp'ü boşalt, sistem konumu) metnini zaten silme için yazar.
+      if (descEl) descEl.textContent = danger && allowTrash ? 'Seçilen öğeler Çöp Sepeti\'ne gitmeden silinecek.' : description;
+      if (confirmBtn) {
+        confirmBtn.textContent = modalDisposalActive ? DISPOSAL_CONFIRM[mode] : confirmText;
+        confirmBtn.classList.toggle('bg-error', danger);
+        confirmBtn.classList.toggle('text-on-primary', danger);
+        confirmBtn.classList.toggle('bg-primary-container', !danger);
+        confirmBtn.classList.toggle('text-on-surface', !danger);
+      }
+      card?.classList.toggle('border-error', danger);
+      card?.classList.toggle('border-[#2C3442]', !danger);
+      if (irreversibleEl) irreversibleEl.hidden = !danger;
+      if (secureNoteEl) secureNoteEl.hidden = mode !== 'SecureDelete';
+    };
+    if (modalDisposalActive) {
+      fillDisposalSelect(disposalSelect, allowTrash);
+      disposalSelect.onchange = applyTone;
+    }
+    applyTone();
 
     if (warnEl) {
       if (warningText) {
@@ -1018,7 +1077,9 @@
         modal.classList.remove('flex');
       }
       if (modalResolveCallback) {
-        modalResolveCallback(result);
+        // Biçim menüsü açıksa onay seçilen biçimi döndürür (truthy dize).
+        const select = document.getElementById('modalDisposal');
+        modalResolveCallback(result && modalDisposalActive && select ? select.value : result);
         modalResolveCallback = null;
       }
     }
@@ -1166,7 +1227,51 @@
     initStatisticsView();
     initSystemMonitorControls();
     initSettingsControls();
+    initHelperControls();
   });
+
+  /** Ayarlar → yönetici izni: yalnız düğmelerle sorgulanır/değiştirilir (açılışta istek yok). */
+  const HELPER_STATUS_TEXT = {
+    enabled: 'Yönetici izni: verildi',
+    requiresApproval: 'Yönetici izni: Sistem Ayarları\'nda onay bekliyor',
+    notRegistered: 'Yönetici izni: verilmedi',
+    notFound: 'Yönetici izni: verilmedi',
+  };
+
+  /** `issue`: sürüm uyuşmazlığı, yetki kuralı hazır değil ya da bağlantı sorunu (helper.rs status_with). */
+  function renderHelperStatus(status) {
+    const el = document.getElementById('helperStatusText');
+    const approveBtn = document.getElementById('helperApproveBtn');
+    if (!el || !status) return;
+    const base = HELPER_STATUS_TEXT[status.registration] || HELPER_STATUS_TEXT.notRegistered;
+    // Onay bekleme sorunu zaten aynı cümleyle başlar: tekrarlamadan yalnız yönergeyi ekle.
+    const issue = (status.issue || '').replace(/^Sistem Ayarları'nda onay bekliyor:\s*/, '');
+    el.textContent = issue ? `${base} — ${issue}` : base;
+    if (approveBtn) approveBtn.hidden = status.registration !== 'requiresApproval';
+  }
+
+  function initHelperControls() {
+    [['helperRefreshBtn', 'helper_status', 'Sorgulanıyor…'],
+      ['helperRegisterBtn', 'register_helper', 'İsteniyor…'],
+      ['helperUnregisterBtn', 'unregister_helper', 'Kaldırılıyor…']].forEach(([id, command, busy]) => {
+      const button = document.getElementById(id);
+      button?.addEventListener('click', async () => {
+        MacCareMotion.setButtonBusy(button, true, busy);
+        const res = await invokeTauriDetailed(command);
+        MacCareMotion.setButtonBusy(button, false);
+        if (!res.ok) {
+          showInvokeError(button, res);
+          return;
+        }
+        renderHelperStatus(res.data);
+      });
+    });
+    const approveBtn = document.getElementById('helperApproveBtn');
+    approveBtn?.addEventListener('click', async () => {
+      const res = await invokeTauriDetailed('open_system_settings', { pane: 'loginItems' });
+      if (!res.ok) showInvokeError(approveBtn, res);
+    });
+  }
 
   window.addEventListener('hashchange', () => {
     const hash = window.location.hash.replace('#', '');
@@ -1195,6 +1300,7 @@
       if (rmInput) rmInput.checked = cachedReduceMotion;
       cachedDiskWarningPercent = prefs.diskWarningPercent ?? prefs.disk_warning_percent ?? DEFAULT_DISK_WARNING_PERCENT;
       renderLocalStatsKpi(prefs);
+      setDefaultDisposal(prefs.defaultDisposal);
       // Temayı boot'ta uygula (Ayarlar ekranındaki radyo işaretlemesinden bağımsız)
       applyAppearance(prefs.appearance || 'Açık');
     } else {
@@ -1516,18 +1622,20 @@
     const confirmed = await showConfirmModal({
       title: 'Temizliği Onaylayın',
       description: 'Seçili gruplar macOS Çöp Sepeti\'ne taşınacak. Kalıcı olarak silinmez.',
-      warningText: personal ? 'Seçimin kişisel dosyalar içeriyor. Dosyalar Çöp Sepeti\'nden geri alınabilir.' : null,
+      warningText: personal ? 'Seçimin kişisel dosyalar içeriyor. Yalnız Çöp Sepeti biçiminde geri alınabilir.' : null,
       details: categories.map((c) => (CATEGORY_INFO[c] ? CATEGORY_INFO[c].title : c)),
       confirmText: 'Onayla ve Çöpe Taşı',
-      cancelText: 'Vazgeç'
+      cancelText: 'Vazgeç',
+      disposal: true
     });
     if (!confirmed) return;
+    const mode = confirmed;
 
-    MacCareMotion.setButtonBusy(cleanBtn, true, 'Taşınıyor…');
+    MacCareMotion.setButtonBusy(cleanBtn, true, busyText(mode));
     setOverviewBusy(true);
     let res;
     try {
-      res = await invokeTauriDetailed('perform_quick_clean', { categories });
+      res = await invokeTauriDetailed('perform_quick_clean', { categories, mode });
     } finally {
       MacCareMotion.setButtonBusy(cleanBtn, false);
       setOverviewBusy(false);
@@ -1561,10 +1669,10 @@
           : 'Hiçbir öğe Çöp Sepeti\'ne taşınamadı.');
     } else {
       const quoteEl = document.getElementById('robotQuote');
-      if (quoteEl) quoteEl.textContent = `"Harika! ${formatBytes(freed)} alan Çöp Sepeti'ne taşındı."`;
+      if (quoteEl) quoteEl.textContent = `"Harika! ${formatBytes(freed)} alan ${doneText(mode)}."`;
       const heroTitle = document.querySelector('#view-genel-bakis h1');
       if (heroTitle) MacCareMotion.applyStampEffect(heroTitle, 'TEMİZLENDİ');
-      showResultMotion(feedbackBtn, true, `Temizlik tamamlandı: ${moved} öğe (${formatBytes(freed)}) Çöp Sepeti'ne taşındı.`, { metrics: { items: moved, bytes: freed } });
+      showResultMotion(feedbackBtn, true, `Temizlik tamamlandı: ${moved} öğe (${formatBytes(freed)}) ${doneText(mode)}.`, { metrics: { items: moved, bytes: freed } });
     }
     if (moved > 0) {
       initStatistics();
@@ -1746,6 +1854,138 @@
       });
     }
 
+    // Çöp'ü boşalt: Çöp Sepeti biçimi anlamsız (allowTrash: false); FDA ister.
+    const trashEmptyBtn = document.getElementById('trashEmptyBtn');
+    trashEmptyBtn?.addEventListener('click', async () => {
+      const confirmed = await showConfirmModal({
+        title: 'Çöp Sepeti\'ni Boşalt',
+        description: 'Çöp Sepeti\'ndeki tüm öğeler silinecek; Çöp Sepeti klasörünün kendisi kalır.',
+        disposal: true,
+        allowTrash: false,
+      });
+      if (!confirmed) return;
+      const mode = confirmed;
+      trashEmptyBtn.disabled = true;
+      MacCareMotion.setButtonBusy(trashEmptyBtn, true, busyText(mode));
+      const res = await invokeTauriDetailed('empty_trash', { secure: mode === 'SecureDelete' });
+      trashEmptyBtn.disabled = false;
+      MacCareMotion.setButtonBusy(trashEmptyBtn, false);
+      if (!res.ok) {
+        maybeShowTrashAccessHelp(ipcErrorMessage(res.error));
+        showInvokeError(trashEmptyBtn, res);
+        return;
+      }
+      const report = res.data || {};
+      const issues = Array.isArray(report.issues) ? report.issues : [];
+      const removed = report.removedCount ?? 0;
+      const freed = report.freedBytes ?? 0;
+      if (issues.length) {
+        showResultMotion(trashEmptyBtn, false, `${removed} öğe ${doneText(mode)}, ${issues.length} öğe silinemedi. İlk sorun: ${issues[0]}`);
+      } else {
+        if (trashDisplay) trashDisplay.innerHTML = `${formatBytes(0)}`;
+        showResultMotion(trashEmptyBtn, true, `Çöp Sepeti boşaltıldı: ${removed} öğe · ${formatBytes(freed)} ${doneText(mode)}.`, { metrics: { items: removed, bytes: freed } });
+      }
+    });
+
+    // Sistem konumları (Görev 8 sözleşmesi): öğe `{rel, dev, ino}`; `rel` sistem
+    // köklerinde `<satıcı>/<öğe>`. `unlistedFolders`: uygulamanın okuyamadığı
+    // satıcı klasörleri (seçilemez, ama `bytes` toplamına dahil). `truncatedCount`:
+    // 5000 öğe sınırından sonra listelenmeyenler. Temizlik yalnız son taramadaki
+    // öğeleri kabul eder; raporun `attempted` öğeleri taramadan düşer.
+    let systemRoots = [];
+    const systemList = document.getElementById('systemRootsList');
+    const systemScanBtn = document.getElementById('systemRootsScanBtn');
+    // İşlem sürerken (parola istemi + öğe başına yardımcı çağrısı) ölçme ve diğer
+    // "Temizle" düğmeleri kapalı: aynı anda iki yetki/işlem açılmaz.
+    const setSystemBusy = (busy) => {
+      if (systemScanBtn) systemScanBtn.disabled = busy;
+      systemList?.querySelectorAll('[data-system-root-index]').forEach((btn) => {
+        const row = systemRoots[Number(btn.dataset.systemRootIndex)];
+        btn.disabled = busy || !row || row.needsAdmin || !row.items.length;
+      });
+    };
+    const systemRowNote = (row) => {
+      const notes = [];
+      if (row.truncatedCount) notes.push(`+${row.truncatedCount} öğe daha listelenmedi (5000 öğe sınırı); yeniden ölçünce görünür`);
+      if (row.unlistedFolders) notes.push(`${row.unlistedFolders} klasör okunamadı; içerikleri seçilemez ama toplam boyuta dahildir`);
+      if (row.issue && !row.needsAdmin) notes.push(row.issue);
+      return notes.map((note) => ` · ${escapeHtml(note)}`).join('');
+    };
+    const renderSystemRoots = () => {
+      if (!systemList) return;
+      systemList.innerHTML = systemRoots.map((row, index) => {
+        const size = row.needsAdmin
+          ? '<span class="px-2 py-0.5 rounded-full bg-tertiary-fixed text-on-surface font-label-sm text-label-sm uppercase border border-[#2C3442]">Yönetici izni gerekli</span>'
+          : `<span class="font-bold">${escapeHtml(formatBytes(row.bytes ?? 0))}</span>`;
+        const disabled = row.needsAdmin || !row.items.length ? ' disabled' : '';
+        return `<li class="flex items-center justify-between gap-3 p-3 rounded-xl bg-[#FFF8EC] border border-[#2C3442]/20">
+          <div class="min-w-0"><span class="font-bold text-on-surface">${escapeHtml(row.title)}</span>
+          <span class="block text-body-sm text-on-surface-variant">${escapeHtml(row.path)} · ${row.items.length} öğe${systemRowNote(row)}</span></div>
+          <div class="flex items-center gap-3 shrink-0">${size}
+          <button type="button" data-system-root-index="${index}"${disabled} aria-label="${escapeAttr(row.title)} konumunu onaydan sonra temizle" class="px-4 py-2 rounded-xl bg-error text-on-primary font-label-md uppercase font-bold border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] cursor-pointer">Temizle</button></div>
+        </li>`;
+      }).join('');
+    };
+    systemScanBtn?.addEventListener('click', async (event) => {
+      const button = event.currentTarget;
+      setSystemBusy(true);
+      MacCareMotion.setButtonBusy(button, true, 'Ölçülüyor…');
+      const res = await invokeTauriDetailed('scan_system_roots');
+      MacCareMotion.setButtonBusy(button, false);
+      if (res.ok) {
+        systemRoots = Array.isArray(res.data) ? res.data : [];
+        renderSystemRoots();
+      }
+      setSystemBusy(false);
+      if (!res.ok) showInvokeError(button, res);
+    });
+    systemList?.addEventListener('click', async (event) => {
+      const button = event.target.closest('[data-system-root-index]');
+      const row = button && systemRoots[Number(button.dataset.systemRootIndex)];
+      if (!row || button.disabled) return;
+      // Onay penceresinde TÜM öğeler (#modalDetails kaydırılabilir: max-h-40 overflow-y-auto).
+      const details = row.items.map((item) => item.rel);
+      if (row.truncatedCount) details.push(`+${row.truncatedCount} öğe daha listelenmedi ve silinmeyecek`);
+      const confirmed = await showConfirmModal({
+        title: `${row.title} temizlensin mi?`,
+        description: `${row.items.length} öğe yönetici yardımcısıyla silinecek. Parola ya da Touch ID istenir; işlem 5 dakikayı aşarsa parola yeniden istenebilir. Yardımcıda öğe başına 2 dk sınırı vardır; aşılırsa öğe kısmen silinmiş kalabilir.`,
+        details,
+        disposal: true,
+        allowTrash: false,
+      });
+      if (!confirmed) return;
+      const mode = confirmed;
+      setSystemBusy(true);
+      MacCareMotion.setButtonBusy(button, true, busyText(mode));
+      const res = await invokeTauriDetailed('clean_system_root', { root: row.root, items: row.items, mode });
+      MacCareMotion.setButtonBusy(button, false);
+      if (!res.ok) {
+        setSystemBusy(false);
+        showInvokeError(button, res);
+        return;
+      }
+      // Yalnız yardımcıya gönderilip sonuç alan öğeler (`attempted`) sunucu
+      // taramasından düştü; durma/iptal yüzünden gönderilmeyenler satırda kalır.
+      const report = res.data || {};
+      const attempted = Array.isArray(report.attempted) ? report.attempted : [];
+      const sameItem = (a, b) => a.rel === b.rel && a.dev === b.dev && a.ino === b.ino;
+      row.items = row.items.filter((item) => !attempted.some((done) => sameItem(done, item)));
+      renderSystemRoots();
+      setSystemBusy(false);
+      const skipped = report.skippedCount ?? 0;
+      const { moved, freed, failed, issues } = readCleanReport(report);
+      // Yeniden çizimde düğme değişti: sonuç bandı aynı satırın yeni düğmesinde ya da ölçme düğmesinde.
+      const anchor = systemList.querySelector(`[data-system-root-index="${systemRoots.indexOf(row)}"]`) || systemScanBtn;
+      if (failed > 0 || skipped > 0 || moved === 0) {
+        const parts = [`${moved} öğe ${doneText(mode)}`];
+        if (failed) parts.push(`${failed} öğe silinemedi`);
+        if (skipped) parts.push(`${skipped} öğe atlandı (işlem durdu; satırda kalır, yeniden denenebilir)`);
+        showResultMotion(anchor, false, `${parts.join(', ')}. İlk sorun: ${issues[0] || 'bilinmiyor'}`);
+      } else {
+        showResultMotion(anchor, true, `${moved} öğe · ${formatBytes(freed)} ${doneText(mode)}.`, { metrics: { items: moved, bytes: freed } });
+      }
+    });
+
     QC_CARDS.forEach((c) => {
       document.getElementById(c.check)?.addEventListener('change', updateQcSelection);
       bindRowSelect(document.getElementById(c.card), `#${c.card}`, `#${c.check}`);
@@ -1783,15 +2023,17 @@
         description: 'Seçili kategoriler macOS Çöp Sepeti\'ne taşınacak. Kalıcı olarak silinmez.',
         details: titles,
         confirmText: 'Onayla ve Çöpe Taşı',
-        cancelText: 'Vazgeç'
+        cancelText: 'Vazgeç',
+        disposal: true
       });
       if (!confirmed) return;
+      const mode = confirmed;
 
-      MacCareMotion.setButtonBusy(cleanBtn, true, 'Taşınıyor…');
+      MacCareMotion.setButtonBusy(cleanBtn, true, busyText(mode));
       setQcBusy(true);
       let res;
       try {
-        res = await invokeTauriDetailed('perform_quick_clean', { categories: selected });
+        res = await invokeTauriDetailed('perform_quick_clean', { categories: selected, mode });
       } finally {
         MacCareMotion.setButtonBusy(cleanBtn, false);
         setQcBusy(false);
@@ -1829,7 +2071,7 @@
           ? `${moved} öğe taşındı, ${failed} öğe taşınamadı. İlk sorun: ${issues[0] || 'bilinmiyor'}`
           : 'Hiçbir öğe Çöp Sepeti\'ne taşınamadı.');
       } else {
-        showResultMotion(feedbackBtn, true, `Hızlı temizlik tamamlandı: ${moved} öğe (${formatBytes(freed)}) Çöp Sepeti'ne taşındı.`, { metrics: { items: moved, bytes: freed } });
+        showResultMotion(feedbackBtn, true, `Hızlı temizlik tamamlandı: ${moved} öğe (${formatBytes(freed)}) ${doneText(mode)}.`, { metrics: { items: moved, bytes: freed } });
       }
       if (moved > 0) {
         initStatistics();
@@ -2042,15 +2284,17 @@
           return groups;
         }, {})).map((g) => `${g.key}: ${g.count} dosya (${formatBytes(g.bytes)})`),
         confirmText: 'Onayla ve Çöpe Taşı',
-        cancelText: 'Vazgeç'
+        cancelText: 'Vazgeç',
+        disposal: true
       });
       if (!confirmed) return;
+      const mode = confirmed;
 
-      MacCareMotion.setButtonBusy(cleanBtn, true, 'Taşınıyor…');
+      MacCareMotion.setButtonBusy(cleanBtn, true, busyText(mode));
       setBrowserBusy(true);
       let res;
       try {
-        res = await invokeTauriDetailed('clean_browser', { selection });
+        res = await invokeTauriDetailed('clean_browser', { selection, mode });
       } finally {
         MacCareMotion.setButtonBusy(cleanBtn, false);
         setBrowserBusy(false);
@@ -2072,7 +2316,7 @@
       } else if (moved === 0) {
         showResultMotion(cleanBtn, false, 'Hiçbir öğe Çöp Sepeti\'ne taşınamadı.');
       } else {
-        showResultMotion(cleanBtn, true, `Tarayıcı temizliği tamamlandı: ${moved} öğe (${formatBytes(freed)}) Çöp Sepeti'ne taşındı.`, { metrics: { items: moved, bytes: freed } });
+        showResultMotion(cleanBtn, true, `Tarayıcı temizliği tamamlandı: ${moved} öğe (${formatBytes(freed)}) ${doneText(mode)}.`, { metrics: { items: moved, bytes: freed } });
       }
 
       // Tarayıcı taraması durumsuzdur: sonuçlar görünür kalır ve sessizce tazelenir.
@@ -2322,20 +2566,22 @@
     if (selection.length > 20) details.push(`… ve ${selection.length - 20} grup daha`);
     const hidden = dupHiddenIncludedNote();
     const confirmed = await showConfirmModal({
-      title: 'Kopyaları Çöp Sepeti\'ne Taşı',
+      title: 'Kopyaları Temizle',
       description: `${selection.length} gruptan ${copies} kopya (${formatBytes(bytes)}) Çöp Sepeti'ne taşınacak. Her grupta "Saklanacak" dosyaya dokunulmaz.`,
       warningText: hidden ? `Not: ${hidden}. Bu gruplar da temizliğe dahildir.` : null,
       details,
       confirmText: 'Onayla ve Çöpe Taşı',
-      cancelText: 'Vazgeç'
+      cancelText: 'Vazgeç',
+      disposal: true
     });
     if (!confirmed) return;
+    const mode = confirmed;
 
-    MacCareMotion.setButtonBusy(cleanBtn, true, 'Taşınıyor…');
+    MacCareMotion.setButtonBusy(cleanBtn, true, busyText(mode));
     setDupBusy(true);
     let res;
     try {
-      res = await invokeTauriDetailed('clean_duplicates', { stateId, groups: selection });
+      res = await invokeTauriDetailed('clean_duplicates', { stateId, groups: selection, mode });
     } finally {
       MacCareMotion.setButtonBusy(cleanBtn, false);
       setDupBusy(false);
@@ -2367,7 +2613,7 @@
           ? `${moved} dosya taşındı, ${failed} dosya taşınamadı. İlk sorun: ${issues[0] || 'bilinmiyor'}`
           : 'Hiçbir kopya Çöp Sepeti\'ne taşınamadı.');
     } else {
-      showResultMotion(scanBtn, true, `Kopyalar temizlendi: ${moved} dosya (${formatBytes(freed)}) Çöp Sepeti'ne taşındı.`, { metrics: { items: moved, bytes: freed } });
+      showResultMotion(scanBtn, true, `Kopyalar temizlendi: ${moved} dosya (${formatBytes(freed)}) ${doneText(mode)}.`, { metrics: { items: moved, bytes: freed } });
     }
     if (moved > 0) {
       initStatistics();
@@ -2976,23 +3222,26 @@
         const details = names.slice(0, 10).concat(names.length > 10 ? [`… ve ${names.length - 10} fotoğraf daha`] : []);
 
         const confirmed = await showConfirmModal({
-          title: 'Fotoğrafları Çöpe Taşı',
+          title: 'Fotoğrafları Temizle',
           description: `Seçili ${selectedIndexes.length} fotoğraf (${formatBytes(selectedBytes)}) macOS Çöp Sepeti'ne taşınacaktır. Bu işlem kalıcı silme yapmaz.`,
           details: details,
           confirmText: 'Onayla ve Çöpe Taşı',
-          cancelText: 'Vazgeç'
+          cancelText: 'Vazgeç',
+          disposal: true
         });
 
         if (!confirmed) return;
+        const mode = confirmed;
 
         syncCtaPulse(cleanBtn, false);
-        MacCareMotion.setButtonBusy(cleanBtn, true, 'Taşınıyor…');
+        MacCareMotion.setButtonBusy(cleanBtn, true, busyText(mode));
         setPhotosBusy(true);
         let res;
         try {
           res = await invokeTauriDetailed('clean_photos', {
             stateId: currentPhotoStateId,
-            selection: selectedIndexes
+            selection: selectedIndexes,
+            mode
           });
         } finally {
           MacCareMotion.setButtonBusy(cleanBtn, false);
@@ -3026,7 +3275,7 @@
               ? `${moved} fotoğraf taşındı, ${failed} fotoğraf taşınamadı. İlk sorun: ${issues[0] || 'bilinmiyor'}`
               : 'Hiçbir fotoğraf Çöp Sepeti\'ne taşınamadı.');
         } else {
-          showResultMotion(scanBtn, true, `${moved} fotoğraf (${formatBytes(freed)}) Çöp Sepeti'ne taşındı.`, { metrics: { items: moved, bytes: freed } });
+          showResultMotion(scanBtn, true, `${moved} fotoğraf (${formatBytes(freed)}) ${doneText(mode)}.`, { metrics: { items: moved, bytes: freed } });
         }
         if (moved === 0) return;
 
@@ -3071,16 +3320,32 @@
     if (!modal || !toggle || !confirmBtn || !cancelBtn) return Promise.resolve(null);
     const appSize = formatBytes(app.sizeBytes ?? app.size_bytes ?? 0);
     document.getElementById('appLeftoverTitle').textContent = `${app.name} kaldırılsın mı?`;
-    let summary;
-    if (leftovers.failed) {
-      summary = `Uygulama (${appSize}) Çöp Sepeti'ne taşınacak. Kalıntılar taranamadı; yalnız uygulama paketi taşınır.`;
-    } else if (leftovers.items.length) {
-      summary = `Uygulama (${appSize}) ve ${leftovers.items.length} kalıntı (${formatBytes(leftovers.totalBytes)}) bulundu. Hepsi Çöp Sepeti'nden geri alınabilir.`;
-    } else {
-      summary = `Uygulama (${appSize}) Çöp Sepeti'ne taşınacak. Kalıntı bulunamadı.`;
-    }
-    document.getElementById('appLeftoverSummary').textContent = summary;
+    const summaryFor = (danger) => {
+      const verb = danger ? 'Çöp Sepeti\'ne gitmeden silinecek' : 'Çöp Sepeti\'ne taşınacak';
+      if (leftovers.failed) return `Uygulama (${appSize}) ${verb}. Kalıntılar taranamadı; yalnız uygulama paketi temizlenir.`;
+      if (leftovers.items.length) {
+        return `Uygulama (${appSize}) ve ${leftovers.items.length} kalıntı (${formatBytes(leftovers.totalBytes)}) bulundu. ${danger ? 'Hepsi Çöp Sepeti\'ne gitmeden silinecek.' : 'Hepsi Çöp Sepeti\'nden geri alınabilir.'}`;
+      }
+      return `Uygulama (${appSize}) ${verb}. Kalıntı bulunamadı.`;
+    };
     toggle.checked = true;
+    const disposalSelect = document.getElementById('appLeftoverDisposal');
+    const irreversible = document.getElementById('appLeftoverIrreversible');
+    // Onay penceresiyle aynı kural: kalıcı biçimde kırmızı + "geri alınamaz"; Çöp Sepeti'nde eski görünüm.
+    const applyTone = () => {
+      const danger = !!disposalSelect && disposalSelect.value !== 'Trash';
+      document.getElementById('appLeftoverSummary').textContent = summaryFor(danger);
+      if (irreversible) irreversible.hidden = !danger;
+      confirmBtn.classList.toggle('bg-error', danger);
+      confirmBtn.classList.toggle('text-on-primary', danger);
+      confirmBtn.classList.toggle('bg-primary-container', !danger);
+      confirmBtn.classList.toggle('text-on-surface', !danger);
+    };
+    if (disposalSelect) {
+      fillDisposalSelect(disposalSelect);
+      disposalSelect.onchange = applyTone;
+    }
+    applyTone();
     document.getElementById('appLeftoverToggleRow').hidden = leftovers.items.length === 0;
     const list = document.getElementById('appLeftoverList');
     list.hidden = leftovers.items.length === 0;
@@ -3106,7 +3371,7 @@
           done(null);
         } else if (event.key === 'Tab') {
           // Odak modal içinde döner.
-          const focusables = [...modal.querySelectorAll('input, button')].filter((el) => !el.closest('[hidden]'));
+          const focusables = [...modal.querySelectorAll('input, select, button')].filter((el) => !el.closest('[hidden]'));
           const first = focusables[0];
           const last = focusables[focusables.length - 1];
           if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
@@ -3116,7 +3381,10 @@
       const onBackdrop = (event) => { if (event.target === modal) done(null); };
       modal.addEventListener('keydown', onKey);
       modal.addEventListener('click', onBackdrop);
-      confirmBtn.onclick = () => done({ withLeftovers: toggle.checked && leftovers.items.length > 0 });
+      confirmBtn.onclick = () => done({
+        withLeftovers: toggle.checked && leftovers.items.length > 0,
+        mode: disposalSelect ? disposalSelect.value : 'Trash',
+      });
       cancelBtn.onclick = () => done(null);
     });
   }
@@ -3130,9 +3398,10 @@
     const confirmed = await showLeftoverModal(app, leftovers, triggerButton);
     if (!confirmed) return;
 
+    const { mode } = confirmed;
     MacCareMotion.setButtonBusy(triggerButton, true, 'Kaldırılıyor…');
     triggerButton.disabled = true;
-    const removed = await invokeTauriDetailed('uninstall_apps', { selection: [app.path] });
+    const removed = await invokeTauriDetailed('uninstall_apps', { selection: [app.path], mode });
     const report = removed.ok ? readCleanReport(removed.data || {}) : null;
     if (!report || report.moved === 0) {
       triggerButton.disabled = false;
@@ -3149,6 +3418,7 @@
       const cleaned = await invokeTauriDetailed('clean_app_leftovers', {
         stateId: leftovers.stateId,
         indexes: leftovers.items.map((item) => item.index),
+        mode,
       });
       if (cleaned.ok) extra = readCleanReport(cleaned.data || {});
       else {
@@ -3161,7 +3431,7 @@
     await MacCareMotion.applyOperationMotion('clean', triggerButton, {
       cards: appRow ? [appRow] : [],
       trashTarget: '#appsRescanBtn',
-      successLabel: 'Taşındı ✓'
+      successLabel: mode === 'Trash' ? 'Taşındı ✓' : 'Silindi ✓'
     });
     installedApps = installedApps.filter((a) => a.path !== app.path);
     renderAppsList();
@@ -3175,8 +3445,8 @@
         : `${app.name} ve ${extra.moved} kalıntı taşındı, ${extra.failed} kalıntı taşınamadı. İlk sorun: ${extra.issues[0] || 'bilinmiyor'}`);
     } else {
       showResultMotion(anchor, true, extra.moved
-        ? `${app.name} ve ${extra.moved} kalıntı (${formatBytes(freed)}) Çöp Sepeti'ne taşındı.`
-        : `${app.name} (${formatBytes(freed)}) Çöp Sepeti'ne taşındı.`, { metrics: { items: report.moved + extra.moved, bytes: freed } });
+        ? `${app.name} ve ${extra.moved} kalıntı (${formatBytes(freed)}) ${doneText(mode)}.`
+        : `${app.name} (${formatBytes(freed)}) ${doneText(mode)}.`, { metrics: { items: report.moved + extra.moved, bytes: freed } });
     }
     initStatistics();
     if (typeof fetchStatisticsDetailed === 'function') fetchStatisticsDetailed();
@@ -3998,6 +4268,9 @@
       if (ignoreHiddenCb) {
         ignoreHiddenCb.checked = !!(currentPrefs.ignoreHiddenFiles ?? currentPrefs.ignore_hidden_files);
       }
+      setDefaultDisposal(currentPrefs.defaultDisposal);
+      const disposalPref = document.getElementById('prefDefaultDisposal');
+      if (disposalPref) disposalPref.value = defaultDisposal;
       // Temizlik eşikleri: egui paritesindeki sayısal alanların karşılığı
       if (quickCleanAgeInput) {
         quickCleanAgeInput.value = String(currentPrefs.quickCleanAgeDays ?? currentPrefs.quick_clean_age_days ?? 30);
@@ -4103,7 +4376,8 @@
           duplicateMinimumBytes: currentPrefs?.duplicateMinimumBytes ?? currentPrefs?.duplicate_minimum_bytes ?? 1048576,
           largeAppBytes: currentPrefs?.largeAppBytes ?? currentPrefs?.large_app_bytes ?? 104857600,
           diskWarningPercent: currentPrefs?.diskWarningPercent ?? currentPrefs?.disk_warning_percent ?? 85,
-          protectedCookieDomains: currentPrefs?.protectedCookieDomains ?? currentPrefs?.protected_cookie_domains ?? []
+          protectedCookieDomains: currentPrefs?.protectedCookieDomains ?? currentPrefs?.protected_cookie_domains ?? [],
+          defaultDisposal: document.getElementById('prefDefaultDisposal')?.value || defaultDisposal
         };
 
         const saveRes = await invokeTauriDetailed('save_preferences', { preferences: updatedPrefs });
@@ -4112,6 +4386,7 @@
 
         if (saveRes.ok && saveRes.data?.ok) {
           currentPrefs = updatedPrefs;
+          setDefaultDisposal(updatedPrefs.defaultDisposal);
           renderLocalStatsKpi(updatedPrefs);
           setCachedReduceMotion(updatedPrefs.reduceMotion);
           cachedDiskWarningPercent = updatedPrefs.diskWarningPercent ?? cachedDiskWarningPercent;
@@ -4159,6 +4434,8 @@
     escapeHtml,
     syncChipGroupActive,
     maybeShowTrashAccessHelp,
+    doneText,
+    busyText,
     motion: MacCareMotion,
   };
 })();

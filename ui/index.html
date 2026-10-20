@@ -1254,7 +1254,7 @@
             </div>
             <div class="flex items-center justify-between flex-wrap gap-4 pt-1">
               <div class="text-body-sm text-on-surface-variant max-w-xl">
-                <span class="font-bold text-on-surface">Not:</span> macOS güvenlik politikası gereği Çöp Sepeti boşaltma işlemi yalnızca Finder üzerinden güvenle yapılabilir. MacCare kalıcı silme yapmaz.
+                <span class="font-bold text-on-surface">Not:</span> Boşaltma geri alınamaz ve Tam Disk Erişimi ister. Çöp Sepeti klasörünün kendisi kalır.
               </div>
               <div class="flex items-center gap-3 shrink-0">
                 <button id="trashMeasureBtn" type="button" class="flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-surface-container-lowest text-on-surface font-label-md uppercase border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] hover:bg-[#FFF8EC] cursor-pointer">
@@ -1265,8 +1265,27 @@
                   <span class="material-symbols-outlined text-[18px]" aria-hidden="true">folder_open</span>
                   <span>Finder'da Aç</span>
                 </button>
+                <button id="trashEmptyBtn" type="button" aria-label="Çöp Sepeti'ni onaydan sonra boşalt" class="flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-error text-on-primary font-label-md uppercase font-bold border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] hover:translate-x-[1px] hover:translate-y-[1px] cursor-pointer">
+                  <span class="material-symbols-outlined text-[18px]" aria-hidden="true">delete_forever</span>
+                  <span>Boşalt</span>
+                </button>
               </div>
             </div>
+          </section>
+
+          <!-- Sistem Konumları (yetkili yardımcı): yalnız düğmeyle ölçülür, kendiliğinden taranmaz -->
+          <section id="systemRootsCard" class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-6 shadow-[3px_3px_0px_#2C3442] flex flex-col gap-4">
+            <div class="flex items-center justify-between flex-wrap gap-3 border-b-2 border-[#2C3442]/10 pb-3">
+              <div>
+                <span class="font-headline-sm text-headline-sm text-on-surface">Sistem konumları</span>
+                <span class="font-body-sm text-body-sm text-on-surface-variant block">Sistem önbellekleri, sistem günlükleri ve harici disklerdeki Çöp Sepetleri. Her temizlik yönetici parolası ya da Touch ID ister; yalnız uygulama klasörlerinin içi silinir, macOS bileşenlerine dokunulmaz.</span>
+              </div>
+              <button id="systemRootsScanBtn" type="button" class="flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-surface-container-lowest text-on-surface font-label-md uppercase border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] hover:bg-[#FFF8EC] cursor-pointer">
+                <span class="material-symbols-outlined text-[18px]" aria-hidden="true">straighten</span>
+                <span>Sistem Konumlarını Ölç</span>
+              </button>
+            </div>
+            <ul id="systemRootsList" class="flex flex-col gap-3" aria-live="polite"></ul>
           </section>
         </div>
       </div>
@@ -2601,6 +2620,23 @@
                 <span>Ağ erişimi / telemetri</span>
                 <span class="px-2 py-0.5 rounded-full bg-secondary-fixed text-on-surface font-label-sm text-label-sm uppercase border border-[#2C3442]">Yok</span>
               </div>
+              <label for="prefDefaultDisposal" class="flex items-center justify-between p-3 rounded-xl bg-[#FFF8EC] border border-[#2C3442]/20 cursor-pointer gap-3">
+                <span>Varsayılan silme biçimi</span>
+                <select id="prefDefaultDisposal" class="bg-[#FFF8EC] border-2 border-[#2C3442] rounded-lg py-1.5 pl-2.5 pr-7 font-label-sm text-label-sm uppercase text-on-surface focus:outline-none cursor-pointer">
+                  <option value="Trash">Çöp Sepeti'ne taşı</option>
+                  <option value="Delete">Kalıcı sil</option>
+                  <option value="SecureDelete">Güvenli sil</option>
+                </select>
+              </label>
+              <div class="flex flex-col gap-2 p-3 rounded-xl bg-[#FFF8EC] border border-[#2C3442]/20">
+                <span id="helperStatusText" aria-live="polite">Yönetici izni: bilinmiyor</span>
+                <div class="flex items-center gap-2 flex-wrap">
+                  <button id="helperRefreshBtn" type="button" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest text-on-surface font-label-sm text-label-sm uppercase border-2 border-[#2C3442] cursor-pointer">Durumu yenile</button>
+                  <button id="helperRegisterBtn" type="button" class="px-3 py-1.5 rounded-lg bg-primary-container text-on-surface font-label-sm text-label-sm uppercase font-bold border-2 border-[#2C3442] cursor-pointer">İzin ver</button>
+                  <button id="helperApproveBtn" hidden type="button" aria-label="Sistem Ayarları'nda Giriş Öğeleri bölmesini aç" class="px-3 py-1.5 rounded-lg bg-primary-container text-on-surface font-label-sm text-label-sm uppercase font-bold border-2 border-[#2C3442] cursor-pointer">Sistem Ayarları'nı aç</button>
+                  <button id="helperUnregisterBtn" type="button" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest text-on-surface font-label-sm text-label-sm uppercase border-2 border-[#2C3442] cursor-pointer">İzni kaldır</button>
+                </div>
+              </div>
             </div>
           </div>
         </section>
@@ -2614,7 +2650,12 @@
     <div class="relative w-full max-w-lg bg-[#FFF8EC] border-2 border-[#2C3442] rounded-2xl p-6 shadow-[6px_6px_0px_#2C3442] flex flex-col gap-4">
       <h3 id="appLeftoverTitle" class="font-headline-sm text-headline-sm text-on-surface font-bold border-b-2 border-[#2C3442]/10 pb-3"></h3>
       <p id="appLeftoverSummary" class="font-body-md text-body-md text-on-surface leading-relaxed"></p>
-      <label id="appLeftoverToggleRow" class="flex items-center gap-2 font-label-lg text-label-lg text-on-surface cursor-pointer"><input id="appLeftoverToggle" type="checkbox" checked class="w-5 h-5 accent-[#4ECDC4] cursor-pointer"> Kalıntıları da Çöp Sepeti'ne taşı</label>
+      <label id="appLeftoverToggleRow" class="flex items-center gap-2 font-label-lg text-label-lg text-on-surface cursor-pointer"><input id="appLeftoverToggle" type="checkbox" checked class="w-5 h-5 accent-[#4ECDC4] cursor-pointer"> Kalıntıları da temizle</label>
+      <label for="appLeftoverDisposal" class="flex items-center justify-between gap-3 font-label-md text-label-md uppercase font-bold text-on-surface">
+        <span>Silme biçimi</span>
+        <select id="appLeftoverDisposal" class="bg-[#FFF8EC] border-2 border-[#2C3442] rounded-lg py-1.5 pl-2.5 pr-7 font-label-sm text-label-sm uppercase text-on-surface focus:outline-none cursor-pointer"></select>
+      </label>
+      <p id="appLeftoverIrreversible" hidden role="alert" class="p-3.5 rounded-xl bg-error text-on-primary text-body-sm leading-relaxed font-bold">Bu işlem geri alınamaz. Uygulama ve seçilen kalıntılar Çöp Sepeti'ne gitmeden silinir; taramadan sonra klasöre eklenen dosyalar da silinir.</p>
       <ul id="appLeftoverList" class="max-h-40 overflow-y-auto p-3 rounded-xl bg-surface-container-lowest border border-[#2C3442]/20 flex flex-col gap-1 font-body-sm text-body-sm text-on-surface"></ul>
       <div class="flex items-center justify-end gap-3 pt-2 border-t-2 border-[#2C3442]/10">
         <button id="appLeftoverCancel" type="button" class="px-5 py-2.5 rounded-xl bg-surface-container-lowest text-on-surface font-label-md text-label-md uppercase border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] hover:bg-surface-container-high transition-all cursor-pointer">Vazgeç</button>
@@ -2625,7 +2666,7 @@
 
   <!-- STANDALONE NEO-BRUTALIST ONAY DİYALOĞU -->
   <div id="confirmModal" role="dialog" aria-modal="true" aria-labelledby="modalTitle" aria-describedby="modalDesc" class="fixed inset-0 z-50 hidden items-center justify-center bg-[#141c29]/60 backdrop-blur-sm p-4 select-none">
-    <div class="relative w-full max-w-lg bg-[#FFF8EC] border-2 border-[#2C3442] rounded-2xl p-6 shadow-[6px_6px_0px_#2C3442] flex flex-col gap-4">
+    <div id="modalCard" class="relative w-full max-w-lg bg-[#FFF8EC] border-2 border-[#2C3442] rounded-2xl p-6 shadow-[6px_6px_0px_#2C3442] flex flex-col gap-4">
       <!-- Modal Başlık Çubuğu -->
       <div class="flex items-center gap-3 border-b-2 border-[#2C3442]/10 pb-3">
         <div class="w-10 h-10 rounded-xl bg-primary-container border-2 border-[#2C3442] flex items-center justify-center shrink-0 shadow-[2px_2px_0px_#2C3442]">
@@ -2638,7 +2679,16 @@
       </div>
       <!-- Modal Gövdesi -->
       <div id="modalContent" class="flex flex-col gap-3 font-body-md text-body-md text-on-surface">
+        <!-- Silme biçimi (app.js fillDisposalSelect): ilk seçenek Ayarlar'daki varsayılan -->
+        <div id="modalDisposalRow" hidden>
+          <label for="modalDisposal" class="flex items-center justify-between gap-3 p-3 rounded-xl bg-surface-container-lowest border border-[#2C3442]/20">
+            <span class="font-label-md text-label-md uppercase font-bold">Silme biçimi</span>
+            <select id="modalDisposal" class="bg-[#FFF8EC] border-2 border-[#2C3442] rounded-lg py-1.5 pl-2.5 pr-7 font-label-sm text-label-sm uppercase text-on-surface focus:outline-none cursor-pointer"></select>
+          </label>
+        </div>
         <p id="modalDesc" class="leading-relaxed"></p>
+        <p id="modalIrreversible" hidden role="alert" class="p-3.5 rounded-xl bg-error text-on-primary text-body-sm leading-relaxed font-bold">Bu işlem geri alınamaz. Seçilen öğeler Çöp Sepeti'ne gitmeden silinir. Klasör seçiliyse taramadan sonra klasöre eklenen dosyalar da silinir.</p>
+        <p id="modalSecureNote" hidden class="p-3 rounded-xl bg-surface-container-lowest border border-[#2C3442]/20 text-body-sm text-on-surface-variant leading-relaxed"></p>
         <div id="modalWarningBox" class="hidden p-3.5 rounded-xl bg-error-container/40 border border-error text-error text-body-sm leading-relaxed font-semibold"></div>
         <div id="modalDetails" class="hidden max-h-40 overflow-y-auto p-3 rounded-xl bg-surface-container-lowest border border-[#2C3442]/20 text-body-sm space-y-1 font-mono"></div>
       </div>
