@@ -38,15 +38,23 @@ use std::{
 
 use core_foundation_sys::{
     base::{CFGetTypeID, CFIndex, CFRelease, CFTypeRef, kCFAllocatorDefault},
-    data::CFDataCreate,
+    data::{CFDataCreate, CFDataGetBytePtr, CFDataGetLength},
     dictionary::{
-        CFDictionaryCreate, CFDictionaryGetValue, CFDictionaryRef, kCFTypeDictionaryKeyCallBacks,
-        kCFTypeDictionaryValueCallBacks,
+        CFDictionaryCreate, CFDictionaryGetTypeID, CFDictionaryGetValue, CFDictionaryRef,
+        kCFTypeDictionaryKeyCallBacks, kCFTypeDictionaryValueCallBacks,
     },
-    string::{CFStringGetCString, CFStringGetTypeID, CFStringRef, kCFStringEncodingUTF8},
+    propertylist::{
+        CFPropertyListCreateData, CFPropertyListCreateWithData, kCFPropertyListImmutable,
+        kCFPropertyListXMLFormat_v1_0,
+    },
+    string::{
+        CFStringCreateWithBytes, CFStringGetCString, CFStringGetTypeID, CFStringRef,
+        kCFStringEncodingUTF8,
+    },
     url::{CFURLGetFileSystemRepresentation, CFURLRef},
 };
 use helper_protocol::{Peer, PeerVerifier, SystemRoots, Token};
+use plist::{Dictionary, Value};
 
 /// Bağlantı yoksa bu süre sonunda çıkılır; launchd sonraki bağlantıda yeniden başlatır.
 const IDLE_EXIT: Duration = Duration::from_secs(30);
@@ -59,6 +67,8 @@ const IDLE_EXIT: Duration = Duration::from_secs(30);
 const CONNECTION_LIMIT: Duration = Duration::from_secs(120);
 /// Yerel `admin` grubu.
 const ADMIN_GID: u32 = 80;
+/// `ERASE_RIGHT`, C dizgisi olarak (eşliği test sınar).
+const ERASE_RIGHT_C: &CStr = c"com.maccare.helper.erase";
 
 /// `audit_token_t`; libbsm işlevleri değerle alır.
 #[repr(C)]
@@ -78,6 +88,263 @@ unsafe extern "C" {
 #[link(name = "bsm")]
 unsafe extern "C" {
     fn audit_token_to_euid(token: AuditToken) -> u32;
+}
+
+/// `AuthorizationItem` (SDK `Security/Authorization.h`).
+#[repr(C)]
+struct AuthorizationItem {
+    name: *const c_char,
+    value_length: usize,
+    value: *mut c_void,
+    flags: u32,
+}
+
+/// `AuthorizationItemSet` = `AuthorizationRights` = `AuthorizationEnvironment`.
+#[repr(C)]
+struct AuthorizationItemSet {
+    count: u32,
+    items: *mut AuthorizationItem,
+}
+
+type AuthorizationRef = *const c_void;
+/// `kAuthorizationFlagExtendRights`; `InteractionAllowed` (1 << 0) bilinçli
+/// olarak yok: root yardımcı parola sormaz, istemcinin aldığı yetkiyi denetler.
+const AUTHORIZATION_FLAG_EXTEND_RIGHTS: u32 = 1 << 1;
+const AUTHORIZATION_FLAG_DEFAULTS: u32 = 0;
+/// `errAuthorizationDenied`: `AuthorizationRightGet` için "tanım yok".
+const ERR_AUTHORIZATION_DENIED: i32 = -60005;
+
+#[link(name = "Security", kind = "framework")]
+unsafe extern "C" {
+    fn AuthorizationCreate(
+        rights: *const AuthorizationItemSet,
+        environment: *const AuthorizationItemSet,
+        flags: u32,
+        authorization: *mut AuthorizationRef,
+    ) -> i32;
+    fn AuthorizationCreateFromExternalForm(
+        external_form: *const [u8; 32],
+        authorization: *mut AuthorizationRef,
+    ) -> i32;
+    fn AuthorizationCopyRights(
+        authorization: AuthorizationRef,
+        rights: *const AuthorizationItemSet,
+        environment: *const AuthorizationItemSet,
+        flags: u32,
+        authorized_rights: *mut *mut AuthorizationItemSet,
+    ) -> i32;
+    fn AuthorizationFree(authorization: AuthorizationRef, flags: u32) -> i32;
+    fn AuthorizationRightGet(right_name: *const c_char, definition: *mut CFDictionaryRef) -> i32;
+    fn AuthorizationRightSet(
+        authorization: AuthorizationRef,
+        right_name: *const c_char,
+        definition: CFTypeRef,
+        description_key: CFStringRef,
+        bundle: *const c_void,
+        locale_table_name: CFStringRef,
+    ) -> i32;
+}
+
+/// `ERASE_RIGHT` kuralı: sistemin `authenticate-admin` kuralıyla aynı
+/// anahtarlar (`security authorizationdb read authenticate-admin`), farkla
+/// `shared = false` (kimlik bilgisi oturumla paylaşılmaz) ve açık
+/// `allow-root = false` (yardımcı root'tur; true olsaydı her denetim
+/// kendiliğinden geçerdi). `timeout = 0`: her işlemde yeniden parola/Touch ID.
+/// Kural adı yerine sözlük: `rule = authenticate-admin` devretmek, o paylaşımlı
+/// sistem kuralının değişmesine bağlı kalırdı.
+/// Kaynak: SDK `Security/AuthorizationDB.h` (`AuthorizationRightSet` tanımı
+/// "a CFDictionary containing keys defining one", `kAuthorizationComment`,
+/// `kAuthorizationRuleClassAllow`).
+fn erase_rule() -> Dictionary {
+    let mut rule = Dictionary::new();
+    rule.insert("class".to_owned(), Value::String("user".to_owned()));
+    rule.insert("group".to_owned(), Value::String("admin".to_owned()));
+    rule.insert("timeout".to_owned(), Value::Integer(0.into()));
+    rule.insert("shared".to_owned(), Value::Boolean(false));
+    rule.insert("authenticate-user".to_owned(), Value::Boolean(true));
+    rule.insert("allow-root".to_owned(), Value::Boolean(false));
+    rule.insert("session-owner".to_owned(), Value::Boolean(false));
+    rule.insert("version".to_owned(), Value::Integer(1.into()));
+    rule.insert(
+        "comment".to_owned(),
+        Value::String("MacCare yardımcısı: sistem konumlarında öğe silme.".to_owned()),
+    );
+    rule
+}
+
+/// Güvenlik anahtarları birebir beklenen değerde mi; bilinmeyen anahtar
+/// (ör. `rule` devri, `k-of-n`, `mechanisms`) varsa eşleşmez. Açıklama ve
+/// authd'nin eklediği zaman damgaları/sürüm karşılaştırılmaz.
+fn erase_rule_matches(actual: &Dictionary) -> bool {
+    const SECURITY: [&str; 7] = [
+        "class",
+        "group",
+        "timeout",
+        "shared",
+        "authenticate-user",
+        "allow-root",
+        "session-owner",
+    ];
+    const IGNORED: [&str; 4] = ["comment", "created", "modified", "version"];
+    let expected = erase_rule();
+    SECURITY
+        .iter()
+        .all(|key| actual.get(key).is_some() && actual.get(key) == expected.get(key))
+        && actual
+            .keys()
+            .all(|key| SECURITY.contains(&key.as_str()) || IGNORED.contains(&key.as_str()))
+}
+
+/// Yetki DB'sinde `ERASE_RIGHT` beklenen kural değilse (yok, ya da biri
+/// `config.add.` ile — herkes ekleyebilir — gevşek bir tanım koymuşsa)
+/// beklenen kuralı yazar. Değiştirmek `config.modify.` ister: yönetici
+/// parolası ya da root; yardımcı root olduğu için kendi `AuthorizationCreate`
+/// başvurusu yeter.
+fn ensure_erase_rule() -> io::Result<()> {
+    let name = ERASE_RIGHT_C;
+    let mut current: CFDictionaryRef = std::ptr::null();
+    // SAFETY: NUL sonlu ad; dönen sözlük +1'dir ve `Owned` bırakır.
+    let found = unsafe { AuthorizationRightGet(name.as_ptr(), &mut current) };
+    let current = Owned(current.cast());
+    match found {
+        0 if dictionary_to_plist(current.0).is_some_and(|rule| erase_rule_matches(&rule)) => {
+            return Ok(());
+        }
+        0 => eprintln!("maccare-helper: silme yetkisi kuralı beklenen değil; yeniden yazılıyor"),
+        ERR_AUTHORIZATION_DENIED => {}
+        other => status(other, "AuthorizationRightGet")?,
+    }
+    let definition = plist_to_cf(&Value::Dictionary(erase_rule()))?;
+    let prompt = "MacCare sistem konumlarındaki seçili öğeleri silmek istiyor.";
+    // SAFETY: CF/Authorization çağrıları; +1 nesneler `Owned` ile, başvuru
+    // `AuthorizationFree` ile bırakılır.
+    unsafe {
+        let description = Owned(
+            CFStringCreateWithBytes(
+                kCFAllocatorDefault,
+                prompt.as_ptr(),
+                prompt.len() as CFIndex,
+                kCFStringEncodingUTF8,
+                0,
+            )
+            .cast(),
+        );
+        if description.0.is_null() {
+            return Err(io::Error::other("CFStringCreateWithBytes başarısız"));
+        }
+        let mut authorization: AuthorizationRef = std::ptr::null();
+        status(
+            AuthorizationCreate(
+                std::ptr::null(),
+                std::ptr::null(),
+                AUTHORIZATION_FLAG_DEFAULTS,
+                &mut authorization,
+            ),
+            "AuthorizationCreate",
+        )?;
+        let result = AuthorizationRightSet(
+            authorization,
+            name.as_ptr(),
+            definition.0,
+            description.0.cast(),
+            std::ptr::null(),
+            std::ptr::null(),
+        );
+        AuthorizationFree(authorization, AUTHORIZATION_FLAG_DEFAULTS);
+        status(result, "AuthorizationRightSet")
+    }
+}
+
+/// CF sözlüğü → XML → `plist::Dictionary`; sözlük değilse `None`.
+fn dictionary_to_plist(dictionary: CFTypeRef) -> Option<Dictionary> {
+    // SAFETY: boş olmayan, tür denetimli CF nesnesi; dönen veri +1'dir.
+    unsafe {
+        if dictionary.is_null() || CFGetTypeID(dictionary) != CFDictionaryGetTypeID() {
+            return None;
+        }
+        let data = Owned(
+            CFPropertyListCreateData(
+                kCFAllocatorDefault,
+                dictionary,
+                kCFPropertyListXMLFormat_v1_0,
+                0,
+                std::ptr::null_mut(),
+            )
+            .cast(),
+        );
+        if data.0.is_null() {
+            return None;
+        }
+        let bytes = std::slice::from_raw_parts(
+            CFDataGetBytePtr(data.0.cast()),
+            CFDataGetLength(data.0.cast()) as usize,
+        );
+        Value::from_reader(io::Cursor::new(bytes))
+            .ok()?
+            .into_dictionary()
+    }
+}
+
+/// `plist::Value` → XML → CF özellik listesi (+1, `Owned`).
+fn plist_to_cf(value: &Value) -> io::Result<Owned> {
+    let mut xml = Vec::new();
+    value.to_writer_xml(&mut xml).map_err(io::Error::other)?;
+    // SAFETY: tampon çağrı boyunca canlı; dönen nesneler +1'dir.
+    unsafe {
+        let data =
+            Owned(CFDataCreate(kCFAllocatorDefault, xml.as_ptr(), xml.len() as CFIndex).cast());
+        if data.0.is_null() {
+            return Err(io::Error::other("CFDataCreate başarısız"));
+        }
+        let list = CFPropertyListCreateWithData(
+            kCFAllocatorDefault,
+            data.0.cast(),
+            kCFPropertyListImmutable,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        );
+        if list.is_null() {
+            return Err(io::Error::other("özellik listesi oluşturulamadı"));
+        }
+        Ok(Owned(list))
+    }
+}
+
+/// İstemcinin dış biçimi `ERASE_RIGHT`'ı etkileşimsiz veriyor mu.
+fn check_external_form(external_form: &[u8; 32]) -> Result<(), String> {
+    let mut item = AuthorizationItem {
+        name: ERASE_RIGHT_C.as_ptr(),
+        value_length: 0,
+        value: std::ptr::null_mut(),
+        flags: 0,
+    };
+    let rights = AuthorizationItemSet {
+        count: 1,
+        items: &mut item,
+    };
+    // SAFETY: 32 baytlık dış biçim; yığındaki öğe kümesi çağrı boyunca canlı;
+    // başvuru `AuthorizationFree` ile (haklar yok edilmeden) bırakılır.
+    unsafe {
+        let mut authorization: AuthorizationRef = std::ptr::null();
+        let created = AuthorizationCreateFromExternalForm(external_form, &mut authorization);
+        if created != 0 {
+            return Err(format!(
+                "AuthorizationCreateFromExternalForm (OSStatus {created})"
+            ));
+        }
+        let copied = AuthorizationCopyRights(
+            authorization,
+            &rights,
+            std::ptr::null(),
+            AUTHORIZATION_FLAG_EXTEND_RIGHTS,
+            std::ptr::null_mut(),
+        );
+        AuthorizationFree(authorization, AUTHORIZATION_FLAG_DEFAULTS);
+        if copied != 0 {
+            return Err(format!("AuthorizationCopyRights (OSStatus {copied})"));
+        }
+    }
+    Ok(())
 }
 
 #[link(name = "Security", kind = "framework")]
@@ -145,9 +412,21 @@ fn status(code: i32, what: &str) -> io::Result<()> {
 /// `LOCAL_PEERTOKEN` denetim jetonu → yönetici üyeliği → SecCode. Jeton PID
 /// yeniden kullanımını kapatır; `getsockopt` anındaki süreci gösterdiği için
 /// exec yarışını `serve_connection`'daki nonce + yeniden okuma kapatır.
-struct SecPeerVerifier;
+#[derive(Clone, Copy)]
+struct SecPeerVerifier {
+    /// `ensure_erase_rule` başarılı oldu mu; değilse her `erase` reddedilir
+    /// (gevşek ya da eksik kuralla yetki denetimi anlamsızdır).
+    erase_rule_ready: bool,
+}
 
 impl PeerVerifier for SecPeerVerifier {
+    fn check_erase_right(&self, external_form: &[u8; 32]) -> Result<(), String> {
+        if !self.erase_rule_ready {
+            return Err("silme yetkisi kuralı kurulamadı".to_owned());
+        }
+        check_external_form(external_form)
+    }
+
     fn token(&self, stream: &UnixStream) -> io::Result<Token> {
         let mut token = [0u32; 8];
         let mut length = size_of::<Token>() as libc::socklen_t;
@@ -311,6 +590,12 @@ fn main() {
             std::process::exit(1);
         }
     };
+    // Her başlangıçta (talep üzerine, en çok 30 sn ömür) kural denetlenir.
+    let verifier = SecPeerVerifier {
+        erase_rule_ready: ensure_erase_rule()
+            .inspect_err(|error| eprintln!("maccare-helper: silme yetkisi kuralı: {error}"))
+            .is_ok(),
+    };
     // Bağlantılar sırayla işlenir; her biri izleme süresi için ayrı thread'dedir.
     while wait_readable(&listener) {
         // Kalıcı accept hatası (EMFILE vb.) döngüde CPU yakmasın: çık, launchd
@@ -330,8 +615,7 @@ fn main() {
         }
         let (done, finished) = mpsc::channel();
         thread::spawn(move || {
-            if let Err(error) =
-                helper_protocol::serve_connection(&stream, &SecPeerVerifier, &SystemRoots)
+            if let Err(error) = helper_protocol::serve_connection(&stream, &verifier, &SystemRoots)
             {
                 eprintln!("maccare-helper: bağlantı hatası: {error}");
             }
@@ -349,9 +633,20 @@ fn main() {
 mod tests {
     use super::*;
 
+    /// Testlerde yetki DB'sine dokunulmaz: kural "kurulamadı" durumunda.
+    const VERIFIER: SecPeerVerifier = SecPeerVerifier {
+        erase_rule_ready: false,
+    };
+
     fn current_euid() -> u32 {
         // SAFETY: salt okunur çağrı.
         unsafe { libc::geteuid() }
+    }
+
+    #[test]
+    fn erase_is_refused_when_the_rule_could_not_be_installed() {
+        assert_eq!(ERASE_RIGHT_C.to_str(), Ok(helper_protocol::ERASE_RIGHT));
+        assert!(VERIFIER.check_erase_right(&[0; 32]).is_err());
     }
 
     /// Soket çiftinde karşı taraf bu test sürecidir: jeton → SecCode yolu
@@ -359,8 +654,8 @@ mod tests {
     #[test]
     fn identifies_own_process_through_audit_token() {
         let (client, server) = UnixStream::pair().unwrap();
-        let token = SecPeerVerifier.token(&server).unwrap();
-        let peer = SecPeerVerifier.identify(&token).unwrap();
+        let token = VERIFIER.token(&server).unwrap();
+        let peer = VERIFIER.identify(&token).unwrap();
         drop(client);
         assert_eq!(peer.uid, current_euid());
         assert_eq!(peer.admin, is_admin(current_euid()));
@@ -388,11 +683,15 @@ mod tests {
 
     impl PeerVerifier for SleepIsMacCare {
         fn token(&self, stream: &UnixStream) -> io::Result<Token> {
-            SecPeerVerifier.token(stream)
+            VERIFIER.token(stream)
+        }
+
+        fn check_erase_right(&self, external_form: &[u8; 32]) -> Result<(), String> {
+            VERIFIER.check_erase_right(external_form)
         }
 
         fn identify(&self, token: &Token) -> io::Result<Peer> {
-            let mut peer = SecPeerVerifier.identify(token)?;
+            let mut peer = VERIFIER.identify(token)?;
             if peer.path == std::path::Path::new("/bin/sleep") {
                 peer.path = PathBuf::from(helper_protocol::APP_EXECUTABLE);
                 peer.identifier = Some(helper_protocol::APP_IDENTIFIER.to_owned());
@@ -451,9 +750,9 @@ mod tests {
         let (server, _) = listener.accept().unwrap();
         // Doğrulama exec'ten sonra olsun: jeton `/bin/sleep`'i gösterene dek bekle.
         let started = std::time::Instant::now();
-        while SecPeerVerifier
+        while VERIFIER
             .token(&server)
-            .and_then(|token| SecPeerVerifier.identify(&token))
+            .and_then(|token| VERIFIER.identify(&token))
             .map(|peer| peer.path != std::path::Path::new("/bin/sleep"))
             .unwrap_or(true)
         {
@@ -483,6 +782,48 @@ mod tests {
             serde_json::from_str::<helper_protocol::Response>(replies.last().unwrap()).unwrap(),
             response
         );
+    }
+
+    /// Yetki DB'sindeki tanım yalnız beklenen kuralla aynıysa kabul edilir;
+    /// gevşetilmiş ya da başka kurala devreden tanım yeniden yazılır.
+    #[test]
+    fn erase_rule_must_match_the_expected_definition() {
+        use plist::{Dictionary, Value};
+        let expected = erase_rule();
+        assert!(erase_rule_matches(&expected));
+        // authd'nin eklediği zaman damgaları ve farklı açıklama sorun değildir.
+        let mut stored = expected.clone();
+        stored.insert("created".to_owned(), Value::Real(1.0));
+        stored.insert("modified".to_owned(), Value::Real(2.0));
+        stored.insert("version".to_owned(), Value::Integer(3.into()));
+        stored.insert("comment".to_owned(), Value::String("x".to_owned()));
+        assert!(erase_rule_matches(&stored));
+
+        let changed = |key: &str, value: Value| {
+            let mut rule = expected.clone();
+            rule.insert(key.to_owned(), value);
+            rule
+        };
+        let mut missing = expected.clone();
+        missing.remove("authenticate-user");
+        for loosened in [
+            changed("class", Value::String("allow".to_owned())),
+            changed("group", Value::String("staff".to_owned())),
+            changed("allow-root", Value::Boolean(true)),
+            changed("shared", Value::Boolean(true)),
+            changed("timeout", Value::Integer(300.into())),
+            changed("authenticate-user", Value::Boolean(false)),
+            changed("session-owner", Value::Boolean(true)),
+            changed(
+                "rule",
+                Value::Array(vec![Value::String("allow".to_owned())]),
+            ),
+            changed("timeout", Value::String("0".to_owned())),
+            missing,
+            Dictionary::new(),
+        ] {
+            assert!(!erase_rule_matches(&loosened), "{loosened:?}");
+        }
     }
 
     /// Salt okunur dizin hizmeti sorgusu: root admin grubundadır, `nobody` değildir.

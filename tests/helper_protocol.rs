@@ -51,6 +51,19 @@ impl PeerVerifier for FakeVerifier {
     fn identify(&self, _token: &Token) -> io::Result<Peer> {
         Ok(self.0.clone())
     }
+
+    fn check_erase_right(&self, external_form: &[u8; 32]) -> Result<(), String> {
+        fake_erase_right(external_form)
+    }
+}
+
+/// Yalnız 32 × 0xab dış biçimini kabul eder (onaltılık çözümü de sınanır).
+fn fake_erase_right(external_form: &[u8; 32]) -> Result<(), String> {
+    if external_form == &[0xab; 32] {
+        Ok(())
+    } else {
+        Err("/private/secret: errAuthorizationDenied".to_owned())
+    }
 }
 
 /// Her jeton okumasında farklı jeton: istek yazıldıktan sonra gönderen değişti.
@@ -64,6 +77,10 @@ impl PeerVerifier for ShiftingVerifier {
     fn identify(&self, _token: &Token) -> io::Result<Peer> {
         Ok(maccare_peer())
     }
+
+    fn check_erase_right(&self, external_form: &[u8; 32]) -> Result<(), String> {
+        fake_erase_right(external_form)
+    }
 }
 
 struct FailingVerifier;
@@ -75,6 +92,28 @@ impl PeerVerifier for FailingVerifier {
 
     fn identify(&self, _token: &Token) -> io::Result<Peer> {
         unreachable!("jeton yoksa kimlik sorulmaz")
+    }
+
+    fn check_erase_right(&self, _external_form: &[u8; 32]) -> Result<(), String> {
+        unreachable!("jeton yoksa yetki sorulmaz")
+    }
+}
+
+/// Yetki denetimini sayar ve her yetkiyi reddeder.
+struct RefusingAuth(std::sync::Arc<AtomicU32>);
+
+impl PeerVerifier for RefusingAuth {
+    fn token(&self, _stream: &UnixStream) -> io::Result<Token> {
+        Ok([7; 8])
+    }
+
+    fn identify(&self, _token: &Token) -> io::Result<Peer> {
+        Ok(maccare_peer())
+    }
+
+    fn check_erase_right(&self, _external_form: &[u8; 32]) -> Result<(), String> {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        Err("errAuthorizationDenied".to_owned())
     }
 }
 
@@ -97,6 +136,11 @@ fn fake_roots() -> (tempfile::TempDir, PathBuf, FakeRoots) {
     (guard, base.clone(), FakeRoots(base))
 }
 
+/// Sahte doğrulayıcının kabul ettiği yetki dış biçimi (32 × 0xab), onaltılık.
+fn auth_hex() -> String {
+    "ab".repeat(32)
+}
+
 fn erase_in(root: HelperRoot, rel: &str, path: &Path) -> Request {
     let meta = fs::symlink_metadata(path).unwrap();
     Request::Erase {
@@ -105,6 +149,7 @@ fn erase_in(root: HelperRoot, rel: &str, path: &Path) -> Request {
         dev: meta.dev(),
         ino: meta.ino(),
         mode: EraseMode::Delete,
+        auth: auth_hex(),
     }
 }
 
@@ -121,27 +166,32 @@ fn parses_documented_requests() {
         })
     );
     assert_eq!(
-        helper_protocol::parse_request(
-            r#"{"op":"erase","root":"SystemCaches","rel":"com.example/Cache.db","dev":1,"ino":2,"mode":"Delete"}"#
-        ),
+        helper_protocol::parse_request(&format!(
+            r#"{{"op":"erase","root":"SystemCaches","rel":"com.example/Cache.db","dev":1,"ino":2,"mode":"Delete","auth":"{}"}}"#,
+            auth_hex()
+        )),
         Ok(Request::Erase {
             root: HelperRoot::SystemCaches,
             rel: "com.example/Cache.db".to_owned(),
             dev: 1,
             ino: 2,
             mode: EraseMode::Delete,
+            auth: auth_hex(),
         })
     );
     assert_eq!(
         helper_protocol::parse_request("{\"op\":\"ping\"}\n"),
-        Ok(Request::Ping)
+        Ok(Request::Ping {})
     );
 }
 
 #[test]
 fn rejects_unlisted_roots_paths_and_modes() {
+    let auth = auth_hex();
     let erase = |root: &str, rel: &str, mode: &str| {
-        format!(r#"{{"op":"erase","root":{root},"rel":"{rel}","dev":1,"ino":2,"mode":"{mode}"}}"#)
+        format!(
+            r#"{{"op":"erase","root":{root},"rel":"{rel}","dev":1,"ino":2,"mode":"{mode}","auth":"{auth}"}}"#
+        )
     };
     for line in [
         r#"{"op":"size","root":"System"}"#.to_owned(),
@@ -172,6 +222,9 @@ fn rejects_unlisted_roots_paths_and_modes() {
             r#"{{"op":"size","root":"SystemLogs","pad":"{}"}}"#,
             "x".repeat(9000)
         ),
+        // `size` ve `ping` yetki taşımaz.
+        format!(r#"{{"op":"size","root":"SystemLogs","auth":"{auth}"}}"#),
+        format!(r#"{{"op":"ping","auth":"{auth}"}}"#),
     ] {
         assert!(
             helper_protocol::parse_request(&line).is_err(),
@@ -191,6 +244,30 @@ fn rejects_unlisted_roots_paths_and_modes() {
     assert!(
         helper_protocol::parse_request(&erase("\"SystemCaches\"", "com.applesoft/x", "Delete"))
             .is_ok()
+    );
+}
+
+#[test]
+fn erase_without_a_well_formed_authorization_is_refused() {
+    let line = |auth: Option<&str>| {
+        let auth = auth.map_or(String::new(), |auth| format!(r#","auth":"{auth}""#));
+        format!(
+            r#"{{"op":"erase","root":"SystemCaches","rel":"vendor/a","dev":1,"ino":2,"mode":"Delete"{auth}}}"#
+        )
+    };
+    let short = "ab".repeat(31);
+    let long = "ab".repeat(33);
+    let not_hex = "zz".repeat(32);
+    for auth in [None, Some(""), Some(&*short), Some(&*long), Some(&*not_hex)] {
+        assert_eq!(
+            helper_protocol::parse_request(&line(auth)),
+            Err("yetki geçersiz".to_owned()),
+            "{auth:?}"
+        );
+    }
+    assert_eq!(
+        helper_protocol::decode_auth(&"0aFf".repeat(16)),
+        Ok([0x0a, 0xff].repeat(16).try_into().unwrap())
     );
 }
 
@@ -256,6 +333,7 @@ fn erase_checks_identity_and_refuses_symlinks() {
         dev,
         ino,
         mode,
+        auth,
     } = good.clone()
     else {
         unreachable!()
@@ -266,6 +344,7 @@ fn erase_checks_identity_and_refuses_symlinks() {
         dev,
         ino: ino + 1,
         mode,
+        auth,
     };
     let mismatch = helper_protocol::handle(&mismatched, 501, &roots);
     assert!(!mismatch.ok);
@@ -585,6 +664,52 @@ fn sender_whose_token_changes_after_the_request_is_refused() {
     assert!(!response.ok);
     assert!(response.reason.unwrap().contains("gönderen değişti"));
     assert!(base.join("caches/vendor/a.bin").exists());
+}
+
+#[test]
+fn erase_runs_only_when_the_authorization_is_accepted() {
+    let (_guard, base, _roots) = fake_roots();
+    let body = erase_body(&base);
+    let checks = std::sync::Arc::new(AtomicU32::new(0));
+
+    let refused = exchange(
+        RefusingAuth(checks.clone()),
+        FakeRoots(base.clone()),
+        |nonce| envelope(nonce, &body),
+    );
+    // Biçimi doğru ama doğrulayıcının kabul etmediği başka bir yetki.
+    let other = body.replace(&auth_hex(), &"cd".repeat(32));
+    let foreign = exchange(
+        FakeVerifier(maccare_peer()),
+        FakeRoots(base.clone()),
+        |nonce| envelope(nonce, &other),
+    );
+
+    for response in [&refused, &foreign] {
+        assert!(!response.ok);
+        assert_eq!(response.reason.as_deref(), Some("yetki geçersiz"));
+    }
+    assert_eq!(checks.load(Ordering::SeqCst), 1);
+    assert!(base.join("caches/vendor/a.bin").exists());
+
+    // `size` ve `ping` yetki sormaz.
+    for body in [r#"{"op":"size","root":"SystemLogs"}"#, r#"{"op":"ping"}"#] {
+        let response = exchange(
+            RefusingAuth(checks.clone()),
+            FakeRoots(base.clone()),
+            |nonce| envelope(nonce, body),
+        );
+        assert!(response.ok, "{response:?}");
+    }
+    assert_eq!(checks.load(Ordering::SeqCst), 1);
+
+    let accepted = exchange(
+        FakeVerifier(maccare_peer()),
+        FakeRoots(base.clone()),
+        |nonce| envelope(nonce, &body),
+    );
+    assert_eq!(accepted.freed, Some(1), "{accepted:?}");
+    assert!(!base.join("caches/vendor/a.bin").exists());
 }
 
 #[test]

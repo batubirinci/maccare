@@ -5,7 +5,9 @@
 //! 2. Kabul: yardımcı `Challenge` satırı yazar: `{"nonce":"<64 hex>"}`.
 //! 3. İstemci tek `Envelope` satırı yazar: `{"nonce":"<aynı>","request":{"op":…}}`.
 //! 4. Yardımcı jetonu yeniden okur; doğrulanan jetonla birebir aynı değilse
-//!    ret. Sonra tek `Response` satırı yazar.
+//!    ret. `erase` ise `auth` alanındaki yetki dış biçimi `ERASE_RIGHT`'ı
+//!    etkileşimsiz vermeli (her sistem temizliğinde parola/Touch ID, spec
+//!    K8); `size` ve `ping` yetki taşımaz. Sonra tek `Response` satırı yazar.
 //!
 //! Nonce neden gerekli: XNU `LOCAL_PEERTOKEN`'ı bağlantı anında saklamaz,
 //! `getsockopt` anında soketin son kullanıcısı olan sürecin o anki
@@ -74,7 +76,9 @@ pub enum EraseMode {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "op", rename_all = "lowercase", deny_unknown_fields)]
 pub enum Request {
-    Ping,
+    /// Boş yapı: birim varyant `deny_unknown_fields`'ı uygulamaz (`auth` vb.
+    /// fazla alan sessizce kabul edilirdi).
+    Ping {},
     Size {
         root: HelperRoot,
     },
@@ -84,8 +88,16 @@ pub enum Request {
         dev: u64,
         ino: u64,
         mode: EraseMode,
+        /// İstemcinin işlem başına aldığı `ERASE_RIGHT` yetkisinin
+        /// `AuthorizationExternalForm`'u (32 bayt), onaltılık (64 karakter).
+        /// Eksikse boş kalır ve doğrulamada "yetki geçersiz" olur.
+        #[serde(default)]
+        auth: String,
     },
 }
+
+/// Her `erase` için istemcinin aldığı yetki hakkı (spec K8).
+pub const ERASE_RIGHT: &str = "com.maccare.helper.erase";
 
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 pub struct Response {
@@ -143,6 +155,9 @@ pub trait PeerVerifier {
     fn token(&self, stream: &UnixStream) -> io::Result<Token>;
     /// Jetondaki sürecin kimliği.
     fn identify(&self, token: &Token) -> io::Result<Peer>;
+    /// Yetki dış biçimi `ERASE_RIGHT`'ı etkileşimsiz olarak veriyor mu.
+    /// Hata metni yalnız günlüğe gider.
+    fn check_erase_right(&self, external_form: &[u8; 32]) -> Result<(), String>;
 }
 
 pub trait RootOpener {
@@ -209,13 +224,32 @@ fn parse_json<T: serde::de::DeserializeOwned>(line: &str) -> Result<T, String> {
 
 fn validate_request(request: Request) -> Result<Request, String> {
     match &request {
-        Request::Ping => {}
+        Request::Ping {} => {}
         Request::Size { root } => validate_root(root)?,
-        Request::Erase { root, rel, .. } => {
+        Request::Erase {
+            root, rel, auth, ..
+        } => {
             validate_erase(root, rel)?;
+            decode_auth(auth)?;
         }
     }
     Ok(request)
+}
+
+/// 64 onaltılık karakter → 32 baytlık `AuthorizationExternalForm`.
+pub fn decode_auth(hex: &str) -> Result<[u8; 32], String> {
+    const INVALID: &str = "yetki geçersiz";
+    let bytes = hex.as_bytes();
+    // `from_str_radix` baştaki `+`'yı da kabul eder: önce yalnız onaltılık rakam.
+    if bytes.len() != 64 || !bytes.iter().all(u8::is_ascii_hexdigit) {
+        return Err(INVALID.to_owned());
+    }
+    let mut form = [0u8; 32];
+    for (byte, pair) in form.iter_mut().zip(bytes.chunks_exact(2)) {
+        let text = std::str::from_utf8(pair).map_err(|_| INVALID.to_owned())?;
+        *byte = u8::from_str_radix(text, 16).map_err(|_| INVALID.to_owned())?;
+    }
+    Ok(form)
 }
 
 fn validate_root(root: &HelperRoot) -> Result<(), String> {
@@ -312,10 +346,11 @@ fn public_reason(error: &io::Error) -> String {
     .to_owned()
 }
 
-/// Doğrulanmış isteği yürütür.
+/// Doğrulanmış isteği yürütür. `erase` yetkisini denetlemez: tek üretim
+/// girişi olan `serve_connection` bunu `check_erase_right` ile önce yapar.
 pub fn handle(request: &Request, uid: u32, roots: &impl RootOpener) -> Response {
     match request {
-        Request::Ping => Response {
+        Request::Ping {} => Response {
             ok: true,
             version: Some(env!("CARGO_PKG_VERSION").to_owned()),
             ..Response::default()
@@ -334,6 +369,7 @@ pub fn handle(request: &Request, uid: u32, roots: &impl RootOpener) -> Response 
             dev,
             ino,
             mode,
+            ..
         } => match erase_item(root, rel, (*dev, *ino), *mode, uid, roots) {
             Ok(freed) => Response {
                 ok: true,
@@ -518,7 +554,10 @@ pub fn serve_connection(
                 Err(reason) => Response::fail(reason),
                 // İsteği yazan, doğrulanan süreç görüntüsü olmalı.
                 Ok(request) => match verifier.token(stream) {
-                    Ok(again) if again == token => handle(&request, peer.uid, roots),
+                    Ok(again) if again == token => match check_right(&request, verifier) {
+                        Ok(()) => handle(&request, peer.uid, roots),
+                        Err(reason) => Response::fail(reason),
+                    },
                     _ => Response::fail("yönetici izni geçersiz: gönderen değişti"),
                 },
             }
@@ -526,6 +565,18 @@ pub fn serve_connection(
     };
     write_line(stream, &response)?;
     Ok(response)
+}
+
+/// `erase` her istekte yetki dış biçimini taşır (spec K8); diğerleri sormaz.
+fn check_right(request: &Request, verifier: &impl PeerVerifier) -> Result<(), String> {
+    let Request::Erase { auth, .. } = request else {
+        return Ok(());
+    };
+    let form = decode_auth(auth)?;
+    verifier.check_erase_right(&form).map_err(|error| {
+        eprintln!("maccare-helper: yetki reddedildi: {error}");
+        "yetki geçersiz".to_owned()
+    })
 }
 
 fn verified_peer(
