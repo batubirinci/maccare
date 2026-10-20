@@ -77,6 +77,9 @@ pub fn erase_entry(parent: &Dir, name: &OsStr, device: u64, secure: bool) -> io:
 }
 
 /// `meta`, `name`'in silmeden hemen önce alınmış `lstat` sonucudur.
+///
+/// Uyarı: yalnız taze lstat ile çağrılır; dosya dalında kimlik denetimi yok —
+/// üretimde `erase`/`erase_entry` kullanın.
 pub(crate) fn erase_known(
     parent: &Dir,
     name: &OsStr,
@@ -182,7 +185,7 @@ pub(crate) fn overwrite(parent: &Dir, name: &OsStr, expected: &Metadata) -> io::
     if opened.blocks().saturating_mul(512) < opened.len() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
-            "seyrek dosya; güvenli silinemez",
+            "seyrek ya da sıkıştırılmış dosya; güvenli silinemez",
         ));
     }
     let zeros = vec![0u8; ZERO_CHUNK];

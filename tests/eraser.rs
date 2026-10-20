@@ -213,7 +213,12 @@ fn secure_delete_refuses_sparse_file_but_plain_delete_removes_it() {
 
     let error = eraser::erase(&dir, OsStr::new("sparse.bin"), device, true, accept).unwrap_err();
 
-    assert!(error.to_string().contains("seyrek"), "{error}");
+    assert!(
+        error
+            .to_string()
+            .contains("seyrek ya da sıkıştırılmış dosya; güvenli silinemez"),
+        "{error}"
+    );
     assert_eq!(fs::metadata(path.join("sparse.bin")).unwrap().len(), size);
     let freed = eraser::erase(&dir, OsStr::new("sparse.bin"), device, false, accept).unwrap();
     assert_eq!(freed, size);
