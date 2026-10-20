@@ -971,7 +971,11 @@
   const DISPOSAL_CONFIRM = { Trash: 'Onayla ve Çöpe Taşı', Delete: 'Kalıcı Olarak Sil', SecureDelete: 'Güvenli Sil' };
   const DISPOSAL_DONE = { Trash: 'Çöp Sepeti\'ne taşındı', Delete: 'kalıcı olarak silindi', SecureDelete: 'güvenli silindi' };
   const DISPOSAL_BUSY = { Trash: 'Taşınıyor…', Delete: 'Siliniyor…', SecureDelete: 'Güvenli siliniyor…' };
-  const SECURE_DELETE_NOTE = 'Güvenli silme dosya içeriğinin üzerine sıfır yazar. SSD ve APFS disklerde tam yok etme garanti edilmez: disk eski blokları başka yerde tutabilir; APFS klonlarında diğer kopyanın blokları kalabilir. Not: seyrek ya da sıkıştırılmış dosyalar güvenli silinemez, atlanır. Hassas veriler için en güvenli yol FileVault\'tur.';
+  const DISPOSAL_FAIL = { Trash: 'taşınamadı', Delete: 'silinemedi', SecureDelete: 'güvenli silinemedi' };
+  // Akış açıklamaları biçimden bağımsızdır; biçime özel kuyruk buradan eklenir (kalıcı uyarıyı #modalIrreversible verir).
+  const MODE_TAIL = { Trash: 'Öğeler Çöp Sepeti\'nden geri alınabilir.', Delete: '', SecureDelete: '' };
+  const IRREVERSIBLE_TEXT = 'Bu işlem geri alınamaz. Seçilen öğeler Çöp Sepeti\'ne gitmeden silinir. Klasör seçiliyse taramadan sonra klasöre eklenen dosyalar da silinir.';
+  const SECURE_DELETE_NOTE = 'Güvenli silme dosya içeriğinin üzerine sıfır yazar. SSD ve APFS disklerde tam yok etme garanti edilmez: disk eski blokları başka yerde tutabilir; APFS klonlarında diğer kopyanın blokları kalabilir. Seyrek, sıkıştırılmış ya da başka bağlantısı olan dosyalar güvenli silinemez; böyle bir dosya içeren seçili öğeye (klasörün tamamına) hiç dokunulmaz ve nedeni sonuçta gösterilir. Hassas veriler için en güvenli yol FileVault\'tur.';
   let defaultDisposal = 'Trash';
 
   function setDefaultDisposal(mode) {
@@ -988,12 +992,25 @@
 
   const doneText = (mode) => DISPOSAL_DONE[mode] || DISPOSAL_DONE.Trash;
   const busyText = (mode) => DISPOSAL_BUSY[mode] || DISPOSAL_BUSY.Trash;
+  const failText = (mode) => DISPOSAL_FAIL[mode] || DISPOSAL_FAIL.Trash;
+
+  /** Ortak Tab tuzağı: odak açık pencerenin görünür denetimleri içinde döner. */
+  function trapFocus(modal, event) {
+    if (event.key !== 'Tab') return;
+    const focusables = [...modal.querySelectorAll('input, select, button')]
+      .filter((el) => !el.disabled && !el.closest('[hidden]') && !el.closest('.hidden'));
+    if (!focusables.length) return;
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+    else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+  }
 
   /**
    * `disposal: true` → pencere biçim menüsünü gösterir ve onayda seçilen biçimi
    * ('Trash' | 'Delete' | 'SecureDelete') döndürür; vazgeçte false. Tek onay (K4).
    */
-  function showConfirmModal({ title, description, warningText = null, details = [], confirmText = 'Onayla ve Çöpe Taşı', cancelText = 'Vazgeç', disposal = false, allowTrash = true }) {
+  function showConfirmModal({ title, description, warningText = null, details = [], confirmText = 'Onayla ve Çöpe Taşı', cancelText = 'Vazgeç', disposal = false, allowTrash = true, irreversibleText = IRREVERSIBLE_TEXT }) {
     const modal = document.getElementById('confirmModal');
     const titleEl = document.getElementById('modalTitle');
     const descEl = document.getElementById('modalDesc');
@@ -1015,12 +1032,12 @@
     if (cancelBtn) cancelBtn.textContent = cancelText;
     if (disposalRow) disposalRow.hidden = !modalDisposalActive;
     if (secureNoteEl) secureNoteEl.textContent = SECURE_DELETE_NOTE;
+    if (irreversibleEl) irreversibleEl.textContent = irreversibleText;
     const applyTone = () => {
       const mode = modalDisposalActive ? disposalSelect.value : 'Trash';
       const danger = mode !== 'Trash';
-      // Çöp Sepeti'ni anlatan akış metni kalıcı biçimde yanıltır; `allowTrash: false`
-      // akışları (Çöp'ü boşalt, sistem konumu) metnini zaten silme için yazar.
-      if (descEl) descEl.textContent = danger && allowTrash ? 'Seçilen öğeler Çöp Sepeti\'ne gitmeden silinecek.' : description;
+      // Akış açıklaması (adet, bayt, güvenceler) her biçimde aynen kalır; yalnız kuyruk biçime bağlı.
+      if (descEl) descEl.textContent = modalDisposalActive ? [description, MODE_TAIL[mode]].filter(Boolean).join(' ') : description;
       if (confirmBtn) {
         confirmBtn.textContent = modalDisposalActive ? DISPOSAL_CONFIRM[mode] : confirmText;
         confirmBtn.classList.toggle('bg-error', danger);
@@ -1091,6 +1108,7 @@
       modal.addEventListener('click', (e) => {
         if (e.target === modal) closeModal(false);
       });
+      modal.addEventListener('keydown', (e) => trapFocus(modal, e));
     }
 
     window.addEventListener('keydown', (e) => {
@@ -1621,8 +1639,8 @@
     const personal = categories.some((c) => PERSONAL_CATEGORIES.includes(c));
     const confirmed = await showConfirmModal({
       title: 'Temizliği Onaylayın',
-      description: 'Seçili gruplar macOS Çöp Sepeti\'ne taşınacak. Kalıcı olarak silinmez.',
-      warningText: personal ? 'Seçimin kişisel dosyalar içeriyor. Yalnız Çöp Sepeti biçiminde geri alınabilir.' : null,
+      description: `Seçili ${categories.length} grup temizlenecek.`,
+      warningText: personal ? 'Seçimin kişisel dosyalar içeriyor.' : null,
       details: categories.map((c) => (CATEGORY_INFO[c] ? CATEGORY_INFO[c].title : c)),
       confirmText: 'Onayla ve Çöpe Taşı',
       cancelText: 'Vazgeç',
@@ -1665,8 +1683,8 @@
     if (failed > 0 || moved === 0) {
       showResultMotion(feedbackBtn, false,
         failed > 0
-          ? `${moved} öğe taşındı, ${failed} öğe taşınamadı. İlk sorun: ${issues[0] || 'bilinmiyor'}`
-          : 'Hiçbir öğe Çöp Sepeti\'ne taşınamadı.');
+          ? `${moved} öğe ${doneText(mode)}, ${failed} öğe ${failText(mode)}. İlk sorun: ${issues[0] || 'bilinmiyor'}`
+          : `Hiçbir öğe ${failText(mode)}.`);
     } else {
       const quoteEl = document.getElementById('robotQuote');
       if (quoteEl) quoteEl.textContent = `"Harika! ${formatBytes(freed)} alan ${doneText(mode)}."`;
@@ -1862,6 +1880,7 @@
         description: 'Çöp Sepeti\'ndeki tüm öğeler silinecek; Çöp Sepeti klasörünün kendisi kalır.',
         disposal: true,
         allowTrash: false,
+        irreversibleText: 'Bu işlem geri alınamaz. Öğeler kalıcı olarak silinir.',
       });
       if (!confirmed) return;
       const mode = confirmed;
@@ -1880,9 +1899,11 @@
       const removed = report.removedCount ?? 0;
       const freed = report.freedBytes ?? 0;
       if (issues.length) {
-        showResultMotion(trashEmptyBtn, false, `${removed} öğe ${doneText(mode)}, ${issues.length} öğe silinemedi. İlk sorun: ${issues[0]}`);
+        // Kalan boyut bilinmiyor: yeniden ölçülene kadar '—'.
+        if (trashDisplay) trashDisplay.textContent = '—';
+        showResultMotion(trashEmptyBtn, false, `${removed} öğe ${doneText(mode)}, ${issues.length} öğe ${failText(mode)}. İlk sorun: ${issues[0]}`);
       } else {
-        if (trashDisplay) trashDisplay.innerHTML = `${formatBytes(0)}`;
+        if (trashDisplay) trashDisplay.textContent = formatBytes(0);
         showResultMotion(trashEmptyBtn, true, `Çöp Sepeti boşaltıldı: ${removed} öğe · ${formatBytes(freed)} ${doneText(mode)}.`, { metrics: { items: removed, bytes: freed } });
       }
     });
@@ -1922,7 +1943,7 @@
           <div class="min-w-0"><span class="font-bold text-on-surface">${escapeHtml(row.title)}</span>
           <span class="block text-body-sm text-on-surface-variant">${escapeHtml(row.path)} · ${row.items.length} öğe${systemRowNote(row)}</span></div>
           <div class="flex items-center gap-3 shrink-0">${size}
-          <button type="button" data-system-root-index="${index}"${disabled} aria-label="${escapeAttr(row.title)} konumunu onaydan sonra temizle" class="px-4 py-2 rounded-xl bg-error text-on-primary font-label-md uppercase font-bold border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] cursor-pointer">Temizle</button></div>
+          <button type="button" data-system-root-index="${index}"${disabled} aria-label="${escapeAttr(row.title)} konumunu onaydan sonra temizle" class="maccare-disableable px-4 py-2 rounded-xl bg-error text-on-primary font-label-md uppercase font-bold border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] cursor-pointer">Temizle</button></div>
         </li>`;
       }).join('');
     };
@@ -2020,7 +2041,7 @@
       const titles = QC_CARDS.filter((c) => selected.includes(c.category)).map((c) => c.title);
       const confirmed = await showConfirmModal({
         title: 'Hızlı Temizliği Onaylayın',
-        description: 'Seçili kategoriler macOS Çöp Sepeti\'ne taşınacak. Kalıcı olarak silinmez.',
+        description: `Seçili ${selected.length} kategori temizlenecek.`,
         details: titles,
         confirmText: 'Onayla ve Çöpe Taşı',
         cancelText: 'Vazgeç',
@@ -2068,8 +2089,8 @@
       const { moved, freed, failed, issues } = readCleanReport(res.data || {});
       if (failed > 0 || moved === 0) {
         showResultMotion(feedbackBtn, false, failed > 0
-          ? `${moved} öğe taşındı, ${failed} öğe taşınamadı. İlk sorun: ${issues[0] || 'bilinmiyor'}`
-          : 'Hiçbir öğe Çöp Sepeti\'ne taşınamadı.');
+          ? `${moved} öğe ${doneText(mode)}, ${failed} öğe ${failText(mode)}. İlk sorun: ${issues[0] || 'bilinmiyor'}`
+          : `Hiçbir öğe ${failText(mode)}.`);
       } else {
         showResultMotion(feedbackBtn, true, `Hızlı temizlik tamamlandı: ${moved} öğe (${formatBytes(freed)}) ${doneText(mode)}.`, { metrics: { items: moved, bytes: freed } });
       }
@@ -2271,7 +2292,7 @@
 
       const confirmed = await showConfirmModal({
         title: 'Tarayıcı Temizliğini Onaylayın',
-        description: `Seçili tarayıcı verileri (${selection.length} dosya) Çöp Sepeti'ne taşınacak. Tarayıcıyı kapatman önerilir.`,
+        description: `Seçili tarayıcı verileri (${selection.length} dosya) temizlenecek. Tarayıcıyı kapatman önerilir.`,
         warningText,
         // Onay, gerçekten taşınacak dosyaları tarayıcı/kategori bazında sayar.
         details: Object.values(selection.reduce((groups, item) => {
@@ -2310,11 +2331,11 @@
       const { moved, freed, failed, issues } = readCleanReport(res.data || {});
       const firstIssue = issues[0] || 'bilinmiyor';
       if (failed > 0 && moved === 0) {
-        showResultMotion(cleanBtn, false, `Hiçbir öğe Çöp Sepeti'ne taşınamadı (${failed} başarısız). İlk sorun: ${firstIssue}`);
+        showResultMotion(cleanBtn, false, `Hiçbir öğe ${failText(mode)} (${failed} başarısız). İlk sorun: ${firstIssue}`);
       } else if (failed > 0) {
-        MacCareMotion.showInlineAlert(cleanBtn, `${moved} öğe taşındı, ${failed} öğe taşınamadı. İlk sorun: ${firstIssue}`, 'warning', 6000);
+        MacCareMotion.showInlineAlert(cleanBtn, `${moved} öğe ${doneText(mode)}, ${failed} öğe ${failText(mode)}. İlk sorun: ${firstIssue}`, 'warning', 6000);
       } else if (moved === 0) {
-        showResultMotion(cleanBtn, false, 'Hiçbir öğe Çöp Sepeti\'ne taşınamadı.');
+        showResultMotion(cleanBtn, false, `Hiçbir öğe ${failText(mode)}.`);
       } else {
         showResultMotion(cleanBtn, true, `Tarayıcı temizliği tamamlandı: ${moved} öğe (${formatBytes(freed)}) ${doneText(mode)}.`, { metrics: { items: moved, bytes: freed } });
       }
@@ -2567,7 +2588,7 @@
     const hidden = dupHiddenIncludedNote();
     const confirmed = await showConfirmModal({
       title: 'Kopyaları Temizle',
-      description: `${selection.length} gruptan ${copies} kopya (${formatBytes(bytes)}) Çöp Sepeti'ne taşınacak. Her grupta "Saklanacak" dosyaya dokunulmaz.`,
+      description: `${selection.length} gruptan ${copies} kopya (${formatBytes(bytes)}) temizlenecek. Her grupta "Saklanacak" dosyaya dokunulmaz.`,
       warningText: hidden ? `Not: ${hidden}. Bu gruplar da temizliğe dahildir.` : null,
       details,
       confirmText: 'Onayla ve Çöpe Taşı',
@@ -2610,8 +2631,8 @@
     if (failed > 0 || moved === 0) {
       showResultMotion(scanBtn, false,
         failed > 0
-          ? `${moved} dosya taşındı, ${failed} dosya taşınamadı. İlk sorun: ${issues[0] || 'bilinmiyor'}`
-          : 'Hiçbir kopya Çöp Sepeti\'ne taşınamadı.');
+          ? `${moved} dosya ${doneText(mode)}, ${failed} dosya ${failText(mode)}. İlk sorun: ${issues[0] || 'bilinmiyor'}`
+          : `Hiçbir kopya ${failText(mode)}.`);
     } else {
       showResultMotion(scanBtn, true, `Kopyalar temizlendi: ${moved} dosya (${formatBytes(freed)}) ${doneText(mode)}.`, { metrics: { items: moved, bytes: freed } });
     }
@@ -3223,7 +3244,7 @@
 
         const confirmed = await showConfirmModal({
           title: 'Fotoğrafları Temizle',
-          description: `Seçili ${selectedIndexes.length} fotoğraf (${formatBytes(selectedBytes)}) macOS Çöp Sepeti'ne taşınacaktır. Bu işlem kalıcı silme yapmaz.`,
+          description: `Seçili ${selectedIndexes.length} fotoğraf (${formatBytes(selectedBytes)}) temizlenecek.`,
           details: details,
           confirmText: 'Onayla ve Çöpe Taşı',
           cancelText: 'Vazgeç',
@@ -3272,8 +3293,8 @@
         if (failed > 0 || moved === 0) {
           showResultMotion(scanBtn, false,
             failed > 0
-              ? `${moved} fotoğraf taşındı, ${failed} fotoğraf taşınamadı. İlk sorun: ${issues[0] || 'bilinmiyor'}`
-              : 'Hiçbir fotoğraf Çöp Sepeti\'ne taşınamadı.');
+              ? `${moved} fotoğraf ${doneText(mode)}, ${failed} fotoğraf ${failText(mode)}. İlk sorun: ${issues[0] || 'bilinmiyor'}`
+              : `Hiçbir fotoğraf ${failText(mode)}.`);
         } else {
           showResultMotion(scanBtn, true, `${moved} fotoğraf (${formatBytes(freed)}) ${doneText(mode)}.`, { metrics: { items: moved, bytes: freed } });
         }
@@ -3320,26 +3341,28 @@
     if (!modal || !toggle || !confirmBtn || !cancelBtn) return Promise.resolve(null);
     const appSize = formatBytes(app.sizeBytes ?? app.size_bytes ?? 0);
     document.getElementById('appLeftoverTitle').textContent = `${app.name} kaldırılsın mı?`;
-    const summaryFor = (danger) => {
-      const verb = danger ? 'Çöp Sepeti\'ne gitmeden silinecek' : 'Çöp Sepeti\'ne taşınacak';
-      if (leftovers.failed) return `Uygulama (${appSize}) ${verb}. Kalıntılar taranamadı; yalnız uygulama paketi temizlenir.`;
-      if (leftovers.items.length) {
-        return `Uygulama (${appSize}) ve ${leftovers.items.length} kalıntı (${formatBytes(leftovers.totalBytes)}) bulundu. ${danger ? 'Hepsi Çöp Sepeti\'ne gitmeden silinecek.' : 'Hepsi Çöp Sepeti\'nden geri alınabilir.'}`;
-      }
-      return `Uygulama (${appSize}) ${verb}. Kalıntı bulunamadı.`;
-    };
+    // Özet biçimden bağımsız; biçime özel kuyruk MODE_TAIL'den, kalıcı uyarı #appLeftoverIrreversible'dan.
+    let summary;
+    if (leftovers.failed) summary = `Uygulama (${appSize}) temizlenecek. Kalıntılar taranamadı; yalnız uygulama paketi temizlenir.`;
+    else if (leftovers.items.length) summary = `Uygulama (${appSize}) ve ${leftovers.items.length} kalıntı (${formatBytes(leftovers.totalBytes)}) bulundu.`;
+    else summary = `Uygulama (${appSize}) temizlenecek. Kalıntı bulunamadı.`;
     toggle.checked = true;
     const disposalSelect = document.getElementById('appLeftoverDisposal');
     const irreversible = document.getElementById('appLeftoverIrreversible');
+    const card = document.getElementById('appLeftoverCard');
     // Onay penceresiyle aynı kural: kalıcı biçimde kırmızı + "geri alınamaz"; Çöp Sepeti'nde eski görünüm.
     const applyTone = () => {
-      const danger = !!disposalSelect && disposalSelect.value !== 'Trash';
-      document.getElementById('appLeftoverSummary').textContent = summaryFor(danger);
+      const mode = disposalSelect ? disposalSelect.value : 'Trash';
+      const danger = mode !== 'Trash';
+      document.getElementById('appLeftoverSummary').textContent = [summary, MODE_TAIL[mode]].filter(Boolean).join(' ');
       if (irreversible) irreversible.hidden = !danger;
+      confirmBtn.textContent = danger ? 'Kalıcı Olarak Kaldır' : 'Kaldır';
       confirmBtn.classList.toggle('bg-error', danger);
       confirmBtn.classList.toggle('text-on-primary', danger);
       confirmBtn.classList.toggle('bg-primary-container', !danger);
       confirmBtn.classList.toggle('text-on-surface', !danger);
+      card?.classList.toggle('border-error', danger);
+      card?.classList.toggle('border-[#2C3442]', !danger);
     };
     if (disposalSelect) {
       fillDisposalSelect(disposalSelect);
@@ -3353,7 +3376,8 @@
       .map((item) => `<li class="flex justify-between gap-3"><span class="truncate" title="${escapeAttr(item.path)}"><b>${escapeHtml(item.category)}</b> · ${escapeHtml(item.path)}</span><span class="shrink-0">${formatBytes(item.sizeBytes)}</span></li>`)
       .join('');
     modal.hidden = false;
-    confirmBtn.focus();
+    // Yıkıcı pencere: tek Enter hiçbir şey silmesin.
+    cancelBtn.focus();
 
     return new Promise((resolve) => {
       const done = (value) => {
@@ -3369,13 +3393,8 @@
         if (event.key === 'Escape') {
           event.preventDefault();
           done(null);
-        } else if (event.key === 'Tab') {
-          // Odak modal içinde döner.
-          const focusables = [...modal.querySelectorAll('input, select, button')].filter((el) => !el.closest('[hidden]'));
-          const first = focusables[0];
-          const last = focusables[focusables.length - 1];
-          if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
-          else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+        } else {
+          trapFocus(modal, event);
         }
       };
       const onBackdrop = (event) => { if (event.target === modal) done(null); };
@@ -3441,8 +3460,8 @@
     const freed = report.freed + extra.freed;
     if (leftoverError || extra.failed > 0) {
       showResultMotion(anchor, false, leftoverError
-        ? `${app.name} Çöp Sepeti'ne taşındı, kalıntılar taşınamadı: ${leftoverError}`
-        : `${app.name} ve ${extra.moved} kalıntı taşındı, ${extra.failed} kalıntı taşınamadı. İlk sorun: ${extra.issues[0] || 'bilinmiyor'}`);
+        ? `${app.name} ${doneText(mode)}, kalıntılar ${failText(mode)}: ${leftoverError}`
+        : `${app.name} ve ${extra.moved} kalıntı ${doneText(mode)}, ${extra.failed} kalıntı ${failText(mode)}. İlk sorun: ${extra.issues[0] || 'bilinmiyor'}`);
     } else {
       showResultMotion(anchor, true, extra.moved
         ? `${app.name} ve ${extra.moved} kalıntı (${formatBytes(freed)}) ${doneText(mode)}.`
@@ -4436,6 +4455,7 @@
     maybeShowTrashAccessHelp,
     doneText,
     busyText,
+    failText,
     motion: MacCareMotion,
   };
 })();

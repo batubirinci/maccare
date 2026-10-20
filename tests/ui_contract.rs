@@ -1934,7 +1934,9 @@ fn secure_delete_note_is_honest_about_ssd_and_apfs() {
         "APFS",
         "garanti edilmez",
         "FileVault",
-        "seyrek ya da sıkıştırılmış dosyalar güvenli silinemez, atlanır",
+        "Seyrek, sıkıştırılmış ya da başka bağlantısı olan dosyalar güvenli silinemez",
+        "böyle bir dosya içeren seçili öğeye (klasörün tamamına) hiç dokunulmaz",
+        "nedeni sonuçta gösterilir",
         "APFS klonlarında diğer kopyanın blokları kalabilir",
     ] {
         assert!(
@@ -1942,6 +1944,146 @@ fn secure_delete_note_is_honest_about_ssd_and_apfs() {
             "güvenli silme notu {needle} içermeli"
         );
     }
+    assert!(
+        !note.contains("atlanır"),
+        "eraser ön taramada tüm öğeyi reddeder"
+    );
+}
+
+/// İnceleme K1: yıkıcı pencereler açılışta Vazgeç'e odaklanır (tek Enter silmez);
+/// Minör 6: iki pencere de aynı Tab tuzağını kullanır.
+#[test]
+fn destructive_dialogs_focus_cancel_and_trap_tab() {
+    for signature in ["function showConfirmModal(", "function showLeftoverModal("] {
+        let body = js_function_body(APP_JS, signature);
+        assert!(
+            body.contains("cancelBtn.focus()"),
+            "{signature} açılışta Vazgeç'e odaklanmalı"
+        );
+        assert!(
+            !body.contains("confirmBtn.focus()"),
+            "{signature} onay düğmesine odaklanmamalı"
+        );
+    }
+    assert!(APP_JS.contains("function trapFocus(modal, event)"));
+    assert!(js_function_body(APP_JS, "function initConfirmModal(").contains("trapFocus(modal, e)"));
+    assert!(
+        js_function_body(APP_JS, "function showLeftoverModal(").contains("trapFocus(modal, event)")
+    );
+}
+
+/// İnceleme Ö1/Ö2/Ö4: metinler biçimden bağımsızdır; biçime özel kuyruk
+/// `MODE_TAIL`, kısmi sonuçlar `failText(mode)` ile kurulur.
+#[test]
+fn texts_are_mode_neutral_with_mode_specific_tails() {
+    let tail = APP_JS
+        .lines()
+        .find(|line| line.contains("const MODE_TAIL"))
+        .expect("MODE_TAIL tanımlı olmalı");
+    assert!(tail.contains("Trash: 'Öğeler Çöp Sepeti\\'nden geri alınabilir.'"));
+    assert!(tail.contains("Delete: ''") && tail.contains("SecureDelete: ''"));
+    let modal = js_function_body(APP_JS, "function showConfirmModal(");
+    assert!(modal.contains("MODE_TAIL[mode]"));
+    assert!(
+        !modal.contains("gitmeden silinecek"),
+        "akış açıklaması kalıcı biçimde değiştirilmez"
+    );
+    for source in [APP_JS, DISKMAP_JS] {
+        for line in source
+            .lines()
+            .filter(|line| line.trim_start().starts_with("description:"))
+        {
+            for forbidden in [
+                "taşınacak",
+                "Kalıcı olarak silinmez",
+                "kalıcı silme yap",
+                "Kalıcı silme yap",
+            ] {
+                assert!(
+                    !line.contains(forbidden),
+                    "açıklama biçimden bağımsız olmalı: {line}"
+                );
+            }
+        }
+    }
+    assert!(
+        APP_JS.contains("\"Saklanacak\" dosyaya dokunulmaz"),
+        "güvenceler kalır"
+    );
+    let fail = APP_JS
+        .lines()
+        .find(|line| line.contains("const DISPOSAL_FAIL"))
+        .expect("DISPOSAL_FAIL tanımlı olmalı");
+    for text in ["'taşınamadı'", "'silinemedi'", "'güvenli silinemedi'"] {
+        assert!(fail.contains(text), "DISPOSAL_FAIL {text} içermeli");
+    }
+    for forbidden in [
+        "öğe taşınamadı",
+        "dosya taşınamadı",
+        "fotoğraf taşınamadı",
+        "kalıntı taşınamadı",
+        "kalıntılar taşınamadı",
+        "Hiçbir öğe Çöp Sepeti",
+        "Hiçbir kopya Çöp Sepeti",
+        "Hiçbir fotoğraf Çöp Sepeti",
+    ] {
+        assert!(
+            !APP_JS.contains(forbidden),
+            "app.js kısmi metni biçime bağlı olmalı: {forbidden}"
+        );
+        assert!(!DISKMAP_JS.contains(forbidden), "diskmap.js: {forbidden}");
+    }
+    assert!(DISKMAP_JS.contains("ui().failText(mode)"));
+    assert!(
+        APP_JS.contains("failText,"),
+        "MacCareUI köprüsü failText verir"
+    );
+    // Ana düğmeler ve altlıklar biçimden bağımsız.
+    for id in [
+        "cleanBtn",
+        "qcCleanBtn",
+        "dmTrashBtn",
+        "browserCleanBtn",
+        "dupCleanBtn",
+        "photosCleanBtn",
+    ] {
+        let tag = opening_tag(INDEX_HTML, id);
+        assert!(
+            tag.contains("onaydan sonra temizle; biçim onay penceresinde seçilir"),
+            "{id} aria-label biçimden bağımsız olmalı"
+        );
+    }
+    for forbidden in [
+        "Seçilenleri Çöp Sepeti'ne Taşı",
+        "Seçili Kopyaları Çöp Sepeti'ne Taşı",
+        "İşaretliyse Çöp Sepeti'ne Taşınır",
+        "<span>Çöpe Taşı</span>",
+        "Kalıcı silme yok",
+        "Kalıcı silme yapılmaz",
+        "kalıcı silinmeden",
+    ] {
+        assert!(!INDEX_HTML.contains(forbidden), "index.html: {forbidden}");
+    }
+    assert!(INDEX_HTML.contains("İşaretliyse temizlenir"));
+    assert!(INDEX_HTML.matches(">Seçilenleri Temizle<").count() >= 4);
+}
+
+/// İnceleme minörleri: Çöp'ü boşalt bandı, kaldırma penceresinin kalıcı görünümü,
+/// kısmi boşaltmada boyut, sistem listesi canlı bölge değil.
+#[test]
+fn review_minor_fixes_hold() {
+    assert!(
+        APP_JS
+            .contains("irreversibleText: 'Bu işlem geri alınamaz. Öğeler kalıcı olarak silinir.'")
+    );
+    assert!(js_function_body(APP_JS, "function showConfirmModal(").contains("irreversibleText"));
+    require_id(INDEX_HTML, "appLeftoverCard");
+    let leftover = js_function_body(APP_JS, "function showLeftoverModal(");
+    assert!(leftover.contains("card?.classList.toggle('border-error', danger)"));
+    assert!(leftover.contains("'Kalıcı Olarak Kaldır'"));
+    assert!(APP_JS.contains("if (trashDisplay) trashDisplay.textContent = '—';"));
+    assert!(APP_JS.contains("if (trashDisplay) trashDisplay.textContent = formatBytes(0);"));
+    assert!(!opening_tag(INDEX_HTML, "systemRootsList").contains("aria-live"));
 }
 
 /// Her temizlik akışı onay penceresinden seçilen biçimi komuta iletir.
@@ -1962,16 +2104,21 @@ fn every_clean_flow_sends_the_chosen_mode() {
     ] {
         assert!(APP_JS.contains(call), "app.js {call} içermeli");
     }
-    let photos = &APP_JS[APP_JS.find("invokeTauriDetailed('clean_photos'").unwrap()..];
+    // Karakter sınırında kesilir: Türkçe çok baytlı harfte bayt dilimi panikler.
+    let after = |needle: &str| -> String {
+        APP_JS[APP_JS
+            .find(needle)
+            .unwrap_or_else(|| panic!("{needle} yok"))..]
+            .chars()
+            .take(200)
+            .collect()
+    };
     assert!(
-        photos[..200].contains("mode"),
+        after("('clean_photos'").contains("mode"),
         "fotoğraf temizliği biçimi iletmeli"
     );
-    let leftovers = &APP_JS[APP_JS
-        .find("invokeTauriDetailed('clean_app_leftovers'")
-        .unwrap()..];
     assert!(
-        leftovers[..200].contains("mode,"),
+        after("('clean_app_leftovers'").contains("mode,"),
         "kalıntı temizliği biçimi iletmeli"
     );
     assert!(DISKMAP_JS.contains("entries.map((entry) => entry.segments), mode }"));
@@ -2002,7 +2149,15 @@ fn trash_card_offers_empty_and_system_roots_mark_admin_rows() {
     ] {
         assert!(APP_JS.contains(needle), "app.js {needle} içermeli");
     }
-    assert!(!APP_JS.contains("item.name"), "sistem öğesi adı `rel`'dir");
+    // Sistem konumu bloğunun tamamında öğe adı yalnız `rel`: `.name` hiç geçmez.
+    let block_start = APP_JS.find("let systemRoots = [];").expect("sistem bloğu");
+    let block_end = block_start
+        + APP_JS[block_start..]
+            .find("QC_CARDS.forEach")
+            .expect("sistem bloğu sonu");
+    let block = &APP_JS[block_start..block_end];
+    assert!(!block.contains(".name"), "sistem öğesi adı `rel`'dir");
+    assert!(block.contains("item.rel"));
     assert!(
         APP_JS.matches("allowTrash: false").count() >= 2,
         "Çöp'ü boşaltma ve sistem konumunda Çöp Sepeti seçeneği olmaz"

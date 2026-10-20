@@ -955,7 +955,7 @@
             <span class="material-symbols-outlined text-secondary text-[22px]" aria-hidden="true">cleaning_services</span>
             <div>
               <h2 tabindex="-1" class="font-headline-sm text-headline-sm text-on-surface">Tarama Sonuçları</h2>
-              <p class="font-body-sm text-body-sm text-on-surface-variant">Çöp Sepeti'ne taşımak istediğin grupları seç.</p>
+              <p class="font-body-sm text-body-sm text-on-surface-variant">Temizlemek istediğin grupları seç; silme biçimini onay penceresinde seçersin.</p>
             </div>
           </div>
           <div id="overviewResultList" class="flex flex-col gap-3"></div>
@@ -972,7 +972,7 @@
               <span id="overviewSelectAllHint" hidden>Kişisel dosyalar (eski indirilenler, büyük dosyalar) yalnız tek tek seçilir.</span>
               <button id="overviewSelectAllBtn" type="button" disabled aria-describedby="overviewSelectAllHint" class="maccare-disableable px-4 py-3 rounded-xl bg-surface-container-lowest text-on-surface border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-lg text-label-lg uppercase cursor-pointer">Tümünü seç (0)</button>
               <button id="overviewRescanBtn" type="button" aria-label="Sonuçları kapat ve yeniden tara" class="px-4 py-3 rounded-xl bg-surface-container-lowest text-on-surface border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-lg text-label-lg uppercase cursor-pointer">Yeniden Tara</button>
-              <button id="cleanBtn" type="button" disabled aria-label="Seçilen grupları Çöp Sepeti'ne taşı" class="maccare-disableable px-5 py-3 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] hover:shadow-[1px_1px_0px_#2C3442] transition-all cursor-pointer">Seçilenleri Çöp Sepeti'ne Taşı</button>
+              <button id="cleanBtn" type="button" disabled aria-label="Seçilen grupları onaydan sonra temizle; biçim onay penceresinde seçilir" class="maccare-disableable px-5 py-3 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] hover:shadow-[1px_1px_0px_#2C3442] transition-all cursor-pointer">Seçilenleri Temizle</button>
             </div>
           </div>
         </section>
@@ -1163,9 +1163,9 @@
             <div class="flex flex-wrap items-center gap-3">
               <button id="qcSelectAllBtn" type="button" disabled class="maccare-disableable px-4 py-2 rounded-xl bg-surface-container-lowest text-on-surface border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-lg text-label-lg uppercase cursor-pointer">Tümünü seç (0)</button>
               <button id="qcRescanBtn" type="button" aria-label="Sonuçları kapat ve yeniden tara" class="px-4 py-2 rounded-xl bg-surface-container-lowest text-on-surface border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-lg text-label-lg uppercase cursor-pointer">Yeniden Tara</button>
-              <button id="qcCleanBtn" type="button" disabled aria-label="Seçili kategorileri Çöp Sepeti'ne taşı" class="maccare-disableable flex items-center gap-2 px-5 py-2 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] cursor-pointer whitespace-nowrap">
+              <button id="qcCleanBtn" type="button" disabled aria-label="Seçili kategorileri onaydan sonra temizle; biçim onay penceresinde seçilir" class="maccare-disableable flex items-center gap-2 px-5 py-2 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] cursor-pointer whitespace-nowrap">
                 <span class="material-symbols-outlined text-[18px]" aria-hidden="true">delete_sweep</span>
-                <span>Seçilenleri Çöp Sepeti'ne Taşı</span>
+                <span>Seçilenleri Temizle</span>
               </button>
             </div>
           </div>
@@ -1202,7 +1202,7 @@
                 <p id="qcLogsCount" class="font-body-sm text-body-sm text-on-surface-variant mt-1">Eski kilitlenme raporları ve tanı kayıtları.</p>
               </div>
               <div class="pt-2 border-t border-[#2C3442]/10 font-label-sm text-label-sm text-secondary font-bold uppercase">
-                İşaretliyse Çöp Sepeti'ne Taşınır
+                İşaretliyse temizlenir
               </div>
             </div>
 
@@ -1265,7 +1265,7 @@
                   <span class="material-symbols-outlined text-[18px]" aria-hidden="true">folder_open</span>
                   <span>Finder'da Aç</span>
                 </button>
-                <button id="trashEmptyBtn" type="button" aria-label="Çöp Sepeti'ni onaydan sonra boşalt" class="flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-error text-on-primary font-label-md uppercase font-bold border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] hover:translate-x-[1px] hover:translate-y-[1px] cursor-pointer">
+                <button id="trashEmptyBtn" type="button" aria-label="Çöp Sepeti'ni onaydan sonra boşalt" class="maccare-disableable flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-error text-on-primary font-label-md uppercase font-bold border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] hover:translate-x-[1px] hover:translate-y-[1px] cursor-pointer">
                   <span class="material-symbols-outlined text-[18px]" aria-hidden="true">delete_forever</span>
                   <span>Boşalt</span>
                 </button>
@@ -1280,12 +1280,12 @@
                 <span class="font-headline-sm text-headline-sm text-on-surface">Sistem konumları</span>
                 <span class="font-body-sm text-body-sm text-on-surface-variant block">Sistem önbellekleri, sistem günlükleri ve harici disklerdeki Çöp Sepetleri. Her temizlik yönetici parolası ya da Touch ID ister; yalnız uygulama klasörlerinin içi silinir, macOS bileşenlerine dokunulmaz.</span>
               </div>
-              <button id="systemRootsScanBtn" type="button" class="flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-surface-container-lowest text-on-surface font-label-md uppercase border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] hover:bg-[#FFF8EC] cursor-pointer">
+              <button id="systemRootsScanBtn" type="button" class="maccare-disableable flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-surface-container-lowest text-on-surface font-label-md uppercase border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] hover:bg-[#FFF8EC] cursor-pointer">
                 <span class="material-symbols-outlined text-[18px]" aria-hidden="true">straighten</span>
                 <span>Sistem Konumlarını Ölç</span>
               </button>
             </div>
-            <ul id="systemRootsList" class="flex flex-col gap-3" aria-live="polite"></ul>
+            <ul id="systemRootsList" class="flex flex-col gap-3"></ul>
           </section>
         </div>
       </div>
@@ -1305,7 +1305,7 @@
                 <h1 class="font-headline-lg text-headline-lg text-on-surface tracking-tight">Disk Haritası</h1>
                 <span class="px-2 py-0.5 rounded-full bg-secondary-fixed text-on-surface font-label-sm text-label-sm uppercase border border-[#2C3442]">Ne nerede yer kaplıyor</span>
               </div>
-              <p class="font-body-md text-body-md text-on-surface-variant mt-1">Klasörlerin ağırlığını haritada gör, içine in, büyük öğeleri seçip Çöp Sepeti'ne taşı.</p>
+              <p class="font-body-md text-body-md text-on-surface-variant mt-1">Klasörlerin ağırlığını haritada gör, içine in, büyük öğeleri seçip temizle.</p>
             </div>
           </div>
         </section>
@@ -1418,10 +1418,10 @@
             </section>
           </div>
           <footer id="dmStickyBar" class="maccare-sticky-bar w-full bg-[#FFF8EC]/90 backdrop-blur-md border-2 border-[#2C3442] rounded-2xl shadow-[3px_3px_0px_#2C3442] p-4 flex flex-col sm:flex-row flex-wrap items-center justify-between gap-4 select-none">
-            <p class="font-body-sm text-body-sm text-on-surface-variant font-medium"><strong class="text-on-surface font-bold">GÜVENLİ TAŞIMA:</strong> Seçtiklerin macOS Çöp Sepeti'ne gider; Finder'dan geri alınabilir. Kalıcı silme yok.</p>
+            <p class="font-body-sm text-body-sm text-on-surface-variant font-medium"><strong class="text-on-surface font-bold">SİLME BİÇİMİ:</strong> Onay penceresinde seçilir. Çöp Sepeti'ne taşınanlar Finder'dan geri alınabilir; kalıcı ve güvenli silme geri alınamaz.</p>
             <div class="flex items-center gap-3 flex-wrap shrink-0">
               <span id="dmSelectionSummary" aria-live="polite" class="font-label-sm text-label-sm uppercase text-secondary font-bold whitespace-nowrap">Seçili öğe yok</span>
-              <button id="dmTrashBtn" type="button" disabled aria-label="Seçili öğeleri Çöp Sepeti'ne taşı" class="maccare-disableable flex items-center gap-2 px-5 py-2.5 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase font-bold border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] cursor-pointer whitespace-nowrap"><span class="material-symbols-outlined text-[18px]" aria-hidden="true">delete_sweep</span><span>Seçilenleri Çöp Sepeti'ne Taşı</span></button>
+              <button id="dmTrashBtn" type="button" disabled aria-label="Seçili öğeleri onaydan sonra temizle; biçim onay penceresinde seçilir" class="maccare-disableable flex items-center gap-2 px-5 py-2.5 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase font-bold border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] cursor-pointer whitespace-nowrap"><span class="material-symbols-outlined text-[18px]" aria-hidden="true">delete_sweep</span><span>Seçilenleri Temizle</span></button>
             </div>
           </footer>
         </div>
@@ -1499,9 +1499,9 @@
               <button id="browserSelectAllBtn" type="button" disabled aria-describedby="browserSelectAllHint" class="maccare-disableable px-4 py-2 rounded-xl bg-surface-container-lowest text-on-surface border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-lg text-label-lg uppercase cursor-pointer">Tümünü seç (0)</button>
               <span id="browserSelectAllHint" hidden>Yalnız önbellek ve geçmiş seçilir; çerezler seçilmez.</span>
               <button id="browserRescanBtn" type="button" aria-label="Sonuçları kapat ve yeniden tara" class="px-4 py-2 rounded-xl bg-surface-container-lowest text-on-surface border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-lg text-label-lg uppercase cursor-pointer">Yeniden Tara</button>
-              <button id="browserCleanBtn" type="button" aria-label="Seçili tarayıcı verilerini Çöp Sepeti'ne taşı" class="maccare-disableable flex items-center gap-2 px-5 py-2 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] cursor-pointer whitespace-nowrap">
+              <button id="browserCleanBtn" type="button" aria-label="Seçili tarayıcı verilerini onaydan sonra temizle; biçim onay penceresinde seçilir" class="maccare-disableable flex items-center gap-2 px-5 py-2 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] cursor-pointer whitespace-nowrap">
                 <span class="material-symbols-outlined text-[18px]" aria-hidden="true">cleaning_services</span>
-                <span>Seçilenleri Çöp Sepeti'ne Taşı</span>
+                <span>Seçilenleri Temizle</span>
               </button>
             </div>
           </div>
@@ -1828,7 +1828,7 @@
               </div>
             </div>
             <div class="flex items-center justify-between gap-2 flex-wrap pt-3 border-t border-[#2C3442]/10">
-              <p class="font-body-sm text-body-sm text-on-surface-variant">Önerilen seçim: her grupta en eski dosya saklanır, diğer kopyalar Çöp Sepeti'ne gider.</p>
+              <p class="font-body-sm text-body-sm text-on-surface-variant">Önerilen seçim: her grupta en eski dosya saklanır, diğer kopyalar temizlenir.</p>
               <div class="flex items-center gap-2 flex-wrap">
                 <button id="dupSelectRecommendedBtn" type="button" class="px-3 py-1.5 rounded-lg bg-secondary-fixed text-on-surface font-label-sm text-label-sm uppercase font-bold border border-[#2C3442] cursor-pointer">Önerilen seçim</button>
                 <button id="dupSelectAllBtn" type="button" disabled aria-describedby="dupSelectAllHint" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest text-on-surface font-label-sm text-label-sm uppercase font-bold border border-[#2C3442] cursor-pointer">Tümünü seç (0)</button>
@@ -1848,14 +1848,14 @@
                 <span class="material-symbols-outlined text-[16px]" aria-hidden="true">verified</span>
               </div>
               <p class="font-body-sm text-body-sm text-on-surface-variant font-medium">
-                <strong class="text-on-surface font-bold">GÜVENLİ TEMİZLİK:</strong> Kalıcı silme yapılmaz; dosyalar macOS Çöp Sepeti'ne taşınır ve geri alınabilir.
+                <strong class="text-on-surface font-bold">SİLME BİÇİMİ:</strong> Onay penceresinde seçilir; "Saklanacak" dosyaya hiçbir biçimde dokunulmaz. Çöp Sepeti'ne taşınanlar geri alınabilir.
               </p>
             </div>
             <div class="flex items-center gap-3 flex-wrap shrink-0">
               <span id="dupStickySummary" aria-live="polite" class="font-label-sm text-label-sm uppercase text-secondary font-bold whitespace-nowrap">Seçili kopya yok</span>
-              <button id="dupCleanBtn" type="button" disabled class="maccare-disableable flex items-center gap-2 px-5 py-2.5 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase font-bold border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] hover:translate-x-[1px] hover:translate-y-[1px] transition-all cursor-pointer whitespace-nowrap shrink-0">
+              <button id="dupCleanBtn" type="button" disabled aria-label="Seçili kopyaları onaydan sonra temizle; biçim onay penceresinde seçilir" class="maccare-disableable flex items-center gap-2 px-5 py-2.5 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase font-bold border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] hover:translate-x-[1px] hover:translate-y-[1px] transition-all cursor-pointer whitespace-nowrap shrink-0">
                 <span class="material-symbols-outlined text-[18px]" aria-hidden="true">delete_sweep</span>
-                <span>Seçili Kopyaları Çöp Sepeti'ne Taşı</span>
+                <span>Seçilenleri Temizle</span>
               </button>
             </div>
           </footer>
@@ -2015,14 +2015,14 @@
                 <span class="material-symbols-outlined text-[16px]" aria-hidden="true">verified</span>
               </div>
               <p class="font-body-sm text-body-sm text-on-surface-variant font-medium">
-                <strong class="text-on-surface font-bold">GÜVENLİ TEMİZLİK:</strong> Seçili fotoğraflar kalıcı silinmeden macOS Çöp Sepeti'ne taşınır ve dilediğiniz an geri alınabilir.
+                <strong class="text-on-surface font-bold">SİLME BİÇİMİ:</strong> Onay penceresinde seçilir. Çöp Sepeti'ne taşınan fotoğraflar dilediğiniz an geri alınabilir.
               </p>
             </div>
             <div class="flex items-center gap-3 flex-wrap shrink-0">
               <span id="photosStickySummary" aria-live="polite" class="font-label-sm text-label-sm uppercase text-secondary font-bold whitespace-nowrap">0 Fotoğraf Seçildi</span>
-              <button id="photosCleanBtn" disabled type="button" aria-label="Seçili fotoğrafları Çöp Sepeti'ne taşı" class="maccare-disableable flex items-center gap-2 px-5 py-2.5 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase font-bold border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] cursor-pointer whitespace-nowrap">
+              <button id="photosCleanBtn" disabled type="button" aria-label="Seçili fotoğrafları onaydan sonra temizle; biçim onay penceresinde seçilir" class="maccare-disableable flex items-center gap-2 px-5 py-2.5 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase font-bold border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] cursor-pointer whitespace-nowrap">
                 <span class="material-symbols-outlined text-[18px]" aria-hidden="true">delete_sweep</span>
-                <span>Çöpe Taşı</span>
+                <span>Seçilenleri Temizle</span>
               </button>
             </div>
           </footer>
@@ -2046,7 +2046,7 @@
                 <h1 class="font-headline-lg text-headline-lg text-on-surface tracking-tight">Uygulama Yöneticisi</h1>
                 <span class="px-2 py-0.5 rounded-full bg-secondary-fixed text-on-surface font-label-sm text-label-sm uppercase border border-[#2C3442]">Kalıntılarla Birlikte</span>
               </div>
-              <p class="font-body-md text-body-md text-on-surface-variant mt-1">Kullanmadığın uygulamaları, ardında bıraktıkları dosyalarla birlikte Çöp Sepeti'ne taşı.</p>
+              <p class="font-body-md text-body-md text-on-surface-variant mt-1">Kullanmadığın uygulamaları, ardında bıraktıkları dosyalarla birlikte kaldır.</p>
             </div>
           </div>
         </section>
@@ -2077,7 +2077,7 @@
             <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-4 shadow-[2px_2px_0px_#2C3442] flex flex-col gap-2">
               <span class="material-symbols-outlined text-primary text-[24px]" aria-hidden="true">restore_from_trash</span>
               <span class="font-label-lg text-label-lg uppercase text-on-surface font-bold">Geri alınabilir</span>
-              <p class="font-body-sm text-body-sm text-on-surface-variant">Her şey Çöp Sepeti'ne gider; Finder'dan geri alınır.</p>
+              <p class="font-body-sm text-body-sm text-on-surface-variant">Silme biçimi kaldırma penceresinde seçilir; Çöp Sepeti'ne taşınanlar Finder'dan geri alınır.</p>
             </div>
           </section>
         </div>
@@ -2647,7 +2647,7 @@
 
   <!-- UYGULAMA KALDIRMA + KALINTI DİYALOĞU (app.js showLeftoverModal) -->
   <div id="appLeftoverModal" hidden role="dialog" aria-modal="true" aria-labelledby="appLeftoverTitle" aria-describedby="appLeftoverSummary" class="fixed inset-0 z-50 flex items-center justify-center bg-[#141c29]/60 backdrop-blur-sm p-4">
-    <div class="relative w-full max-w-lg bg-[#FFF8EC] border-2 border-[#2C3442] rounded-2xl p-6 shadow-[6px_6px_0px_#2C3442] flex flex-col gap-4">
+    <div id="appLeftoverCard" class="relative w-full max-w-lg bg-[#FFF8EC] border-2 border-[#2C3442] rounded-2xl p-6 shadow-[6px_6px_0px_#2C3442] flex flex-col gap-4">
       <h3 id="appLeftoverTitle" class="font-headline-sm text-headline-sm text-on-surface font-bold border-b-2 border-[#2C3442]/10 pb-3"></h3>
       <p id="appLeftoverSummary" class="font-body-md text-body-md text-on-surface leading-relaxed"></p>
       <label id="appLeftoverToggleRow" class="flex items-center gap-2 font-label-lg text-label-lg text-on-surface cursor-pointer"><input id="appLeftoverToggle" type="checkbox" checked class="w-5 h-5 accent-[#4ECDC4] cursor-pointer"> Kalıntıları da temizle</label>

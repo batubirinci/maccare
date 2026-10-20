@@ -656,7 +656,7 @@
     if (entries.length > 20) details.push(`… ve ${entries.length - 20} öğe daha`);
     const confirmed = await ui().showConfirmModal({
       title: 'Seçilenleri temizle',
-      description: `${entries.length} öğe (${bytes(total)}) macOS Çöp Sepeti'ne taşınacak. Kalıcı silme yapılmaz; Finder'dan geri alabilirsin.`,
+      description: `${entries.length} öğe (${bytes(total)}) temizlenecek.`,
       warningText: warnings.length ? warnings.join(' ') : null,
       details,
       confirmText: 'Onayla ve Çöpe Taşı',
@@ -679,7 +679,7 @@
       if (Array.isArray(report.kinds)) state.kinds = report.kinds;
       if (Array.isArray(report.issues) && report.issues.length) {
         report.issues.forEach((issue) => ui().maybeShowTrashAccessHelp(issue));
-        ui().showToast(`${report.issues.length} öğe taşınamadı: ${report.issues[0]}`, 'error');
+        ui().showToast(`${report.issues.length} öğe ${ui().failText(mode)}: ${report.issues[0]}`, 'error');
       }
       ui().showResultMotion(button, (report.movedCount || 0) > 0, `${report.movedCount || 0} öğe ${ui().doneText(mode)} · ${bytes(report.freedBytes)} serbest`, { metrics: { items: report.movedCount || 0, bytes: report.freedBytes || 0 } });
       // Geçerli klasör ağaçta hâlâ var (yalnız çocuklar seçilebilir); yerinde yenile.
