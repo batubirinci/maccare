@@ -142,6 +142,10 @@ pub struct Response {
     pub version: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
+    /// Yalnız `ping`: `ERASE_RIGHT` kuralı kurulu mu. Alanı göndermeyen eski
+    /// yardımcıda `None` (yanıtta `deny_unknown_fields` yok; geriye uyumlu).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rule_ready: Option<bool>,
 }
 
 impl Response {
@@ -190,10 +194,9 @@ pub trait PeerVerifier {
     /// Yetki dış biçimi `ERASE_RIGHT`'ı etkileşimsiz olarak veriyor mu.
     /// Hata metni yalnız günlüğe gider.
     fn check_erase_right(&self, external_form: &[u8; 32]) -> Result<(), String>;
-    /// `ERASE_RIGHT` kuralı kurulu mu; değilse `erase` `ERASE_RULE_MISSING` ile reddedilir.
-    fn erase_rule_ready(&self) -> bool {
-        true
-    }
+    /// `ERASE_RIGHT` kuralı kurulu mu; değilse `erase` `ERASE_RULE_MISSING` ile
+    /// reddedilir ve `ping` bunu `rule_ready` ile bildirir.
+    fn erase_rule_ready(&self) -> bool;
 }
 
 pub trait RootOpener {
@@ -592,7 +595,11 @@ pub fn serve_connection(
                 Ok(request) => match verifier.token(stream) {
                     Ok(again) if again == token => {
                         match pending_bytes(stream).and_then(|_| check_right(&request, verifier)) {
-                            Ok(()) => handle(&request, peer.uid, roots),
+                            Ok(()) => Response {
+                                rule_ready: matches!(request, Request::Ping {})
+                                    .then(|| verifier.erase_rule_ready()),
+                                ..handle(&request, peer.uid, roots)
+                            },
                             Err(reason) => Response::fail(reason),
                         }
                     }

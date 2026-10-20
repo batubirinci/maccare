@@ -98,7 +98,13 @@ impl HelperTransport for SocketTransport {
         (&stream).write_all(line.as_bytes())?;
         let reply = read_line(&mut reader).map_err(|error| match error.kind() {
             io::ErrorKind::UnexpectedEof | io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut => {
-                io::Error::new(io::ErrorKind::TimedOut, REPLY_CUT)
+                // Yalnız silme yarıda kalmış olabilir; ping/size salt okunur.
+                let text = if matches!(request, Request::Erase { .. }) {
+                    REPLY_CUT
+                } else {
+                    "yardımcıdan yanıt alınamadı"
+                };
+                io::Error::new(io::ErrorKind::TimedOut, text)
             }
             _ => error,
         })?;
@@ -321,6 +327,16 @@ pub(crate) fn status_with(registration: &str, transport: &impl HelperTransport) 
                 dto.issue = Some(
                     "Yardımcı sürümü uygulamayla eşleşmiyor; yönetici iznini yenileyin.".to_owned(),
                 );
+            }
+            if response.rule_ready == Some(false) {
+                let rule = format!(
+                    "Yardımcıda {ERASE_RULE_MISSING}; sistem konumları temizlenemez. \
+                     Yönetici iznini kaldırıp yeniden verin."
+                );
+                dto.issue = Some(match dto.issue.take() {
+                    Some(version) => format!("{version} {rule}"),
+                    None => rule,
+                });
             }
             dto.version = response.version;
         }
@@ -652,6 +668,9 @@ pub struct SystemCleanDto {
     pub skipped_count: usize,
     pub freed_bytes: u64,
     pub issues: Vec<String>,
+    /// Yardımcıya gönderilip sonuç alan öğeler (taşınan + başarısız); son
+    /// taramadan yalnız bunlar düşer. Arayüz de satırdan yalnız bunları çıkarır.
+    pub attempted: Vec<SystemItemDto>,
 }
 
 /// Onaylanan öğeleri yardımcıya tek tek sildirir (spec K8). Çöp Sepeti biçimi
@@ -695,6 +714,13 @@ pub(crate) fn clean_system_root_with<A: Authorizer>(
         return Ok(dto);
     }
     match transport.call(&Request::Ping {}) {
+        // Kural yoksa her `erase` reddedilir: parola boşuna sorulmaz.
+        Ok(response) if response.ok && response.rule_ready == Some(false) => {
+            return Err(format!(
+                "Yardımcıda {ERASE_RULE_MISSING}; izni kaldırıp yeniden verin. \
+                 Hiçbir öğe silinmedi."
+            ));
+        }
         Ok(response) if response.ok => {}
         Ok(response) => {
             return Err(response
@@ -768,12 +794,10 @@ pub(crate) fn clean_system_root_with<A: Authorizer>(
                 }
                 Err(error) => {
                     dto.failed_count += 1;
-                    dto.issues.push(format!(
-                        "{}: yardımcıdan yanıt alınamadı ({error})",
-                        item.rel
-                    ));
+                    dto.issues.push(format!("{}: {error}", item.rel));
                 }
             }
+            dto.attempted.push((*item).clone());
             break;
         }
     }
@@ -831,7 +855,8 @@ pub fn clean_system_root(
         &SocketTransport::system(),
         &SecAuthorizer,
     )?;
-    // Ret/iptalde (Err) tarama korunur: kullanıcı başka biçimle yeniden deneyebilir.
-    forget_scanned(&root, &items);
+    // Yalnız yardımcıya gönderilip sonuç alan öğeler düşer; ret/iptal (Err) ya da
+    // durma yüzünden gönderilmeyenler taramada kalır ve yeniden denenebilir.
+    forget_scanned(&root, &report.attempted);
     Ok(report)
 }

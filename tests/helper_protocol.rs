@@ -55,6 +55,10 @@ impl PeerVerifier for FakeVerifier {
     fn check_erase_right(&self, external_form: &[u8; 32]) -> Result<(), String> {
         fake_erase_right(external_form)
     }
+
+    fn erase_rule_ready(&self) -> bool {
+        true
+    }
 }
 
 /// Yalnız 32 × 0xab dış biçimini kabul eder (onaltılık çözümü de sınanır).
@@ -81,6 +85,10 @@ impl PeerVerifier for ShiftingVerifier {
     fn check_erase_right(&self, external_form: &[u8; 32]) -> Result<(), String> {
         fake_erase_right(external_form)
     }
+
+    fn erase_rule_ready(&self) -> bool {
+        true
+    }
 }
 
 struct FailingVerifier;
@@ -96,6 +104,10 @@ impl PeerVerifier for FailingVerifier {
 
     fn check_erase_right(&self, _external_form: &[u8; 32]) -> Result<(), String> {
         unreachable!("jeton yoksa yetki sorulmaz")
+    }
+
+    fn erase_rule_ready(&self) -> bool {
+        unreachable!("jeton yoksa kural sorulmaz")
     }
 }
 
@@ -114,6 +126,10 @@ impl PeerVerifier for RefusingAuth {
     fn check_erase_right(&self, _external_form: &[u8; 32]) -> Result<(), String> {
         self.0.fetch_add(1, Ordering::SeqCst);
         Err("errAuthorizationDenied".to_owned())
+    }
+
+    fn erase_rule_ready(&self) -> bool {
+        true
     }
 }
 
@@ -927,6 +943,26 @@ fn erase_without_the_rule_is_refused_with_its_own_reason() {
     );
     assert_eq!(checks.load(Ordering::SeqCst), 0);
     assert!(base.join("caches/vendor/a.bin").exists());
+}
+
+/// `ping` kuralın hazır olup olmadığını bildirir; istemci parola sormadan durabilir.
+#[test]
+fn ping_reports_whether_the_erase_rule_is_ready() {
+    let (_guard, _base, roots) = fake_roots();
+    let missing = round_trip(
+        NoEraseRule(std::sync::Arc::new(AtomicU32::new(0))),
+        roots,
+        r#"{"op":"ping"}"#,
+    );
+    let (_guard, _base, roots) = fake_roots();
+    let ready = round_trip(FakeVerifier(maccare_peer()), roots, r#"{"op":"ping"}"#);
+
+    assert!(missing.ok && ready.ok);
+    assert_eq!(missing.rule_ready, Some(false));
+    assert_eq!(ready.rule_ready, Some(true));
+    // Alanı tanımayan eski yanıt da ayrıştırılır.
+    let old: Response = serde_json::from_str(r#"{"ok":true,"version":"0.1.0"}"#).unwrap();
+    assert_eq!(old.rule_ready, None);
 }
 
 #[test]

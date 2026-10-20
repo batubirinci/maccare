@@ -463,6 +463,11 @@ fn second_invalid_grant_stops_and_skips_the_rest() {
         report.issues
     );
     assert_eq!(auth.released.get(), 2);
+    assert_eq!(
+        report.attempted,
+        [item("v/a.log", 70)],
+        "yetki yüzünden yürütülmeyen öğeler taramada kalır"
+    );
 }
 
 #[test]
@@ -481,6 +486,7 @@ fn cancelled_renewal_stops_and_skips_the_rest() {
     assert_eq!(report.skipped_count, 2);
     assert_eq!(erases(&transport.seen.borrow()).len(), 1);
     assert_eq!(auth.released.get(), 1);
+    assert!(report.attempted.is_empty());
 }
 
 #[test]
@@ -552,6 +558,22 @@ fn status_reports_reachability_version_approval_and_rejection() {
     assert!(!rejected.reachable);
     assert!(rejected.issue.unwrap().contains("yönetici izni geçersiz"));
 
+    let no_rule = helper::status_with(
+        "enabled",
+        &fake(ok_with(Response {
+            version: Some(env!("CARGO_PKG_VERSION").to_owned()),
+            rule_ready: Some(false),
+            ..Response::default()
+        })),
+    );
+    assert!(no_rule.reachable);
+    assert!(
+        no_rule
+            .issue
+            .unwrap()
+            .contains(helper_protocol::ERASE_RULE_MISSING)
+    );
+
     let pending = helper::status_with("requiresApproval", &fake(unreachable_helper));
     assert!(pending.issue.unwrap().contains("onay bekliyor"));
 
@@ -608,6 +630,10 @@ impl PeerVerifier for AppVerifier {
         } else {
             Err("yanlış yetki".to_owned())
         }
+    }
+
+    fn erase_rule_ready(&self) -> bool {
+        true
     }
 }
 
@@ -745,21 +771,36 @@ fn reply_cut_after_the_request_reports_a_possible_partial_erase() {
     let (_guard, base) = temp();
     let socket = base.join("cut.sock");
     let listener = UnixListener::bind(&socket).unwrap();
+    // Her bağlantıda el sıkışır, isteği okur ve yanıt vermeden kapatır.
     let server = std::thread::spawn(move || {
-        let (stream, _) = listener.accept().unwrap();
-        (&stream).write_all(b"{\"nonce\":\"n\"}\n").unwrap();
-        let mut line = String::new();
-        BufReader::new(&stream).read_line(&mut line).unwrap();
+        for _ in 0..2 {
+            let (stream, _) = listener.accept().unwrap();
+            (&stream).write_all(b"{\"nonce\":\"n\"}\n").unwrap();
+            let mut line = String::new();
+            BufReader::new(&stream).read_line(&mut line).unwrap();
+        }
     });
+    let transport = own_socket(socket);
 
-    let error = own_socket(socket).call(&Request::Ping {}).unwrap_err();
+    let erase = transport
+        .call(&Request::Erase {
+            root: HelperRoot::SystemLogs,
+            rel: "v/a.log".to_owned(),
+            dev: 1,
+            ino: 2,
+            mode: EraseMode::Delete,
+            auth: HEX_A.to_owned(),
+        })
+        .unwrap_err();
+    let ping = transport.call(&Request::Ping {}).unwrap_err();
 
     server.join().unwrap();
-    assert_eq!(error.to_string(), helper::REPLY_CUT);
+    assert_eq!(erase.to_string(), helper::REPLY_CUT);
     assert_eq!(
         helper::REPLY_CUT,
         "Süre sınırı aşıldı; öğe kısmen silinmiş olabilir."
     );
+    assert_eq!(ping.to_string(), "yardımcıdan yanıt alınamadı");
 }
 
 #[test]
@@ -940,6 +981,32 @@ fn missing_erase_rule_stops_without_a_second_prompt() {
             .iter()
             .any(|issue| issue.contains(helper_protocol::ERASE_RULE_MISSING))
     );
+}
+
+#[test]
+fn ping_without_the_erase_rule_stops_before_the_password_prompt() {
+    let (_guard, home) = temp();
+    let transport = fake(ok_with(Response {
+        rule_ready: Some(false),
+        ..Response::default()
+    }));
+    let auth = authorizer(&[]);
+
+    let error = clean(
+        &home,
+        &[item("v/a.log", 70)],
+        DisposalMode::Delete,
+        &transport,
+        &auth,
+    )
+    .unwrap_err();
+
+    assert!(
+        error.contains(helper_protocol::ERASE_RULE_MISSING),
+        "{error}"
+    );
+    assert_eq!(auth.acquired.get(), 0);
+    assert_eq!(transport.seen.borrow().as_slice(), [Request::Ping {}]);
 }
 
 #[test]

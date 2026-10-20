@@ -721,6 +721,10 @@ mod tests {
             VERIFIER.check_erase_right(external_form)
         }
 
+        fn erase_rule_ready(&self) -> bool {
+            VERIFIER.erase_rule_ready()
+        }
+
         fn identify(&self, token: &Token) -> io::Result<Peer> {
             let mut peer = VERIFIER.identify(token)?;
             if peer.path == std::path::Path::new("/bin/sleep") {
@@ -774,6 +778,10 @@ mod tests {
 
         fn check_erase_right(&self, _external_form: &[u8; 32]) -> Result<(), String> {
             Err("test".to_owned())
+        }
+
+        fn erase_rule_ready(&self) -> bool {
+            true
         }
     }
 
