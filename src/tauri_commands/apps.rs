@@ -145,7 +145,13 @@ fn verified_home_for(
         let trash = home_dir.symlink_metadata(".Trash")?;
         !trash.file_type().is_symlink() && trash.is_dir() && trash.dev() == home_device
     };
-    if root.device != home_device || !trash_ok {
+    if root.device != home_device {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            "Uygulama başka bir diskte; yalnız analiz",
+        ));
+    }
+    if !trash_ok {
         return Err(std::io::Error::new(
             std::io::ErrorKind::Unsupported,
             "aygıtlar-arası Çöp Sepeti taşıması desteklenmiyor (yalnız analiz)",
@@ -415,14 +421,16 @@ pub(crate) fn clean_app_leftovers_at(
     state_id: u64,
     indexes: &[usize],
 ) -> std::io::Result<AppCleanReportDto> {
-    clean_app_leftovers_with_mode(state_id, indexes, DisposalMode::Trash)
+    clean_app_leftovers_with_mode(state_id, indexes, Some(DisposalMode::Trash))
 }
 
 /// `clean_app_leftovers_at` gövdesi; biçim kalıntı başına aynı doğrulamadan geçer.
+/// Biçim gelmezse varsayılan, taramanın kendi ev klasörünün tercihlerinden
+/// okunur (HOME çevresine bakılmaz; Hızlı Temizlik ile aynı).
 pub(crate) fn clean_app_leftovers_with_mode(
     state_id: u64,
     indexes: &[usize],
-    mode: DisposalMode,
+    mode: Option<DisposalMode>,
 ) -> std::io::Result<AppCleanReportDto> {
     let mut guard = LEFTOVERS
         .lock()
@@ -443,6 +451,7 @@ pub(crate) fn clean_app_leftovers_with_mode(
     }
     let LeftoverState { home, items, .. } = guard.take().expect("az önce doğrulandı");
     drop(guard);
+    let mode = super::resolve_mode(&home, mode);
     let mut seen = std::collections::HashSet::new();
     if indexes
         .iter()
@@ -494,7 +503,5 @@ pub fn clean_app_leftovers(
     indexes: Vec<usize>,
     mode: Option<DisposalMode>,
 ) -> Result<AppCleanReportDto, String> {
-    let home = super::get_verified_home()?;
-    let mode = super::resolve_mode(&home, mode);
     clean_app_leftovers_with_mode(state_id, &indexes, mode).map_err(|error| error.to_string())
 }

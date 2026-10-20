@@ -137,6 +137,133 @@ fn disk_map_delete_mode_erases_whole_folder() {
     assert_eq!(report.freed_bytes, 500);
     assert!(!home.join("Downloads/sub").exists());
     assert!(home.join("Downloads/keep.txt").exists());
+    let statistics = persistence::LocalStore::for_home(&home)
+        .unwrap()
+        .load_statistics()
+        .value;
+    assert_eq!(
+        statistics.history.last().map(|entry| entry.disposal),
+        Some(DisposalMode::Delete),
+        "Hızlı Temizlik dışı yol da biçimi kaydeder"
+    );
+}
+
+#[test]
+fn disk_map_secure_delete_refuses_hard_linked_file() {
+    let (_guard, home) = home();
+    write(&home.join("Downloads/x.bin"), &[3u8; 4096]);
+    fs::hard_link(home.join("Downloads/x.bin"), home.join("other.bin")).unwrap();
+    let dto = disk_cmd::scan_disk_map_at(
+        &home,
+        Path::new("Downloads"),
+        &AtomicBool::new(false),
+        |_| {},
+    )
+    .unwrap();
+
+    let report = disk_cmd::trash_disk_map_items_with_mode(
+        &home,
+        dto.scan_id,
+        &[vec!["x.bin".to_owned()]],
+        DisposalMode::SecureDelete,
+    )
+    .unwrap();
+
+    assert_eq!(report.moved_count, 0);
+    assert!(
+        report
+            .issues
+            .iter()
+            .any(|issue| issue.contains("başka bağlantıları var")),
+        "{:?}",
+        report.issues
+    );
+    assert_eq!(fs::read(home.join("Downloads/x.bin")).unwrap(), [3u8; 4096]);
+}
+
+#[test]
+fn browser_delete_mode_needs_no_trash() {
+    let (_guard, home) = home();
+    let history = home.join("Library/Application Support/Google/Chrome/Default/History");
+    write(&history, &[7u8; 512]);
+    let scan = tauri_commands::browser::scan_browser_at(&home).unwrap();
+    let selection = scan
+        .entries
+        .iter()
+        .map(|entry| tauri_commands::browser::BrowserSelectionDto {
+            browser: entry.browser.clone(),
+            profile: entry.profile.clone(),
+            category: entry.category.clone(),
+            path: entry.path.clone(),
+        })
+        .collect::<Vec<_>>();
+
+    let report =
+        tauri_commands::browser::clean_browser_with_mode(&home, &selection, DisposalMode::Delete)
+            .unwrap();
+
+    assert_eq!(report.moved_count, 1, "{:?}", report.issues);
+    assert!(!history.exists());
+    assert!(!home.join(".Trash").exists());
+}
+
+#[test]
+fn photos_delete_mode_needs_no_trash() {
+    let (_guard, home) = home();
+    let downloads = home.join("Downloads");
+    fs::create_dir_all(&downloads).unwrap();
+    let image = image::DynamicImage::ImageLuma8(image::ImageBuffer::from_fn(64, 64, |x, y| {
+        image::Luma([if (x / 8 + y / 8) % 2 == 0 { 0 } else { 255 }])
+    }));
+    image
+        .save_with_format(downloads.join("a.png"), image::ImageFormat::Png)
+        .unwrap();
+    let scan = folders_cmd::scan_photos_at(&home, &home).unwrap();
+
+    let report = folders_cmd::clean_photos_with_mode(
+        &home,
+        &home,
+        scan.state_id,
+        &[0],
+        DisposalMode::Delete,
+    )
+    .unwrap();
+
+    assert_eq!(report.moved_count, 1, "{:?}", report.issues);
+    assert!(!downloads.join("a.png").exists());
+    assert!(!home.join(".Trash").exists());
+}
+
+#[test]
+fn leftovers_delete_mode_needs_no_trash() {
+    let (_guard, home) = home();
+    let app = home.join("Applications/Foo Bar.app");
+    write(
+        &app.join("Contents/Info.plist"),
+        br#"<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>com.vendor.FooBar</string>
+<key>CFBundleName</key><string>Foo Bar</string>
+</dict></plist>"#,
+    );
+    write(&home.join("Library/Caches/com.vendor.FooBar/c.bin"), b"1");
+    let apps = tauri_commands::apps::app_roots(&home);
+    let scan =
+        tauri_commands::apps::scan_app_leftovers_at(&home, &apps, &app.display().to_string())
+            .unwrap();
+    fs::remove_dir_all(&app).unwrap();
+    let indexes: Vec<usize> = scan.items.iter().map(|item| item.index).collect();
+
+    let report = tauri_commands::apps::clean_app_leftovers_with_mode(
+        scan.state_id,
+        &indexes,
+        Some(DisposalMode::Delete),
+    )
+    .unwrap();
+
+    assert_eq!(report.moved_count, 1, "{:?}", report.issues);
+    assert!(!home.join("Library/Caches/com.vendor.FooBar").exists());
+    assert!(!home.join(".Trash").exists());
 }
 
 #[test]

@@ -44,6 +44,8 @@ pub(crate) fn record_stats_or_issue(
 }
 
 /// Komut biçim göndermezse Ayarlar'daki varsayılan; okunamazsa `Trash`.
+/// `LocalStore::for_home` tercih klasörünü (`~/Library/Application
+/// Support/MacCare`) yoksa oluşturabilir; biçim açıkça gelirse diske bakılmaz.
 pub(crate) fn resolve_mode(home: &Path, mode: Option<DisposalMode>) -> DisposalMode {
     mode.unwrap_or_else(|| {
         crate::persistence::LocalStore::for_home(home)

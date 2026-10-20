@@ -19,6 +19,7 @@ use std::{
         fs::MetadataExt as _,
         io::{AsRawFd as _, FromRawFd as _},
     },
+    path::Path,
 };
 
 use cap_std::fs::{Dir, Metadata, MetadataExt};
@@ -46,7 +47,136 @@ pub fn erase(
             "doğrulamadan sonra değişmiş; silinmedi",
         ));
     }
+    preflight(parent, name, &meta, device, secure)?;
     erase_known(parent, name, &meta, device, secure)
+}
+
+/// Salt okunur ön tarama: silme yarıda kalıp klasörü ya da paketi bozmasın
+/// diye, bilinen her ret nedeni öğeye dokunmadan önce aranır. Tek uyumsuz
+/// girdi "<göreli yol>: <neden>; hiçbir şey silinmedi" ile reddeder.
+// ponytail: ön tarama ile silme arasında ağaç değişebilir (yeni sabit
+// bağlantı, izin, bağlama noktası); ayrıca `faccessat` değişmez bayrakları
+// (uchg), yapışkan klasörde başkasına ait girdiyi ve macOS App Management
+// (TCC) EPERM'ini görmez. Bu durumlarda silme yine yarıda kalabilir.
+fn preflight(
+    parent: &Dir,
+    name: &OsStr,
+    meta: &Metadata,
+    device: u64,
+    secure: bool,
+) -> io::Result<()> {
+    let relative = Path::new(name);
+    if !has_access(parent, OsStr::new("."), libc::W_OK | libc::X_OK) {
+        return Err(refuse(
+            relative,
+            io::ErrorKind::PermissionDenied,
+            "üst klasöre yazma izni yok",
+        ));
+    }
+    preflight_entry(parent, name, meta, device, secure, relative)
+}
+
+fn preflight_entry(
+    parent: &Dir,
+    name: &OsStr,
+    meta: &Metadata,
+    device: u64,
+    secure: bool,
+    relative: &Path,
+) -> io::Result<()> {
+    if meta.dev() != device {
+        return Err(refuse(
+            relative,
+            io::ErrorKind::InvalidData,
+            "başka bir diskte",
+        ));
+    }
+    if meta.file_type().is_symlink() {
+        return Ok(());
+    }
+    if meta.is_dir() {
+        if !has_access(parent, name, libc::W_OK | libc::X_OK) {
+            return Err(refuse(
+                relative,
+                io::ErrorKind::PermissionDenied,
+                "klasöre yazma izni yok",
+            ));
+        }
+        let fail = |error: io::Error| refuse(relative, error.kind(), &error.to_string());
+        let child = parent.open_dir(name).map_err(fail)?;
+        let opened = child.metadata(".").map_err(fail)?;
+        if opened.dev() != meta.dev() || opened.ino() != meta.ino() {
+            return Err(refuse(
+                relative,
+                io::ErrorKind::InvalidData,
+                "klasör denetlenirken değişti",
+            ));
+        }
+        for entry in child.entries().map_err(fail)? {
+            let child_name = entry.map_err(fail)?.file_name();
+            let child_relative = relative.join(&child_name);
+            let child_meta = child
+                .symlink_metadata(&child_name)
+                .map_err(|error| refuse(&child_relative, error.kind(), &error.to_string()))?;
+            preflight_entry(
+                &child,
+                &child_name,
+                &child_meta,
+                device,
+                secure,
+                &child_relative,
+            )?;
+        }
+        return Ok(());
+    }
+    // FIFO, soket ve aygıt yalnız unlink edilir; içerik denetimi yalnız normal dosyada.
+    if secure && meta.is_file() {
+        if meta.nlink() > 1 {
+            return Err(refuse(
+                relative,
+                io::ErrorKind::InvalidData,
+                "dosyanın başka bağlantıları var",
+            ));
+        }
+        if meta.blocks().saturating_mul(512) < meta.len() {
+            return Err(refuse(
+                relative,
+                io::ErrorKind::InvalidData,
+                "seyrek ya da sıkıştırılmış dosya; güvenli silinemez",
+            ));
+        }
+        if !has_access(parent, name, libc::W_OK) {
+            return Err(refuse(
+                relative,
+                io::ErrorKind::PermissionDenied,
+                "dosyaya yazma izni yok",
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn refuse(relative: &Path, kind: io::ErrorKind, reason: &str) -> io::Error {
+    io::Error::new(
+        kind,
+        format!("{}: {reason}; hiçbir şey silinmedi", relative.display()),
+    )
+}
+
+/// Etkin kimlikle, bağlantı izlemeden `faccessat`.
+fn has_access(parent: &Dir, name: &OsStr, mode: libc::c_int) -> bool {
+    let Ok(c_name) = CString::new(name.as_bytes()) else {
+        return false;
+    };
+    // SAFETY: geçerli dizin tutamacı ve NUL ile biten ad.
+    unsafe {
+        libc::faccessat(
+            parent.as_raw_fd(),
+            c_name.as_ptr(),
+            mode,
+            libc::AT_EACCESS | libc::AT_SYMLINK_NOFOLLOW,
+        ) == 0
+    }
 }
 
 /// Tek bileşenli, gerçek bir girdi adı olmalı.

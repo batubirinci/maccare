@@ -158,7 +158,11 @@ impl SystemTrash {
         if self.mode != DisposalMode::Trash {
             // Kalıcı biçim Çöp Sepeti'ne hiç dokunmaz; `erase` aynı kimlik
             // doğrulamasının döndürdüğü dev/ino'yu silmeden hemen önce yeniden
-            // karşılaştırır.
+            // karşılaştırır. Kancalar (after_revalidation/before_rename) bu
+            // biçimde `erase`'in iç doğrulamasından ÖNCE çalışır: test
+            // kancasının yaptığı değişiklik o doğrulamada yakalanır.
+            // Klasör/paket silme kimliği yalnız kökte sabitler; taramadan
+            // sonra içine eklenen dosyalar da silinir (onay metnine eklenecek).
             after_revalidation();
             before_rename();
             return crate::eraser::erase(

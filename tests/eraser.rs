@@ -306,3 +306,53 @@ fn secure_delete_of_read_only_file_explains_permission() {
     assert!(error.to_string().contains("yazma izni"), "{error}");
     assert_eq!(fs::read(path.join("ro.bin")).unwrap(), b"data");
 }
+
+/// Ön tarama: tek uyumsuz girdi bütün klasörü dokunulmadan bırakır.
+fn siblings(path: &Path) -> Vec<PathBuf> {
+    (0..12)
+        .map(|index| {
+            let file = path.join(format!("a/f{index:02}.bin"));
+            write(&file, b"x");
+            file
+        })
+        .collect()
+}
+
+#[test]
+fn secure_delete_preflight_keeps_folder_with_hard_linked_file_intact() {
+    let (_guard, path, dir, device) = temp_root();
+    let files = siblings(&path);
+    write(&path.join("a/deep/inner.bin"), b"shared");
+    fs::hard_link(path.join("a/deep/inner.bin"), path.join("outside.bin")).unwrap();
+
+    let error = eraser::erase(&dir, OsStr::new("a"), device, true, accept).unwrap_err();
+
+    let message = error.to_string();
+    assert!(message.contains("a/deep/inner.bin: "), "{message}");
+    assert!(message.contains("hiçbir şey silinmedi"), "{message}");
+    assert!(files.iter().all(|file| fs::read(file).unwrap() == b"x"));
+    assert_eq!(fs::read(path.join("a/deep/inner.bin")).unwrap(), b"shared");
+}
+
+#[test]
+fn delete_preflight_keeps_folder_with_unwritable_subfolder_intact() {
+    let (_guard, path, dir, device) = temp_root();
+    let files = siblings(&path);
+    write(&path.join("a/locked/inner.bin"), b"locked");
+    fs::set_permissions(path.join("a/locked"), fs::Permissions::from_mode(0o555)).unwrap();
+
+    let result = eraser::erase(&dir, OsStr::new("a"), device, false, accept);
+    // tempdir temizlensin diye izni sonuçtan bağımsız geri ver.
+    fs::set_permissions(path.join("a/locked"), fs::Permissions::from_mode(0o755)).unwrap();
+
+    let error = result.unwrap_err();
+    let message = error.to_string();
+    assert_eq!(error.kind(), io::ErrorKind::PermissionDenied, "{message}");
+    assert!(message.contains("a/locked: "), "{message}");
+    assert!(message.contains("hiçbir şey silinmedi"), "{message}");
+    assert!(files.iter().all(|file| fs::read(file).unwrap() == b"x"));
+    assert_eq!(
+        fs::read(path.join("a/locked/inner.bin")).unwrap(),
+        b"locked"
+    );
+}
