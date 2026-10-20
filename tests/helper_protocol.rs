@@ -351,12 +351,46 @@ fn secure_erase_zeroes_through_the_helper() {
 }
 
 #[test]
-fn size_sums_regular_files_of_one_root() {
+fn erase_refusal_does_not_echo_inner_names() {
+    let (_guard, base, roots) = fake_roots();
+    fs::create_dir_all(base.join("caches/vendor/d")).unwrap();
+    fs::write(base.join("caches/vendor/d/inner-secret-name"), b"x").unwrap();
+    fs::hard_link(
+        base.join("caches/vendor/d/inner-secret-name"),
+        base.join("caches/vendor/other"),
+    )
+    .unwrap();
+    let mut request = erase_request("vendor/d", &base.join("caches/vendor/d"));
+    if let Request::Erase { mode, .. } = &mut request {
+        *mode = EraseMode::SecureDelete;
+    }
+
+    let response = helper_protocol::handle(&request, 501, &roots);
+
+    let reason = response.reason.unwrap();
+    assert!(!reason.contains("inner-secret-name"), "{reason}");
+    assert_eq!(
+        reason,
+        "dosyanın başka bağlantıları var; hiçbir şey silinmedi"
+    );
+    assert!(base.join("caches/vendor/d/inner-secret-name").exists());
+}
+
+#[test]
+fn size_counts_only_erasable_bytes_of_one_root() {
     let (_guard, base, roots) = fake_roots();
     fs::create_dir_all(base.join("logs/a")).unwrap();
     fs::write(base.join("logs/a/x.log"), b"123").unwrap();
+    // İki adlı sabit bağlantı bir kez sayılır.
+    fs::write(base.join("logs/a/h1"), b"4444").unwrap();
+    fs::hard_link(base.join("logs/a/h1"), base.join("logs/a/h2")).unwrap();
+    // Üst düzey dosya silinemez (en az iki bileşen gerekir).
     fs::write(base.join("logs/y.log"), b"45").unwrap();
-    std::os::unix::fs::symlink(base.join("logs/y.log"), base.join("logs/z.log")).unwrap();
+    std::os::unix::fs::symlink(base.join("logs/a/x.log"), base.join("logs/z.log")).unwrap();
+    // Paylaşımlı klasörün içeriği silinemez.
+    fs::create_dir_all(base.join("logs/shared")).unwrap();
+    fs::write(base.join("logs/shared/f"), b"7777777").unwrap();
+    fs::set_permissions(base.join("logs/shared"), fs::Permissions::from_mode(0o1777)).unwrap();
     // Silinemeyen Apple klasörü toplamı şişirmez.
     fs::create_dir_all(base.join("logs/Com.Apple.xpc")).unwrap();
     fs::write(base.join("logs/Com.Apple.xpc/big.log"), b"0123456789").unwrap();
@@ -369,7 +403,7 @@ fn size_sums_regular_files_of_one_root() {
         &roots,
     );
 
-    assert_eq!(response.bytes, Some(5), "{response:?}");
+    assert_eq!(response.bytes, Some(7), "{response:?}");
 }
 
 #[test]

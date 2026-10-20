@@ -12,6 +12,7 @@
 //! yalnız günlüğe (`eprintln!`, launchd → sistem günlüğü) yazılır.
 
 use std::{
+    collections::HashSet,
     ffi::{OsStr, OsString},
     io::{self, Read, Write},
     os::unix::{io::AsRawFd as _, net::UnixStream},
@@ -188,7 +189,7 @@ fn validate_erase(root: &HelperRoot, rel: &str) -> Result<PathBuf, String> {
     let rel = validate_rel(rel)?;
     if is_system_root(root) {
         if rel.components().count() < 2 {
-            return Err("üst düzey klasör silinmez; içeriğini seçin".to_owned());
+            return Err("üst düzey öğe silinmez; içeriğini seçin".to_owned());
         }
         if rel
             .components()
@@ -233,12 +234,20 @@ pub fn validate_rel(rel: &str) -> Result<PathBuf, String> {
     Ok(path)
 }
 
-/// İşletim sistemi hatası sabit metne çevrilir; kendi (özel) hatalarımız
-/// zaten sabit Türkçe nedendir. Ayrıntı günlüğe gider.
+/// Yanıta giden neden; tam metin yalnız günlüğe. Özel hatalardan yalnız son
+/// neden kalır: eraser'ın "<iç yol>: <neden>; hiçbir şey silinmedi" ve
+/// "<ad>: <hata>" sarmalarındaki iç adlar atılır (nedenlerimiz `: ` içermez).
+/// İşletim sistemi metni taşıyan neden ve OS hatası sabit metne çevrilir.
 fn public_reason(error: &io::Error) -> String {
     eprintln!("maccare-helper: {error}");
     if error.raw_os_error().is_none() {
-        return error.to_string();
+        let text = error.to_string();
+        let last = text
+            .rsplit_once(": ")
+            .map_or(text.as_str(), |(_, last)| last);
+        if !last.contains("os error") {
+            return last.to_owned();
+        }
     }
     match error.kind() {
         io::ErrorKind::NotFound => "öğe bulunamadı",
@@ -308,11 +317,15 @@ fn erase_item(
     // Paylaşımlı (grup/herkes yazılabilir) üst klasörde silinen ad başkası
     // tarafından yeniden oluşturulabilir; sistem kökünde yalnız korunan
     // klasörlerin içi silinir.
+    // ponytail: yalnız mod bitleri; ACL ile yazma izni verilmiş klasörü görmez.
+    // Gerekirse `acl_get_fd` ile ACL'li üst klasör de reddedilir.
     if is_system_root(root) && parent.metadata(".")?.mode() & 0o022 != 0 {
         return Err(invalid("üst klasör paylaşımlı; silinmez"));
     }
     // `erase` adı denetler, dönen kimliği silmeden hemen önce yeniden
     // karşılaştırır ve ağacı ön taramadan geçirir; kök diskinden çıkılmaz.
+    // ponytail: ön taramanın göremediği bir nedenle (TCC, uchg, yarış) klasör
+    // silmesi yarıda kalırsa iç alt klasörler kısmen boşalmış kalır; geri alma yok.
     crate::eraser::erase(
         &parent,
         &name,
@@ -362,15 +375,32 @@ impl Budget {
     }
 }
 
-/// Klasördeki normal dosyaların toplamı; bağlantı izlenmez, disk geçilmez,
-/// `skip_apple` iken üst düzey `com.apple*` (yardımcının silmeyeceği) sayılmaz.
-/// Bütçe aşılırsa kısmi toplam yerine hata döner.
-pub fn measure(dir: &Dir, skip_apple: bool, mut budget: Budget) -> io::Result<u64> {
-    let device = dir.metadata(".")?.dev();
+/// Bir `size` ölçümünün durumu.
+struct Walk {
+    budget: Budget,
+    device: u64,
+    /// Sistem kökü: `erase_item` kurallarıyla silinemeyen baytlar sayılmaz.
+    system: bool,
+    /// Sabit bağlantılı dosyalar (dev, ino) ile bir kez sayılır.
+    seen: HashSet<(u64, u64)>,
+}
+
+/// Klasördeki silinebilir normal dosyaların toplamı; bağlantı izlenmez, disk
+/// geçilmez. `system` iken `erase_item` ile tutarlı olarak sayılmaz: üst
+/// düzey dosyalar, üst düzey `com.apple*` klasörleri ve grup/herkes
+/// yazılabilir klasörler (içerikleriyle). Bütçe aşılırsa kısmi toplam
+/// yerine hata döner.
+pub fn measure(dir: &Dir, system: bool, budget: Budget) -> io::Result<u64> {
+    let mut walk = Walk {
+        budget,
+        device: dir.metadata(".")?.dev(),
+        system,
+        seen: HashSet::new(),
+    };
     let mut total = 0u64;
     for name in entry_names(dir)? {
-        if !(skip_apple && is_apple_name(&name)) {
-            total = total.saturating_add(entry_bytes(dir, &name, device, &mut budget)?);
+        if !(system && is_apple_name(&name)) {
+            total = total.saturating_add(entry_bytes(dir, &name, true, &mut walk)?);
         }
     }
     Ok(total)
@@ -385,18 +415,20 @@ fn entry_names(dir: &Dir) -> io::Result<Vec<OsString>> {
 
 /// Okunamayan girdi 0 sayılır; yalnız bütçe aşımı hata döner.
 // ponytail: boyut bir tahmindir; okunamayan alt ağaç eksik sayılır.
-fn entry_bytes(dir: &Dir, name: &OsStr, device: u64, budget: &mut Budget) -> io::Result<u64> {
-    budget.spend()?;
+fn entry_bytes(dir: &Dir, name: &OsStr, top: bool, walk: &mut Walk) -> io::Result<u64> {
+    walk.budget.spend()?;
     let Ok(meta) = dir.symlink_metadata(name) else {
         return Ok(0);
     };
-    if meta.file_type().is_symlink() || meta.dev() != device {
+    if meta.file_type().is_symlink() || meta.dev() != walk.device {
         return Ok(0);
     }
     if meta.is_file() {
-        return Ok(meta.len());
+        let erasable = !(top && walk.system)
+            && (meta.nlink() <= 1 || walk.seen.insert((meta.dev(), meta.ino())));
+        return Ok(if erasable { meta.len() } else { 0 });
     }
-    if !meta.is_dir() {
+    if !meta.is_dir() || (walk.system && meta.mode() & 0o022 != 0) {
         return Ok(0);
     }
     let Ok(child) = open_child(dir, name) else {
@@ -407,7 +439,7 @@ fn entry_bytes(dir: &Dir, name: &OsStr, device: u64, budget: &mut Budget) -> io:
     };
     let mut total = 0u64;
     for child_name in names {
-        total = total.saturating_add(entry_bytes(&child, &child_name, device, budget)?);
+        total = total.saturating_add(entry_bytes(&child, &child_name, false, walk)?);
     }
     Ok(total)
 }
@@ -492,9 +524,15 @@ impl RootOpener for SystemRoots {
 /// Harici Çöp (`Volumes`, `<ad>`, `.Trashes`, `<uid>`): `<ad>` `Volumes`'tan
 /// farklı bir diskte (bağlama noktası) ve yerel (`MNT_LOCAL`; ağ/FUSE birimi
 /// yardımcıyı askıda bırakmasın) olmalı; `.Trashes` ve `<uid>` (`devices[2..]`)
-/// aynı birimde kalmalı, içine başka bir disk bağlanmış olmamalı.
+/// aynı birimde kalmalı, içine başka bir disk bağlanmış olmamalı; `<uid>`
+/// klasörü gönderene ait olmalı (savunma derinliği).
 // ponytail: birim kimliği ad + bağlama noktası + silmede dev/ino ile sabitlenir;
 // UUID (getattrlist FFI) gerekirse burada eklenir (plan P11).
+// ponytail: MNT_LOCAL birim açıldıktan sonra denetlenir; askıdaki bir ağ
+// biriminde `open_child`'ın kendisi bekleyebilir. Görev 7: bağlantı başına
+// izleme süresi (watchdog) yardımcıyı bu durumda da serbest bırakmalı.
+// ponytail: "sahipliği yok say" açık birimlerde `st_uid` çağıranın kimliğine
+// göre raporlanabilir; meşru Çöp reddedilirse bu şart gözden geçirilir.
 pub fn open_fixed_root(top: &Dir, root: &HelperRoot, uid: u32) -> io::Result<Dir> {
     validate_root(root).map_err(|reason| io::Error::new(io::ErrorKind::InvalidInput, reason))?;
     let external = matches!(root, HelperRoot::ExternalTrash(_));
@@ -506,7 +544,8 @@ pub fn open_fixed_root(top: &Dir, root: &HelperRoot, uid: u32) -> io::Result<Dir
             continue;
         };
         current = open_child(&current, name)?;
-        let device = current.metadata(".")?.dev();
+        let meta = current.metadata(".")?;
+        let device = meta.dev();
         if external {
             let refused = match devices.len() {
                 0 => false,
@@ -515,6 +554,9 @@ pub fn open_fixed_root(top: &Dir, root: &HelperRoot, uid: u32) -> io::Result<Dir
             };
             if refused {
                 return Err(invalid("birim yerel bir bağlama noktası değil"));
+            }
+            if devices.len() == 3 && meta.uid() != uid {
+                return Err(invalid("Çöp klasörü bu kullanıcıya ait değil"));
             }
         }
         devices.push(device);
