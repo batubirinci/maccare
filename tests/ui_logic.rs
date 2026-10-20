@@ -1,4 +1,4 @@
-//! Saf mantık JavaScript birim testleri (`ui/diskmap-logic.js`): Node'un yerleşik
+//! Saf mantık JavaScript birim testleri (`ui/diskmap-logic.js`, `ui/permission-logic.js`): Node'un yerleşik
 //! test koşucusuyla çalışır. Node yoksa test KIRMIZI olur; sessiz atlama yoktur.
 
 use std::path::PathBuf;
@@ -13,6 +13,18 @@ fn js_test_files() -> Vec<PathBuf> {
         .collect();
     files.sort();
     files
+}
+
+/// Kayıt: saf mantık dosyalarının testleri koşulan kümede olmalı (silinirse kırmızı).
+#[test]
+fn every_logic_module_has_js_tests() {
+    let files = js_test_files();
+    for name in ["diskmap_logic.test.mjs", "permission_logic.test.mjs"] {
+        assert!(
+            files.iter().any(|path| path.ends_with(name)),
+            "tests/js/{name} koşulmalı"
+        );
+    }
 }
 
 #[test]

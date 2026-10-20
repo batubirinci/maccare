@@ -667,9 +667,8 @@
     ui().motion.setButtonBusy(button, true, ui().busyText(mode));
     setBusy(true);
     try {
-      const res = await ui().invokeWithPermission('trash_disk_map_items', { scanId: state.scanId, paths: entries.map((entry) => entry.segments), mode });
+      const res = await ui().invokeTauriDetailed('trash_disk_map_items', { scanId: state.scanId, paths: entries.map((entry) => entry.segments), mode });
       ui().motion.setButtonBusy(button, false);
-      if (res === null) return; // izin penceresinde Vazgeç: iptal, hata metni yok
       if (!res.ok) {
         ui().showInvokeError(button, res);
         return;
@@ -679,7 +678,6 @@
       if (report.root) state.root = report.root;
       if (Array.isArray(report.kinds)) state.kinds = report.kinds;
       if (Array.isArray(report.issues) && report.issues.length) {
-        report.issues.forEach((issue) => ui().maybeShowTrashAccessHelp(issue));
         ui().showToast(`${report.issues.length} öğe ${ui().failText(mode)}: ${report.issues[0]}`, 'error');
       }
       ui().showResultMotion(button, (report.movedCount || 0) > 0, `${report.movedCount || 0} öğe ${ui().doneText(mode)} · ${bytes(report.freedBytes)} serbest`, { metrics: { items: report.movedCount || 0, bytes: report.freedBytes || 0 } });

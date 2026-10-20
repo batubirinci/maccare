@@ -2708,7 +2708,8 @@
         <h3 id="permissionTitle" class="font-headline-sm text-headline-sm text-on-surface font-bold"></h3>
       </div>
       <p id="permissionReason" class="font-body-md text-body-md text-on-surface leading-relaxed"></p>
-      <p id="permissionStatus" hidden aria-live="polite" class="p-3 rounded-xl bg-surface-container-lowest border border-[#2C3442]/20 text-body-sm text-on-surface-variant leading-relaxed"></p>
+      <!-- Canlı bölge hep DOM'da ve görünür; boşken yer kaplamaz -->
+      <p id="permissionStatus" aria-live="polite" class="text-body-sm text-on-surface-variant leading-relaxed"></p>
       <div class="flex items-center justify-end gap-3 pt-2 border-t-2 border-[#2C3442]/10">
         <button id="permissionCancelBtn" type="button" class="px-5 py-2.5 rounded-xl bg-surface-container-lowest text-on-surface font-label-md text-label-md uppercase border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] hover:bg-surface-container-high transition-all cursor-pointer">Vazgeç</button>
         <button id="permissionGrantBtn" type="button" class="maccare-disableable px-6 py-2.5 rounded-xl bg-primary-container text-on-surface font-label-md text-label-md uppercase font-bold border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] transition-all cursor-pointer">İzin ver</button>
@@ -2749,6 +2750,7 @@
   </div>
 
   <!-- Application script linked at the bottom -->
+  <script src="permission-logic.js"></script>
   <script src="app.js"></script>
   <script src="diskmap-logic.js"></script>
   <script src="diskmap.js"></script>

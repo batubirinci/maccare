@@ -150,23 +150,9 @@
    */
   function showInvokeError(triggerButton, detailed) {
     if (detailed && detailed.reason === 'backend') {
-      const message = ipcErrorMessage(detailed.error);
-      maybeShowTrashAccessHelp(message);
-      showResultMotion(triggerButton, false, message);
+      showResultMotion(triggerButton, false, ipcErrorMessage(detailed.error));
     } else {
       showResultMotion(triggerButton, false, 'Bağlantı yok: uygulama penceresinde dene');
-    }
-  }
-
-  /**
-   * Çöp Sepeti'ni OKUMAK (boyut ölçümü, boşaltma) TCC (Tam Disk Erişimi) gerektirir;
-   * taşıma gerektirmez. Backend bu durumda iletide "Tam Disk Erişimi" ifadesini taşır.
-   * K9: bant yerine izin penceresi; burada (rapor sorunlarında) sürdürülecek işlem yoktur,
-   * yarım işlemi sürdürme `invokeWithPermission`'dadır.
-   */
-  function maybeShowTrashAccessHelp(message) {
-    if (String(message || '').includes('Tam Disk Erişimi')) {
-      requestPermission('fda');
     }
   }
 
@@ -1004,6 +990,8 @@
     if (!focusables.length) return;
     const first = focusables[0];
     const last = focusables[focusables.length - 1];
+    // Odak pencere dışındaysa (ör. gövde) pencereye geri getir.
+    if (!modal.contains(document.activeElement)) { event.preventDefault(); first.focus(); return; }
     if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
     else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
   }
@@ -1013,8 +1001,12 @@
    * hata yerine "İzin ver" penceresi. macOS izni uygulamadan verdirmez; pencere
    * doğru Sistem Ayarları sayfasını açar ve izni YALNIZ durum sorgusuyla bekler.
    * ======================================================================== */
-  const PERMISSION_POLL_MS = 2000;
-  const PERMISSION_TIMEOUT_MS = 5 * 60 * 1000;
+  // Durum makinesi (kapı, sürdürme, yoklama) saf modülde: ui/permission-logic.js (Node testli).
+  const permissionLogic = () => window.MacCarePermissionLogic;
+  // Pencere hangi işlem için açıldıysa ona özel not (izin gelince işlem kendiliğinden sürer).
+  const PERMISSION_NOTES = {
+    empty_trash: 'İzin geldiğinde Çöp\'teki o anki tüm öğeler silinir.',
+  };
   const PERMISSION_KINDS = {
     fda: {
       title: 'Tam Disk Erişimi gerekiyor',
@@ -1034,23 +1026,19 @@
       granted: (data) => data?.registration === 'enabled' && !!data?.reachable,
     },
   };
+  /** Açık pencere `{ kind, promise }`; aynı anda tek pencere. */
   let permissionPending = null;
 
-  /** Yalnız durum komutunu yoklar (tarama/silme yok); izin gelirse true, süre dolar ya da iptal edilirse false. */
-  async function waitForPermission(kind, token) {
-    const deadline = Date.now() + PERMISSION_TIMEOUT_MS;
-    while (!token.cancelled && Date.now() < deadline) {
-      const res = await invokeTauriDetailed(PERMISSION_KINDS[kind].status);
-      if (token.cancelled) return false;
-      if (res.ok && PERMISSION_KINDS[kind].granted(res.data)) return true;
-      await waitMs(PERMISSION_POLL_MS);
+  /**
+   * Pencereyi açar; izin gelince true, Vazgeç / Esc / dış tıklama false. Aynı türde ikinci
+   * istek aynı sözü alır; farklı türdeki istek ilk pencere kapanınca açılır. `command`:
+   * pencere hangi işlem için açıldı (ona özel not).
+   */
+  function requestPermission(kind, command) {
+    if (permissionPending) {
+      if (permissionPending.kind === kind) return permissionPending.promise;
+      return permissionPending.promise.then(() => requestPermission(kind, command));
     }
-    return false;
-  }
-
-  /** Pencereyi açar; izin gelince true, Vazgeç / Esc / dış tıklama false. Aynı anda tek pencere. */
-  function requestPermission(kind) {
-    if (permissionPending) return permissionPending;
     const spec = PERMISSION_KINDS[kind];
     const modal = document.getElementById('permissionModal');
     const grantBtn = document.getElementById('permissionGrantBtn');
@@ -1058,21 +1046,20 @@
     const statusEl = document.getElementById('permissionStatus');
     if (!spec || !modal || !grantBtn || !cancelBtn) return Promise.resolve(false);
     document.getElementById('permissionTitle').textContent = spec.title;
-    document.getElementById('permissionReason').textContent = spec.reason;
+    document.getElementById('permissionReason').textContent = [spec.reason, PERMISSION_NOTES[command]].filter(Boolean).join(' ');
+    // Canlı bölge hep görünür (boşken yer kaplamaz): metin değişimi ekran okuyucuya ulaşır.
     const setStatus = (text) => {
-      if (!statusEl) return;
-      statusEl.textContent = text;
-      statusEl.hidden = !text;
+      if (statusEl) statusEl.textContent = text;
     };
     const previousFocus = document.activeElement;
     const token = { cancelled: false };
-    permissionPending = new Promise((resolve) => {
+    const promise = new Promise((resolve) => {
       const finish = (granted) => {
         token.cancelled = true;
         MacCareMotion.setButtonBusy(grantBtn, false);
         grantBtn.disabled = false;
         modal.hidden = true;
-        modal.removeEventListener('keydown', onKey);
+        document.removeEventListener('keydown', onKey);
         modal.removeEventListener('click', onBackdrop);
         grantBtn.onclick = null;
         cancelBtn.onclick = null;
@@ -1090,19 +1077,20 @@
       };
       const onBackdrop = (event) => { if (event.target === modal) finish(false); };
       grantBtn.onclick = async () => {
+        // Devre dışı düğme odağı gövdeye düşürür: önce odak Vazgeç'e (Esc/Tab çalışmaya devam eder).
+        cancelBtn.focus();
         grantBtn.disabled = true;
         MacCareMotion.setButtonBusy(grantBtn, true, 'İzin bekleniyor…');
         setStatus(spec.hint);
         const opened = await spec.open();
         if (token.cancelled) return;
-        let granted = false;
         if (!opened.ok) {
           setStatus(opened.reason === 'backend' ? ipcErrorMessage(opened.error) : 'Bağlantı yok: bu eylem uygulama penceresinde çalışır.');
         } else {
-          granted = await waitForPermission(kind, token);
+          const granted = await permissionLogic().waitForPermission(spec.status, spec.granted, token, { invoke: invokeTauriDetailed, sleep: waitMs, now: Date.now });
           if (token.cancelled) return;
           if (granted) { finish(true); return; }
-          setStatus('İzin henüz verilmedi. Sistem Ayarları\'nda MacCare\'i açtıysanız Tekrar dene ile yeniden denetleyin.');
+          setStatus('İzin henüz verilmedi. Sistem Ayarları\'nda MacCare\'i açtıysanız Tekrar dene ile yeniden denetleyin. Gerekirse MacCare\'i kapatıp yeniden açın.');
         }
         MacCareMotion.setButtonBusy(grantBtn, false);
         grantBtn.disabled = false;
@@ -1110,38 +1098,24 @@
         grantBtn.focus();
       };
       cancelBtn.onclick = () => finish(false);
-      modal.addEventListener('keydown', onKey);
+      // Belgede dinlenir: odak pencere dışına düşse de Esc kapatır, Tab pencereye döner.
+      document.addEventListener('keydown', onKey);
       modal.addEventListener('click', onBackdrop);
     });
+    permissionPending = { kind, promise };
     grantBtn.textContent = 'İzin ver';
     setStatus('');
     modal.hidden = false;
     // Yıkıcı değil: birincil eylem "İzin ver"e odaklanmak uygundur.
     grantBtn.focus();
-    return permissionPending;
+    return promise;
   }
 
-  /** Arka uç hatası izin eksikliğinden mi? 'fda' | 'helper' | null. */
-  function permissionKindOf(res) {
-    if (!res || res.ok || res.reason !== 'backend') return null;
-    const message = ipcErrorMessage(res.error);
-    if (message.includes('Tam Disk Erişimi')) return 'fda';
-    if (message.includes('Yönetici izni gerekli')) return 'helper';
-    return null;
-  }
-
-  /**
-   * Kullanıcının ZATEN onayladığı işlemi çağırır. İzin eksikse pencere açılır; izin
-   * gelince aynı komut aynı parametrelerle (seçim, biçim) bir kez daha çağrılır.
-   * Vazgeç → null (işlem iptal, hata metni yok).
-   */
+  /** Kapıdaki komut (ui/permission-logic.js PERMISSION_GATE) izin eksikse pencereyi açar ve sürer. */
   async function invokeWithPermission(command, args) {
-    const res = await invokeTauriDetailed(command, args);
-    const kind = permissionKindOf(res);
-    if (!kind) return res;
-    const granted = await requestPermission(kind);
-    if (!granted) return null;
-    return invokeTauriDetailed(command, args);
+    const logic = permissionLogic();
+    if (!logic) return invokeTauriDetailed(command, args);
+    return logic.invokeWithPermission(command, args, { invoke: invokeTauriDetailed, request: requestPermission, messageOf: ipcErrorMessage });
   }
 
   /**
@@ -1421,6 +1395,12 @@
     ['helperRegisterBtn', 'helperApproveBtn'].forEach((id) => {
       const button = document.getElementById(id);
       button?.addEventListener('click', async () => {
+        // Önce durum: izin zaten hazırsa pencere açılmaz, yalnız durum yazılır.
+        const before = await invokeTauriDetailed('helper_status');
+        if (before.ok && PERMISSION_KINDS.helper.granted(before.data)) {
+          renderHelperStatus(before.data);
+          return;
+        }
         await requestPermission('helper');
         const res = await invokeTauriDetailed('helper_status');
         if (res.ok) renderHelperStatus(res.data);
@@ -1790,12 +1770,11 @@
     setOverviewBusy(true);
     let res;
     try {
-      res = await invokeWithPermission('perform_quick_clean', { categories, mode });
+      res = await invokeTauriDetailed('perform_quick_clean', { categories, mode });
     } finally {
       MacCareMotion.setButtonBusy(cleanBtn, false);
       setOverviewBusy(false);
     }
-    if (res === null) return;
     const scanBtn = document.getElementById('quickScanBtn');
 
     if (!res.ok) {
@@ -1871,8 +1850,6 @@
     const freed = report.freedBytes ?? report.freed_bytes ?? 0;
     const issues = Array.isArray(report.issues) ? report.issues : [];
     const failed = report.failedCount ?? report.failed_count ?? issues.length;
-    // Tek giriş noktası: issues[0] gösteren her rapor buradan geçer.
-    maybeShowTrashAccessHelp(issues.join('\n'));
     return { moved, freed, failed, issues };
   }
 
@@ -2217,13 +2194,12 @@
       setQcBusy(true);
       let res;
       try {
-        res = await invokeWithPermission('perform_quick_clean', { categories: selected, mode });
+        res = await invokeTauriDetailed('perform_quick_clean', { categories: selected, mode });
       } finally {
         MacCareMotion.setButtonBusy(cleanBtn, false);
         setQcBusy(false);
       }
 
-      if (res === null) return;
       if (!res.ok) {
         // İzin hatası: backend tarama durumunu korur → sonuçlar yerinde kalır.
         // Durum yoksa (ör. Genel Bakış'taki tarama/temizlik tüketti) boş duruma dön.
@@ -2479,13 +2455,12 @@
       setBrowserBusy(true);
       let res;
       try {
-        res = await invokeWithPermission('clean_browser', { selection, mode });
+        res = await invokeTauriDetailed('clean_browser', { selection, mode });
       } finally {
         MacCareMotion.setButtonBusy(cleanBtn, false);
         setBrowserBusy(false);
       }
 
-      if (res === null) return;
       if (!res.ok) {
         // Ön kontrol hatası (ör. Tam Disk Erişimi): hiçbir şey taşınmadı, sonuçlar yerinde kalır.
         showInvokeError(cleanBtn, res);
@@ -2767,12 +2742,11 @@
     setDupBusy(true);
     let res;
     try {
-      res = await invokeWithPermission('clean_duplicates', { stateId, groups: selection, mode });
+      res = await invokeTauriDetailed('clean_duplicates', { stateId, groups: selection, mode });
     } finally {
       MacCareMotion.setButtonBusy(cleanBtn, false);
       setDupBusy(false);
     }
-    if (res === null) return;
     const scanBtn = document.getElementById('dupScanBtn');
 
     if (!res.ok) {
@@ -3425,7 +3399,7 @@
         setPhotosBusy(true);
         let res;
         try {
-          res = await invokeWithPermission('clean_photos', {
+          res = await invokeTauriDetailed('clean_photos', {
             stateId: currentPhotoStateId,
             selection: selectedIndexes,
             mode
@@ -3434,7 +3408,6 @@
           MacCareMotion.setButtonBusy(cleanBtn, false);
           setPhotosBusy(false);
         }
-        if (res === null) return;
 
         if (!res.ok) {
           // İzin hatası: backend durumu korur (ön kontrol durumu tüketmeden önce) →
@@ -3587,13 +3560,7 @@
     const { mode } = confirmed;
     MacCareMotion.setButtonBusy(triggerButton, true, 'Kaldırılıyor…');
     triggerButton.disabled = true;
-    const removed = await invokeWithPermission('uninstall_apps', { selection: [app.path], mode });
-    if (removed === null) {
-      // İzin penceresinde Vazgeç: işlem iptal, hata metni yok.
-      triggerButton.disabled = false;
-      MacCareMotion.setButtonBusy(triggerButton, false);
-      return;
-    }
+    const removed = await invokeTauriDetailed('uninstall_apps', { selection: [app.path], mode });
     const report = removed.ok ? readCleanReport(removed.data || {}) : null;
     if (!report || report.moved === 0) {
       triggerButton.disabled = false;
@@ -3607,18 +3574,13 @@
     let extra = { moved: 0, freed: 0, failed: 0, issues: [] };
     let leftoverError = null;
     if (confirmed.withLeftovers) {
-      const cleaned = await invokeWithPermission('clean_app_leftovers', {
+      const cleaned = await invokeTauriDetailed('clean_app_leftovers', {
         stateId: leftovers.stateId,
         indexes: leftovers.items.map((item) => item.index),
         mode,
       });
-      // null: izin penceresinde Vazgeç — kalıntılar yerinde kalır, hata metni yok.
-      if (cleaned === null) extra = { moved: 0, freed: 0, failed: 0, issues: [] };
-      else if (cleaned.ok) extra = readCleanReport(cleaned.data || {});
-      else {
-        leftoverError = cleaned.reason === 'backend' ? ipcErrorMessage(cleaned.error) : 'Bağlantı yok';
-        maybeShowTrashAccessHelp(leftoverError);
-      }
+      if (cleaned.ok) extra = readCleanReport(cleaned.data || {});
+      else leftoverError = cleaned.reason === 'backend' ? ipcErrorMessage(cleaned.error) : 'Bağlantı yok';
     }
 
     const appRow = triggerButton.closest('[data-app-row]');
@@ -4618,7 +4580,6 @@
   window.MacCareUI = {
     invokeTauri,
     invokeTauriDetailed,
-    invokeWithPermission,
     showInvokeError,
     showResultMotion,
     showToast,
@@ -4628,7 +4589,6 @@
     formatBytes,
     escapeHtml,
     syncChipGroupActive,
-    maybeShowTrashAccessHelp,
     doneText,
     busyText,
     failText,

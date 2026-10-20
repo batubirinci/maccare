@@ -652,11 +652,67 @@ fn full_disk_access_uses_the_permission_modal() {
     // K9: bant yerine uygulama içi "İzin ver" penceresi; tek yönlendirme yolu.
     assert!(!INDEX_HTML.contains("fdaBanner"));
     assert!(!INDEX_HTML.contains("fdaOpenSettingsBtn"));
-    let help = js_function_body(APP_JS, "function maybeShowTrashAccessHelp(");
-    assert!(help.contains("requestPermission('fda')"));
+    // İnceleme minör 2: rapor `issues` metninden pencere açılmaz; yalnız komut kapısı.
+    for source in [APP_JS, DISKMAP_JS] {
+        assert!(!source.contains("maybeShowTrashAccessHelp"));
+    }
     assert!(
         APP_JS.contains("invokeTauriDetailed('open_system_settings', { pane: 'fullDiskAccess' })")
     );
+}
+
+const PERMISSION_LOGIC_JS: &str = include_str!("../ui/permission-logic.js");
+
+/// İnceleme Ö-B: izin türü hata metninden değil komuttan gelir; önekler Rust
+/// sabitleriyle birebir; Çöp'e taşıyan 8 akış izin penceresinden geçmez.
+#[test]
+fn permission_gate_comes_from_the_command_and_rust_prefixes() {
+    const TRASH_PROBE_RS: &str = include_str!("../src/scanner/trash_probe.rs");
+    const HELPER_RS: &str = include_str!("../src/tauri_commands/helper.rs");
+    let rust_const = |source: &str, name: &str| -> String {
+        let line = source
+            .lines()
+            .find(|line| line.contains(&format!("const {name}: &str = \"")))
+            .unwrap_or_else(|| panic!("{name} sabiti"));
+        let start = line.find('"').unwrap() + 1;
+        line[start..line.rfind('"').unwrap()].to_owned()
+    };
+    let guidance = rust_const(TRASH_PROBE_RS, "TRASH_ACCESS_GUIDANCE").replace('\'', "\\'");
+    assert!(
+        PERMISSION_LOGIC_JS.contains(&format!("const TRASH_ACCESS_GUIDANCE = '{guidance}';")),
+        "FDA öneki trash_probe.rs ile aynı olmalı"
+    );
+    let admin = rust_const(HELPER_RS, "NEEDS_ADMIN");
+    assert!(PERMISSION_LOGIC_JS.contains(&format!("const NEEDS_ADMIN_PREFIX = '{admin}:';")));
+    assert!(PERMISSION_LOGIC_JS.contains(
+        "const PERMISSION_GATE = { get_trash_size: 'fda', empty_trash: 'fda', clean_system_root: 'helper' };"
+    ));
+    let kind = js_function_body(PERMISSION_LOGIC_JS, "function permissionKindOf(");
+    assert!(
+        kind.contains("PERMISSION_GATE[command]")
+            && kind.contains(".startsWith(GATE_PREFIX[kind])")
+    );
+    assert!(!kind.contains("includes("), "alt dize eşleşmesi yok");
+    assert_eq!(APP_JS.matches("invokeWithPermission('").count(), 3);
+    for call in [
+        "invokeWithPermission('get_trash_size')",
+        "invokeWithPermission('empty_trash', { secure: mode === 'SecureDelete' })",
+        "invokeWithPermission('clean_system_root', { root: row.root, items: row.items, mode })",
+    ] {
+        assert!(APP_JS.contains(call), "app.js {call} içermeli");
+    }
+    assert!(!DISKMAP_JS.contains("invokeWithPermission"));
+    // Saf modül app.js'ten önce yüklenir (CSP self, satır içi yok).
+    let logic = INDEX_HTML
+        .find("<script src=\"permission-logic.js\"></script>")
+        .expect("permission-logic.js betiği");
+    assert!(logic < INDEX_HTML.find("<script src=\"app.js\">").unwrap());
+    for forbidden in ["document.", "window.__TAURI__", "setTimeout", "Date.now"] {
+        assert!(
+            !PERMISSION_LOGIC_JS.contains(forbidden),
+            "saf modül {forbidden} kullanmamalı"
+        );
+    }
 }
 
 /// K9: ortak izin penceresi — erişilebilir iletişim kutusu, iki tür, yalnız durum
@@ -682,7 +738,11 @@ fn permission_modal_markup_and_kinds() {
     ] {
         require_id(INDEX_HTML, id);
     }
-    assert!(opening_tag(INDEX_HTML, "permissionStatus").contains("aria-live=\"polite\""));
+    let status = opening_tag(INDEX_HTML, "permissionStatus");
+    assert!(status.contains("aria-live=\"polite\""));
+    // İnceleme minör 3: canlı bölge hep DOM'da ve görünür (gizli→görünür + metin aynı anda okunmaz).
+    assert!(!status.contains("hidden"));
+    assert!(!js_function_body(APP_JS, "function requestPermission(").contains("statusEl.hidden"));
     let kinds = &APP_JS[APP_JS
         .find("const PERMISSION_KINDS")
         .expect("PERMISSION_KINDS")..];
@@ -694,25 +754,27 @@ fn permission_modal_markup_and_kinds() {
     );
     assert!(kinds.contains("invokeTauriDetailed('register_helper')"));
     assert!(kinds.contains("data?.registration === 'enabled' && !!data?.reachable"));
-    assert!(APP_JS.contains("const PERMISSION_POLL_MS = 2000;"));
-    assert!(APP_JS.contains("const PERMISSION_TIMEOUT_MS = 5 * 60 * 1000;"));
+    assert!(PERMISSION_LOGIC_JS.contains("const POLL_MS = 2000;"));
+    assert!(PERMISSION_LOGIC_JS.contains("const TIMEOUT_MS = 5 * 60 * 1000;"));
     assert!(registered_commands().contains("check_full_disk_access"));
 }
 
+/// Davranış `tests/js/permission_logic.test.mjs`'te; burada yalnız kablolama.
 #[test]
 fn permission_poll_only_queries_status() {
-    let poll = js_function_body(APP_JS, "async function waitForPermission(");
-    assert!(poll.contains("invokeTauriDetailed(PERMISSION_KINDS[kind].status)"));
-    assert!(poll.contains("PERMISSION_TIMEOUT_MS") && poll.contains("waitMs(PERMISSION_POLL_MS)"));
+    let poll = js_function_body(PERMISSION_LOGIC_JS, "async function waitForPermission(");
+    assert!(poll.contains("await invoke(statusCommand)"));
     assert!(
         poll.contains("token.cancelled"),
         "Vazgeç yoklamayı durdurur"
     );
     assert_eq!(
-        poll.matches("invokeTauri").count(),
+        poll.matches("invoke(").count(),
         1,
         "yoklamada tek komut: durum"
     );
+    let request = js_function_body(APP_JS, "function requestPermission(");
+    assert!(request.contains("permissionLogic().waitForPermission(spec.status, spec.granted, token, { invoke: invokeTauriDetailed, sleep: waitMs, now: Date.now })"));
     for forbidden in [
         "clean",
         "scan",
@@ -728,41 +790,69 @@ fn permission_poll_only_queries_status() {
 
 #[test]
 fn permission_resumes_the_confirmed_call_or_cancels_quietly() {
-    let resume = js_function_body(APP_JS, "async function invokeWithPermission(");
+    let resume = js_function_body(PERMISSION_LOGIC_JS, "async function invokeWithPermission(");
     let first = resume
-        .find("invokeTauriDetailed(command, args)")
+        .find("await invoke(command, args)")
         .expect("ilk çağrı");
     let ask = resume
-        .find("requestPermission(kind)")
+        .find("await request(kind, command)")
         .expect("izin penceresi");
     let again = resume
-        .rfind("invokeTauriDetailed(command, args)")
+        .rfind("invoke(command, args)")
         .expect("yeniden çağrı");
     assert!(first < ask && ask < again, "çağrı → pencere → aynı çağrı");
     assert!(
         resume.contains("if (!granted) return null;"),
         "Vazgeç: iptal, hata yok"
     );
-    let kind = js_function_body(APP_JS, "function permissionKindOf(");
-    assert!(kind.contains("'Tam Disk Erişimi'") && kind.contains("'Yönetici izni gerekli'"));
+    let bridge = js_function_body(APP_JS, "async function invokeWithPermission(");
+    assert!(bridge.contains(
+        "invoke: invokeTauriDetailed, request: requestPermission, messageOf: ipcErrorMessage"
+    ));
     let request = js_function_body(APP_JS, "function requestPermission(");
     for needle in [
         "grantBtn.focus()",
-        "trapFocus(modal, event)",
         "'İzin bekleniyor…'",
         "İzin henüz verilmedi",
+        "Gerekirse MacCare\\'i kapatıp yeniden açın.",
         "'Tekrar dene'",
         "cancelBtn.onclick = () => finish(false)",
         "token.cancelled = true",
+        // İnceleme Ö-A: Esc/Tab pencere açıkken belgede dinlenir, kapanınca kalkar.
+        "document.addEventListener('keydown', onKey)",
+        "document.removeEventListener('keydown', onKey)",
+        "trapFocus(modal, event)",
+        // Minör 1: farklı türde ikinci istek ilk pencere kapanana dek bekler.
+        "permissionPending.kind === kind",
+        "permissionPending.promise.then(() => requestPermission(kind, command))",
+        // Minör 6: Çöp'ü boşaltma notu.
+        "PERMISSION_NOTES[command]",
     ] {
         assert!(
             request.contains(needle),
             "requestPermission {needle} içermeli"
         );
     }
-    // İptal edilen işlem sessizce biter; null sonucu her akışta ele alınır.
-    assert!(APP_JS.matches("if (res === null) return;").count() >= 5);
-    assert!(DISKMAP_JS.contains("if (res === null) return;"));
+    // Ö-A: düğme devre dışı kalmadan ÖNCE odak Vazgeç'e taşınır (gövdeye düşmez).
+    let focus = request.find("cancelBtn.focus();").expect("Vazgeç odağı");
+    let disable = request
+        .find("grantBtn.disabled = true;")
+        .expect("devre dışı");
+    assert!(focus < disable, "önce cancelBtn.focus(), sonra disabled");
+    assert!(!request.contains("modal.addEventListener('keydown'"));
+    assert!(
+        APP_JS.contains("empty_trash: 'İzin geldiğinde Çöp\\'teki o anki tüm öğeler silinir.'")
+    );
+    // Minör 4: Ayarlar "İzin ver" önce durumu sorar; hazırsa pencere açmaz.
+    let helper = js_function_body(APP_JS, "function initHelperControls(");
+    let status = helper
+        .find("invokeTauriDetailed('helper_status')")
+        .expect("önce durum");
+    let open = helper.find("requestPermission('helper')").expect("pencere");
+    assert!(status < open, "önce helper_status, sonra pencere");
+    assert!(helper.contains("PERMISSION_KINDS.helper.granted(before.data)"));
+    // İptal edilen işlem sessizce biter; null sonucu kapılı üç akışta ele alınır.
+    assert!(APP_JS.matches("if (res === null)").count() >= 3);
     // Ölçümde yönetici izni eksikse pencere açılır, izin gelince ölçüm yinelenir.
     let quick = js_function_body(APP_JS, "function initQuickCleanControls(");
     assert!(quick.contains("rows.some((row) => row.needsAdmin)"));
@@ -939,7 +1029,7 @@ fn duplicate_results_are_plain_language_single_renderer() {
 #[test]
 fn uninstall_flow_offers_leftovers() {
     assert!(APP_JS.contains("invokeTauriDetailed('scan_app_leftovers'"));
-    assert!(APP_JS.contains("invokeWithPermission('clean_app_leftovers'"));
+    assert!(APP_JS.contains("invokeTauriDetailed('clean_app_leftovers'"));
     // Ayrıntı modalı pane dışında, diğer modalların yanında durur.
     for id in [
         "appLeftoverModal",
@@ -987,10 +1077,11 @@ fn csp_script_src_forbids_inline_scripts() {
     // Satır içi betik ve olay işleyici özniteliği olmadan CSP sıkı kalabilir.
     assert_eq!(
         INDEX_HTML.matches("<script").count(),
-        3,
-        "app.js + diskmap-logic.js + diskmap.js"
+        4,
+        "permission-logic.js + app.js + diskmap-logic.js + diskmap.js"
     );
-    assert_eq!(INDEX_HTML.matches("<script src=").count(), 3);
+    assert_eq!(INDEX_HTML.matches("<script src=").count(), 4);
+    assert!(INDEX_HTML.contains("<script src=\"permission-logic.js\"></script>"));
     assert!(INDEX_HTML.contains("<script src=\"app.js\"></script>"));
     assert!(INDEX_HTML.contains("<script src=\"diskmap-logic.js\"></script>"));
     assert!(INDEX_HTML.contains("<script src=\"diskmap.js\"></script>"));
@@ -2219,19 +2310,19 @@ fn every_clean_flow_sends_the_chosen_mode() {
     );
     assert!(DISKMAP_JS.contains("disposal: true"));
     for call in [
-        // K9: onaylanmış her temizlik izin eksikse pencereyi açar ve aynı parametrelerle sürer.
-        "invokeWithPermission('perform_quick_clean', { categories, mode })",
-        "invokeWithPermission('perform_quick_clean', { categories: selected, mode })",
-        "invokeWithPermission('clean_browser', { selection, mode })",
-        "invokeWithPermission('clean_duplicates', { stateId, groups: selection, mode })",
-        "invokeWithPermission('uninstall_apps', { selection: [app.path], mode })",
+        // Çöp'e taşıma FDA istemez: bu akışlar izin penceresinden geçmez (K9 kapısı yalnız 3 komut).
+        "invokeTauriDetailed('perform_quick_clean', { categories, mode })",
+        "invokeTauriDetailed('perform_quick_clean', { categories: selected, mode })",
+        "invokeTauriDetailed('clean_browser', { selection, mode })",
+        "invokeTauriDetailed('clean_duplicates', { stateId, groups: selection, mode })",
+        "invokeTauriDetailed('uninstall_apps', { selection: [app.path], mode })",
         "invokeWithPermission('clean_system_root', { root: row.root, items: row.items, mode })",
-        "invokeWithPermission('clean_photos'",
-        "invokeWithPermission('clean_app_leftovers'",
+        "invokeTauriDetailed('clean_photos'",
+        "invokeTauriDetailed('clean_app_leftovers'",
     ] {
         assert!(APP_JS.contains(call), "app.js {call} içermeli");
     }
-    assert!(DISKMAP_JS.contains("ui().invokeWithPermission('trash_disk_map_items'"));
+    assert!(DISKMAP_JS.contains("ui().invokeTauriDetailed('trash_disk_map_items'"));
     // Karakter sınırında kesilir: Türkçe çok baytlı harfte bayt dilimi panikler.
     let after = |needle: &str| -> String {
         APP_JS[APP_JS
