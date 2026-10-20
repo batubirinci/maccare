@@ -4,7 +4,10 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use crate::persistence::{LocalStore, Preferences};
+use crate::{
+    model::DisposalMode,
+    persistence::{LocalStore, Preferences},
+};
 
 /// camelCase mirror of `Preferences` for the JS frontend.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -21,6 +24,9 @@ pub struct PreferencesDto {
     pub ignore_hidden_files: bool,
     pub protected_cookie_domains: Vec<String>,
     pub appearance: String,
+    /// Eski arayüz alanı göndermezse `Trash`.
+    #[serde(default)]
+    pub default_disposal: DisposalMode,
 }
 
 impl From<&Preferences> for PreferencesDto {
@@ -37,6 +43,7 @@ impl From<&Preferences> for PreferencesDto {
             ignore_hidden_files: value.ignore_hidden_files,
             protected_cookie_domains: value.protected_cookie_domains.clone(),
             appearance: value.appearance.title().to_string(),
+            default_disposal: value.default_disposal,
         }
     }
 }
@@ -67,6 +74,7 @@ fn to_preferences(dto: &PreferencesDto) -> Preferences {
             .collect(),
         appearance: appearance_from(&dto.appearance),
         reduce_motion: dto.reduce_motion,
+        default_disposal: dto.default_disposal,
     }
 }
 

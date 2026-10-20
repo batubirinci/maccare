@@ -187,3 +187,31 @@ impl Destination {
         }
     }
 }
+
+/// Onaylı öğelerin diskten nasıl ayrılacağı. Varsayılan her yerde `Trash`.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, serde::Serialize)]
+pub enum DisposalMode {
+    #[default]
+    Trash,
+    Delete,
+    SecureDelete,
+}
+
+impl DisposalMode {
+    /// Bilinmeyen metin `Trash` olur: bozuk bir tercih ya da IPC değeri
+    /// yalnız geri alınabilir biçime düşebilir.
+    pub fn parse(text: &str) -> Self {
+        match text {
+            "Delete" => Self::Delete,
+            "SecureDelete" => Self::SecureDelete,
+            _ => Self::Trash,
+        }
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for DisposalMode {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let text = <String as serde::Deserialize>::deserialize(deserializer)?;
+        Ok(Self::parse(&text))
+    }
+}

@@ -13,6 +13,7 @@ use std::{
 use cap_std::fs::{Dir, File, MetadataExt};
 use serde::{Deserialize, Serialize};
 
+use crate::model::DisposalMode;
 use crate::scanner::open_verified_home;
 use crate::theme::Appearance;
 
@@ -34,6 +35,8 @@ pub struct Preferences {
     pub large_app_bytes: u64,
     pub disk_warning_percent: u8,
     pub protected_cookie_domains: Vec<String>,
+    /// Temizlik komutu biçim göndermezse kullanılan biçim; eski dosyalarda yoktur → `Trash`.
+    pub default_disposal: DisposalMode,
 }
 
 impl Default for Preferences {
@@ -50,6 +53,7 @@ impl Default for Preferences {
             large_app_bytes: 1024 * 1024 * 1024,
             disk_warning_percent: 85,
             protected_cookie_domains: Vec::new(),
+            default_disposal: DisposalMode::Trash,
         }
     }
 }
