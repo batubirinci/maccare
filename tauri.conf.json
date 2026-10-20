@@ -4,7 +4,11 @@
   "version": "0.1.0",
   "identifier": "com.maccare.desktop",
   "build": {
-    "frontendDist": "ui"
+    "frontendDist": "ui",
+    "beforeBundleCommand": {
+      "script": "cargo build --release --bin maccare-helper",
+      "cwd": "."
+    }
   },
   "bundle": {
     "active": true,
@@ -16,7 +20,11 @@
       "icons/icon.png"
     ],
     "macOS": {
-      "signingIdentity": "-"
+      "signingIdentity": "-",
+      "files": {
+        "MacOS/maccare-helper": "target/release/maccare-helper",
+        "Library/LaunchDaemons/com.maccare.helper.plist": "macos/com.maccare.helper.plist"
+      }
     }
   },
   "app": {

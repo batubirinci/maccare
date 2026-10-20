@@ -5,6 +5,8 @@ edition = "2024"
 rust-version = "1.95"
 license = "MIT OR Apache-2.0"
 description = "An open-source macOS maintenance app"
+# src/bin/maccare-helper.rs ikinci ikilidir; `cargo run` uygulamayı başlatır.
+default-run = "maccare"
 
 [dependencies]
 blake3 = "=1.8.7"
@@ -26,6 +28,9 @@ tauri = { version = "2", features = ["protocol-asset"] }
 # macOS native recycle fallback: Finder metodu yalnız Çöp Sepeti'ne taşır
 # (kalıcı silme yok); EPERM'de SystemTrash rename yolu korunur (spec madde 6).
 trash = "=5.2.9"
+# Yetkili yardımcı: denetim jetonundan imza doğrulama (Security.framework FFI)
+# için CF türleri; Cargo.lock'ta zaten var (tauri bağımlılığı).
+core-foundation-sys = "=0.8.7"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
