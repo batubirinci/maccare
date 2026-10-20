@@ -2143,6 +2143,38 @@ fn irreversible_band_warns_about_files_added_after_the_scan() {
     }
 }
 
+/// Görev 11 web önizlemesi: koyu temada `text-on-primary` koyu mürekkebe döner ama
+/// `bg-error` koyu kırmızı kalır (2,65:1). Kırmızı bant ve düğmelerde yazı beyaz kalmalı.
+#[test]
+fn red_band_and_buttons_stay_readable_in_dark_mode() {
+    assert!(
+        INDEX_HTML
+            .contains("html.dark .bg-error.text-on-primary {\n      color: #FFFFFF !important;")
+    );
+}
+
+/// Görev 11 (800×600): güvenli silme notu + öğe listesiyle onay penceresi ekrandan
+/// taşıyordu (başlık ve onay düğmesi kırpılıyordu); kart ekrana sığar ve kendi kayar.
+#[test]
+fn confirm_modals_scroll_instead_of_overflowing_the_window() {
+    assert!(
+        INDEX_HTML.contains("#modalCard, #appLeftoverCard { max-height: 100%; overflow-y: auto; }")
+    );
+}
+
+/// Görev 11: Vazgeç/Esc sonrası klavye odağı pencereyi açan düğmeye döner (gövdeye düşmez).
+#[test]
+fn confirm_modal_returns_focus_to_its_trigger() {
+    assert!(APP_JS.contains("modalReturnFocus = document.activeElement;"));
+    assert!(APP_JS.contains("modalReturnFocus?.focus?.();"));
+}
+
+/// Görev 11: sistem konumu temizliğinden sonra satır boyutu bayat kalıyordu (0 öğe · 640 MB).
+#[test]
+fn system_root_row_size_drops_by_the_freed_bytes() {
+    assert!(APP_JS.contains("row.bytes = Math.max(0, (row.bytes ?? 0) - freed);"));
+}
+
 #[test]
 fn secure_delete_note_is_honest_about_ssd_and_apfs() {
     let note = APP_JS

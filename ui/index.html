@@ -149,6 +149,10 @@
     html.dark .text-on-primary {
       color: #141C29 !important;
     }
+    /* bg-error koyu temada da koyu kırmızı: üstündeki yazı beyaz kalır (kırmızı bant ve düğmeler). */
+    html.dark .bg-error.text-on-primary {
+      color: #FFFFFF !important;
+    }
     html.dark .bg-primary-container {
       background-color: #3A2E2A !important;
     }
@@ -626,6 +630,8 @@
     /* İzin penceresi: boş canlı bölge flex `gap-4` boşluğu bırakmasın. display:none değil:
        gizli canlı bölge metinle aynı anda görünür olunca ekran okuyucu okumayabilir. */
     #permissionStatus:empty { margin-top: -1rem; }
+    /* Onay pencereleri dar/kısa pencerede taşmaz: kart ekrana sığar, içerik kart içinde kayar. */
+    #modalCard, #appLeftoverCard { max-height: 100%; overflow-y: auto; }
     /* Disk Haritası (diskmap.js) */
     .dm-canvas-wrap { position: relative; min-height: 320px; }
     #dmTreemap { display: block; border-radius: 12px; user-select: none; -webkit-user-select: none; }

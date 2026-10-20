@@ -952,6 +952,8 @@
    */
   let modalResolveCallback = null;
   let modalDisposalActive = false;
+  // Pencere kapanınca klavye odağı onu açan düğmeye döner.
+  let modalReturnFocus = null;
 
   /* Silme biçimi: seçim onay penceresinde yapılır, ilk seçenek Ayarlar'daki
    * varsayılandır. Kalıcı biçimlerde pencere kırmızıya döner ve "geri alınamaz" der. */
@@ -1192,6 +1194,7 @@
 
     modal.classList.remove('hidden');
     modal.classList.add('flex');
+    modalReturnFocus = document.activeElement;
     if (cancelBtn) cancelBtn.focus();
 
     return new Promise((resolve) => {
@@ -1209,6 +1212,8 @@
         modal.classList.add('hidden');
         modal.classList.remove('flex');
       }
+      modalReturnFocus?.focus?.();
+      modalReturnFocus = null;
       if (modalResolveCallback) {
         // Biçim menüsü açıksa onay seçilen biçimi döndürür (truthy dize).
         const select = document.getElementById('modalDisposal');
@@ -2135,10 +2140,11 @@
       const attempted = Array.isArray(report.attempted) ? report.attempted : [];
       const sameItem = (a, b) => a.rel === b.rel && a.dev === b.dev && a.ino === b.ino;
       row.items = row.items.filter((item) => !attempted.some((done) => sameItem(done, item)));
+      const { moved, freed, failed, issues } = readCleanReport(report);
+      row.bytes = Math.max(0, (row.bytes ?? 0) - freed);
       renderSystemRoots();
       setSystemBusy(false);
       const skipped = report.skippedCount ?? 0;
-      const { moved, freed, failed, issues } = readCleanReport(report);
       // Yeniden çizimde düğme değişti: sonuç bandı aynı satırın yeni düğmesinde ya da ölçme düğmesinde.
       const anchor = systemList.querySelector(`[data-system-root-index="${systemRoots.indexOf(row)}"]`) || systemScanBtn;
       if (failed > 0 || skipped > 0 || moved === 0) {
