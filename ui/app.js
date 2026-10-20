@@ -1072,6 +1072,8 @@
       const onKey = (event) => {
         // Pencere açıkken genel kısayollar (ör. Disk Haritası ⌘A, onay penceresinin Esc'i) çalışmaz.
         event.stopPropagation();
+        // ⌘A/Ctrl+A WebView'in "tümünü seç"ini çalıştırıp arka plandaki metni seçmesin.
+        if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'a' && !event.target.matches?.('input, textarea')) event.preventDefault();
         if (event.key === 'Escape') {
           event.preventDefault();
           finish(false);

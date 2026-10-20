@@ -2162,6 +2162,15 @@ fn confirm_modals_scroll_instead_of_overflowing_the_window() {
     );
 }
 
+/// Belge incelemesi Minör 11: izin penceresi açıkken ⌘A WebView'in "tümünü seç"ini
+/// çalıştırıp arka plandaki metni seçmesin (pencerede odaklı metin alanı yoksa).
+#[test]
+fn permission_modal_blocks_select_all_behind_it() {
+    assert!(APP_JS.contains(
+        "if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'a' && !event.target.matches?.('input, textarea')) event.preventDefault();"
+    ));
+}
+
 /// Görev 11: Vazgeç/Esc sonrası klavye odağı pencereyi açan düğmeye döner (gövdeye düşmez).
 #[test]
 fn confirm_modal_returns_focus_to_its_trigger() {
