@@ -182,7 +182,7 @@ impl SystemTrash {
         if trash_meta.dev() != source_device {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
-                "Trash is not a verified same-volume directory",
+                scanner::trash_probe::TRASH_NOT_VERIFIED,
             ));
         }
         let trash_identity = (trash_meta.dev(), trash_meta.ino());

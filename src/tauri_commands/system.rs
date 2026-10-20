@@ -98,7 +98,14 @@ pub struct EmptyTrashDto {
 /// taşınırken zaten sayıldı).
 pub(crate) fn empty_trash_at(home: &Path, secure: bool) -> std::io::Result<EmptyTrashDto> {
     let home_dir = scanner::open_verified_home(home)?;
-    let (trash, before) = scanner::trash_probe::open_trash(&home_dir)?;
+    let (trash, before) = match scanner::trash_probe::open_trash(&home_dir) {
+        Ok(opened) => opened,
+        // Boşaltılacak bir şey yok.
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(EmptyTrashDto::default());
+        }
+        Err(error) => return Err(error),
+    };
     let device = cap_std::fs::MetadataExt::dev(&before);
     let names = trash
         .entries()?

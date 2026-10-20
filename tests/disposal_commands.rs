@@ -629,3 +629,36 @@ fn empty_trash_skips_a_failing_entry_and_reports_it() {
     assert!(home.join(".Trash/locked/inner.bin").exists());
     assert!(!home.join(".Trash/ok.bin").exists());
 }
+
+#[test]
+fn empty_trash_without_a_trash_folder_has_nothing_to_do() {
+    let (_guard, home) = home();
+
+    let report = system_cmd::empty_trash_at(&home, false).unwrap();
+
+    assert_eq!(report.removed_count, 0);
+    assert_eq!(report.freed_bytes, 0);
+    assert!(report.issues.is_empty());
+}
+
+#[test]
+fn empty_trash_refuses_a_symlinked_trash_folder() {
+    let (_guard, home) = home();
+    write(&home.join("elsewhere/keep.txt"), b"keep");
+    std::os::unix::fs::symlink(home.join("elsewhere"), home.join(".Trash")).unwrap();
+
+    let error = system_cmd::empty_trash_at(&home, false).unwrap_err();
+
+    assert!(error.to_string().contains("Çöp Sepeti"), "{error}");
+    assert_eq!(fs::read(home.join("elsewhere/keep.txt")).unwrap(), b"keep");
+}
+
+#[test]
+fn trash_on_another_device_than_home_is_refused() {
+    // Gerçek bir bağlama yapılamaz; kapı saf karşılaştırma olarak sınanır
+    // (open_trash aynı işlevi çağırır, mevcut testler aynı aygıtta geçer).
+    assert!(scanner::trash_probe::require_same_device(7, 7).is_ok());
+    let error = scanner::trash_probe::require_same_device(7, 8).unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
+    assert!(error.to_string().contains("başka bir diskte"), "{error}");
+}

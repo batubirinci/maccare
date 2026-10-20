@@ -6,6 +6,21 @@ pub const TRASH_ACCESS_GUIDANCE: &str = "MacCare Çöp Sepeti'ne erişemiyor. Si
 
 pub const TRASH_WRITE_DENIED: &str = "Çöp Sepeti'ne yazılamıyor (~/.Trash izinleri). Finder'da Çöp Sepeti'nin sahibinin siz olduğunu kontrol edin.";
 
+pub const TRASH_NOT_VERIFIED: &str =
+    "Çöp Sepeti doğrulanmış bir klasör değil ya da başka bir diskte";
+
+/// `.Trash` aygıtı ev klasörüyle aynı olmalı; değilse okuma ve silme reddedilir.
+pub fn require_same_device(trash_device: u64, home_device: u64) -> io::Result<()> {
+    if trash_device == home_device {
+        Ok(())
+    } else {
+        Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            TRASH_NOT_VERIFIED,
+        ))
+    }
+}
+
 /// Check `~/.Trash` for a move WITHOUT opening it: macOS TCC blocks reading
 /// the Trash without Full Disk Access but allows renaming into it. `lstat`
 /// plus `faccessat(W_OK|X_OK)` never read the directory's contents.
@@ -14,7 +29,7 @@ pub fn check_trash(home: &Dir) -> io::Result<cap_std::fs::Metadata> {
     if meta.file_type().is_symlink() || !meta.is_dir() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
-            "Trash is not a verified same-volume directory",
+            TRASH_NOT_VERIFIED,
         ));
     }
     let name = c".Trash";
@@ -46,9 +61,11 @@ pub fn open_trash(home: &Dir) -> io::Result<(Dir, cap_std::fs::Metadata)> {
     if before.file_type().is_symlink() || !before.is_dir() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
-            "Trash is not a verified same-volume directory",
+            TRASH_NOT_VERIFIED,
         ));
     }
+    // `~/.Trash` üzerine başka bir birim bağlanmışsa içeriği Çöp sayılmaz.
+    require_same_device(before.dev(), home.metadata(".")?.dev())?;
     let trash = home.open_dir(".Trash").map_err(|error| {
         if error.kind() == io::ErrorKind::PermissionDenied
             || error.raw_os_error() == Some(libc::EPERM)

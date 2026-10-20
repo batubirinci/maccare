@@ -204,8 +204,8 @@ fn check_name(name: &OsStr) -> io::Result<()> {
     Ok(())
 }
 
-/// Doğrulama olmadan tek girdiyi siler (Çöp'ü boşaltma ve klasör içi).
-/// Klasörler derinlik öncelikli boşaltılır; ilk hata klasörü olduğu yerde
+/// Doğrulama ve ön tarama olmadan tek girdiyi siler (klasör içi özyineleme;
+/// `erase` ise ad ve kimlik doğrular, ön tarama yapar). Klasörler derinlik öncelikli boşaltılır; ilk hata klasörü olduğu yerde
 /// bırakır ve nedeni döner.
 // ponytail: yarıda kalan klasör silmesi kalan içeriği yerinde bırakır; geri alma yok.
 pub fn erase_entry(parent: &Dir, name: &OsStr, device: u64, secure: bool) -> io::Result<u64> {
