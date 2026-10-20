@@ -1,6 +1,7 @@
 use std::{
+    ffi::CString,
     io::{self, Read, Write},
-    os::fd::AsRawFd,
+    os::fd::{AsRawFd, FromRawFd},
     path::Path,
     sync::{
         Arc, Mutex, OnceLock,
@@ -9,7 +10,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use cap_std::fs::{Dir, MetadataExt, OpenOptions, OpenOptionsExt};
+use cap_std::fs::{Dir, File, MetadataExt};
 use serde::{Deserialize, Serialize};
 
 use crate::scanner::open_verified_home;
@@ -307,13 +308,7 @@ impl LocalStore {
             .get_or_init(|| Mutex::new(()))
             .lock()
             .map_err(|_| io::Error::other("state lock poisoned"))?;
-        let mut options = OpenOptions::new();
-        options
-            .read(true)
-            .write(true)
-            .create(true)
-            .custom_flags(libc::O_NOFOLLOW);
-        let lock = self.directory.open_with(".state.lock", &options)?;
+        let lock = open_nofollow(&self.directory, ".state.lock", libc::O_RDWR | libc::O_CREAT)?;
         if !lock.metadata()?.is_file() {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
@@ -335,9 +330,7 @@ impl LocalStore {
                 "state file is not regular",
             ));
         }
-        let mut options = OpenOptions::new();
-        options.read(true).custom_flags(libc::O_NOFOLLOW);
-        let mut file = self.directory.open_with(name, &options)?;
+        let mut file = open_nofollow(&self.directory, name, libc::O_RDONLY)?;
         let after = file.metadata()?;
         if after.dev() != before.dev() || after.ino() != before.ino() {
             return Err(io::Error::new(
@@ -357,12 +350,21 @@ impl LocalStore {
             NEXT_TEMP.fetch_add(1, Ordering::Relaxed)
         );
         let result = (|| -> io::Result<()> {
-            let mut options = OpenOptions::new();
-            options
-                .write(true)
-                .create_new(true)
-                .custom_flags(libc::O_NOFOLLOW);
-            let mut file = self.directory.open_with(&temporary, &options)?;
+            match self.directory.symlink_metadata(name) {
+                Ok(existing) if !existing.is_file() => {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "state file is not regular",
+                    ));
+                }
+                Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+                _ => {}
+            }
+            let mut file = open_nofollow(
+                &self.directory,
+                &temporary,
+                libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL,
+            )?;
             file.write_all(bytes)?;
             file.sync_all()?;
             self.directory.rename(&temporary, &self.directory, name)?;
@@ -373,6 +375,27 @@ impl LocalStore {
         }
         result
     }
+}
+
+/// Open one entry of `dir` with a real `O_NOFOLLOW`. cap-std 4 resolves paths itself and,
+/// with its default `follow`, retries a final-component symlink after `ELOOP`.
+fn open_nofollow(dir: &Dir, name: &str, flags: libc::c_int) -> io::Result<File> {
+    let name = CString::new(name)
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "state file name has NUL"))?;
+    // SAFETY: `dir` is a live directory descriptor and `name` is NUL-terminated.
+    let fd = unsafe {
+        libc::openat(
+            dir.as_raw_fd(),
+            name.as_ptr(),
+            flags | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+            0o666 as libc::c_uint,
+        )
+    };
+    if fd < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: `fd` was just opened and nothing else owns it.
+    Ok(File::from_std(unsafe { std::fs::File::from_raw_fd(fd) }))
 }
 
 fn open_or_create_child(parent: &Dir, name: &str, device: u64) -> io::Result<Dir> {
@@ -401,7 +424,70 @@ fn open_or_create_child(parent: &Dir, name: &str, device: u64) -> io::Result<Dir
 
 #[cfg(test)]
 mod tests {
-    use super::{LocalStore, OperationKind};
+    use super::{LocalStore, OperationKind, Preferences};
+    use std::{fs, os::unix::fs::symlink, path::PathBuf};
+
+    /// A store with `name` as a relative symlink to `target` in the same directory:
+    /// cap-std already refuses escaping links, but follows ones that stay inside.
+    fn store_with_symlink(
+        name: &str,
+        target_text: Option<&str>,
+    ) -> (tempfile::TempDir, LocalStore, PathBuf, PathBuf) {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().canonicalize().unwrap();
+        let target = root.join("target");
+        if let Some(text) = target_text {
+            fs::write(&target, text).unwrap();
+        }
+        let link = root.join(name);
+        symlink("target", &link).unwrap();
+        let store = LocalStore::new(root).unwrap();
+        (temp, store, link, target)
+    }
+
+    #[test]
+    fn symlinked_state_lock_is_refused_and_target_is_not_created() {
+        let (_temp, store, link, target) = store_with_symlink(".state.lock", None);
+        assert!(store.save_preferences(&Preferences::default()).is_err());
+        assert!(!target.exists());
+        assert!(
+            fs::symlink_metadata(&link)
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
+        assert!(!link.with_file_name("preferences.toml").exists());
+    }
+
+    #[test]
+    fn symlinked_preferences_file_is_refused_and_target_untouched() {
+        let original = "reduce_motion = true\n";
+        let (_temp, store, link, target) = store_with_symlink("preferences.toml", Some(original));
+        assert!(store.load_preferences().issue.is_some());
+        assert!(store.save_preferences(&Preferences::default()).is_err());
+        assert_eq!(fs::read_to_string(&target).unwrap(), original);
+        assert!(
+            fs::symlink_metadata(&link)
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
+    }
+
+    #[test]
+    fn symlinked_statistics_file_is_refused_and_target_untouched() {
+        let original = "operations = 7\nlogical_bytes = 9\nhistory = []\n";
+        let (_temp, store, link, target) = store_with_symlink("statistics.toml", Some(original));
+        assert!(store.load_statistics().issue.is_some());
+        assert!(store.record_success(OperationKind::QuickClean, 42).is_err());
+        assert_eq!(fs::read_to_string(&target).unwrap(), original);
+        assert!(
+            fs::symlink_metadata(&link)
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
+    }
 
     #[test]
     fn store_seam_rejects_relative_paths_and_records_one_success() {
