@@ -10,14 +10,18 @@ mod helper_protocol;
 use std::{
     fs,
     io::{self, BufRead, BufReader, Write},
-    os::unix::{fs::MetadataExt as _, net::UnixStream},
+    os::unix::{
+        fs::{MetadataExt as _, PermissionsExt as _},
+        net::UnixStream,
+    },
     path::{Path, PathBuf},
+    time::{Duration, Instant},
 };
 
 use cap_std::{ambient_authority, fs::Dir};
 use helper_protocol::{
-    APP_EXECUTABLE, APP_IDENTIFIER, EraseMode, HelperRoot, Peer, PeerVerifier, Request, Response,
-    RootOpener,
+    APP_EXECUTABLE, APP_IDENTIFIER, Budget, EraseMode, HelperRoot, Peer, PeerVerifier, Request,
+    Response, RootOpener,
 };
 
 /// Sabit kökleri geçici klasörlere eşleyen sahte açıcı.
@@ -44,9 +48,18 @@ impl PeerVerifier for FakeVerifier {
     }
 }
 
+struct FailingVerifier;
+
+impl PeerVerifier for FailingVerifier {
+    fn identify(&self, _stream: &UnixStream) -> io::Result<Peer> {
+        Err(io::Error::other("/private/secret: audit token unavailable"))
+    }
+}
+
 fn maccare_peer() -> Peer {
     Peer {
         uid: 501,
+        admin: true,
         path: PathBuf::from(APP_EXECUTABLE),
         identifier: Some(APP_IDENTIFIER.to_owned()),
         signature_valid: true,
@@ -56,21 +69,25 @@ fn maccare_peer() -> Peer {
 fn fake_roots() -> (tempfile::TempDir, PathBuf, FakeRoots) {
     let guard = tempfile::tempdir().unwrap();
     let base = guard.path().canonicalize().unwrap();
-    for dir in ["caches", "logs", "volumes/Disk/501"] {
+    for dir in ["caches/vendor", "logs", "volumes/Disk/501"] {
         fs::create_dir_all(base.join(dir)).unwrap();
     }
     (guard, base.clone(), FakeRoots(base))
 }
 
-fn erase_request(rel: &str, path: &Path) -> Request {
+fn erase_in(root: HelperRoot, rel: &str, path: &Path) -> Request {
     let meta = fs::symlink_metadata(path).unwrap();
     Request::Erase {
-        root: HelperRoot::SystemCaches,
+        root,
         rel: rel.to_owned(),
         dev: meta.dev(),
         ino: meta.ino(),
         mode: EraseMode::Delete,
     }
+}
+
+fn erase_request(rel: &str, path: &Path) -> Request {
+    erase_in(HelperRoot::SystemCaches, rel, path)
 }
 
 #[test]
@@ -107,6 +124,8 @@ fn rejects_unlisted_roots_paths_and_modes() {
     for line in [
         r#"{"op":"size","root":"System"}"#.to_owned(),
         r#"{"op":"size","root":{"ExternalTrash":".."}}"#.to_owned(),
+        r#"{"op":"size","root":{"ExternalTrash":"."}}"#.to_owned(),
+        r#"{"op":"size","root":{"ExternalTrash":"a\u0000b"}}"#.to_owned(),
         r#"{"op":"size","root":{"ExternalTrash":"a/b"}}"#.to_owned(),
         r#"{"op":"size","root":{"ExternalTrash":""}}"#.to_owned(),
         r#"{"op":"size","root":"SystemLogs","uid":0}"#.to_owned(),
@@ -118,12 +137,15 @@ fn rejects_unlisted_roots_paths_and_modes() {
         erase("\"SystemCaches\"", "a/", "Delete"),
         erase("\"SystemCaches\"", "a\\u0000b", "Delete"),
         erase("\"SystemCaches\"", "", "Delete"),
-        erase("\"SystemCaches\"", "com.apple.iconservices", "Delete"),
+        // Sistem kökünde üst düzey klasör silinmez (paylaşımlı kökte ad kapılır).
+        erase("\"SystemCaches\"", "vendor", "Delete"),
+        erase("\"SystemLogs\"", "app.log", "Delete"),
+        erase("\"SystemCaches\"", "com.apple.iconservices/x", "Delete"),
         // APFS büyük-küçük harf duyarsız: aynı klasörün farklı yazımı.
-        erase("\"SystemCaches\"", "COM.APPLE.iconservices", "Delete"),
+        erase("\"SystemCaches\"", "COM.APPLE.iconservices/x", "Delete"),
         erase("\"SystemLogs\"", "Com.Apple.xpc/log.txt", "Delete"),
-        erase("\"SystemLogs\"", "com.apple", "Delete"),
-        erase("\"SystemCaches\"", "x", "Trash"),
+        erase("\"SystemLogs\"", "com.apple/x", "Delete"),
+        erase("\"SystemCaches\"", "x/y", "Trash"),
         format!(
             r#"{{"op":"size","root":"SystemLogs","pad":"{}"}}"#,
             "x".repeat(9000)
@@ -134,7 +156,7 @@ fn rejects_unlisted_roots_paths_and_modes() {
             "kabul edilmemeli: {line}"
         );
     }
-    // Harici Çöp'te kullanıcının kendi com.apple.* dosyası olabilir.
+    // Harici Çöp'te kullanıcının kendi com.apple.* dosyası ve üst düzey öğesi olabilir.
     assert!(
         helper_protocol::parse_request(&erase(
             r#"{"ExternalTrash":"Disk"}"#,
@@ -145,9 +167,15 @@ fn rejects_unlisted_roots_paths_and_modes() {
     );
     // Yalnız ilk bileşen korunur; "com.applesoft" bir Apple klasörü değildir.
     assert!(
-        helper_protocol::parse_request(&erase("\"SystemCaches\"", "com.applesoft", "Delete"))
+        helper_protocol::parse_request(&erase("\"SystemCaches\"", "com.applesoft/x", "Delete"))
             .is_ok()
     );
+}
+
+#[test]
+fn parse_errors_do_not_echo_serde_details() {
+    let reason = helper_protocol::parse_request(r#"{"op":"size","root":"/etc/x"}"#).unwrap_err();
+    assert_eq!(reason, "geçersiz istek");
 }
 
 #[test]
@@ -167,7 +195,7 @@ fn root_paths_are_fixed_and_use_sender_uid() {
 }
 
 #[test]
-fn authorize_accepts_only_signed_maccare_at_fixed_path() {
+fn authorize_accepts_only_signed_admin_maccare_at_fixed_path() {
     assert_eq!(helper_protocol::authorize(&maccare_peer()), Ok(()));
     let mut other_path = maccare_peer();
     other_path.path = PathBuf::from("/tmp/maccare");
@@ -180,6 +208,12 @@ fn authorize_accepts_only_signed_maccare_at_fixed_path() {
     for peer in [other_path, other_identifier, unsigned, invalid] {
         assert!(helper_protocol::authorize(&peer).is_err(), "{peer:?}");
     }
+    let mut standard_user = maccare_peer();
+    standard_user.admin = false;
+    assert_eq!(
+        helper_protocol::authorize(&standard_user),
+        Err("yönetici değil".to_owned())
+    );
 }
 
 #[test]
@@ -188,7 +222,7 @@ fn erase_checks_identity_and_refuses_symlinks() {
     fs::create_dir_all(base.join("caches/com.example")).unwrap();
     fs::write(base.join("caches/com.example/Cache.db"), b"12345").unwrap();
     fs::write(base.join("outside.txt"), b"keep").unwrap();
-    std::os::unix::fs::symlink(base.join("outside.txt"), base.join("caches/link")).unwrap();
+    std::os::unix::fs::symlink(base.join("outside.txt"), base.join("caches/vendor/link")).unwrap();
 
     let good = erase_request(
         "com.example/Cache.db",
@@ -216,7 +250,7 @@ fn erase_checks_identity_and_refuses_symlinks() {
     assert!(base.join("caches/com.example/Cache.db").exists());
 
     let link = helper_protocol::handle(
-        &erase_request("link", &base.join("caches/link")),
+        &erase_request("vendor/link", &base.join("caches/vendor/link")),
         501,
         &roots,
     );
@@ -226,6 +260,50 @@ fn erase_checks_identity_and_refuses_symlinks() {
     let done = helper_protocol::handle(&good, 501, &roots);
     assert_eq!(done.freed, Some(5), "{done:?}");
     assert!(!base.join("caches/com.example/Cache.db").exists());
+    assert!(
+        base.join("caches/com.example").is_dir(),
+        "satıcı klasörü kalır"
+    );
+}
+
+#[test]
+fn system_roots_keep_top_level_and_shared_folders() {
+    let (_guard, base, roots) = fake_roots();
+    fs::write(base.join("caches/vendor/a"), b"x").unwrap();
+    fs::create_dir_all(base.join("caches/shared")).unwrap();
+    fs::write(base.join("caches/shared/f"), b"x").unwrap();
+    fs::set_permissions(
+        base.join("caches/shared"),
+        fs::Permissions::from_mode(0o1777),
+    )
+    .unwrap();
+
+    let top = helper_protocol::handle(
+        &erase_request("vendor", &base.join("caches/vendor")),
+        501,
+        &roots,
+    );
+    assert!(!top.ok);
+    assert!(base.join("caches/vendor/a").exists());
+
+    let shared = helper_protocol::handle(
+        &erase_request("shared/f", &base.join("caches/shared/f")),
+        501,
+        &roots,
+    );
+    assert_eq!(
+        shared.reason.as_deref(),
+        Some("üst klasör paylaşımlı; silinmez")
+    );
+    assert!(base.join("caches/shared/f").exists());
+
+    let normal = helper_protocol::handle(
+        &erase_request("vendor/a", &base.join("caches/vendor/a")),
+        501,
+        &roots,
+    );
+    assert_eq!(normal.freed, Some(1), "{normal:?}");
+    assert!(!base.join("caches/vendor/a").exists());
 }
 
 #[test]
@@ -242,22 +320,34 @@ fn erase_refuses_symlinked_parent_and_apple_items_even_unparsed() {
     assert!(base.join("elsewhere/data.bin").exists());
 
     // `handle` doğrudan çağrılsa da (ayrıştırma atlansa da) Apple klasörü korunur.
-    let apple = erase_request("COM.APPLE.x", &base.join("caches/COM.APPLE.x"));
+    let apple = erase_request("COM.APPLE.x/a", &base.join("caches/COM.APPLE.x/a"));
     assert!(!helper_protocol::handle(&apple, 501, &roots).ok);
     assert!(base.join("caches/COM.APPLE.x/a").exists());
 }
 
 #[test]
+fn os_errors_reach_the_client_as_fixed_text() {
+    let (_guard, base, roots) = fake_roots();
+    fs::write(base.join("caches/vendor/gone"), b"x").unwrap();
+    let request = erase_request("vendor/gone", &base.join("caches/vendor/gone"));
+    fs::remove_file(base.join("caches/vendor/gone")).unwrap();
+
+    let response = helper_protocol::handle(&request, 501, &roots);
+
+    assert_eq!(response.reason.as_deref(), Some("öğe bulunamadı"));
+}
+
+#[test]
 fn secure_erase_zeroes_through_the_helper() {
     let (_guard, base, roots) = fake_roots();
-    fs::write(base.join("caches/s.bin"), b"secret").unwrap();
-    let mut request = erase_request("s.bin", &base.join("caches/s.bin"));
+    fs::write(base.join("caches/vendor/s.bin"), b"secret").unwrap();
+    let mut request = erase_request("vendor/s.bin", &base.join("caches/vendor/s.bin"));
     if let Request::Erase { mode, .. } = &mut request {
         *mode = EraseMode::SecureDelete;
     }
     let response = helper_protocol::handle(&request, 501, &roots);
     assert_eq!(response.freed, Some(6), "{response:?}");
-    assert!(!base.join("caches/s.bin").exists());
+    assert!(!base.join("caches/vendor/s.bin").exists());
 }
 
 #[test]
@@ -283,6 +373,36 @@ fn size_sums_regular_files_of_one_root() {
 }
 
 #[test]
+fn size_fails_instead_of_reporting_a_partial_total() {
+    let guard = tempfile::tempdir().unwrap();
+    fs::create_dir_all(guard.path().join("a")).unwrap();
+    for name in ["a/1", "a/2", "b"] {
+        fs::write(guard.path().join(name), b"xy").unwrap();
+    }
+    let dir = Dir::open_ambient_dir(guard.path(), ambient_authority()).unwrap();
+    let later = Instant::now() + Duration::from_secs(60);
+
+    let enough = Budget {
+        entries: 10,
+        deadline: later,
+    };
+    assert_eq!(helper_protocol::measure(&dir, false, enough).unwrap(), 6);
+
+    let few = Budget {
+        entries: 2,
+        deadline: later,
+    };
+    let error = helper_protocol::measure(&dir, false, few).unwrap_err();
+    assert_eq!(error.to_string(), "ölçüm sınırı aşıldı");
+
+    let late = Budget {
+        entries: 10,
+        deadline: Instant::now(),
+    };
+    assert!(helper_protocol::measure(&dir, false, late).is_err());
+}
+
+#[test]
 fn fixed_roots_open_without_following_links_and_require_a_mounted_volume() {
     let guard = tempfile::tempdir().unwrap();
     let base = guard.path().canonicalize().unwrap();
@@ -299,9 +419,15 @@ fn fixed_roots_open_without_following_links_and_require_a_mounted_volume() {
     // Geçici klasör `Volumes` ile aynı diskte: bağlama noktası değil.
     let volume = HelperRoot::ExternalTrash("Disk".to_owned());
     assert!(helper_protocol::open_fixed_root(&top, &volume, 501).is_err());
+    // Yerel disk denetimi gerçek bir yerel klasörü tanır.
+    assert!(helper_protocol::is_local_volume(&top).unwrap());
 }
 
-fn round_trip(verifier: FakeVerifier, roots: FakeRoots, line: &str) -> Response {
+fn round_trip(
+    verifier: impl PeerVerifier + Send + 'static,
+    roots: FakeRoots,
+    line: &str,
+) -> Response {
     let (client, server) = UnixStream::pair().unwrap();
     let worker =
         std::thread::spawn(move || helper_protocol::serve_connection(&server, &verifier, &roots));
@@ -315,29 +441,47 @@ fn round_trip(verifier: FakeVerifier, roots: FakeRoots, line: &str) -> Response 
 #[test]
 fn connection_from_unknown_sender_is_refused_before_reading() {
     let (_guard, base, roots) = fake_roots();
-    fs::write(base.join("caches/a.bin"), b"x").unwrap();
+    fs::write(base.join("caches/vendor/a.bin"), b"x").unwrap();
     let mut stranger = maccare_peer();
     stranger.path = PathBuf::from("/Users/x/evil");
-    let request =
-        serde_json::to_string(&erase_request("a.bin", &base.join("caches/a.bin"))).unwrap();
+    let request = serde_json::to_string(&erase_request(
+        "vendor/a.bin",
+        &base.join("caches/vendor/a.bin"),
+    ))
+    .unwrap();
 
     let response = round_trip(FakeVerifier(stranger), roots, &format!("{request}\n"));
 
+    let reason = response.reason.unwrap();
     assert!(!response.ok);
-    assert!(response.reason.unwrap().contains("yönetici izni geçersiz"));
-    assert!(base.join("caches/a.bin").exists());
+    assert!(reason.contains("yönetici izni geçersiz"));
+    assert!(!reason.contains("/Users/x/evil"), "iç yol yanıta sızmamalı");
+    assert!(base.join("caches/vendor/a.bin").exists());
+}
+
+#[test]
+fn connection_whose_sender_cannot_be_identified_is_refused() {
+    let (_guard, _base, roots) = fake_roots();
+    let response = round_trip(FailingVerifier, roots, "{\"op\":\"ping\"}\n");
+    let reason = response.reason.unwrap();
+    assert!(!response.ok);
+    assert!(reason.contains("yönetici izni geçersiz"));
+    assert!(!reason.contains("/private/secret"));
 }
 
 #[test]
 fn connection_from_maccare_erases_and_pings() {
     let (_guard, base, roots) = fake_roots();
-    fs::write(base.join("caches/a.bin"), b"xyz").unwrap();
-    let request =
-        serde_json::to_string(&erase_request("a.bin", &base.join("caches/a.bin"))).unwrap();
+    fs::write(base.join("caches/vendor/a.bin"), b"xyz").unwrap();
+    let request = serde_json::to_string(&erase_request(
+        "vendor/a.bin",
+        &base.join("caches/vendor/a.bin"),
+    ))
+    .unwrap();
 
     let response = round_trip(FakeVerifier(maccare_peer()), roots, &format!("{request}\n"));
     assert_eq!(response.freed, Some(3), "{response:?}");
-    assert!(!base.join("caches/a.bin").exists());
+    assert!(!base.join("caches/vendor/a.bin").exists());
 
     let (_guard2, _base2, roots2) = fake_roots();
     let ping = round_trip(FakeVerifier(maccare_peer()), roots2, "{\"op\":\"ping\"}\n");
@@ -346,16 +490,74 @@ fn connection_from_maccare_erases_and_pings() {
 }
 
 #[test]
+fn external_trash_is_scoped_to_the_sender_uid() {
+    let (guard, base, _roots) = fake_roots();
+    fs::create_dir_all(base.join("volumes/Disk/502")).unwrap();
+    fs::write(base.join("volumes/Disk/501/f"), b"other").unwrap();
+    fs::write(base.join("volumes/Disk/502/f"), b"mine").unwrap();
+    let disk = || HelperRoot::ExternalTrash("Disk".to_owned());
+    let mut sender = maccare_peer();
+    sender.uid = 502;
+    let send = |line: String| {
+        round_trip(
+            FakeVerifier(sender.clone()),
+            FakeRoots(base.clone()),
+            &format!("{line}\n"),
+        )
+    };
+
+    // 501'in dosyasının kimliğiyle bile 502'nin klasörü dışına çıkılamaz.
+    let other = erase_in(disk(), "f", &base.join("volumes/Disk/501/f"));
+    assert!(!send(serde_json::to_string(&other).unwrap()).ok);
+    // İstekte uid alanı kabul edilmez; uid yalnız gönderen kimliğinden gelir.
+    let forged = serde_json::to_string(&other)
+        .unwrap()
+        .replacen('{', r#"{"uid":501,"#, 1);
+    assert!(!send(forged).ok);
+    assert_eq!(fs::read(base.join("volumes/Disk/501/f")).unwrap(), b"other");
+
+    let mine = erase_in(disk(), "f", &base.join("volumes/Disk/502/f"));
+    let done = send(serde_json::to_string(&mine).unwrap());
+    assert_eq!(done.freed, Some(4), "{done:?}");
+    assert!(!base.join("volumes/Disk/502/f").exists());
+    assert!(base.join("volumes/Disk/501/f").exists());
+    drop(guard);
+}
+
+#[test]
 fn malformed_bytes_get_a_refusal_reply() {
     let (_guard, _base, roots) = fake_roots();
+    let response = round_trip(FakeVerifier(maccare_peer()), roots, "\u{fffd}\n");
+    assert!(!response.ok);
+    let (_guard2, _base2, roots2) = fake_roots();
     let (client, server) = UnixStream::pair().unwrap();
     let verifier = FakeVerifier(maccare_peer());
     let worker =
-        std::thread::spawn(move || helper_protocol::serve_connection(&server, &verifier, &roots));
+        std::thread::spawn(move || helper_protocol::serve_connection(&server, &verifier, &roots2));
     (&client).write_all(b"\xff\xfe\n").unwrap();
     let mut reply = String::new();
     BufReader::new(&client).read_line(&mut reply).unwrap();
     worker.join().unwrap().unwrap();
     let response: Response = serde_json::from_str(&reply).unwrap();
     assert!(!response.ok);
+}
+
+#[test]
+fn slow_senders_hit_one_total_deadline() {
+    let (client, server) = UnixStream::pair().unwrap();
+    let dripper = std::thread::spawn(move || {
+        for _ in 0..20 {
+            if (&client).write_all(b" ").is_err() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    });
+    let started = Instant::now();
+
+    let result = helper_protocol::read_request(&server, Duration::from_millis(200));
+
+    assert_eq!(result, Err("istek zaman aşımına uğradı".to_owned()));
+    assert!(started.elapsed() < Duration::from_millis(600));
+    dripper.join().unwrap();
 }
