@@ -165,11 +165,16 @@ impl Scope {
                 disk_map::is_protected(true, &full)
             }
             // Home and the chain leading to it, plus home's own rules below it.
+            // Names compare case-insensitively (APFS): HOME may spell a folder
+            // with other letter case than the scanned tree does.
             Self::AboveHome(offsets) => offsets.iter().any(|offset| {
-                offset.starts_with(segments)
-                    || segments
-                        .strip_prefix(offset.as_slice())
-                        .is_some_and(|rest| disk_map::is_protected(true, rest))
+                let common = offset.len().min(segments.len());
+                let same = offset[..common]
+                    .iter()
+                    .zip(&segments[..common])
+                    .all(|(a, b)| a.eq_ignore_ascii_case(b));
+                same && (segments.len() <= offset.len()
+                    || disk_map::is_protected(true, &segments[offset.len()..]))
             }),
             Self::Outside => false,
             Self::Unknown => true,

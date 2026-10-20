@@ -160,6 +160,17 @@ fn protected_paths_cover_home_root_library_and_dotfiles() {
         !disk_map::is_protected(true, &seg(&["Library", "Application"])),
         "ad öneki üst klasör sayılmaz"
     );
+    // APFS büyük-küçük harf duyarsız: aynı klasörün başka harf yazımı da korunur.
+    assert!(disk_map::is_protected(true, &seg(&["library"])));
+    assert!(disk_map::is_protected(
+        true,
+        &seg(&["LIBRARY", "Application Support"])
+    ));
+    assert!(disk_map::is_protected(
+        true,
+        &seg(&["library", "KEYCHAINS", "login.keychain-db"])
+    ));
+    assert!(disk_map::is_protected(true, &seg(&[".SSH", "id_rsa"])));
     assert!(
         disk_map::is_protected(true, &seg(&["Library", "Keychains", "login.keychain-db"])),
         "korunan ağacın altı da korunur"

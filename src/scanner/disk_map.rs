@@ -602,12 +602,17 @@ pub fn is_protected(root_is_home: bool, segments: &[String]) -> bool {
     if !root_is_home {
         return false;
     }
-    let joined = segments.join("/");
-    if joined == "Library" {
+    // APFS is case-insensitive by default: `library/keychains` is the same
+    // folder as `Library/Keychains`.
+    // ponytail: ASCII case folding only; add Unicode folding if a protected
+    // name ever gains non-ASCII letters.
+    let joined = segments.join("/").to_ascii_lowercase();
+    if joined == "library" {
         return true;
     }
     if HOME_PROTECTED_TREES.iter().any(|tree| {
-        joined == *tree
+        let tree = tree.to_ascii_lowercase();
+        joined == tree
             || joined.starts_with(&format!("{tree}/"))
             // Üst klasörü seçmek korunan ağacı da götürürdü.
             || tree.starts_with(&format!("{joined}/"))

@@ -507,6 +507,37 @@ fn scope_locates_home_under_volume_root_by_identity() {
     assert!(!scope.is_protected(&via_data));
 }
 
+/// Dosya sistemi büyük-küçük harf duyarsız mı (APFS varsayılanı)?
+fn case_insensitive(path: &Path) -> bool {
+    let upper = path.with_file_name(
+        path.file_name()
+            .unwrap()
+            .to_string_lossy()
+            .to_ascii_uppercase(),
+    );
+    upper != path && upper.is_dir()
+}
+
+#[test]
+fn disk_map_protection_ignores_letter_case() {
+    let _serial = disk_map_serial();
+    let (_guard, base, home) = nested_home();
+    if !case_insensitive(&home) {
+        eprintln!("atlandı: dosya sistemi harf duyarlı");
+        return;
+    }
+
+    // Kök, `Library`'nin küçük harf yazımı.
+    assert_refused(&home, &home.join("library"), &[seg(&["Keychains"])]);
+    // HOME diskteki addan farklı harfle: ev klasörü yine korunur.
+    let home_upper = base.join("U");
+    assert_refused(
+        &home_upper,
+        &base,
+        &[seg(&["u"]), seg(&["u", ".ssh"]), seg(&["u", "Library"])],
+    );
+}
+
 #[test]
 fn disk_map_root_beside_home_stays_cleanable() {
     let _serial = disk_map_serial();
