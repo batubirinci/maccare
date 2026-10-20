@@ -30,7 +30,8 @@ mod theme;
 use std::{
     cell::{Cell, RefCell},
     collections::VecDeque,
-    fs, io,
+    fs,
+    io::{self, BufRead as _, BufReader, Write as _},
     os::unix::{
         fs::{MetadataExt as _, PermissionsExt as _},
         net::{UnixListener, UnixStream},
@@ -179,7 +180,16 @@ fn clean(
     transport: &impl HelperTransport,
     auth: &FakeAuthorizer,
 ) -> Result<SystemCleanDto, String> {
-    helper::clean_system_root_with(home, &HelperRoot::SystemLogs, items, mode, transport, auth)
+    // Seçilen her öğe son taramadandır.
+    helper::clean_system_root_with(
+        home,
+        &HelperRoot::SystemLogs,
+        items,
+        items,
+        mode,
+        transport,
+        auth,
+    )
 }
 
 // --- Sistem kökü satırları ---------------------------------------------------
@@ -626,7 +636,7 @@ fn socket_transport_completes_the_nonce_handshake() {
     let (_guard, base) = temp();
     let (socket, server) = serve(&base, base.clone(), 1, true);
 
-    let response = SocketTransport(socket).call(&Request::Ping {}).unwrap();
+    let response = own_socket(socket).call(&Request::Ping {}).unwrap();
 
     server.join().unwrap();
     assert!(response.ok);
@@ -638,7 +648,7 @@ fn socket_transport_returns_the_rejection_line() {
     let (_guard, base) = temp();
     let (socket, server) = serve(&base, base.clone(), 1, false);
 
-    let response = SocketTransport(socket).call(&Request::Ping {}).unwrap();
+    let response = own_socket(socket).call(&Request::Ping {}).unwrap();
 
     server.join().unwrap();
     assert!(!response.ok);
@@ -677,8 +687,9 @@ fn system_clean_erases_through_the_real_protocol() {
         &home,
         &HelperRoot::SystemLogs,
         &selected,
+        &rows[0].items,
         DisposalMode::Delete,
-        &SocketTransport(socket),
+        &own_socket(socket),
         &auth,
     )
     .unwrap();
@@ -689,4 +700,285 @@ fn system_clean_erases_through_the_real_protocol() {
     assert!(!logs.join("vendor/old.log").exists());
     assert!(logs.join("vendor/keep.log").exists());
     assert_eq!(auth.released.get(), 1);
+}
+
+// --- Gözden geçirme düzeltmeleri ----------------------------------------------
+
+/// Yalnız bu test sürecinin uid'iyle dinleyen sokete güvenen taşıyıcı.
+fn own_socket(path: PathBuf) -> SocketTransport {
+    SocketTransport {
+        path,
+        // SAFETY: salt okunur kimlik sorgusu.
+        peer_uid: unsafe { libc::getuid() },
+    }
+}
+
+#[test]
+fn socket_not_owned_by_the_expected_uid_gets_no_bytes() {
+    let (_guard, base) = temp();
+    let socket = base.join("fake.sock");
+    let listener = UnixListener::bind(&socket).unwrap();
+    let server = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut received = Vec::new();
+        std::io::Read::read_to_end(&mut stream, &mut received).unwrap();
+        received
+    });
+
+    let error = SocketTransport {
+        path: socket,
+        peer_uid: 0,
+    }
+    .call(&Request::Ping {})
+    .unwrap_err();
+
+    assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
+    assert!(error.to_string().contains("root'a ait değil"), "{error}");
+    assert!(
+        server.join().unwrap().is_empty(),
+        "sahte sunucuya bayt gitmez"
+    );
+}
+
+#[test]
+fn reply_cut_after_the_request_reports_a_possible_partial_erase() {
+    let (_guard, base) = temp();
+    let socket = base.join("cut.sock");
+    let listener = UnixListener::bind(&socket).unwrap();
+    let server = std::thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        (&stream).write_all(b"{\"nonce\":\"n\"}\n").unwrap();
+        let mut line = String::new();
+        BufReader::new(&stream).read_line(&mut line).unwrap();
+    });
+
+    let error = own_socket(socket).call(&Request::Ping {}).unwrap_err();
+
+    server.join().unwrap();
+    assert_eq!(error.to_string(), helper::REPLY_CUT);
+    assert_eq!(
+        helper::REPLY_CUT,
+        "Süre sınırı aşıldı; öğe kısmen silinmiş olabilir."
+    );
+}
+
+#[test]
+fn authorization_ffi_layout_and_external_form_without_prompt() {
+    assert_eq!(size_of::<helper::AuthorizationItem>(), 32);
+    assert_eq!(size_of::<helper::AuthorizationItemSet>(), 16);
+
+    // AuthorizationCreate(NULL, NULL, 0) → MakeExternalForm → Free; CopyRights yok.
+    let mut grant = helper::SecGrant::create().unwrap();
+    grant.make_external_form().unwrap();
+    let hex = grant.as_ref();
+
+    assert_eq!(hex.len(), 64);
+    assert!(
+        hex.bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+    );
+    assert!(helper_protocol::decode_auth(hex).is_ok());
+}
+
+#[test]
+fn authorization_failures_have_readable_turkish_text() {
+    for status in [-60005, -60006, -60007, -1] {
+        let text = helper::auth_failure_text(status);
+        assert!(text.ends_with("hiçbir öğe silinmedi."), "{text}");
+    }
+    assert!(helper::auth_failure_text(-60005).contains("reddedildi"));
+    assert!(helper::auth_failure_text(-60006).contains("verilmedi"));
+    assert!(helper::auth_failure_text(-60007).contains("istenemedi"));
+    assert!(helper::auth_failure_text(-1).contains("OSStatus -1"));
+}
+
+#[test]
+fn rows_are_capped_and_report_the_truncated_count() {
+    let (_guard, base) = temp();
+    let logs = base.join("logs");
+    fs::create_dir_all(logs.join("vendor")).unwrap();
+    for index in 0..helper::MAX_ROOT_ITEMS + 3 {
+        fs::write(logs.join(format!("vendor/{index:05}.log")), b"").unwrap();
+    }
+
+    let rows = helper::scan_system_roots_with(
+        &[(HelperRoot::SystemLogs, logs)],
+        &fake(unreachable_helper),
+    );
+
+    assert_eq!(rows[0].items.len(), helper::MAX_ROOT_ITEMS);
+    assert_eq!(rows[0].truncated_count, 3);
+    assert_eq!(rows[0].items[0].rel, "vendor/00000.log");
+}
+
+#[test]
+fn symlinked_trashes_folder_is_not_a_user_trash() {
+    let (_guard, base) = temp();
+    let real = base.join("Real");
+    fs::create_dir_all(real.join(".Trashes/501")).unwrap();
+    let linked = base.join("Linked");
+    fs::create_dir_all(base.join("elsewhere/501")).unwrap();
+    fs::create_dir_all(&linked).unwrap();
+    std::os::unix::fs::symlink(base.join("elsewhere"), linked.join(".Trashes")).unwrap();
+
+    assert_eq!(
+        helper::user_trash(&real, 501),
+        Some(real.join(".Trashes/501"))
+    );
+    assert_eq!(helper::user_trash(&linked, 501), None);
+    assert_eq!(helper::user_trash(&real, 502), None);
+}
+
+#[test]
+fn items_outside_the_last_scan_are_skipped() {
+    let (_guard, home) = temp();
+    let scanned = [item("v/a.log", 70), item("v/b.log", 71)];
+    let requested = [
+        item("v/a.log", 70),
+        // Aynı yol, farklı kimlik.
+        item("v/b.log", 99),
+        item("/etc/passwd", 1),
+    ];
+    let transport = fake(|_: &Request| freed(1));
+    let auth = authorizer(&[Ok(HEX_A)]);
+
+    let report = helper::clean_system_root_with(
+        &home,
+        &HelperRoot::SystemLogs,
+        &requested,
+        &scanned,
+        DisposalMode::Delete,
+        &transport,
+        &auth,
+    )
+    .unwrap();
+
+    assert_eq!(report.moved_count, 1);
+    assert_eq!(report.skipped_count, 2);
+    assert_eq!(
+        report
+            .issues
+            .iter()
+            .filter(|issue| issue.contains("taramada olmayan öğe"))
+            .count(),
+        2,
+        "{:?}",
+        report.issues
+    );
+    assert_eq!(
+        erases(&transport.seen.borrow()),
+        [("v/a.log".to_owned(), HEX_A.to_owned())]
+    );
+}
+
+#[test]
+fn nothing_from_the_scan_asks_for_no_password() {
+    let (_guard, home) = temp();
+    let transport = fake(|_: &Request| freed(1));
+    let auth = authorizer(&[]);
+
+    let report = helper::clean_system_root_with(
+        &home,
+        &HelperRoot::SystemLogs,
+        &[item("v/a.log", 70)],
+        &[],
+        DisposalMode::Delete,
+        &transport,
+        &auth,
+    )
+    .unwrap();
+
+    assert_eq!(report.skipped_count, 1);
+    assert!(transport.seen.borrow().is_empty());
+    assert_eq!(auth.acquired.get(), 0);
+}
+
+#[test]
+fn last_system_scan_is_remembered_per_root_and_consumed_after_cleaning() {
+    let logs_item = item("v/a.log", 70);
+    let rows = vec![helper::SystemRootDto {
+        root: HelperRoot::SystemLogs,
+        title: String::new(),
+        path: String::new(),
+        bytes: None,
+        needs_admin: false,
+        items: vec![logs_item.clone(), item("v/b.log", 71)],
+        unlisted_folders: 0,
+        truncated_count: 0,
+        issue: None,
+    }];
+
+    helper::remember_system_scan(&rows);
+
+    assert_eq!(helper::scanned_items(&HelperRoot::SystemCaches), []);
+    assert_eq!(helper::scanned_items(&HelperRoot::SystemLogs).len(), 2);
+    helper::forget_scanned(&HelperRoot::SystemLogs, &[logs_item]);
+    assert_eq!(
+        helper::scanned_items(&HelperRoot::SystemLogs),
+        [item("v/b.log", 71)]
+    );
+}
+
+#[test]
+fn missing_erase_rule_stops_without_a_second_prompt() {
+    let (_guard, home) = temp();
+    let items = [item("v/a.log", 70), item("v/b.log", 71)];
+    let transport = fake(|request: &Request| match request {
+        Request::Erase { .. } => Ok(Response::fail(helper_protocol::ERASE_RULE_MISSING)),
+        _ => freed(0),
+    });
+    let auth = authorizer(&[Ok(HEX_A)]);
+
+    let report = clean(&home, &items, DisposalMode::Delete, &transport, &auth).unwrap();
+
+    assert_eq!(auth.acquired.get(), 1, "yenileme yok");
+    assert_eq!(report.skipped_count, 2);
+    assert_eq!(erases(&transport.seen.borrow()).len(), 1);
+    assert!(
+        report
+            .issues
+            .iter()
+            .any(|issue| issue.contains(helper_protocol::ERASE_RULE_MISSING))
+    );
+}
+
+#[test]
+fn transport_error_mid_operation_moves_on_and_never_leaks_the_external_form() {
+    let (_guard, home) = temp();
+    let items = [item("v/a.log", 70), item("v/b.log", 71)];
+    let transport = fake(|request: &Request| match request {
+        Request::Erase { rel, .. } if rel == "v/a.log" => {
+            Err(io::Error::new(io::ErrorKind::TimedOut, helper::REPLY_CUT))
+        }
+        _ => freed(4),
+    });
+    let auth = authorizer(&[Ok(HEX_A)]);
+
+    let report = clean(&home, &items, DisposalMode::Delete, &transport, &auth).unwrap();
+
+    assert_eq!(report.moved_count, 1);
+    assert_eq!(report.failed_count, 1);
+    assert!(
+        report.issues[0].contains("kısmen silinmiş"),
+        "{:?}",
+        report.issues
+    );
+    assert!(report.issues.iter().all(|issue| !issue.contains(HEX_A)));
+
+    // Err dönen yollar da dış biçimi taşımaz.
+    let cancel = authorizer(&[Err("Yönetici izni verilmedi; hiçbir öğe silinmedi.")]);
+    for result in [
+        clean(&home, &items, DisposalMode::Trash, &transport, &auth),
+        clean(
+            &home,
+            &items,
+            DisposalMode::Delete,
+            &fake(unreachable_helper),
+            &auth,
+        ),
+        clean(&home, &items, DisposalMode::Delete, &transport, &cancel),
+    ] {
+        let error = result.unwrap_err();
+        assert!(!error.contains(HEX_A) && !error.contains(HEX_B), "{error}");
+    }
 }

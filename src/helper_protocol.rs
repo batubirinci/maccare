@@ -73,7 +73,7 @@ pub enum EraseMode {
     SecureDelete,
 }
 
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "op", rename_all = "lowercase", deny_unknown_fields)]
 pub enum Request {
     /// Boş yapı: birim varyant `deny_unknown_fields`'ı uygulamaz (`auth` vb.
@@ -96,11 +96,40 @@ pub enum Request {
     },
 }
 
+/// Elle: `auth` (yetki dış biçimi) hiçbir `{:?}` çıktısına girmez.
+impl std::fmt::Debug for Request {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Ping {} => f.write_str("Ping"),
+            Self::Size { root } => f.debug_struct("Size").field("root", root).finish(),
+            Self::Erase {
+                root,
+                rel,
+                dev,
+                ino,
+                mode,
+                ..
+            } => f
+                .debug_struct("Erase")
+                .field("root", root)
+                .field("rel", rel)
+                .field("dev", dev)
+                .field("ino", ino)
+                .field("mode", mode)
+                .field("auth", &"<redacted>")
+                .finish(),
+        }
+    }
+}
+
 /// Her `erase` için istemcinin aldığı yetki hakkı (spec K8).
 pub const ERASE_RIGHT: &str = "com.maccare.helper.erase";
 /// Yetki dış biçimi eksik, bozuk ya da `ERASE_RIGHT`'ı vermiyor; istemci bu
 /// yanıtta yetkiyi bir kez yeniler.
 pub const AUTH_INVALID: &str = "yetki geçersiz";
+/// Yardımcı `ERASE_RIGHT` kuralını kuramadı: yeni parola işe yaramaz,
+/// istemci yenilemeden durur.
+pub const ERASE_RULE_MISSING: &str = "yetki kuralı kurulamadı";
 
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 pub struct Response {
@@ -161,6 +190,10 @@ pub trait PeerVerifier {
     /// Yetki dış biçimi `ERASE_RIGHT`'ı etkileşimsiz olarak veriyor mu.
     /// Hata metni yalnız günlüğe gider.
     fn check_erase_right(&self, external_form: &[u8; 32]) -> Result<(), String>;
+    /// `ERASE_RIGHT` kuralı kurulu mu; değilse `erase` `ERASE_RULE_MISSING` ile reddedilir.
+    fn erase_rule_ready(&self) -> bool {
+        true
+    }
 }
 
 pub trait RootOpener {
@@ -598,6 +631,9 @@ fn check_right(request: &Request, verifier: &impl PeerVerifier) -> Result<(), St
     let Request::Erase { auth, .. } = request else {
         return Ok(());
     };
+    if !verifier.erase_rule_ready() {
+        return Err(ERASE_RULE_MISSING.to_owned());
+    }
     let form = decode_auth(auth)?;
     verifier.check_erase_right(&form).map_err(|error| {
         eprintln!("maccare-helper: yetki reddedildi: {error}");

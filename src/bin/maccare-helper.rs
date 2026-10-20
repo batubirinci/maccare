@@ -454,6 +454,10 @@ impl PeerVerifier for SecPeerVerifier {
         check_external_form(external_form)
     }
 
+    fn erase_rule_ready(&self) -> bool {
+        self.erase_rule_ready
+    }
+
     fn token(&self, stream: &UnixStream) -> io::Result<Token> {
         let mut token = [0u32; 8];
         let mut length = size_of::<Token>() as libc::socklen_t;

@@ -12,8 +12,9 @@ use std::{
     ffi::{CString, c_char, c_void},
     fs,
     io::{self, BufRead, BufReader, Read, Write},
-    os::unix::{fs::MetadataExt, net::UnixStream},
+    os::unix::{fs::MetadataExt, io::AsRawFd as _, net::UnixStream},
     path::{Path, PathBuf},
+    sync::{Mutex, PoisonError},
     time::Duration,
 };
 
@@ -23,7 +24,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     helper_protocol::{
-        self, AUTH_INVALID, Challenge, Envelope, EraseMode, HelperRoot, Request, Response,
+        self, AUTH_INVALID, Challenge, ERASE_RULE_MISSING, Envelope, EraseMode, HelperRoot,
+        Request, Response,
     },
     model::DisposalMode,
     persistence::{OperationKind, StatsCategory},
@@ -41,20 +43,44 @@ pub(crate) trait HelperTransport {
     fn call(&self, request: &Request) -> io::Result<Response>;
 }
 
+/// İstek gönderildikten sonra yanıt gelmedi (EOF ya da süre): yardımcı işi
+/// yarıda bırakmış olabilir.
+pub(crate) const REPLY_CUT: &str = "Süre sınırı aşıldı; öğe kısmen silinmiş olabilir.";
+
 /// Yardımcı soketi üzerinden nonce el sıkışması + tek istek, tek yanıt (sıra:
 /// `helper_protocol` modül belgesi). Bağlanan, okuyan ve yazan aynı süreçtir;
 /// bağlantı yanıta dek açık kalır.
-pub(crate) struct SocketTransport(pub PathBuf);
+pub(crate) struct SocketTransport {
+    pub path: PathBuf,
+    /// Karşı ucun beklenen uid'i (gerçekte 0). Sahte bir sunucu yetki dış
+    /// biçimini çalıp authd'de başka yönetici haklarına kullanmasın diye
+    /// tek bayt okunmadan ya da yazılmadan önce `getpeereid` ile denetlenir.
+    pub peer_uid: u32,
+}
 
 impl SocketTransport {
     pub(crate) fn system() -> Self {
-        Self(PathBuf::from(helper_protocol::SOCKET_PATH))
+        Self {
+            path: PathBuf::from(helper_protocol::SOCKET_PATH),
+            peer_uid: 0,
+        }
     }
 }
 
 impl HelperTransport for SocketTransport {
     fn call(&self, request: &Request) -> io::Result<Response> {
-        let stream = UnixStream::connect(&self.0)?;
+        let stream = UnixStream::connect(&self.path)?;
+        let (mut uid, mut gid) = (u32::MAX, u32::MAX);
+        // SAFETY: bağlı soket ve iki yazılabilir çıktı.
+        if unsafe { libc::getpeereid(stream.as_raw_fd(), &mut uid, &mut gid) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        if uid != self.peer_uid {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "yardımcı soketi root'a ait değil",
+            ));
+        }
         stream.set_read_timeout(Some(REPLY_TIMEOUT))?;
         stream.set_write_timeout(Some(REPLY_TIMEOUT))?;
         let mut reader = BufReader::new(Read::take(&stream, 2 * helper_protocol::MAX_LINE));
@@ -70,7 +96,13 @@ impl HelperTransport for SocketTransport {
         let mut line = serde_json::to_string(&envelope).map_err(io::Error::other)?;
         line.push('\n');
         (&stream).write_all(line.as_bytes())?;
-        parse_response(&read_line(&mut reader)?)
+        let reply = read_line(&mut reader).map_err(|error| match error.kind() {
+            io::ErrorKind::UnexpectedEof | io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut => {
+                io::Error::new(io::ErrorKind::TimedOut, REPLY_CUT)
+            }
+            _ => error,
+        })?;
+        parse_response(&reply)
     }
 }
 
@@ -80,7 +112,7 @@ fn read_line(reader: &mut impl BufRead) -> io::Result<String> {
     if !line.ends_with('\n') {
         return Err(io::Error::new(
             io::ErrorKind::UnexpectedEof,
-            "yardımcı yanıtı yarım kaldı",
+            "yardımcı bağlantıyı kapattı",
         ));
     }
     Ok(line)
@@ -103,7 +135,7 @@ pub(crate) trait Authorizer {
 
 /// `AuthorizationItem` (SDK `Security/Authorization.h`).
 #[repr(C)]
-struct AuthorizationItem {
+pub(crate) struct AuthorizationItem {
     name: *const c_char,
     value_length: usize,
     value: *mut c_void,
@@ -112,7 +144,7 @@ struct AuthorizationItem {
 
 /// `AuthorizationItemSet` = `AuthorizationRights`.
 #[repr(C)]
-struct AuthorizationItemSet {
+pub(crate) struct AuthorizationItemSet {
     count: u32,
     items: *mut AuthorizationItem,
 }
@@ -122,7 +154,26 @@ const AUTHORIZATION_FLAG_DEFAULTS: u32 = 0;
 const AUTHORIZATION_FLAG_INTERACTION_ALLOWED: u32 = 1 << 0;
 const AUTHORIZATION_FLAG_EXTEND_RIGHTS: u32 = 1 << 1;
 const AUTHORIZATION_FLAG_DESTROY_RIGHTS: u32 = 1 << 3;
+const ERR_AUTHORIZATION_DENIED: i32 = -60005;
 const ERR_AUTHORIZATION_CANCELED: i32 = -60006;
+const ERR_AUTHORIZATION_INTERACTION_NOT_ALLOWED: i32 = -60007;
+
+/// Yetki hatasının kullanıcıya gösterilen metni.
+pub(crate) fn auth_failure_text(status: i32) -> String {
+    match status {
+        ERR_AUTHORIZATION_DENIED => {
+            "Yönetici izni reddedildi (parola yanlış ya da hesap yönetici değil); \
+             hiçbir öğe silinmedi."
+                .to_owned()
+        }
+        ERR_AUTHORIZATION_CANCELED => "Yönetici izni verilmedi; hiçbir öğe silinmedi.".to_owned(),
+        ERR_AUTHORIZATION_INTERACTION_NOT_ALLOWED => {
+            "Yönetici izni istenemedi (parola penceresi açılamadı); hiçbir öğe silinmedi."
+                .to_owned()
+        }
+        other => format!("Yönetici izni alınamadı (OSStatus {other}); hiçbir öğe silinmedi."),
+    }
+}
 
 #[link(name = "Security", kind = "framework")]
 unsafe extern "C" {
@@ -170,17 +221,10 @@ impl Drop for SecGrant {
     }
 }
 
-impl Authorizer for SecAuthorizer {
-    type Grant = SecGrant;
-
-    fn acquire(&self) -> Result<SecGrant, String> {
-        let failed = |status: i32| match status {
-            ERR_AUTHORIZATION_CANCELED => {
-                "Yönetici izni verilmedi; hiçbir öğe silinmedi.".to_owned()
-            }
-            other => format!("Yönetici izni alınamadı (OSStatus {other}); hiçbir öğe silinmedi."),
-        };
-        let name = CString::new(helper_protocol::ERASE_RIGHT).map_err(|_| failed(0))?;
+impl SecGrant {
+    /// `AuthorizationCreate(NULL, NULL, Defaults)`: parola sormaz. Dönüşten
+    /// sonra her çıkışta başvuru `Drop` ile yok edilir.
+    pub(crate) fn create() -> Result<Self, String> {
         let mut reference: AuthorizationRef = std::ptr::null();
         // SAFETY: boş hak/ortam kümesi ve yazılabilir çıktı.
         let created = unsafe {
@@ -192,13 +236,33 @@ impl Authorizer for SecAuthorizer {
             )
         };
         if created != 0 {
-            return Err(failed(created));
+            return Err(auth_failure_text(created));
         }
-        // Buradan sonra her çıkışta başvuru `Drop` ile yok edilir.
-        let mut grant = SecGrant {
+        Ok(Self {
             reference,
             external_form: String::new(),
-        };
+        })
+    }
+
+    /// `AuthorizationMakeExternalForm` → 64 küçük harf onaltılık.
+    pub(crate) fn make_external_form(&mut self) -> Result<(), String> {
+        let mut form = [0u8; 32];
+        // SAFETY: canlı başvuru ve 32 baytlık `AuthorizationExternalForm`.
+        let made = unsafe { AuthorizationMakeExternalForm(self.reference, &mut form) };
+        if made != 0 {
+            return Err(auth_failure_text(made));
+        }
+        self.external_form = form.iter().map(|byte| format!("{byte:02x}")).collect();
+        Ok(())
+    }
+}
+
+impl Authorizer for SecAuthorizer {
+    type Grant = SecGrant;
+
+    fn acquire(&self) -> Result<SecGrant, String> {
+        let name = CString::new(helper_protocol::ERASE_RIGHT).map_err(|_| auth_failure_text(0))?;
+        let mut grant = SecGrant::create()?;
         let mut item = AuthorizationItem {
             name: name.as_ptr(),
             value_length: 0,
@@ -220,15 +284,9 @@ impl Authorizer for SecAuthorizer {
             )
         };
         if copied != 0 {
-            return Err(failed(copied));
+            return Err(auth_failure_text(copied));
         }
-        let mut form = [0u8; 32];
-        // SAFETY: canlı başvuru ve 32 baytlık `AuthorizationExternalForm`.
-        let made = unsafe { AuthorizationMakeExternalForm(grant.reference, &mut form) };
-        if made != 0 {
-            return Err(failed(made));
-        }
-        grant.external_form = form.iter().map(|byte| format!("{byte:02x}")).collect();
+        grant.make_external_form()?;
         Ok(grant)
     }
 }
@@ -378,7 +436,48 @@ pub struct SystemRootDto {
     /// Uygulamanın okuyamadığı satıcı klasörleri: içerikleri listelenmez
     /// (seçilemez) ama `bytes` toplamına dahildir.
     pub unlisted_folders: usize,
+    /// `MAX_ROOT_ITEMS`'tan sonra listelenmeyen öğe sayısı ("+N öğe daha").
+    pub truncated_count: usize,
     pub issue: Option<String>,
+}
+
+/// Kök başına listelenen en çok öğe (onay penceresi ve IPC boyutu).
+pub(crate) const MAX_ROOT_ITEMS: usize = 5000;
+
+/// Son sistem taraması: kök başına kullanıcıya gösterilen öğeler. Temizlik
+/// yalnız bunların alt kümesini kabul eder.
+static LAST_SYSTEM_SCAN: Mutex<Vec<(HelperRoot, Vec<SystemItemDto>)>> = Mutex::new(Vec::new());
+
+pub(crate) fn remember_system_scan(rows: &[SystemRootDto]) {
+    *LAST_SYSTEM_SCAN
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner) = rows
+        .iter()
+        .map(|row| (row.root.clone(), row.items.clone()))
+        .collect();
+}
+
+pub(crate) fn scanned_items(root: &HelperRoot) -> Vec<SystemItemDto> {
+    LAST_SYSTEM_SCAN
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .iter()
+        .find(|(scanned, _)| scanned == root)
+        .map(|(_, items)| items.clone())
+        .unwrap_or_default()
+}
+
+/// Temizlik denenen öğeler taramadan düşer (aynı öğe ikinci kez gönderilmez).
+pub(crate) fn forget_scanned(root: &HelperRoot, done: &[SystemItemDto]) {
+    for (scanned, items) in LAST_SYSTEM_SCAN
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .iter_mut()
+    {
+        if scanned == root {
+            items.retain(|item| !done.contains(item));
+        }
+    }
 }
 
 fn root_title(root: &HelperRoot) -> String {
@@ -414,12 +513,21 @@ pub(crate) fn system_root_paths(volumes: &Path, uid: u32) -> Vec<(HelperRoot, Pa
         let Ok(name) = entry.file_name().into_string() else {
             continue;
         };
-        let trash = path.join(".Trashes").join(uid.to_string());
-        if fs::symlink_metadata(&trash).is_ok_and(|meta| meta.is_dir()) {
+        if let Some(trash) = user_trash(&path, uid) {
             roots.push((HelperRoot::ExternalTrash(name), trash));
         }
     }
     roots
+}
+
+/// Birimdeki `.Trashes/<uid>`: iki bileşen de bağlantı olmayan gerçek klasör.
+pub(crate) fn user_trash(volume: &Path, uid: u32) -> Option<PathBuf> {
+    let real_dir = |path: &Path| {
+        fs::symlink_metadata(path).is_ok_and(|meta| meta.is_dir() && !meta.file_type().is_symlink())
+    };
+    let trashes = volume.join(".Trashes");
+    let trash = trashes.join(uid.to_string());
+    (real_dir(&trashes) && real_dir(&trash)).then_some(trash)
 }
 
 /// Her kök için yardımcıdan boyut ister ve okunabilen silinebilir öğeleri listeler.
@@ -438,6 +546,7 @@ pub(crate) fn scan_system_roots_with(
                 needs_admin: true,
                 items: Vec::new(),
                 unlisted_folders: 0,
+                truncated_count: 0,
                 issue: None,
             };
             match transport.call(&Request::Size { root: root.clone() }) {
@@ -449,7 +558,11 @@ pub(crate) fn scan_system_roots_with(
                 Err(_) => dto.issue = Some(NEEDS_ADMIN.to_owned()),
             }
             match list_items(root, path) {
-                Ok((items, unlisted)) => {
+                Ok((mut items, unlisted)) => {
+                    // ponytail: tüm adlar sıralanmak için bellekte toplanır
+                    // (yalnız iki düzey); çok büyük klasörde akışlı seçim gerekir.
+                    dto.truncated_count = items.len().saturating_sub(MAX_ROOT_ITEMS);
+                    items.truncate(MAX_ROOT_ITEMS);
                     dto.items = items;
                     dto.unlisted_folders = unlisted;
                 }
@@ -534,7 +647,8 @@ fn push_children(
 pub struct SystemCleanDto {
     pub moved_count: usize,
     pub failed_count: usize,
-    /// Yetki yenilenemediği için hiç denenmeyen (ya da yeniden denenemeyen) öğeler.
+    /// Hiç denenmeyen öğeler: son taramada olmayanlar ve yetki yenilenemediği
+    /// ya da yetki kuralı kurulamadığı için işlem durduktan sonrakiler.
     pub skipped_count: usize,
     pub freed_bytes: u64,
     pub issues: Vec<String>,
@@ -548,11 +662,14 @@ pub struct SystemCleanDto {
 /// tek yetki → her öğe için `erase`. "yetki geçersiz" yanıtında (kural
 /// `timeout=300`) eski yetki bırakılır, işlem başına bir kez yenisi istenir ve
 /// aynı öğe yeniden denenir; yine geçersizse ya da kullanıcı iptal ederse işlem
-/// durur, kalanlar atlanır.
+/// durur, kalanlar atlanır. "yetki kuralı kurulamadı" yanıtında yenileme
+/// yapılmadan durulur (yeni parola işe yaramaz). `scanned` (son taramada
+/// gösterilen öğeler) dışındaki öğeler (rel+dev+ino) hiç gönderilmez.
 pub(crate) fn clean_system_root_with<A: Authorizer>(
     home: &Path,
     root: &HelperRoot,
     items: &[SystemItemDto],
+    scanned: &[SystemItemDto],
     mode: DisposalMode,
     transport: &impl HelperTransport,
     authorizer: &A,
@@ -568,6 +685,12 @@ pub(crate) fn clean_system_root_with<A: Authorizer>(
         DisposalMode::SecureDelete => EraseMode::SecureDelete,
     };
     let mut dto = SystemCleanDto::default();
+    let (items, unknown): (Vec<_>, Vec<_>) = items.iter().partition(|item| scanned.contains(item));
+    for item in unknown {
+        dto.skipped_count += 1;
+        dto.issues
+            .push(format!("{}: taramada olmayan öğe", item.rel));
+    }
     if items.is_empty() {
         return Ok(dto);
     }
@@ -608,10 +731,17 @@ pub(crate) fn clean_system_root_with<A: Authorizer>(
                     dto.freed_bytes = dto.freed_bytes.saturating_add(freed);
                     sizes.push(freed);
                 }
-                Ok(response) if response.reason.as_deref() == Some(AUTH_INVALID) => {
+                Ok(response)
+                    if matches!(
+                        response.reason.as_deref(),
+                        Some(AUTH_INVALID | ERASE_RULE_MISSING)
+                    ) =>
+                {
                     // Eski başvuru yenisi istenmeden önce yok edilir.
                     grant = None;
-                    let stop = if renewed {
+                    let stop = if response.reason.as_deref() == Some(ERASE_RULE_MISSING) {
+                        format!("yardımcıda {ERASE_RULE_MISSING}; izni kaldırıp yeniden verin")
+                    } else if renewed {
                         "yönetici izni yenilenemedi".to_owned()
                     } else {
                         renewed = true;
@@ -623,9 +753,9 @@ pub(crate) fn clean_system_root_with<A: Authorizer>(
                             Err(reason) => reason,
                         }
                     };
-                    dto.skipped_count = items.len() - index;
-                    dto.issues
-                        .push(format!("{} öğe atlandı: {stop}", dto.skipped_count));
+                    let left = items.len() - index;
+                    dto.skipped_count += left;
+                    dto.issues.push(format!("{left} öğe atlandı: {stop}"));
                     break 'items;
                 }
                 Ok(response) => {
@@ -673,10 +803,12 @@ pub(crate) fn clean_system_root_with<A: Authorizer>(
 pub fn scan_system_roots() -> Vec<SystemRootDto> {
     // SAFETY: salt okunur kimlik sorgusu.
     let uid = unsafe { libc::getuid() };
-    scan_system_roots_with(
+    let rows = scan_system_roots_with(
         &system_root_paths(Path::new("/Volumes"), uid),
         &SocketTransport::system(),
-    )
+    );
+    remember_system_scan(&rows);
+    rows
 }
 
 /// `root` `scan_system_roots`'tan geldiği gibi döner; `items` kullanıcının
@@ -690,12 +822,16 @@ pub fn clean_system_root(
 ) -> Result<SystemCleanDto, String> {
     let home = super::get_verified_home()?;
     let mode = super::resolve_mode(&home, mode);
-    clean_system_root_with(
+    let report = clean_system_root_with(
         &home,
         &root,
         &items,
+        &scanned_items(&root),
         mode,
         &SocketTransport::system(),
         &SecAuthorizer,
-    )
+    )?;
+    // Ret/iptalde (Err) tarama korunur: kullanıcı başka biçimle yeniden deneyebilir.
+    forget_scanned(&root, &items);
+    Ok(report)
 }

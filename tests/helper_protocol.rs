@@ -886,3 +886,59 @@ fn slow_senders_hit_one_total_deadline() {
     assert!(started.elapsed() < Duration::from_millis(600));
     dripper.join().unwrap();
 }
+
+/// Kural kurulamamış yardımcı: yetki hiç denetlenmez, her yetkiyi kabul ederdi.
+struct NoEraseRule(std::sync::Arc<AtomicU32>);
+
+impl PeerVerifier for NoEraseRule {
+    fn token(&self, _stream: &UnixStream) -> io::Result<Token> {
+        Ok([7; 8])
+    }
+
+    fn identify(&self, _token: &Token) -> io::Result<Peer> {
+        Ok(maccare_peer())
+    }
+
+    fn check_erase_right(&self, _external_form: &[u8; 32]) -> Result<(), String> {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    }
+
+    fn erase_rule_ready(&self) -> bool {
+        false
+    }
+}
+
+#[test]
+fn erase_without_the_rule_is_refused_with_its_own_reason() {
+    let (_guard, base, roots) = fake_roots();
+    let body = erase_body(&base);
+    let checks = std::sync::Arc::new(AtomicU32::new(0));
+
+    let response = round_trip(NoEraseRule(checks.clone()), roots, &body);
+
+    assert_eq!(
+        response.reason.as_deref(),
+        Some(helper_protocol::ERASE_RULE_MISSING)
+    );
+    assert_ne!(
+        helper_protocol::ERASE_RULE_MISSING,
+        helper_protocol::AUTH_INVALID
+    );
+    assert_eq!(checks.load(Ordering::SeqCst), 0);
+    assert!(base.join("caches/vendor/a.bin").exists());
+}
+
+#[test]
+fn erase_debug_output_hides_the_external_form() {
+    let request = erase_request("vendor/a.bin", Path::new("/"));
+    let Request::Erase { auth, .. } = &request else {
+        unreachable!()
+    };
+
+    let text = format!("{request:?} {request:#?}");
+
+    assert!(!auth.is_empty());
+    assert!(!text.contains(auth.as_str()), "{text}");
+    assert!(text.contains("<redacted>"));
+}
