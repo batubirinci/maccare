@@ -159,12 +159,14 @@
   }
 
   /**
-   * Çöp Sepeti'ni OKUMAK (boyut ölçümü) TCC (Tam Disk Erişimi) gerektirir; taşıma
-   * gerektirmez. Backend bu durumda iletide "Tam Disk Erişimi" ifadesini taşır.
+   * Çöp Sepeti'ni OKUMAK (boyut ölçümü, boşaltma) TCC (Tam Disk Erişimi) gerektirir;
+   * taşıma gerektirmez. Backend bu durumda iletide "Tam Disk Erişimi" ifadesini taşır.
+   * K9: bant yerine izin penceresi; burada (rapor sorunlarında) sürdürülecek işlem yoktur,
+   * yarım işlemi sürdürme `invokeWithPermission`'dadır.
    */
   function maybeShowTrashAccessHelp(message) {
     if (String(message || '').includes('Tam Disk Erişimi')) {
-      document.getElementById('fdaBanner')?.removeAttribute('hidden');
+      requestPermission('fda');
     }
   }
 
@@ -1006,6 +1008,142 @@
     else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
   }
 
+  /* ==========================================================================
+   * İZİN PENCERESİ (spec K9): Tam Disk Erişimi ya da yönetici yardımcısı eksikken
+   * hata yerine "İzin ver" penceresi. macOS izni uygulamadan verdirmez; pencere
+   * doğru Sistem Ayarları sayfasını açar ve izni YALNIZ durum sorgusuyla bekler.
+   * ======================================================================== */
+  const PERMISSION_POLL_MS = 2000;
+  const PERMISSION_TIMEOUT_MS = 5 * 60 * 1000;
+  const PERMISSION_KINDS = {
+    fda: {
+      title: 'Tam Disk Erişimi gerekiyor',
+      reason: 'Çöp Sepeti\'nin içeriğini ölçmek ve boşaltmak için macOS, MacCare\'e Tam Disk Erişimi verilmesini istiyor.',
+      hint: 'Sistem Ayarları → Gizlilik ve Güvenlik → Tam Disk Erişimi\'nde MacCare\'i açın; izin gelince işlem kendiliğinden sürer.',
+      open: () => invokeTauriDetailed('open_system_settings', { pane: 'fullDiskAccess' }),
+      status: 'check_full_disk_access',
+      granted: (data) => !!data?.granted,
+    },
+    helper: {
+      title: 'Yönetici izni gerekiyor',
+      reason: 'Sistem önbelleklerini, sistem günlüklerini ve harici disklerdeki Çöp Sepetlerini temizlemek için MacCare\'in yönetici yardımcısının arka planda çalışmasına izin verilmeli.',
+      hint: 'Sistem Ayarları → Genel → Giriş Öğeleri ve Uzantılar → Arka planda izin ver altında MacCare\'i açın; izin gelince işlem kendiliğinden sürer.',
+      // Kayıt ister; onay gerekiyorsa arka uç Giriş Öğeleri sayfasını kendisi açar (helper.rs register_helper).
+      open: () => invokeTauriDetailed('register_helper'),
+      status: 'helper_status',
+      granted: (data) => data?.registration === 'enabled' && !!data?.reachable,
+    },
+  };
+  let permissionPending = null;
+
+  /** Yalnız durum komutunu yoklar (tarama/silme yok); izin gelirse true, süre dolar ya da iptal edilirse false. */
+  async function waitForPermission(kind, token) {
+    const deadline = Date.now() + PERMISSION_TIMEOUT_MS;
+    while (!token.cancelled && Date.now() < deadline) {
+      const res = await invokeTauriDetailed(PERMISSION_KINDS[kind].status);
+      if (token.cancelled) return false;
+      if (res.ok && PERMISSION_KINDS[kind].granted(res.data)) return true;
+      await waitMs(PERMISSION_POLL_MS);
+    }
+    return false;
+  }
+
+  /** Pencereyi açar; izin gelince true, Vazgeç / Esc / dış tıklama false. Aynı anda tek pencere. */
+  function requestPermission(kind) {
+    if (permissionPending) return permissionPending;
+    const spec = PERMISSION_KINDS[kind];
+    const modal = document.getElementById('permissionModal');
+    const grantBtn = document.getElementById('permissionGrantBtn');
+    const cancelBtn = document.getElementById('permissionCancelBtn');
+    const statusEl = document.getElementById('permissionStatus');
+    if (!spec || !modal || !grantBtn || !cancelBtn) return Promise.resolve(false);
+    document.getElementById('permissionTitle').textContent = spec.title;
+    document.getElementById('permissionReason').textContent = spec.reason;
+    const setStatus = (text) => {
+      if (!statusEl) return;
+      statusEl.textContent = text;
+      statusEl.hidden = !text;
+    };
+    const previousFocus = document.activeElement;
+    const token = { cancelled: false };
+    permissionPending = new Promise((resolve) => {
+      const finish = (granted) => {
+        token.cancelled = true;
+        MacCareMotion.setButtonBusy(grantBtn, false);
+        grantBtn.disabled = false;
+        modal.hidden = true;
+        modal.removeEventListener('keydown', onKey);
+        modal.removeEventListener('click', onBackdrop);
+        grantBtn.onclick = null;
+        cancelBtn.onclick = null;
+        permissionPending = null;
+        previousFocus?.focus?.();
+        resolve(granted);
+      };
+      const onKey = (event) => {
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          finish(false);
+        } else {
+          trapFocus(modal, event);
+        }
+      };
+      const onBackdrop = (event) => { if (event.target === modal) finish(false); };
+      grantBtn.onclick = async () => {
+        grantBtn.disabled = true;
+        MacCareMotion.setButtonBusy(grantBtn, true, 'İzin bekleniyor…');
+        setStatus(spec.hint);
+        const opened = await spec.open();
+        if (token.cancelled) return;
+        let granted = false;
+        if (!opened.ok) {
+          setStatus(opened.reason === 'backend' ? ipcErrorMessage(opened.error) : 'Bağlantı yok: bu eylem uygulama penceresinde çalışır.');
+        } else {
+          granted = await waitForPermission(kind, token);
+          if (token.cancelled) return;
+          if (granted) { finish(true); return; }
+          setStatus('İzin henüz verilmedi. Sistem Ayarları\'nda MacCare\'i açtıysanız Tekrar dene ile yeniden denetleyin.');
+        }
+        MacCareMotion.setButtonBusy(grantBtn, false);
+        grantBtn.disabled = false;
+        grantBtn.textContent = 'Tekrar dene';
+        grantBtn.focus();
+      };
+      cancelBtn.onclick = () => finish(false);
+      modal.addEventListener('keydown', onKey);
+      modal.addEventListener('click', onBackdrop);
+    });
+    grantBtn.textContent = 'İzin ver';
+    setStatus('');
+    modal.hidden = false;
+    // Yıkıcı değil: birincil eylem "İzin ver"e odaklanmak uygundur.
+    grantBtn.focus();
+    return permissionPending;
+  }
+
+  /** Arka uç hatası izin eksikliğinden mi? 'fda' | 'helper' | null. */
+  function permissionKindOf(res) {
+    if (!res || res.ok || res.reason !== 'backend') return null;
+    const message = ipcErrorMessage(res.error);
+    if (message.includes('Tam Disk Erişimi')) return 'fda';
+    if (message.includes('Yönetici izni gerekli')) return 'helper';
+    return null;
+  }
+
+  /**
+   * Kullanıcının ZATEN onayladığı işlemi çağırır. İzin eksikse pencere açılır; izin
+   * gelince aynı komut aynı parametrelerle (seçim, biçim) bir kez daha çağrılır.
+   * Vazgeç → null (işlem iptal, hata metni yok).
+   */
+  async function invokeWithPermission(command, args) {
+    const res = await invokeTauriDetailed(command, args);
+    const kind = permissionKindOf(res);
+    if (!kind) return res;
+    const granted = await requestPermission(kind);
+    if (!granted) return null;
+    return invokeTauriDetailed(command, args);
+  }
+
   /**
    * `disposal: true` → pencere biçim menüsünü gösterir ve onayda seçilen biçimi
    * ('Trash' | 'Delete' | 'SecureDelete') döndürür; vazgeçte false. Tek onay (K4).
@@ -1225,11 +1363,6 @@
       robotBubble.classList.add('animate-bubble-float');
     }
 
-    document.getElementById('fdaOpenSettingsBtn')?.addEventListener('click', async () => {
-      await invokeTauri('open_system_settings', { pane: 'fullDiskAccess' });
-      document.getElementById('fdaBanner')?.setAttribute('hidden', '');
-    });
-
     initConfirmModal();
     loadInitialPreferences();
     initStaticDeviceInfo();
@@ -1270,7 +1403,6 @@
 
   function initHelperControls() {
     [['helperRefreshBtn', 'helper_status', 'Sorgulanıyor…'],
-      ['helperRegisterBtn', 'register_helper', 'İsteniyor…'],
       ['helperUnregisterBtn', 'unregister_helper', 'Kaldırılıyor…']].forEach(([id, command, busy]) => {
       const button = document.getElementById(id);
       button?.addEventListener('click', async () => {
@@ -1284,10 +1416,15 @@
         renderHelperStatus(res.data);
       });
     });
-    const approveBtn = document.getElementById('helperApproveBtn');
-    approveBtn?.addEventListener('click', async () => {
-      const res = await invokeTauriDetailed('open_system_settings', { pane: 'loginItems' });
-      if (!res.ok) showInvokeError(approveBtn, res);
+    // K9: "İzin ver" ve (onay bekliyorsa) "Sistem Ayarları'nı aç" ortak izin penceresini açar;
+    // pencere kapanınca durum bir kez sorgulanır ve yazılır.
+    ['helperRegisterBtn', 'helperApproveBtn'].forEach((id) => {
+      const button = document.getElementById(id);
+      button?.addEventListener('click', async () => {
+        await requestPermission('helper');
+        const res = await invokeTauriDetailed('helper_status');
+        if (res.ok) renderHelperStatus(res.data);
+      });
     });
   }
 
@@ -1653,11 +1790,12 @@
     setOverviewBusy(true);
     let res;
     try {
-      res = await invokeTauriDetailed('perform_quick_clean', { categories, mode });
+      res = await invokeWithPermission('perform_quick_clean', { categories, mode });
     } finally {
       MacCareMotion.setButtonBusy(cleanBtn, false);
       setOverviewBusy(false);
     }
+    if (res === null) return;
     const scanBtn = document.getElementById('quickScanBtn');
 
     if (!res.ok) {
@@ -1832,10 +1970,11 @@
         trashMeasureBtn.disabled = true;
         MacCareMotion.setButtonBusy(trashMeasureBtn, true, 'Ölçülüyor…');
 
-        const res = await invokeTauriDetailed('get_trash_size');
+        const res = await invokeWithPermission('get_trash_size');
         trashMeasureBtn.disabled = false;
         MacCareMotion.setButtonBusy(trashMeasureBtn, false);
 
+        if (res === null) return;
         if (!res.ok) {
           showInvokeError(trashMeasureBtn, res);
           return;
@@ -1886,11 +2025,11 @@
       const mode = confirmed;
       trashEmptyBtn.disabled = true;
       MacCareMotion.setButtonBusy(trashEmptyBtn, true, busyText(mode));
-      const res = await invokeTauriDetailed('empty_trash', { secure: mode === 'SecureDelete' });
+      const res = await invokeWithPermission('empty_trash', { secure: mode === 'SecureDelete' });
       trashEmptyBtn.disabled = false;
       MacCareMotion.setButtonBusy(trashEmptyBtn, false);
+      if (res === null) return;
       if (!res.ok) {
-        maybeShowTrashAccessHelp(ipcErrorMessage(res.error));
         showInvokeError(trashEmptyBtn, res);
         return;
       }
@@ -1924,6 +2063,7 @@
         const row = systemRoots[Number(btn.dataset.systemRootIndex)];
         btn.disabled = busy || !row || row.needsAdmin || !row.items.length;
       });
+      systemList?.querySelectorAll('[data-system-permission]').forEach((btn) => { btn.disabled = busy; });
     };
     const systemRowNote = (row) => {
       const notes = [];
@@ -1935,32 +2075,51 @@
     const renderSystemRoots = () => {
       if (!systemList) return;
       systemList.innerHTML = systemRoots.map((row, index) => {
+        // K9: yönetici izni eksik satır temizlenemez; düğmesi doğrudan izin penceresini açar.
         const size = row.needsAdmin
           ? '<span class="px-2 py-0.5 rounded-full bg-tertiary-fixed text-on-surface font-label-sm text-label-sm uppercase border border-[#2C3442]">Yönetici izni gerekli</span>'
           : `<span class="font-bold">${escapeHtml(formatBytes(row.bytes ?? 0))}</span>`;
-        const disabled = row.needsAdmin || !row.items.length ? ' disabled' : '';
+        const action = row.needsAdmin
+          ? `<button type="button" data-system-permission aria-label="${escapeAttr(row.title)} için yönetici izni ver" class="maccare-disableable px-4 py-2 rounded-xl bg-primary-container text-on-surface font-label-md uppercase font-bold border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] cursor-pointer">İzin ver</button>`
+          : `<button type="button" data-system-root-index="${index}"${row.items.length ? '' : ' disabled'} aria-label="${escapeAttr(row.title)} konumunu onaydan sonra temizle" class="maccare-disableable px-4 py-2 rounded-xl bg-error text-on-primary font-label-md uppercase font-bold border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] cursor-pointer">Temizle</button>`;
         return `<li class="flex items-center justify-between gap-3 p-3 rounded-xl bg-[#FFF8EC] border border-[#2C3442]/20">
           <div class="min-w-0"><span class="font-bold text-on-surface">${escapeHtml(row.title)}</span>
           <span class="block text-body-sm text-on-surface-variant">${escapeHtml(row.path)} · ${row.items.length} öğe${systemRowNote(row)}</span></div>
           <div class="flex items-center gap-3 shrink-0">${size}
-          <button type="button" data-system-root-index="${index}"${disabled} aria-label="${escapeAttr(row.title)} konumunu onaydan sonra temizle" class="maccare-disableable px-4 py-2 rounded-xl bg-error text-on-primary font-label-md uppercase font-bold border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] cursor-pointer">Temizle</button></div>
+          ${action}</div>
         </li>`;
       }).join('');
     };
-    systemScanBtn?.addEventListener('click', async (event) => {
-      const button = event.currentTarget;
+    const measureSystemRoots = async () => {
       setSystemBusy(true);
-      MacCareMotion.setButtonBusy(button, true, 'Ölçülüyor…');
+      MacCareMotion.setButtonBusy(systemScanBtn, true, 'Ölçülüyor…');
       const res = await invokeTauriDetailed('scan_system_roots');
-      MacCareMotion.setButtonBusy(button, false);
+      MacCareMotion.setButtonBusy(systemScanBtn, false);
       if (res.ok) {
         systemRoots = Array.isArray(res.data) ? res.data : [];
         renderSystemRoots();
       }
       setSystemBusy(false);
-      if (!res.ok) showInvokeError(button, res);
+      if (!res.ok) {
+        showInvokeError(systemScanBtn, res);
+        return null;
+      }
+      return systemRoots;
+    };
+    // Yönetici izni eksikse hata yerine izin penceresi; izin gelince ölçüm bir kez yinelenir.
+    const grantAndRemeasure = async () => {
+      if (await requestPermission('helper')) await measureSystemRoots();
+    };
+    systemScanBtn?.addEventListener('click', async () => {
+      const rows = await measureSystemRoots();
+      if (rows && rows.some((row) => row.needsAdmin)) await grantAndRemeasure();
     });
     systemList?.addEventListener('click', async (event) => {
+      const permission = event.target.closest('[data-system-permission]');
+      if (permission) {
+        if (!permission.disabled) await grantAndRemeasure();
+        return;
+      }
       const button = event.target.closest('[data-system-root-index]');
       const row = button && systemRoots[Number(button.dataset.systemRootIndex)];
       if (!row || button.disabled) return;
@@ -1978,8 +2137,12 @@
       const mode = confirmed;
       setSystemBusy(true);
       MacCareMotion.setButtonBusy(button, true, busyText(mode));
-      const res = await invokeTauriDetailed('clean_system_root', { root: row.root, items: row.items, mode });
+      const res = await invokeWithPermission('clean_system_root', { root: row.root, items: row.items, mode });
       MacCareMotion.setButtonBusy(button, false);
+      if (res === null) {
+        setSystemBusy(false);
+        return;
+      }
       if (!res.ok) {
         setSystemBusy(false);
         showInvokeError(button, res);
@@ -1999,7 +2162,7 @@
       const anchor = systemList.querySelector(`[data-system-root-index="${systemRoots.indexOf(row)}"]`) || systemScanBtn;
       if (failed > 0 || skipped > 0 || moved === 0) {
         const parts = [`${moved} öğe ${doneText(mode)}`];
-        if (failed) parts.push(`${failed} öğe silinemedi`);
+        if (failed) parts.push(`${failed} öğe ${failText(mode)}`);
         if (skipped) parts.push(`${skipped} öğe atlandı (işlem durdu; satırda kalır, yeniden denenebilir)`);
         showResultMotion(anchor, false, `${parts.join(', ')}. İlk sorun: ${issues[0] || 'bilinmiyor'}`);
       } else {
@@ -2054,12 +2217,13 @@
       setQcBusy(true);
       let res;
       try {
-        res = await invokeTauriDetailed('perform_quick_clean', { categories: selected, mode });
+        res = await invokeWithPermission('perform_quick_clean', { categories: selected, mode });
       } finally {
         MacCareMotion.setButtonBusy(cleanBtn, false);
         setQcBusy(false);
       }
 
+      if (res === null) return;
       if (!res.ok) {
         // İzin hatası: backend tarama durumunu korur → sonuçlar yerinde kalır.
         // Durum yoksa (ör. Genel Bakış'taki tarama/temizlik tüketti) boş duruma dön.
@@ -2315,12 +2479,13 @@
       setBrowserBusy(true);
       let res;
       try {
-        res = await invokeTauriDetailed('clean_browser', { selection, mode });
+        res = await invokeWithPermission('clean_browser', { selection, mode });
       } finally {
         MacCareMotion.setButtonBusy(cleanBtn, false);
         setBrowserBusy(false);
       }
 
+      if (res === null) return;
       if (!res.ok) {
         // Ön kontrol hatası (ör. Tam Disk Erişimi): hiçbir şey taşınmadı, sonuçlar yerinde kalır.
         showInvokeError(cleanBtn, res);
@@ -2602,11 +2767,12 @@
     setDupBusy(true);
     let res;
     try {
-      res = await invokeTauriDetailed('clean_duplicates', { stateId, groups: selection, mode });
+      res = await invokeWithPermission('clean_duplicates', { stateId, groups: selection, mode });
     } finally {
       MacCareMotion.setButtonBusy(cleanBtn, false);
       setDupBusy(false);
     }
+    if (res === null) return;
     const scanBtn = document.getElementById('dupScanBtn');
 
     if (!res.ok) {
@@ -3259,7 +3425,7 @@
         setPhotosBusy(true);
         let res;
         try {
-          res = await invokeTauriDetailed('clean_photos', {
+          res = await invokeWithPermission('clean_photos', {
             stateId: currentPhotoStateId,
             selection: selectedIndexes,
             mode
@@ -3268,6 +3434,7 @@
           MacCareMotion.setButtonBusy(cleanBtn, false);
           setPhotosBusy(false);
         }
+        if (res === null) return;
 
         if (!res.ok) {
           // İzin hatası: backend durumu korur (ön kontrol durumu tüketmeden önce) →
@@ -3420,7 +3587,13 @@
     const { mode } = confirmed;
     MacCareMotion.setButtonBusy(triggerButton, true, 'Kaldırılıyor…');
     triggerButton.disabled = true;
-    const removed = await invokeTauriDetailed('uninstall_apps', { selection: [app.path], mode });
+    const removed = await invokeWithPermission('uninstall_apps', { selection: [app.path], mode });
+    if (removed === null) {
+      // İzin penceresinde Vazgeç: işlem iptal, hata metni yok.
+      triggerButton.disabled = false;
+      MacCareMotion.setButtonBusy(triggerButton, false);
+      return;
+    }
     const report = removed.ok ? readCleanReport(removed.data || {}) : null;
     if (!report || report.moved === 0) {
       triggerButton.disabled = false;
@@ -3434,12 +3607,14 @@
     let extra = { moved: 0, freed: 0, failed: 0, issues: [] };
     let leftoverError = null;
     if (confirmed.withLeftovers) {
-      const cleaned = await invokeTauriDetailed('clean_app_leftovers', {
+      const cleaned = await invokeWithPermission('clean_app_leftovers', {
         stateId: leftovers.stateId,
         indexes: leftovers.items.map((item) => item.index),
         mode,
       });
-      if (cleaned.ok) extra = readCleanReport(cleaned.data || {});
+      // null: izin penceresinde Vazgeç — kalıntılar yerinde kalır, hata metni yok.
+      if (cleaned === null) extra = { moved: 0, freed: 0, failed: 0, issues: [] };
+      else if (cleaned.ok) extra = readCleanReport(cleaned.data || {});
       else {
         leftoverError = cleaned.reason === 'backend' ? ipcErrorMessage(cleaned.error) : 'Bağlantı yok';
         maybeShowTrashAccessHelp(leftoverError);
@@ -4443,6 +4618,7 @@
   window.MacCareUI = {
     invokeTauri,
     invokeTauriDetailed,
+    invokeWithPermission,
     showInvokeError,
     showResultMotion,
     showToast,

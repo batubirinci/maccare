@@ -666,6 +666,30 @@ fn trash_on_another_device_than_home_is_refused() {
     assert!(error.to_string().contains("başka bir diskte"), "{error}");
 }
 
+/// K9 izin penceresinin yoklaması: yalnız `~/.Trash`'in açılıp açılamadığına
+/// bakar; hiçbir şeyi listelemez, taşımaz ya da silmez. Çöp yoksa kapı da yok.
+#[test]
+fn full_disk_access_probe_is_read_only() {
+    let (_guard, home) = home();
+    assert!(
+        system_cmd::full_disk_access_at(&home).unwrap(),
+        "Çöp yok: izin sorunu yok"
+    );
+    write(&home.join(".Trash/a.bin"), b"x");
+    assert!(system_cmd::full_disk_access_at(&home).unwrap());
+    if unsafe { libc::geteuid() } != 0 {
+        fs::set_permissions(home.join(".Trash"), fs::Permissions::from_mode(0o300)).unwrap();
+        let denied = system_cmd::full_disk_access_at(&home).unwrap();
+        fs::set_permissions(home.join(".Trash"), fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(!denied, "okunamayan Çöp: izin yok");
+    }
+    assert_eq!(
+        fs::read(home.join(".Trash/a.bin")).unwrap(),
+        b"x",
+        "dokunulmaz"
+    );
+}
+
 /// Arayüz `defaultDisposal` göndermezse Çöp Sepeti; seçilen biçim DTO →
 /// `preferences.toml` → DTO yolunda (`to_preferences` / `From<&Preferences>`)
 /// aynen geri gelir.

@@ -881,13 +881,6 @@
          (overflow-x-hidden sticky bottom-0 barlarını viewport'a değil main'e bağlardı) -->
     <main class="relative flex-1 w-full p-6 lg:p-8 pt-16 lg:pt-16 pb-10 lg:pb-10 overflow-x-clip bg-[#FFF8EC]">
 
-      <!-- Tam Disk Erişimi bandı: Çöp Sepeti'ne taşıma TCC izni yüzünden düştüğünde görünür -->
-      <div id="fdaBanner" hidden role="alert"
-           class="mb-4 flex flex-wrap items-center justify-between gap-3 p-4 rounded-2xl border-2 border-[#2C3442] bg-tertiary-fixed text-on-surface shadow-[3px_3px_0px_#2C3442]">
-        <p class="font-body-md text-body-md text-on-surface"><strong>İzin gerekiyor:</strong> Çöp Sepeti'nin boyutunu ölçmek için MacCare'e Tam Disk Erişimi verin. Dosyaları Çöp Sepeti'ne taşımak bu izin olmadan da çalışır.</p>
-        <button id="fdaOpenSettingsBtn" type="button" aria-label="Sistem Ayarları'nda Tam Disk Erişimi bölümünü aç" class="px-4 py-2 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] cursor-pointer">Ayarları Aç</button>
-      </div>
-
       <!-- =================================================================== -->
       <!-- VIEW 1: GENEL BAKIŞ (ORIGINAL STITCH PIXEL-PERFECT SPECIFICATION) -->
       <!-- =================================================================== -->
@@ -2700,6 +2693,25 @@
         <button id="modalConfirmBtn" type="button" class="px-6 py-2.5 rounded-xl bg-primary-container text-on-surface font-label-md text-label-md uppercase font-bold border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] hover:translate-x-[1px] hover:translate-y-[1px] transition-all cursor-pointer">
           Onayla ve Çöpe Taşı
         </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- İZİN PENCERESİ (spec K9, app.js requestPermission): Tam Disk Erişimi ya da yönetici
+       yardımcısı eksikken hata yerine açılır; izni yalnız durum sorgusuyla bekler -->
+  <div id="permissionModal" hidden role="dialog" aria-modal="true" aria-labelledby="permissionTitle" aria-describedby="permissionReason" class="fixed inset-0 z-50 flex items-center justify-center bg-[#141c29]/60 backdrop-blur-sm p-4">
+    <div class="relative w-full max-w-lg bg-[#FFF8EC] border-2 border-[#2C3442] rounded-2xl p-6 shadow-[6px_6px_0px_#2C3442] flex flex-col gap-4">
+      <div class="flex items-center gap-3 border-b-2 border-[#2C3442]/10 pb-3">
+        <div class="w-10 h-10 rounded-xl bg-tertiary-fixed border-2 border-[#2C3442] flex items-center justify-center shrink-0 shadow-[2px_2px_0px_#2C3442]">
+          <span class="material-symbols-outlined text-[22px] text-on-surface" aria-hidden="true">lock_open</span>
+        </div>
+        <h3 id="permissionTitle" class="font-headline-sm text-headline-sm text-on-surface font-bold"></h3>
+      </div>
+      <p id="permissionReason" class="font-body-md text-body-md text-on-surface leading-relaxed"></p>
+      <p id="permissionStatus" hidden aria-live="polite" class="p-3 rounded-xl bg-surface-container-lowest border border-[#2C3442]/20 text-body-sm text-on-surface-variant leading-relaxed"></p>
+      <div class="flex items-center justify-end gap-3 pt-2 border-t-2 border-[#2C3442]/10">
+        <button id="permissionCancelBtn" type="button" class="px-5 py-2.5 rounded-xl bg-surface-container-lowest text-on-surface font-label-md text-label-md uppercase border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] hover:bg-surface-container-high transition-all cursor-pointer">Vazgeç</button>
+        <button id="permissionGrantBtn" type="button" class="maccare-disableable px-6 py-2.5 rounded-xl bg-primary-container text-on-surface font-label-md text-label-md uppercase font-bold border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] transition-all cursor-pointer">İzin ver</button>
       </div>
     </div>
   </div>

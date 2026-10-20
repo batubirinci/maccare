@@ -12,7 +12,9 @@
  * yönetici izni (helper_status/register/unregister), sistem konumları ve Ayarlar tercihlerini taklit eder
  * (öteki ekranların verisi senaryodan bağımsızdır). Silme biçimi: `window.__MC_STUB__.calls` her çağrının
  * `{ command, args }` kaydıdır (ör. args.mode === 'Delete'); `__MC_STUB__.options.partialSystemClean = true`
- * sistem temizliğinde durma senaryosu; `__MC_STUB__.setHelper({ registration: 'enabled' })` izin durumu.
+ * sistem temizliğinde durma senaryosu; `__MC_STUB__.setHelper({ registration: 'enabled', reachable: true })` ve
+ * `__MC_STUB__.setFullDiskAccess(true)` izin durumu. İzin penceresi (K9): başlangıçta Tam Disk Erişimi ve yardımcı
+ * yoktur; "İzin ver"den `options.autoGrantMs` (varsayılan 3000) ms sonra izin gelir ve yarım işlem sürer.
  * Uygulama kaldırma komutları taklit edilmez: o akış yalnız yerel pencerede doğrulanır;
  * başka komut çağrılırsa hata fırlatır, böylece eksik taklit sessiz kalmaz.
  */
@@ -244,8 +246,14 @@
   let helper = { registration: 'notRegistered', reachable: false, version: null, issue: null };
   // Her çağrı `{ command, args }` olarak kaydedilir: `mode`/`secure` parametreleri buradan doğrulanır.
   const calls = [];
-  // true → clean_system_root yalnız ilk öğeyi dener, kalanı atlar (durma senaryosu).
-  const options = { partialSystemClean: false };
+  // partialSystemClean: true → clean_system_root yalnız ilk öğeyi dener, kalanı atlar (durma senaryosu).
+  // autoGrantMs (K9 izin penceresi): "İzin ver" Sistem Ayarları'nı açınca izin bu kadar ms sonra
+  // kendiliğinden gelir ve yarım işlem sürer; null → izin yalnız setHelper/setFullDiskAccess ile gelir.
+  const options = { partialSystemClean: false, autoGrantMs: 3000 };
+  let fullDiskAccess = false;
+  const FDA_ERROR = 'MacCare Çöp Sepeti\'ne erişemiyor. Sistem Ayarları → Gizlilik ve Güvenlik → Tam Disk Erişimi\'nden MacCare\'i açın ve yeniden deneyin.';
+  const helperReady = () => helper.registration === 'enabled' && helper.reachable;
+  const autoGrant = (grant) => { if (options.autoGrantMs != null) setTimeout(grant, options.autoGrantMs); };
 
   /* ---- taklit komutlar ---- */
   const handlers = {
@@ -253,7 +261,17 @@
     get_system_info: () => null,
     get_preferences: () => ({ ...prefs }),
     save_preferences({ preferences }) { prefs = { ...preferences }; return { ok: true }; },
-    open_system_settings: () => ({ ok: true }),
+    open_system_settings({ pane }) {
+      if (pane === 'fullDiskAccess') autoGrant(() => { fullDiskAccess = true; });
+      return { ok: true };
+    },
+    // K9 yoklaması: yalnız durum.
+    check_full_disk_access: () => ({ granted: fullDiskAccess }),
+    async get_trash_size() {
+      await delay(300);
+      if (!fullDiskAccess) throw new Error(FDA_ERROR);
+      return { bytes: 3 * GB };
+    },
     get_statistics: () => null,
     get_system_metrics: () => ({ diskUsedGb: 412, diskTotalGb: 494 }),
     pick_folder: () => null,
@@ -284,21 +302,34 @@
     async clean_photos({ selection }) { await delay(400); return { movedCount: (selection || []).length, freedBytes: 0, issues: [] }; },
 
     // Güvenlik modeli: biçim (`mode`/`secure`) taklitte yalnız `calls`'a kaydedilir; gerçek silme yok.
-    async empty_trash() { await delay(400); return { removedCount: 12, freedBytes: 3 * GB, issues: [] }; },
+    async empty_trash() {
+      await delay(400);
+      if (!fullDiskAccess) throw new Error(FDA_ERROR);
+      return { removedCount: 12, freedBytes: 3 * GB, issues: [] };
+    },
     helper_status: () => ({ ...helper }),
-    async register_helper() { await delay(300); helper = { ...helper, registration: 'requiresApproval', issue: 'Sistem Ayarları\'nda onay bekliyor: Giriş Öğeleri ve Uzantılar → Arka planda izin ver altında MacCare\'i açın.' }; return { ...helper }; },
+    async register_helper() {
+      await delay(300);
+      helper = { ...helper, registration: 'requiresApproval', reachable: false, issue: 'Sistem Ayarları\'nda onay bekliyor: Giriş Öğeleri ve Uzantılar → Arka planda izin ver altında MacCare\'i açın.' };
+      autoGrant(() => { helper = { registration: 'enabled', reachable: true, version: '0.1.0', issue: null }; });
+      return { ...helper };
+    },
     async unregister_helper() { await delay(300); helper = { registration: 'notRegistered', reachable: false, version: null, issue: null }; return { ...helper }; },
+    // Yardımcı hazır değilse (helper_status enabled + reachable değil) her satır "Yönetici izni gerekli".
     async scan_system_roots() {
       await delay(400);
+      const admin = !helperReady();
+      const row = (data, bytes) => ({ ...data, bytes: admin ? null : bytes, needsAdmin: admin, issue: admin ? 'Yönetici izni gerekli' : null });
       return [
-        { root: 'SystemCaches', title: 'Sistem önbellekleri', path: '/Library/Caches', bytes: null, needsAdmin: true, items: [{ rel: 'com.example.app/Cache.db', dev: 1, ino: 2 }], unlistedFolders: 0, truncatedCount: 0, issue: 'Yönetici izni gerekli' },
-        { root: 'SystemLogs', title: 'Sistem günlükleri', path: '/Library/Logs', bytes: 640 * MB, needsAdmin: false, items: [{ rel: 'DiagnosticReports/a.ips', dev: 1, ino: 3 }, { rel: 'Vendor/install.log', dev: 1, ino: 4 }, { rel: 'Vendor/old.log', dev: 1, ino: 5 }], unlistedFolders: 2, truncatedCount: 3, issue: null },
-        { root: { ExternalTrash: 'Yedek' }, title: 'Yedek · Çöp Sepeti', path: '/Volumes/Yedek/.Trashes/501', bytes: 2 * GB, needsAdmin: false, items: [{ rel: 'eski.dmg', dev: 9, ino: 10 }], unlistedFolders: 0, truncatedCount: 0, issue: null },
+        row({ root: 'SystemCaches', title: 'Sistem önbellekleri', path: '/Library/Caches', items: [{ rel: 'com.example.app/Cache.db', dev: 1, ino: 2 }], unlistedFolders: 0, truncatedCount: 0 }, 120 * MB),
+        row({ root: 'SystemLogs', title: 'Sistem günlükleri', path: '/Library/Logs', items: [{ rel: 'DiagnosticReports/a.ips', dev: 1, ino: 3 }, { rel: 'Vendor/install.log', dev: 1, ino: 4 }, { rel: 'Vendor/old.log', dev: 1, ino: 5 }], unlistedFolders: 2, truncatedCount: 3 }, 640 * MB),
+        row({ root: { ExternalTrash: 'Yedek' }, title: 'Yedek · Çöp Sepeti', path: '/Volumes/Yedek/.Trashes/501', items: [{ rel: 'eski.dmg', dev: 9, ino: 10 }], unlistedFolders: 0, truncatedCount: 0 }, 2 * GB),
       ];
     },
     // İlk öğe denenir (attempted), kalanı "durdu" senaryosuyla atlanır: satırda yalnız denenmeyenler kalır.
     async clean_system_root({ items }) {
       await delay(400);
+      if (!helperReady()) throw new Error('Yönetici izni gerekli: yardımcı kayıtlı değil ya da çalışmıyor; hiçbir öğe silinmedi.');
       const list = items || [];
       const attempted = options.partialSystemClean ? list.slice(0, 1) : list;
       const skippedCount = list.length - attempted.length;
@@ -369,6 +400,8 @@
     options,
     /** Yönetici izni durumunu ayarlar, ör. { registration: 'enabled', issue: 'Yardımcıda yetki kuralı kurulamadı…' }. */
     setHelper(next) { helper = { ...helper, ...next }; },
+    /** Tam Disk Erişimi durumunu ayarlar; izin penceresi yoklamada görür ve yarım işlemi sürdürür. */
+    setFullDiskAccess(granted) { fullDiskAccess = !!granted; },
     setScenario(name) {
       if (name !== 'readonly' && !SCENARIOS[name]) throw new Error(`bilinmeyen senaryo: ${name}`);
       state.scenario = name;

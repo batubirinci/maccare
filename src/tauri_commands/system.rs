@@ -222,6 +222,31 @@ pub fn get_trash_size() -> Result<TrashSizeDto, String> {
     trash_size_at(&home).map_err(|error| error.to_string())
 }
 
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AccessDto {
+    pub granted: bool,
+}
+
+/// İzin penceresinin (spec K9) yoklaması: `~/.Trash` açılabiliyor mu?
+/// Salt okunur: içerik listelenmez, hiçbir şey taşınmaz ya da silinmez.
+/// Çöp yoksa ya da sorun izinle ilgili değilse kapı yok sayılır (`true`).
+pub(crate) fn full_disk_access_at(home: &Path) -> std::io::Result<bool> {
+    let home_dir = scanner::open_verified_home(home)?;
+    Ok(match scanner::trash_probe::open_trash(&home_dir) {
+        Ok(_) => true,
+        Err(error) => error.kind() != std::io::ErrorKind::PermissionDenied,
+    })
+}
+
+#[tauri::command(async)]
+pub fn check_full_disk_access() -> Result<AccessDto, String> {
+    let home = super::get_verified_home()?;
+    full_disk_access_at(&home)
+        .map(|granted| AccessDto { granted })
+        .map_err(|error| error.to_string())
+}
+
 /// Çöp'ü boşalt: `secure` yalnız güvenli silme seçildiğinde true.
 #[tauri::command(async)]
 pub fn empty_trash(secure: bool) -> Result<EmptyTrashDto, String> {

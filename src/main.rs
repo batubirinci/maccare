@@ -50,6 +50,7 @@ fn main() {
             tauri_commands::system::set_startup_item_enabled,
             tauri_commands::system::get_trash_size,
             tauri_commands::system::empty_trash,
+            tauri_commands::system::check_full_disk_access,
             tauri_commands::system::open_in_finder,
             tauri_commands::system::open_system_settings,
             tauri_commands::system::get_battery,
