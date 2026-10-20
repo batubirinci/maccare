@@ -2785,7 +2785,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 
 Yardımcıyla konuşma `HelperTransport` arkasındadır (`SocketTransport` gerçek, testte sahte), yetki `Authorizer` arkasındadır (`SecAuthorizer` gerçek, testte sahte). Sistem köklerinde (`/Library/Caches`, `/Library/Logs`) yardımcı üst düzey öğeyi ve paylaşımlı (grup/herkes yazılabilir) üst klasördeki öğeyi silmez; bu yüzden uygulama yalnız **okuyabildiği satıcı klasörlerinin içeriğini** listeler (`rel` = `<satıcı>/<öğe>`, en az iki bileşen): üst düzey dosyalar, `com.apple*` (büyük-küçük harf duyarsız), paylaşımlı klasörler, başka diskler ve bağlantılar listelenmez; okunamayan satıcı klasörleri `unlistedFolders` ile sayılır (içerikleri seçilemez ama `size` toplamına dahildir). Harici Çöp'te (`.Trashes` ve `<uid>` bağlantı olmayan gerçek klasör) üst düzey girdiler listelenir. Kök başına en çok 5000 öğe; fazlası `truncatedCount`. Boyut her kök için yardımcıdan `size` ile istenir; yardımcı yoksa satır `needsAdmin: true` ("Yönetici izni gerekli") olur ve temizlenemez. Son tarama saklanır; temizlik yalnız o taramanın aynı kökündeki öğeleri (rel+dev+ino) kabul eder, diğerleri "taramada olmayan öğe" ile atlanır. İstemci soketin karşı ucunun root olduğunu `getpeereid` ile tek bayt alışverişinden önce denetler. Silme isteği öğenin `rel`'ini ve tarama anındaki dev/ino'sunu taşır; yardımcı ikisini yeniden doğrular. Sistem köklerinde Çöp Sepeti biçimi yoktur (root'a ait öğe kullanıcının Çöp'üne taşınamaz).
 
-> **Uygulama notu (083b23c, 5973d7f):** Aşağıdaki Adım 2 ve Adım 4 kod blokları ilk taslaktır; güncel kod ve testler `src/tauri_commands/helper.rs` ve `tests/helper_client.rs`'dedir. Görev 9 için sözleşme: `SystemItemDto {rel, dev, ino}`; `SystemRootDto {root, title, path, bytes, needsAdmin, items, unlistedFolders, truncatedCount, issue}`; `SystemCleanDto {movedCount, failedCount, skippedCount, freedBytes, issues}`; yardımcı "yetki kuralı kurulamadı" dönerse istemci ikinci parola sormadan durur; yanıt istekten sonra kesilirse öğe sorunu "Süre sınırı aşıldı; öğe kısmen silinmiş olabilir." olur.
+> **Uygulama notu (083b23c, 5973d7f):** Aşağıdaki Adım 2 ve Adım 4 kod blokları ilk taslaktır; güncel kod ve testler `src/tauri_commands/helper.rs` ve `tests/helper_client.rs`'dedir. Görev 9 için sözleşme: `SystemItemDto {rel, dev, ino}`; `SystemRootDto {root, title, path, bytes, needsAdmin, items, unlistedFolders, truncatedCount, issue}`; `SystemCleanDto {movedCount, failedCount, skippedCount, freedBytes, issues, attempted}` (`attempted`: yardımcıya gönderilip sonuç alan öğeler; son taramadan ve arayüz satırından yalnız bunlar düşer); `ping` yanıtı `rule_ready` taşır: kural hazır değilse `clean_system_root` parola sormadan "yetki kuralı kurulamadı" hatasıyla durur ve `helper_status` bunu `issue` olarak gösterir; `erase` yanıtı "yetki kuralı kurulamadı" ise istemci ikinci parola sormadan durur; `erase` yanıtı istekten sonra kesilirse öğe sorunu "Süre sınırı aşıldı; öğe kısmen silinmiş olabilir." olur (ping/size için "yardımcıdan yanıt alınamadı").
 
 **Files:**
 - Create: `src/tauri_commands/helper.rs`
@@ -3696,6 +3696,7 @@ fn trash_card_offers_empty_and_system_roots_mark_admin_rows() {
         "row.unlistedFolders",
         "row.truncatedCount",
         "report.skippedCount",
+        "report.attempted",
         "setSystemBusy(true)",
         "setSystemBusy(false)",
     ] {
@@ -4505,7 +4506,7 @@ Değiştir (önüne iki işleyici eklenir; `trashDisplay` aynı fonksiyonun baş
     // köklerinde `<satıcı>/<öğe>`. `unlistedFolders`: uygulamanın okuyamadığı
     // satıcı klasörleri (seçilemez, ama `bytes` toplamına dahil). `truncatedCount`:
     // 5000 öğe sınırından sonra listelenmeyenler. Temizlik yalnız son taramadaki
-    // öğeleri kabul eder; denenen öğeler taramadan düşer (yeniden ölçmek gerekir).
+    // öğeleri kabul eder; raporun `attempted` öğeleri taramadan düşer.
     let systemRoots = [];
     const systemList = document.getElementById('systemRootsList');
     const systemScanBtn = document.getElementById('systemRootsScanBtn');
@@ -4577,10 +4578,14 @@ Değiştir (önüne iki işleyici eklenir; `trashDisplay` aynı fonksiyonun baş
         showInvokeError(button, res);
         return;
       }
-      // Denenen öğeler sunucu taramasından düştü: yeniden ölçülene dek bu satır temizlenemez.
-      row.items = [];
-      setSystemBusy(false);
+      // Yalnız yardımcıya gönderilip sonuç alan öğeler (`attempted`) sunucu
+      // taramasından düştü; durma/iptal yüzünden gönderilmeyenler satırda kalır.
       const report = res.data || {};
+      const attempted = Array.isArray(report.attempted) ? report.attempted : [];
+      const sameItem = (a, b) => a.rel === b.rel && a.dev === b.dev && a.ino === b.ino;
+      row.items = row.items.filter((item) => !attempted.some((done) => sameItem(done, item)));
+      renderSystemRoots();
+      setSystemBusy(false);
       const skipped = report.skippedCount ?? 0;
       const { moved, freed, failed, issues } = readCleanReport(report);
       if (failed > 0 || skipped > 0 || moved === 0) {
@@ -4764,7 +4769,7 @@ Değiştir:
         { root: 'SystemLogs', title: 'Sistem günlükleri', path: '/Library/Logs', bytes: 640 * MB, needsAdmin: false, items: [{ rel: 'DiagnosticReports/a.ips', dev: 1, ino: 3 }, { rel: 'Vendor/install.log', dev: 1, ino: 4 }], unlistedFolders: 2, truncatedCount: 0, issue: null },
       ];
     },
-    async clean_system_root({ items }) { await delay(400); return { movedCount: (items || []).length, failedCount: 0, skippedCount: 0, freedBytes: 640 * MB, issues: [] }; },
+    async clean_system_root({ items }) { await delay(400); return { movedCount: (items || []).length, failedCount: 0, skippedCount: 0, freedBytes: 640 * MB, issues: [], attempted: items || [] }; },
 ```
 
 Taslağın başlık yorumundaki komut listesine "Çöp'ü boşalt, yönetici izni ve sistem konumları" ekleyin. (Uygulama kaldırma komutları taslakta yoktur; o akış yalnız yerel pencerede doğrulanır.)
