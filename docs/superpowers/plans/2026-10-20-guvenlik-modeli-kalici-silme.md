@@ -4983,4 +4983,12 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 
 ## Spike sonucu
 
-(Görev 1 Adım 7'de doldurulur: `status` değerleri, günlük satırları, seçilen yol K6-A/K6-B.)
+**Seçilen yol: K6-A (`SMAppService.daemon`, ad-hoc imza ile çalışıyor).** 2026-10-20, macOS 26.5, arm64.
+
+- Paket: spike kopyası (5583dfd + Görev 1 Adım 1–4), `tauri build`; `codesign --verify --deep --strict` → valid; ana ikili `com.maccare.desktop` `flags=0x10002(adhoc,runtime)`, yardımcı ad-hoc (Tauri yeniden imzaladı, kimlik bağlayıcı üretimi `maccare-helper-<hash>`), `Contents/Library/LaunchDaemons/com.maccare.helper.plist` `plutil -lint` OK.
+- İlk `--spike-register`: `register=Err("Operation not permitted")`, `status=2` (RequiresApproval) — beklenen.
+- Kullanıcı Sistem Ayarları → Giriş Öğeleri ve Uzantılar → "Arka planda izin ver" altında MacCare'i açtı; ikinci `--spike-register`: `register=None`, `status=1` (Enabled).
+- `launchctl print system/com.maccare.helper`: `managed_by = com.apple.xpc.ServiceManagement`, `program identifier = Contents/MacOS/maccare-helper (mode: 2)`, `parent bundle identifier = com.maccare.desktop`, `runs = 1`, `last exit code = 0`.
+- `/var/tmp/maccare-helper-spike.txt` → `euid=0` (launchd yardımcıyı root olarak başlattı).
+- Görev 7 için düzeltme: `beforeBundleCommand` düz metin verilince `tauri.conf.json`'ın üst klasöründe çalışıyor; çalışan biçim `{"script": "cargo build --release --bin maccare-helper", "cwd": "."}`. Yardımcıya sabit kimlik için `codesign --force -s - -i com.maccare.helper` eki isteğe bağlı (Tauri yeniden imzalıyor; denenmedi).
+- Sonuç: K6-B varyantlarına gerek yok; Görev 7–10 K6-A metniyle uygulanır.
