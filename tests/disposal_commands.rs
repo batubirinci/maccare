@@ -27,11 +27,19 @@ mod theme;
 use std::{
     fs,
     path::{Path, PathBuf},
-    sync::atomic::AtomicBool,
+    sync::{Mutex, MutexGuard, atomic::AtomicBool},
 };
 
 use model::DisposalMode;
 use tauri_commands::{disk_map as disk_cmd, folders as folders_cmd, quick as quick_cmd};
+
+/// Disk Haritası yalnız son iki taramayı tutar; paralel testler birbirinin
+/// durumunu düşürmesin diye sıraya girer.
+fn disk_map_serial() -> MutexGuard<'static, ()> {
+    static LOCK: Mutex<()> = Mutex::new(());
+    LOCK.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
 
 fn home() -> (tempfile::TempDir, PathBuf) {
     let guard = tempfile::tempdir().unwrap();
@@ -113,6 +121,7 @@ fn duplicate_secure_delete_keeps_keeper() {
 
 #[test]
 fn disk_map_delete_mode_erases_whole_folder() {
+    let _serial = disk_map_serial();
     let (_guard, home) = home();
     write(&home.join("Downloads/sub/x.bin"), &[1u8; 300]);
     write(&home.join("Downloads/sub/deep/y.bin"), &[1u8; 200]);
@@ -150,6 +159,7 @@ fn disk_map_delete_mode_erases_whole_folder() {
 
 #[test]
 fn disk_map_secure_delete_refuses_hard_linked_file() {
+    let _serial = disk_map_serial();
     let (_guard, home) = home();
     write(&home.join("Downloads/x.bin"), &[3u8; 4096]);
     fs::hard_link(home.join("Downloads/x.bin"), home.join("other.bin")).unwrap();
@@ -317,4 +327,46 @@ fn missing_mode_uses_saved_default() {
         DisposalMode::Trash,
         "açık seçim varsayılanı ezer"
     );
+}
+
+#[test]
+fn disk_map_refuses_parent_of_protected_tree_in_every_mode() {
+    let _serial = disk_map_serial();
+    for mode in [DisposalMode::Delete, DisposalMode::Trash] {
+        let (_guard, home) = home();
+        fs::create_dir(home.join(".Trash")).unwrap();
+        let kept = home.join("Library/Application Support/MacCare/preferences.toml");
+        write(&kept, b"keep");
+        write(&home.join("Library/Application Support/Other/x.bin"), b"x");
+        let dto = disk_cmd::scan_disk_map_at(
+            &home,
+            Path::new("Library"),
+            &AtomicBool::new(false),
+            |_| {},
+        )
+        .unwrap();
+
+        let report = disk_cmd::trash_disk_map_items_with_mode(
+            &home,
+            dto.scan_id,
+            &[vec!["Application Support".to_owned()]],
+            mode,
+        )
+        .unwrap();
+
+        assert_eq!(report.moved_count, 0, "{mode:?}: {:?}", report.issues);
+        assert!(
+            report
+                .issues
+                .iter()
+                .any(|issue| issue.contains("korunan konum")),
+            "{mode:?}: {:?}",
+            report.issues
+        );
+        assert_eq!(fs::read(&kept).unwrap(), b"keep", "{mode:?}");
+        assert!(
+            home.join("Library/Application Support/Other/x.bin")
+                .exists()
+        );
+    }
 }

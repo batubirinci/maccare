@@ -592,8 +592,9 @@ pub const HOME_PROTECTED_TREES: [&str; 6] = [
 ];
 
 /// The scan root itself is always protected; under the home folder the
-/// `Library` root, the fixed trees (with all descendants) and every top-level
-/// dot entry (itself only) are protected as well.
+/// `Library` root, the fixed trees (with all descendants and every ancestor
+/// folder that contains one) and every top-level dot entry (itself only) are
+/// protected as well.
 pub fn is_protected(root_is_home: bool, segments: &[String]) -> bool {
     if segments.is_empty() {
         return true;
@@ -605,10 +606,12 @@ pub fn is_protected(root_is_home: bool, segments: &[String]) -> bool {
     if joined == "Library" {
         return true;
     }
-    if HOME_PROTECTED_TREES
-        .iter()
-        .any(|tree| joined == *tree || joined.starts_with(&format!("{tree}/")))
-    {
+    if HOME_PROTECTED_TREES.iter().any(|tree| {
+        joined == *tree
+            || joined.starts_with(&format!("{tree}/"))
+            // Üst klasörü seçmek korunan ağacı da götürürdü.
+            || tree.starts_with(&format!("{joined}/"))
+    }) {
         return true;
     }
     // A top-level dot entry (`.cargo`, `.npm`, …) is never moved wholesale, but

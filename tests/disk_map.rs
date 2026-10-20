@@ -149,6 +149,18 @@ fn protected_paths_cover_home_root_library_and_dotfiles() {
     assert!(disk_map::is_protected(true, &seg(&[".ssh"])));
     assert!(!disk_map::is_protected(true, &seg(&["Library", "Caches"])));
     assert!(
+        disk_map::is_protected(true, &seg(&["Library", "Application Support"])),
+        "korunan ağacı içeren üst klasör de korunur"
+    );
+    assert!(!disk_map::is_protected(
+        true,
+        &seg(&["Library", "Application Support", "Other"])
+    ));
+    assert!(
+        !disk_map::is_protected(true, &seg(&["Library", "Application"])),
+        "ad öneki üst klasör sayılmaz"
+    );
+    assert!(
         disk_map::is_protected(true, &seg(&["Library", "Keychains", "login.keychain-db"])),
         "korunan ağacın altı da korunur"
     );
