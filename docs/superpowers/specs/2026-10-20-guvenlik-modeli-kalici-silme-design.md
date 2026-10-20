@@ -60,6 +60,7 @@ metinleri kopyalanmaz.
 | K5 | Güvenli silme sunumu | Her diskte; SSD/APFS'te "tam yok etme garanti edilmez, FileVault önerilir" notu |
 | K6 | Yardımcı kayıt yolu | A: `SMAppService` daemon; ad-hoc imzayla çalışmazsa B: `/Library/LaunchDaemons` |
 | K7 | Çöp'e atılan uygulama bildirimi | Alt proje 2 |
+| K8 | Yardımcıyla silmede yetki (2026-10-20, güvenlik incelemesi sonrası) | Her sistem temizliği işleminde yönetici parolası/Touch ID: özel yetki `com.maccare.helper.erase` (kural `authenticate-admin`, `timeout 0`, paylaşımsız); istemci işlem başına `AuthorizationCopyRights` ile alır, dış biçimini (`AuthorizationMakeExternalForm`, 32 bayt) her `erase` isteğine ekler; yardımcı `AuthorizationCreateFromExternalForm` + etkileşimsiz `AuthorizationCopyRights` ile doğrular, geçmezse reddeder. `size` yetki istemez. Ek olarak: yalnız yönetici uid'i, imza/yol denetimi, nonce + istek sonrası denetim jetonu eşitliği. |
 
 ## 4. Mimari ve bileşenler
 
@@ -117,6 +118,7 @@ biçime göre taşı / sil / üzerine yaz + sil → sonuç bandı "N öğe · X 
 - Uygulama root konumlarında yalnız okuyabildiği kadar tarar; okuyamadığı köklerin
   boyutunu `size` ile ister.
 - Yardımcı kayıtlı değilse sistem satırları "yönetici izni gerekli" olarak işaretlenir.
+- Güvenlik incelemesi eklemeleri (K8): bağlantıda yardımcı doğrulamadan sonra bir nonce gönderir, istek nonce'u taşır ve okunduktan sonra denetim jetonu yeniden okunup eşitliği aranır (`LOCAL_PEERTOKEN` bağlantı anında saklanmaz; `exec` yarışını kapatır); yönetici olmayan uid imza ayrıştırmasından önce reddedilir; her `erase` isteği işlem başına alınmış yetkinin dış biçimini taşır (her sistem temizliğinde parola/Touch ID). Sistem köklerinde üst düzey öğe ve paylaşımlı (grup/herkes yazılabilir) üst klasördeki öğe silinmez.
 
 ## 6. Hata durumları
 
