@@ -4,6 +4,9 @@ mod app;
 mod charts;
 mod cleanup;
 mod eraser;
+// Sunucu tarafı (SystemRoots, serve_connection) yalnız yardımcı ikilisinde kullanılır.
+#[allow(dead_code)]
+mod helper_protocol;
 #[allow(dead_code)]
 mod icons;
 #[allow(dead_code)]
