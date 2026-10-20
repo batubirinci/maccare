@@ -1,4 +1,20 @@
-//! Yetkili yardımcı protokolü: bir JSON istek satırı → bir JSON yanıt satırı.
+//! Yetkili yardımcı protokolü. Bağlantı başına tek istek:
+//!
+//! 1. Yardımcı gönderenin denetim jetonunu okur ve doğrular. Ret: tek
+//!    `Response` satırı (`{"ok":false,"reason":…}`), bağlantı kapanır.
+//! 2. Kabul: yardımcı `Challenge` satırı yazar: `{"nonce":"<64 hex>"}`.
+//! 3. İstemci tek `Envelope` satırı yazar: `{"nonce":"<aynı>","request":{"op":…}}`.
+//! 4. Yardımcı jetonu yeniden okur; doğrulanan jetonla birebir aynı değilse
+//!    ret. Sonra tek `Response` satırı yazar.
+//!
+//! Nonce neden gerekli: XNU `LOCAL_PEERTOKEN`'ı bağlantı anında saklamaz,
+//! `getsockopt` anında soketin son kullanıcısı olan sürecin o anki
+//! görüntüsünden okur. Bir süreç bağlanıp isteği tampona yazar ve izinli
+//! ikiliye `execv` yaparsa doğrulama izinli ikiliyi görür; jeton PID
+//! yeniden kullanımını kapatır ama bu yarışı kapatmaz. Doğrulamadan önce
+//! tampona yazılan satır nonce'u bilemez; istekten sonraki jeton eşliği de
+//! nonce'u okuyup isteği yazanın doğrulanan süreç olduğunu bağlar.
+//!
 //! Ayrıştırma, doğrulama ve yürütme burada; soket ve imza denetimi gibi
 //! platform parçaları `PeerVerifier`/`RootOpener` arkasındadır, böylece
 //! testler root yetkisi olmadan sahte uygulamalarla çalışır. Yalnız std,
@@ -9,7 +25,8 @@
 //! listesi dışında hiçbir yol açılamaz, göreli yol bileşen bileşen ve
 //! bağlantı izlemeden yürünür, silinecek öğe istekteki dev/ino ile eşleşmelidir.
 //! Yanıtlar sabit Türkçe nedenler taşır; işletim sistemi ayrıntısı ve yollar
-//! yalnız günlüğe (`eprintln!`, launchd → sistem günlüğü) yazılır.
+//! yalnız `eprintln!` ile stderr'e yazılır (yardımcıda bilinçli olarak
+//! atılır, bkz. `src/bin/maccare-helper.rs`).
 
 use std::{
     collections::HashSet,
@@ -92,6 +109,24 @@ impl Response {
     }
 }
 
+/// Doğrulamadan sonra yardımcının ilk satırı.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Challenge {
+    pub nonce: String,
+}
+
+/// İstemcinin tek istek satırı; `nonce` son `Challenge`'dakiyle aynı olmalı.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Envelope {
+    pub nonce: String,
+    pub request: Request,
+}
+
+/// Ham denetim jetonu (`audit_token_t`, 32 bayt; pid ve pid sürümü dahil).
+pub type Token = [u32; 8];
+
 /// Bağlanan sürecin denetim jetonundan çıkarılan kimliği.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Peer {
@@ -104,7 +139,10 @@ pub struct Peer {
 }
 
 pub trait PeerVerifier {
-    fn identify(&self, stream: &UnixStream) -> io::Result<Peer>;
+    /// Soketin karşı tarafının şu anki denetim jetonu.
+    fn token(&self, stream: &UnixStream) -> io::Result<Token>;
+    /// Jetondaki sürecin kimliği.
+    fn identify(&self, token: &Token) -> io::Result<Peer>;
 }
 
 pub trait RootOpener {
@@ -126,8 +164,8 @@ pub fn root_path(root: &HelperRoot, uid: u32) -> PathBuf {
 /// Gönderen yalnız /Applications'daki imzalı MacCare ise ve kullanıcı
 /// yöneticiyse kabul. Ret nedeni sabittir; gönderen yolu günlüğe yazılır.
 pub fn authorize(peer: &Peer) -> Result<(), String> {
-    if !peer.signature_valid {
-        return Err("kod imzası geçersiz".to_owned());
+    if !peer.admin {
+        return Err("yönetici değil".to_owned());
     }
     if peer.path != Path::new(APP_EXECUTABLE) {
         eprintln!(
@@ -139,21 +177,37 @@ pub fn authorize(peer: &Peer) -> Result<(), String> {
     if peer.identifier.as_deref() != Some(APP_IDENTIFIER) {
         return Err("beklenmeyen imza kimliği".to_owned());
     }
-    if !peer.admin {
-        return Err("yönetici değil".to_owned());
+    if !peer.signature_valid {
+        return Err("kod imzası geçersiz".to_owned());
     }
     Ok(())
 }
 
-/// Tek istek satırını ayrıştırır ve doğrular.
+/// Tek istek satırını (zarfsız `Request`) ayrıştırır ve doğrular.
 pub fn parse_request(line: &str) -> Result<Request, String> {
+    validate_request(parse_json(line)?)
+}
+
+/// İstemcinin zarf satırını ayrıştırır; nonce eşleşmezse ret.
+pub fn parse_envelope(line: &str, nonce: &str) -> Result<Request, String> {
+    let envelope: Envelope = parse_json(line)?;
+    if envelope.nonce != nonce {
+        return Err("el sıkışma geçersiz".to_owned());
+    }
+    validate_request(envelope.request)
+}
+
+fn parse_json<T: serde::de::DeserializeOwned>(line: &str) -> Result<T, String> {
     if line.len() as u64 > MAX_LINE {
         return Err("istek çok uzun".to_owned());
     }
-    let request: Request = serde_json::from_str(line.trim_end()).map_err(|error| {
+    serde_json::from_str(line.trim_end()).map_err(|error| {
         eprintln!("maccare-helper: geçersiz istek: {error}");
         "geçersiz istek".to_owned()
-    })?;
+    })
+}
+
+fn validate_request(request: Request) -> Result<Request, String> {
     match &request {
         Request::Ping => {}
         Request::Size { root } => validate_root(root)?,
@@ -444,34 +498,75 @@ fn entry_bytes(dir: &Dir, name: &OsStr, top: bool, walk: &mut Walk) -> io::Resul
     Ok(total)
 }
 
-/// Bir bağlantıya hizmet eder: önce gönderen, sonra tek istek, tek yanıt.
+/// Bir bağlantıya hizmet eder (sıra modül belgesinde); gönderilen son yanıtı döner.
 pub fn serve_connection(
     stream: &UnixStream,
     verifier: &impl PeerVerifier,
     roots: &impl RootOpener,
-) -> io::Result<()> {
-    let peer = verifier
-        .identify(stream)
+) -> io::Result<Response> {
+    let response = match verified_peer(stream, verifier) {
+        Err(reason) => Response::fail(format!("yönetici izni geçersiz: {reason}")),
+        Ok((peer, token)) => {
+            let nonce = new_nonce()?;
+            write_line(
+                stream,
+                &Challenge {
+                    nonce: nonce.clone(),
+                },
+            )?;
+            match read_request(stream, READ_TIMEOUT, &nonce) {
+                Err(reason) => Response::fail(reason),
+                // İsteği yazan, doğrulanan süreç görüntüsü olmalı.
+                Ok(request) => match verifier.token(stream) {
+                    Ok(again) if again == token => handle(&request, peer.uid, roots),
+                    _ => Response::fail("yönetici izni geçersiz: gönderen değişti"),
+                },
+            }
+        }
+    };
+    write_line(stream, &response)?;
+    Ok(response)
+}
+
+fn verified_peer(
+    stream: &UnixStream,
+    verifier: &impl PeerVerifier,
+) -> Result<(Peer, Token), String> {
+    let (peer, token) = verifier
+        .token(stream)
+        .and_then(|token| Ok((verifier.identify(&token)?, token)))
         .map_err(|error| {
             eprintln!("maccare-helper: gönderen doğrulanamadı: {error}");
             "gönderen doğrulanamadı".to_owned()
-        })
-        .and_then(|peer| authorize(&peer).map(|()| peer));
-    let response = match peer {
-        Err(reason) => Response::fail(format!("yönetici izni geçersiz: {reason}")),
-        Ok(peer) => match read_request(stream, READ_TIMEOUT) {
-            Ok(request) => handle(&request, peer.uid, roots),
-            Err(reason) => Response::fail(reason),
-        },
-    };
-    let mut out = serde_json::to_string(&response).map_err(io::Error::other)?;
+        })?;
+    authorize(&peer)?;
+    Ok((peer, token))
+}
+
+/// 32 baytlık rastgele nonce, onaltılık.
+fn new_nonce() -> io::Result<String> {
+    let mut bytes = [0u8; 32];
+    // SAFETY: 32 baytlık yazılabilir tampon (getentropy en çok 256 bayt alır).
+    if unsafe { libc::getentropy(bytes.as_mut_ptr().cast(), bytes.len()) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
+}
+
+fn write_line(stream: &UnixStream, value: &impl Serialize) -> io::Result<()> {
+    let mut out = serde_json::to_string(value).map_err(io::Error::other)?;
     out.push('\n');
     let mut writer = stream;
     writer.write_all(out.as_bytes())
 }
 
-/// Tek istek satırını `timeout` toplam süre içinde okur ve ayrıştırır.
-pub fn read_request(stream: &UnixStream, timeout: Duration) -> Result<Request, String> {
+/// Tek zarf satırını `timeout` toplam süre içinde okur, ayrıştırır ve
+/// `nonce`'u denetler.
+pub fn read_request(
+    stream: &UnixStream,
+    timeout: Duration,
+    nonce: &str,
+) -> Result<Request, String> {
     const TIMED_OUT: &str = "istek zaman aşımına uğradı";
     let deadline = Instant::now() + timeout;
     let mut line = Vec::new();
@@ -506,7 +601,7 @@ pub fn read_request(stream: &UnixStream, timeout: Duration) -> Result<Request, S
         line.truncate(end + 1);
     }
     let line = String::from_utf8(line).map_err(|_| "geçersiz istek".to_owned())?;
-    parse_request(&line)
+    parse_envelope(&line, nonce)
 }
 
 /// Gerçek kökler: `/`'dan bileşen bileşen, bağlantı izlemeden açılır.
@@ -529,8 +624,8 @@ impl RootOpener for SystemRoots {
 // ponytail: birim kimliği ad + bağlama noktası + silmede dev/ino ile sabitlenir;
 // UUID (getattrlist FFI) gerekirse burada eklenir (plan P11).
 // ponytail: MNT_LOCAL birim açıldıktan sonra denetlenir; askıdaki bir ağ
-// biriminde `open_child`'ın kendisi bekleyebilir. Görev 7: bağlantı başına
-// izleme süresi (watchdog) yardımcıyı bu durumda da serbest bırakmalı.
+// biriminde `open_child`'ın kendisi bekleyebilir; yardımcıdaki bağlantı
+// izleme süresi (`CONNECTION_LIMIT`) bu durumda süreci sonlandırır.
 // ponytail: "sahipliği yok say" açık birimlerde `st_uid` çağıranın kimliğine
 // göre raporlanabilir; meşru Çöp reddedilirse bu şart gözden geçirilir.
 pub fn open_fixed_root(top: &Dir, root: &HelperRoot, uid: u32) -> io::Result<Dir> {

@@ -31,8 +31,8 @@
 | P7 | Güvenli silme ve sabit bağlantı | `nlink > 1` dosya güvenli silinmez, hata döner. | Başka yoldaki aynı içeriği sıfırlamak kullanıcının seçmediği veriyi yok eder. |
 | P8 | Yardımcı ikilisi yeri | Aynı paketin ikinci ikilisi: `src/bin/maccare-helper.rs`; `eraser.rs` + `helper_protocol.rs` `#[path]` ile paylaşılır; `Cargo.toml`'a `default-run = "maccare"`. | Çalışma alanı (workspace) yok; ayrı crate dosya kopyası ya da yeni bir kütüphane katmanı gerektirirdi. |
 | P9 | Soket ve başlatma | launchd plist'inde `Sockets.Listener` (`SockPathName=/var/run/com.maccare.helper.sock`, `SockPathMode=438` = 0666); yardımcı `launch_activate_socket("Listener")` ile alır, 30 sn boşta kalınca çıkar (talep üzerine başlatma). Soket herkese açıktır; güvenlik dosya izninde değil gönderen doğrulamasındadır (spec §5). | `man launchd.plist`: "SockPathMode … Property lists don't support octal, so please convert the value to decimal"; `launch.h`: `launch_activate_socket` macOS 10.10+. |
-| P10 | Gönderen doğrulaması (ad-hoc imza) | `getsockopt(SOL_LOCAL, LOCAL_PEERTOKEN)` → denetim jetonu → `SecCodeCopyGuestWithAttributes(kSecGuestAttributeAudit)` → `SecCodeCheckValidity` (dinamik geçerlilik) + `SecCodeCopyStaticCode`/`SecCodeCopyPath` ile yol == `/Applications/MacCare.app/Contents/MacOS/maccare` + `SecCodeCopySigningInformation` ile `kSecCodeInfoIdentifier == "com.maccare.desktop"`. cdhash **sabitlenmez**. `uid` istekten değil jetondan (`audit_token_to_euid`) gelir. | Ad-hoc imzada cdhash her derlemede değişir ve uygulama paketi yardımcıyı da mühürlediği için önceden bilinemez. PID yerine jeton: PID yeniden kullanım yarışı yok (jeton PID sürümünü taşır). Kaynak: SDK `Security.framework/Headers/SecCode.h` (`SecCodeCopyGuestWithAttributes`, `kSecGuestAttributeAudit`, "kSecCodeInfoIdentifier key is always present if the code is signed"), `CSCommon.h` ("In many (but not all) calls, [SecCodeRef] can be passed to a SecStaticCodeRef" → bu yüzden açıkça `SecCodeCopyStaticCode`), `sys/un.h` (`LOCAL_PEERTOKEN 0x006`), `bsm/libbsm.h` (`audit_token_to_euid`). |
-| P10-risk | Kalan risk | `/Applications/MacCare.app` sürükle-bırakla kurulduğunda kullanıcıya aittir; aynı kullanıcıyla çalışan zararlı bir süreç ikiliyi `com.maccare.desktop` kimliğiyle ad-hoc imzalı kendi ikilisiyle değiştirirse yardımcıyı kullanabilir. Etki sınırlı: yalnız sabit köklerde (sistem önbellek/günlükleri, kendi harici Çöp'ü) tek öğe silme ve boyut okuma; okuma/listeleme/kabuk yok, `com.apple.*` ve `/System` reddedilir. Developer ID geldiğinde gereksinim `anchor apple generic and certificate leaf[subject.OU] = "<TEAMID>"` olur (tek satır). | Belgelenir (Görev 10). |
+| P10 | Gönderen doğrulaması (ad-hoc imza) | `getsockopt(SOL_LOCAL, LOCAL_PEERTOKEN)` → denetim jetonu (32 bayt) → `audit_token_to_euid` → yönetici üyeliği (`mbr_check_membership`, gid 80; değilse SecCode'a girilmez) → `SecCodeCopyGuestWithAttributes(kSecGuestAttributeAudit)` → `SecCodeCopyStaticCode`/`SecCodeCopyPath` ile yol == `/Applications/MacCare.app/Contents/MacOS/maccare` + `SecCodeCopySigningInformation` ile `kSecCodeInfoIdentifier == "com.maccare.desktop"` + en son `SecCodeCheckValidity` (dinamik geçerlilik). cdhash **sabitlenmez**. `uid` istekten değil jetondan gelir. Doğrulamadan sonra **nonce el sıkışması**: yardımcı `{"nonce":"<64 hex>"}` yazar, istemci `{"nonce":…,"request":…}` gönderir, istek okunduktan sonra jeton yeniden okunup doğrulanan jetonla birebir karşılaştırılır. | Ad-hoc imzada cdhash her derlemede değişir ve uygulama paketi yardımcıyı da mühürlediği için önceden bilinemez. Jeton PID yeniden kullanımını kapatır (PID sürümünü taşır) ama **exec yarışını kapatmaz**: XNU `LOCAL_PEERTOKEN`'ı bağlantı anında saklamaz, `getsockopt` anında soketin son kullanıcısı olan sürecin o anki görüntüsünden okur (`bsd/kern/uipc_usrreq.c`). Bir süreç bağlanıp isteği tampona yazar ve MacCare'e `execv` yaparsa doğrulama gerçek MacCare'i görür; nonce doğrulamadan önce yazılan isteği, jetonun yeniden okunması nonce'u başka bir sürecin (ör. fork'lanmış çocuk) yanıtlamasını reddeder. Kaynak: SDK `Security.framework/Headers/SecCode.h` (`SecCodeCopyGuestWithAttributes`, `kSecGuestAttributeAudit`, "kSecCodeInfoIdentifier key is always present if the code is signed"), `CSCommon.h` ("In many (but not all) calls, [SecCodeRef] can be passed to a SecStaticCodeRef" → bu yüzden açıkça `SecCodeCopyStaticCode`), `sys/un.h` (`LOCAL_PEERTOKEN 0x006`), `bsm/libbsm.h` (`audit_token_to_euid`). |
+| P10-risk | Kalan risk | `/Applications/MacCare.app` sürükle-bırakla kurulduğunda kullanıcıya aittir; aynı kullanıcıyla çalışan zararlı bir süreç ikiliyi `com.maccare.desktop` kimliğiyle ad-hoc imzalı kendi ikilisiyle değiştirirse yardımcıyı kullanabilir. Etki sınırlı: yalnız sabit köklerde (sistem önbellek/günlükleri, kendi harici Çöp'ü) tek öğe silme ve boyut okuma; okuma/listeleme/kabuk yok, `com.apple.*` ve `/System` reddedilir. Developer ID geldiğinde gereksinim `anchor apple generic and certificate leaf[subject.OU] = "<TEAMID>"` olur (tek satır). **İnceleme notu (Ö2):** etkin kapı yalnız yönetici uid'idir; ad-hoc imzada imza denetimi pratik koruma sağlamaz (aynı kullanıcı paketi değiştirebilir). Yardımcı `/Library/Caches` (1777) yapışkan bit korumasını yönetici kullanıcı için kaldırır (başka kullanıcının oradaki öğesi silinebilir). Her işlemde parola (`AuthorizationRef`) ya da yalnız konsol kullanıcısı seçenekleri kullanıcı kararına bırakıldı; şimdilik kod değişikliği yok. | Belgelenir (Görev 10). |
 | P11 | Harici disk kökü | `ExternalTrash(<birim klasör adı>)`; spec'teki "birim UUID" yerine ad + bağlama noktası denetimi (`/Volumes/<ad>` diski `/Volumes`'tan farklı olmalı) + silmede istekteki dev/ino. | UUID okumak `getattrlist` FFI'ı ister; dev/ino bağı silinen öğeyi zaten tam kimlikle sabitler. |
 | P12 | `com.apple.*` | `SystemCaches`/`SystemLogs` altında ilk bileşeni `com.apple.` ile başlayan öğe hem uygulama listesinde gösterilmez hem yardımcıda reddedilir. Harici Çöp'te serbesttir. | AGENTS.md'deki `com.apple.*` korumasının root köklere uzantısı. |
 | P13 | Yardımcı güncelleme/kaldırma | K6-A'da `BundleProgram` paket içindeki ikiliyi gösterir: uygulama güncellenince yardımcı da güncellenir; talep üzerine başlatma + 30 sn boşta çıkış eski sürecin uzun yaşamasını önler. `ping` sürüm döner; uyuşmazlıkta Ayarlar "yönetici iznini yenileyin" der. Kaldırma: Ayarlar'da "İzni kaldır" (`SMAppService.unregister`) ya da Sistem Ayarları → Giriş Öğeleri anahtarı. | Spec §9. |
@@ -2333,7 +2333,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 
 ### Task 7: Yardımcı ikilisi (`src/bin/maccare-helper.rs`) ve paketleme
 
-Karar P8 (ayrı crate değil ikinci ikili), P9 (launchd soketi), P10 (gönderen doğrulaması). Spike K6-B dediyse plist farkı için Görev 1 sonundaki listeye bakın.
+Karar P8 (ayrı crate değil ikinci ikili), P9 (launchd soketi), P10 (gönderen doğrulaması + nonce el sıkışması). Spike K6-A seçildi (plan sonu "Spike sonucu"). Aşağıdaki kod ilk sürümdür; inceleme düzeltmeleri bu görevin sonundaki "İnceleme düzeltmesi" maddesindedir.
 
 **Files:**
 - Create: `src/bin/maccare-helper.rs`
@@ -2737,9 +2737,14 @@ mod tests {
 ```json
   "build": {
     "frontendDist": "ui",
-    "beforeBundleCommand": "cargo build --release --bin maccare-helper"
+    "beforeBundleCommand": {
+      "script": "CARGO_TARGET_DIR=target cargo build --release --bin maccare-helper",
+      "cwd": "."
+    }
   },
 ```
+
+(Spike: düz metin komut `tauri.conf.json`'ın üst klasöründe çalışır; nesne biçimi `cwd: "."` ister. `CARGO_TARGET_DIR=target`, ortamda başka bir hedef klasörü ayarlı olsa da yardımcıyı `files`'ın sabit kaynağı `target/release/maccare-helper`'a yazar; yoksa paket eski bir ikiliyi alabilir.)
 
 ```json
     "macOS": {
@@ -2751,7 +2756,14 @@ mod tests {
     }
 ```
 
-(Görev 1 Adım 5 yardımcının ayrıca imzalanması gerektiğini gösterdiyse `beforeBundleCommand` değeri `"cargo build --release --bin maccare-helper && codesign --force -s - -i com.maccare.helper target/release/maccare-helper"` olur.)
+(Spike K6-A: Tauri yardımcıyı ad-hoc yeniden imzalar; ayrı `codesign` adımı gerekmez.)
+
+**İnceleme düzeltmesi (K1, Ö1, M2–M6; commit `fix(helper): …`).** Yukarıdaki kod ilk sürümdür; uygulanan sürüm `src/bin/maccare-helper.rs` ve `src/helper_protocol.rs`'dedir:
+- `PeerVerifier` iki adımdır: `token(stream) -> Token` (`[u32; 8]`, `len == 32` denetimi) ve `identify(&Token) -> Peer`. `identify` önce `audit_token_to_euid` + `is_admin` (`mbr_check_membership`, gid 80); yönetici değilse SecCode çağrılmaz. Sonra yol (`SecCodeCopyPath`, `OsStr::from_bytes`), imza kimliği (`CFGetTypeID == CFStringGetTypeID`), en son `SecCodeCheckValidity`. `authorize` sırası: yönetici, yol, kimlik, imza.
+- El sıkışma (P10): doğrulamadan sonra yardımcı `{"nonce":"<64 hex, getentropy 32 bayt>"}` yazar; istemci `{"nonce":"…","request":{"op":…}}` gönderir (`Envelope`, `deny_unknown_fields`); nonce eşleşmezse ret; istek okunduktan sonra jeton yeniden okunur ve doğrulanan jetonla birebir eşit değilse ret (`gönderen değişti`). `serve_connection` gönderdiği `Response`'u döner.
+- Ana döngü: `accept` hatasında çık (EMFILE döngüsü yok), `set_nonblocking(false)`, bağlantı başına thread + 120 sn izleme süresi (aşılırsa `exit(2)`).
+- Günlük: plist'te `StandardErrorPath` bilinçli olarak yok (0666 soket + root dosya günlüğü = disk doldurma); `eprintln!` atılır, gerekirse `os_log` eklenir.
+- Gerçek regresyon testi `request_buffered_before_exec_into_allowed_binary_is_refused`: çocuk bağlanır, ping yazar, `/bin/sleep`'e `execv` yapar; doğrulayıcı `/bin/sleep`'i izinli sayar; yanıt yine ret. Düzeltmeden önce `{"ok":true}` dönüyordu.
 
 - [ ] **Step 4: Çalıştır, geçtiğini gör**
 
@@ -3103,19 +3115,33 @@ pub(crate) trait HelperTransport {
     fn call(&self, request: &Request) -> io::Result<Response>;
 }
 
-/// `/var/run/com.maccare.helper.sock` üzerinden tek istek, tek yanıt.
+/// `/var/run/com.maccare.helper.sock` üzerinden nonce el sıkışması + tek
+/// istek, tek yanıt (sıra: `helper_protocol` modül belgesi). İstek, bağlanan
+/// ve doğrulanan aynı süreçten, bağlantı yanıta dek açık kalarak yazılmalı.
 pub(crate) struct SocketTransport;
 
 impl HelperTransport for SocketTransport {
     fn call(&self, request: &Request) -> io::Result<Response> {
-        let mut stream = UnixStream::connect(helper_protocol::SOCKET_PATH)?;
-        // ponytail: sabit 120 sn; çok büyük bir klasörün güvenli silmesi aşabilir.
-        stream.set_read_timeout(Some(Duration::from_secs(120)))?;
-        let mut line = serde_json::to_string(request).map_err(io::Error::other)?;
+        let stream = UnixStream::connect(helper_protocol::SOCKET_PATH)?;
+        // Yardımcının bağlantı izleme süresi (120 sn) önce dolsun: o zaman EOF gelir.
+        // ponytail: çok büyük bir klasörün güvenli silmesi bu süreyi aşabilir.
+        stream.set_read_timeout(Some(Duration::from_secs(130)))?;
+        let mut reader = BufReader::new(Read::take(&stream, 2 * helper_protocol::MAX_LINE));
+        let mut first = String::new();
+        reader.read_line(&mut first)?;
+        // Gönderen reddi `Challenge` değil, doğrudan son `Response`'tur.
+        let Ok(challenge) = serde_json::from_str::<helper_protocol::Challenge>(&first) else {
+            return serde_json::from_str(&first).map_err(io::Error::other);
+        };
+        let envelope = helper_protocol::Envelope {
+            nonce: challenge.nonce,
+            request: request.clone(),
+        };
+        let mut line = serde_json::to_string(&envelope).map_err(io::Error::other)?;
         line.push('\n');
-        stream.write_all(line.as_bytes())?;
+        (&stream).write_all(line.as_bytes())?;
         let mut reply = String::new();
-        BufReader::new(Read::take(&stream, helper_protocol::MAX_LINE)).read_line(&mut reply)?;
+        reader.read_line(&mut reply)?;
         serde_json::from_str(&reply).map_err(io::Error::other)
     }
 }

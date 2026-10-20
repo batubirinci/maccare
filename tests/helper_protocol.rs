@@ -15,13 +15,14 @@ use std::{
         net::UnixStream,
     },
     path::{Path, PathBuf},
+    sync::atomic::{AtomicU32, Ordering},
     time::{Duration, Instant},
 };
 
 use cap_std::{ambient_authority, fs::Dir};
 use helper_protocol::{
-    APP_EXECUTABLE, APP_IDENTIFIER, Budget, EraseMode, HelperRoot, Peer, PeerVerifier, Request,
-    Response, RootOpener,
+    APP_EXECUTABLE, APP_IDENTIFIER, Budget, Challenge, EraseMode, HelperRoot, Peer, PeerVerifier,
+    Request, Response, RootOpener, Token,
 };
 
 /// Sabit kökleri geçici klasörlere eşleyen sahte açıcı.
@@ -43,16 +44,37 @@ impl RootOpener for FakeRoots {
 struct FakeVerifier(Peer);
 
 impl PeerVerifier for FakeVerifier {
-    fn identify(&self, _stream: &UnixStream) -> io::Result<Peer> {
+    fn token(&self, _stream: &UnixStream) -> io::Result<Token> {
+        Ok([7; 8])
+    }
+
+    fn identify(&self, _token: &Token) -> io::Result<Peer> {
         Ok(self.0.clone())
+    }
+}
+
+/// Her jeton okumasında farklı jeton: istek yazıldıktan sonra gönderen değişti.
+struct ShiftingVerifier(AtomicU32);
+
+impl PeerVerifier for ShiftingVerifier {
+    fn token(&self, _stream: &UnixStream) -> io::Result<Token> {
+        Ok([self.0.fetch_add(1, Ordering::SeqCst); 8])
+    }
+
+    fn identify(&self, _token: &Token) -> io::Result<Peer> {
+        Ok(maccare_peer())
     }
 }
 
 struct FailingVerifier;
 
 impl PeerVerifier for FailingVerifier {
-    fn identify(&self, _stream: &UnixStream) -> io::Result<Peer> {
+    fn token(&self, _stream: &UnixStream) -> io::Result<Token> {
         Err(io::Error::other("/private/secret: audit token unavailable"))
+    }
+
+    fn identify(&self, _token: &Token) -> io::Result<Peer> {
+        unreachable!("jeton yoksa kimlik sorulmaz")
     }
 }
 
@@ -457,19 +479,131 @@ fn fixed_roots_open_without_following_links_and_require_a_mounted_volume() {
     assert!(helper_protocol::is_local_volume(&top).unwrap());
 }
 
+/// İstemci el sıkışması: ilk satır `Challenge` ise `reply(nonce)` gönderilir
+/// ve ikinci satır yanıttır; değilse (gönderen reddi) ilk satır yanıttır.
+fn exchange(
+    verifier: impl PeerVerifier + Send + 'static,
+    roots: FakeRoots,
+    reply: impl FnOnce(&str) -> Vec<u8>,
+) -> Response {
+    let (client, server) = UnixStream::pair().unwrap();
+    let worker =
+        std::thread::spawn(move || helper_protocol::serve_connection(&server, &verifier, &roots));
+    let mut reader = BufReader::new(&client);
+    let mut first = String::new();
+    reader.read_line(&mut first).unwrap();
+    let response: Response = match serde_json::from_str::<Challenge>(&first) {
+        Ok(challenge) => {
+            (&client).write_all(&reply(&challenge.nonce)).unwrap();
+            let mut last = String::new();
+            reader.read_line(&mut last).unwrap();
+            serde_json::from_str(&last).unwrap()
+        }
+        Err(_) => serde_json::from_str(&first).unwrap(),
+    };
+    assert_eq!(worker.join().unwrap().unwrap(), response);
+    response
+}
+
+/// İstemcinin göndereceği satır: `{"nonce":…,"request":<istek>}`.
+fn envelope(nonce: &str, body: &str) -> Vec<u8> {
+    format!("{{\"nonce\":\"{nonce}\",\"request\":{body}}}\n").into_bytes()
+}
+
 fn round_trip(
     verifier: impl PeerVerifier + Send + 'static,
     roots: FakeRoots,
     line: &str,
 ) -> Response {
+    exchange(verifier, roots, |nonce| envelope(nonce, line.trim_end()))
+}
+
+fn erase_body(base: &Path) -> String {
+    fs::write(base.join("caches/vendor/a.bin"), b"x").unwrap();
+    serde_json::to_string(&erase_request(
+        "vendor/a.bin",
+        &base.join("caches/vendor/a.bin"),
+    ))
+    .unwrap()
+}
+
+#[test]
+fn request_without_the_challenge_nonce_is_refused() {
+    let (_guard, base, _roots) = fake_roots();
+    let body = erase_body(&base);
+    let send = |reply: &dyn Fn(&str) -> Vec<u8>| {
+        exchange(FakeVerifier(maccare_peer()), FakeRoots(base.clone()), reply)
+    };
+
+    let wrong = send(&|_| envelope(&"0".repeat(64), &body));
+    let bare = send(&|_| format!("{body}\n").into_bytes());
+    let missing = send(&|_| format!("{{\"request\":{body}}}\n").into_bytes());
+    let extra = send(&|nonce| {
+        format!("{{\"nonce\":\"{nonce}\",\"uid\":0,\"request\":{body}}}\n").into_bytes()
+    });
+
+    for response in [wrong, bare, missing, extra] {
+        assert!(!response.ok, "{response:?}");
+    }
+    assert!(base.join("caches/vendor/a.bin").exists());
+}
+
+/// Doğrulamadan önce tampona yazılan satır nonce'u bilemez; sonradan gelen
+/// doğru satır da işlenmez (bağlantı başına tek istek).
+#[test]
+fn request_buffered_before_the_challenge_is_refused() {
+    let (_guard, base, roots) = fake_roots();
+    let body = erase_body(&base);
     let (client, server) = UnixStream::pair().unwrap();
+    (&client)
+        .write_all(&envelope(&"0".repeat(64), &body))
+        .unwrap();
+    let verifier = FakeVerifier(maccare_peer());
     let worker =
         std::thread::spawn(move || helper_protocol::serve_connection(&server, &verifier, &roots));
-    (&client).write_all(line.as_bytes()).unwrap();
-    let mut reply = String::new();
-    BufReader::new(&client).read_line(&mut reply).unwrap();
-    worker.join().unwrap().unwrap();
-    serde_json::from_str(&reply).unwrap()
+    let mut reader = BufReader::new(&client);
+    let mut first = String::new();
+    reader.read_line(&mut first).unwrap();
+    let challenge: Challenge = serde_json::from_str(&first).unwrap();
+    let _ = (&client).write_all(&envelope(&challenge.nonce, &body));
+
+    let response = worker.join().unwrap().unwrap();
+
+    assert!(!response.ok, "{response:?}");
+    assert!(base.join("caches/vendor/a.bin").exists());
+}
+
+#[test]
+fn sender_whose_token_changes_after_the_request_is_refused() {
+    let (_guard, base, roots) = fake_roots();
+    let body = erase_body(&base);
+
+    let response = exchange(ShiftingVerifier(AtomicU32::new(1)), roots, |nonce| {
+        envelope(nonce, &body)
+    });
+
+    assert!(!response.ok);
+    assert!(response.reason.unwrap().contains("gönderen değişti"));
+    assert!(base.join("caches/vendor/a.bin").exists());
+}
+
+#[test]
+fn each_connection_gets_a_fresh_random_nonce() {
+    let nonces = std::sync::Mutex::new(Vec::new());
+    for _ in 0..2 {
+        let (_guard, _base, roots) = fake_roots();
+        let response = exchange(FakeVerifier(maccare_peer()), roots, |nonce| {
+            nonces.lock().unwrap().push(nonce.to_owned());
+            envelope(nonce, r#"{"op":"ping"}"#)
+        });
+        assert!(response.ok, "{response:?}");
+    }
+    let nonces = nonces.into_inner().unwrap();
+    for nonce in &nonces {
+        assert_eq!(nonce.len(), 64);
+        assert!(nonce.bytes().all(|byte| byte.is_ascii_hexdigit()));
+    }
+    assert_ne!(nonces[0], nonces[1]);
 }
 
 #[test]
@@ -564,15 +698,9 @@ fn malformed_bytes_get_a_refusal_reply() {
     let response = round_trip(FakeVerifier(maccare_peer()), roots, "\u{fffd}\n");
     assert!(!response.ok);
     let (_guard2, _base2, roots2) = fake_roots();
-    let (client, server) = UnixStream::pair().unwrap();
-    let verifier = FakeVerifier(maccare_peer());
-    let worker =
-        std::thread::spawn(move || helper_protocol::serve_connection(&server, &verifier, &roots2));
-    (&client).write_all(b"\xff\xfe\n").unwrap();
-    let mut reply = String::new();
-    BufReader::new(&client).read_line(&mut reply).unwrap();
-    worker.join().unwrap().unwrap();
-    let response: Response = serde_json::from_str(&reply).unwrap();
+    let response = exchange(FakeVerifier(maccare_peer()), roots2, |_| {
+        b"\xff\xfe\n".to_vec()
+    });
     assert!(!response.ok);
 }
 
@@ -589,7 +717,7 @@ fn slow_senders_hit_one_total_deadline() {
     });
     let started = Instant::now();
 
-    let result = helper_protocol::read_request(&server, Duration::from_millis(200));
+    let result = helper_protocol::read_request(&server, Duration::from_millis(200), "n");
 
     assert_eq!(result, Err("istek zaman aşımına uğradı".to_owned()));
     assert!(started.elapsed() < Duration::from_millis(600));

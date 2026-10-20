@@ -6,7 +6,7 @@
   "build": {
     "frontendDist": "ui",
     "beforeBundleCommand": {
-      "script": "cargo build --release --bin maccare-helper",
+      "script": "CARGO_TARGET_DIR=target cargo build --release --bin maccare-helper",
       "cwd": "."
     }
   },

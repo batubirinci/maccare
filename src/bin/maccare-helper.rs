@@ -1,8 +1,15 @@
 //! MacCare yetkili yardımcısı (root LaunchDaemon). launchd soketi açar ve
 //! bağlantı geldiğinde başlatır; yardımcı her bağlantıda gönderenin denetim
-//! jetonundan kod imzasını ve yönetici üyeliğini doğrular, yalnız sabit
-//! köklerde tek öğe siler ya da kök boyutu döner. Tarama, listeleme ve kabuk
-//! çalıştırma yoktur.
+//! jetonundan yönetici üyeliğini ve kod imzasını doğrular, nonce el sıkışmasıyla
+//! isteği doğrulanan sürece bağlar (bkz. `helper_protocol` modül belgesi),
+//! yalnız sabit köklerde tek öğe siler ya da kök boyutu döner. Tarama,
+//! listeleme ve kabuk çalıştırma yoktur.
+//!
+//! Günlük: plist'te `StandardErrorPath` bilinçli olarak yoktur; `eprintln!`
+//! satırları atılır. Root sürecin dosyaya yazdığı günlük, 0666 sokete her
+//! kullanıcının bağlanabilmesiyle diski doldurmaya açık olurdu.
+// ponytail: tanı günlüğü yok; gerekirse `os_log` (sistem günlüğü, hız
+// sınırlı) FFI'ı eklenir.
 
 // Uygulamanın kullandığı `erase_entry` burada kullanılmaz.
 #[allow(dead_code)]
@@ -14,11 +21,14 @@ mod eraser;
 mod helper_protocol;
 
 use std::{
-    ffi::{CStr, c_char, c_int, c_void},
+    ffi::{CStr, OsStr, c_char, c_int, c_void},
     io,
     os::{
         fd::{AsRawFd, FromRawFd},
-        unix::net::{UnixListener, UnixStream},
+        unix::{
+            ffi::OsStrExt,
+            net::{UnixListener, UnixStream},
+        },
     },
     path::PathBuf,
     sync::mpsc::{self, RecvTimeoutError},
@@ -27,16 +37,16 @@ use std::{
 };
 
 use core_foundation_sys::{
-    base::{CFIndex, CFRelease, CFTypeRef, kCFAllocatorDefault},
+    base::{CFGetTypeID, CFIndex, CFRelease, CFTypeRef, kCFAllocatorDefault},
     data::CFDataCreate,
     dictionary::{
         CFDictionaryCreate, CFDictionaryGetValue, CFDictionaryRef, kCFTypeDictionaryKeyCallBacks,
         kCFTypeDictionaryValueCallBacks,
     },
-    string::{CFStringGetCString, CFStringRef, kCFStringEncodingUTF8},
+    string::{CFStringGetCString, CFStringGetTypeID, CFStringRef, kCFStringEncodingUTF8},
     url::{CFURLGetFileSystemRepresentation, CFURLRef},
 };
-use helper_protocol::{Peer, PeerVerifier, SystemRoots};
+use helper_protocol::{Peer, PeerVerifier, SystemRoots, Token};
 
 /// Bağlantı yoksa bu süre sonunda çıkılır; launchd sonraki bağlantıda yeniden başlatır.
 const IDLE_EXIT: Duration = Duration::from_secs(30);
@@ -50,10 +60,11 @@ const CONNECTION_LIMIT: Duration = Duration::from_secs(120);
 /// Yerel `admin` grubu.
 const ADMIN_GID: u32 = 80;
 
+/// `audit_token_t`; libbsm işlevleri değerle alır.
 #[repr(C)]
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy)]
 struct AuditToken {
-    val: [u32; 8],
+    val: Token,
 }
 
 unsafe extern "C" {
@@ -131,41 +142,62 @@ fn status(code: i32, what: &str) -> io::Result<()> {
     }
 }
 
-/// `LOCAL_PEERTOKEN` denetim jetonu → SecCode: PID yeniden kullanımına karşı
-/// jeton, PID sürümünü de taşır. `uid` ve `admin` istekten değil jetondan gelir.
+/// `LOCAL_PEERTOKEN` denetim jetonu → yönetici üyeliği → SecCode. Jeton PID
+/// yeniden kullanımını kapatır; `getsockopt` anındaki süreci gösterdiği için
+/// exec yarışını `serve_connection`'daki nonce + yeniden okuma kapatır.
 struct SecPeerVerifier;
 
 impl PeerVerifier for SecPeerVerifier {
-    fn identify(&self, stream: &UnixStream) -> io::Result<Peer> {
-        let mut token = AuditToken::default();
-        let mut length = size_of::<AuditToken>() as libc::socklen_t;
+    fn token(&self, stream: &UnixStream) -> io::Result<Token> {
+        let mut token = [0u32; 8];
+        let mut length = size_of::<Token>() as libc::socklen_t;
         // SAFETY: canlı soket, doğru boyutlu çıktı tamponu.
         let result = unsafe {
             libc::getsockopt(
                 stream.as_raw_fd(),
                 libc::SOL_LOCAL,
                 libc::LOCAL_PEERTOKEN,
-                (&raw mut token).cast(),
+                token.as_mut_ptr().cast(),
                 &mut length,
             )
         };
         if result != 0 {
             return Err(io::Error::last_os_error());
         }
-        // SAFETY: jeton getsockopt ile dolduruldu; değerle geçirilir.
-        let uid = unsafe { audit_token_to_euid(token) };
-        let admin = is_admin(uid);
+        if length as usize != size_of::<Token>() {
+            return Err(io::Error::other("denetim jetonu eksik"));
+        }
+        Ok(token)
+    }
+
+    fn identify(&self, token: &Token) -> io::Result<Peer> {
+        // SAFETY: tam boyutlu jeton değerle geçirilir.
+        let uid = unsafe { audit_token_to_euid(AuditToken { val: *token }) };
+        let mut peer = Peer {
+            uid,
+            admin: is_admin(uid),
+            path: PathBuf::new(),
+            identifier: None,
+            signature_valid: false,
+        };
+        // Yönetici olmayanın imzasına hiç bakılmaz; `authorize` reddeder.
+        if !peer.admin {
+            return Ok(peer);
+        }
         // SAFETY: CF/Security çağrıları; her +1 nesne `Owned` ile bırakılır,
         // tamponlar sabit boyutlu ve uzunlukları çağrıya verilir.
         unsafe {
             let data = Owned(
                 CFDataCreate(
                     kCFAllocatorDefault,
-                    (&raw const token).cast(),
-                    size_of::<AuditToken>() as CFIndex,
+                    token.as_ptr().cast(),
+                    size_of::<Token>() as CFIndex,
                 )
                 .cast(),
             );
+            if data.0.is_null() {
+                return Err(io::Error::other("CFDataCreate başarısız"));
+            }
             let keys = [kSecGuestAttributeAudit.cast::<c_void>()];
             let values = [data.0];
             let attributes = Owned(
@@ -179,13 +211,15 @@ impl PeerVerifier for SecPeerVerifier {
                 )
                 .cast(),
             );
+            if attributes.0.is_null() {
+                return Err(io::Error::other("CFDictionaryCreate başarısız"));
+            }
             let mut code = std::ptr::null();
             status(
                 SecCodeCopyGuestWithAttributes(std::ptr::null(), attributes.0.cast(), 0, &mut code),
                 "SecCodeCopyGuestWithAttributes",
             )?;
             let code = Owned(code.cast());
-            let signature_valid = SecCodeCheckValidity(code.0.cast(), 0, std::ptr::null()) == 0;
             let mut static_code = std::ptr::null();
             status(
                 SecCodeCopyStaticCode(code.0.cast(), 0, &mut static_code),
@@ -208,11 +242,9 @@ impl PeerVerifier for SecPeerVerifier {
             {
                 return Err(io::Error::other("istemci yolu okunamadı"));
             }
-            let path = PathBuf::from(
-                CStr::from_ptr(buffer.as_ptr().cast())
-                    .to_string_lossy()
-                    .into_owned(),
-            );
+            peer.path = PathBuf::from(OsStr::from_bytes(
+                CStr::from_ptr(buffer.as_ptr().cast()).to_bytes(),
+            ));
             let mut info = std::ptr::null();
             status(
                 SecCodeCopySigningInformation(static_code.0.cast(), 0, &mut info),
@@ -220,26 +252,23 @@ impl PeerVerifier for SecPeerVerifier {
             )?;
             let info = Owned(info.cast());
             let value = CFDictionaryGetValue(info.0.cast(), kSecCodeInfoIdentifier.cast());
-            let identifier = if value.is_null() {
-                None
-            } else {
+            if !value.is_null() && CFGetTypeID(value) == CFStringGetTypeID() {
                 let mut text = [0 as c_char; 256];
-                (CFStringGetCString(
+                if CFStringGetCString(
                     value.cast(),
                     text.as_mut_ptr(),
                     text.len() as CFIndex,
                     kCFStringEncodingUTF8,
-                ) != 0)
-                    .then(|| CStr::from_ptr(text.as_ptr()).to_string_lossy().into_owned())
-            };
-            Ok(Peer {
-                uid,
-                admin,
-                path,
-                identifier,
-                signature_valid,
-            })
+                ) != 0
+                {
+                    peer.identifier =
+                        Some(CStr::from_ptr(text.as_ptr()).to_string_lossy().into_owned());
+                }
+            }
+            // En pahalı denetim en sonda: çalışan kodun dinamik geçerliliği.
+            peer.signature_valid = SecCodeCheckValidity(code.0.cast(), 0, std::ptr::null()) == 0;
         }
+        Ok(peer)
     }
 }
 
@@ -284,9 +313,21 @@ fn main() {
     };
     // Bağlantılar sırayla işlenir; her biri izleme süresi için ayrı thread'dedir.
     while wait_readable(&listener) {
-        let Ok((stream, _)) = listener.accept() else {
-            continue;
+        // Kalıcı accept hatası (EMFILE vb.) döngüde CPU yakmasın: çık, launchd
+        // sonraki bağlantıda yeniden başlatır.
+        let stream = match listener.accept() {
+            Ok((stream, _)) => stream,
+            Err(error) => {
+                eprintln!("maccare-helper: bağlantı kabul edilemedi: {error}");
+                std::process::exit(1);
+            }
         };
+        // launchd dinleyiciyi engellemesiz verebilir; kabul edilen soket
+        // bayrağı devralır, okuma zaman aşımları engelleyen soket ister.
+        if let Err(error) = stream.set_nonblocking(false) {
+            eprintln!("maccare-helper: soket ayarlanamadı: {error}");
+            continue;
+        }
         let (done, finished) = mpsc::channel();
         thread::spawn(move || {
             if let Err(error) =
@@ -308,24 +349,139 @@ fn main() {
 mod tests {
     use super::*;
 
+    fn current_euid() -> u32 {
+        // SAFETY: salt okunur çağrı.
+        unsafe { libc::geteuid() }
+    }
+
     /// Soket çiftinde karşı taraf bu test sürecidir: jeton → SecCode yolu
     /// root gerektirmeden çalışır ve kendi yürütülebilirimizi göstermelidir.
     #[test]
     fn identifies_own_process_through_audit_token() {
         let (client, server) = UnixStream::pair().unwrap();
-        let peer = SecPeerVerifier.identify(&server).unwrap();
+        let token = SecPeerVerifier.token(&server).unwrap();
+        let peer = SecPeerVerifier.identify(&token).unwrap();
         drop(client);
-        // SAFETY: salt okunur çağrı.
-        let euid = unsafe { libc::geteuid() };
-        assert_eq!(peer.uid, euid);
-        assert_eq!(peer.admin, is_admin(euid));
-        assert_eq!(
-            peer.path,
-            std::env::current_exe().unwrap().canonicalize().unwrap()
-        );
+        assert_eq!(peer.uid, current_euid());
+        assert_eq!(peer.admin, is_admin(current_euid()));
+        if peer.admin {
+            assert_eq!(
+                peer.path,
+                std::env::current_exe().unwrap().canonicalize().unwrap()
+            );
+            assert!(peer.signature_valid, "test ikilisi bağlayıcı imzalıdır");
+        } else {
+            assert_eq!(
+                peer.path,
+                PathBuf::new(),
+                "yönetici değilse imzaya bakılmaz"
+            );
+        }
         assert!(
             helper_protocol::authorize(&peer).is_err(),
             "test ikilisi MacCare değildir"
+        );
+    }
+
+    /// Test için izin listesi: `/bin/sleep` MacCare yerine geçer.
+    struct SleepIsMacCare;
+
+    impl PeerVerifier for SleepIsMacCare {
+        fn token(&self, stream: &UnixStream) -> io::Result<Token> {
+            SecPeerVerifier.token(stream)
+        }
+
+        fn identify(&self, token: &Token) -> io::Result<Peer> {
+            let mut peer = SecPeerVerifier.identify(token)?;
+            if peer.path == std::path::Path::new("/bin/sleep") {
+                peer.path = PathBuf::from(helper_protocol::APP_EXECUTABLE);
+                peer.identifier = Some(helper_protocol::APP_IDENTIFIER.to_owned());
+            }
+            Ok(peer)
+        }
+    }
+
+    /// Saldırı: süreç bağlanır, isteği tampona yazar ve izinli ikiliye
+    /// `execv` yapar. Doğrulama izinli ikiliyi görür; tampondaki istek yine
+    /// de işlenmemelidir.
+    #[test]
+    fn request_buffered_before_exec_into_allowed_binary_is_refused() {
+        use std::io::{BufRead, BufReader};
+        if !is_admin(current_euid()) {
+            eprintln!("atlandı: test kullanıcısı yönetici değil");
+            return;
+        }
+        // sockaddr_un 104 bayt sınırı: kısa bir geçici klasör.
+        let dir = tempfile::Builder::new().tempdir_in("/tmp").unwrap();
+        let socket_path = dir.path().join("s");
+        let listener = UnixListener::bind(&socket_path).unwrap();
+        // Çocukta yalnız async-signal-safe çağrılar: her şey fork'tan önce hazırlanır.
+        // SAFETY: sıfırlanmış sockaddr_un geçerli bir başlangıç değeridir.
+        let mut address: libc::sockaddr_un = unsafe { std::mem::zeroed() };
+        address.sun_family = libc::AF_UNIX as libc::sa_family_t;
+        for (slot, byte) in address
+            .sun_path
+            .iter_mut()
+            .zip(socket_path.as_os_str().as_bytes())
+        {
+            *slot = *byte as c_char;
+        }
+        let request = b"{\"op\":\"ping\"}\n";
+        let program = c"/bin/sleep";
+        let argv = [program.as_ptr(), c"30".as_ptr(), std::ptr::null()];
+        // SAFETY: yeni AF_UNIX soket tanımlayıcısı.
+        let client = unsafe { libc::socket(libc::AF_UNIX, libc::SOCK_STREAM, 0) };
+        assert!(client >= 0);
+        // SAFETY: çocuk yalnız connect/write/execv/_exit çağırır.
+        let child = unsafe { libc::fork() };
+        if child == 0 {
+            // SAFETY: fork sonrası çocuk; hazırlanmış tamponlar.
+            unsafe {
+                let size = size_of::<libc::sockaddr_un>() as libc::socklen_t;
+                if libc::connect(client, (&raw const address).cast(), size) != 0
+                    || libc::write(client, request.as_ptr().cast(), request.len()) < 0
+                {
+                    libc::_exit(1);
+                }
+                libc::execv(program.as_ptr(), argv.as_ptr());
+                libc::_exit(127);
+            }
+        }
+        assert!(child > 0);
+        let (server, _) = listener.accept().unwrap();
+        // Doğrulama exec'ten sonra olsun: jeton `/bin/sleep`'i gösterene dek bekle.
+        let started = std::time::Instant::now();
+        while SecPeerVerifier
+            .token(&server)
+            .and_then(|token| SecPeerVerifier.identify(&token))
+            .map(|peer| peer.path != std::path::Path::new("/bin/sleep"))
+            .unwrap_or(true)
+        {
+            assert!(started.elapsed() < Duration::from_secs(5), "exec görülmedi");
+            thread::sleep(Duration::from_millis(10));
+        }
+
+        let served = helper_protocol::serve_connection(&server, &SleepIsMacCare, &SystemRoots);
+
+        drop(server);
+        // SAFETY: tanımlayıcının sahibi bu süreçtir; okuma sonunda kapanır.
+        let replies = BufReader::new(unsafe { UnixStream::from_raw_fd(client) })
+            .lines()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        // SAFETY: kendi çocuğumuz.
+        unsafe {
+            libc::kill(child, libc::SIGKILL);
+            libc::waitpid(child, std::ptr::null_mut(), 0);
+        }
+        let response = served.unwrap();
+        assert!(!response.ok, "tampondaki istek işlendi: {replies:?}");
+        // Doğrulama izinli ikiliyi kabul etti: ret el sıkışmadan geldi.
+        let challenge: helper_protocol::Challenge = serde_json::from_str(&replies[0]).unwrap();
+        assert_eq!(challenge.nonce.len(), 64);
+        assert_eq!(
+            serde_json::from_str::<helper_protocol::Response>(replies.last().unwrap()).unwrap(),
+            response
         );
     }
 
