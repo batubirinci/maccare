@@ -63,6 +63,7 @@ fn main() {
             tauri_commands::disk_map::trash_disk_map_items,
             tauri_commands::helper::helper_status,
             tauri_commands::helper::register_helper,
+            tauri_commands::helper::repair_helper,
             tauri_commands::helper::unregister_helper,
             tauri_commands::helper::scan_system_roots,
             tauri_commands::helper::clean_system_root,

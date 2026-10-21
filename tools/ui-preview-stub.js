@@ -243,7 +243,9 @@
     largeAppBytes: 100 * MB, diskWarningPercent: 85, ignoreHiddenFiles: true,
     protectedCookieDomains: [], appearance: 'Açık', defaultDisposal: 'Trash',
   };
-  let helper = { registration: 'notRegistered', reachable: false, version: null, issue: null };
+  // Bayat kayıt senaryosu: setHelper({ registration: 'enabled', reachable: false, needsRepair: true,
+  // issue: 'Yardımcı başlatılamıyor (…)' }) → "İzin ver" repair_helper'ı çağırır.
+  let helper = { registration: 'notRegistered', reachable: false, version: null, issue: null, needsRepair: false };
   // Her çağrı `{ command, args }` olarak kaydedilir: `mode`/`secure` parametreleri buradan doğrulanır.
   const calls = [];
   // partialSystemClean: true → clean_system_root yalnız ilk öğeyi dener, kalanı atlar (durma senaryosu).
@@ -314,7 +316,13 @@
       autoGrant(() => { helper = { registration: 'enabled', reachable: true, version: '0.1.0', issue: null }; });
       return { ...helper };
     },
-    async unregister_helper() { await delay(300); helper = { registration: 'notRegistered', reachable: false, version: null, issue: null }; return { ...helper }; },
+    async repair_helper() {
+      await delay(600);
+      helper = { ...helper, registration: 'requiresApproval', reachable: false, needsRepair: false, issue: 'Sistem Ayarları\'nda onay bekliyor: Giriş Öğeleri ve Uzantılar → Arka planda izin ver altında MacCare\'i açın.' };
+      autoGrant(() => { helper = { registration: 'enabled', reachable: true, version: '0.1.0', issue: null, needsRepair: false }; });
+      return { ...helper };
+    },
+    async unregister_helper() { await delay(300); helper = { registration: 'notRegistered', reachable: false, version: null, issue: null, needsRepair: false }; return { ...helper }; },
     // Yardımcı hazır değilse (helper_status enabled + reachable değil) her satır "Yönetici izni gerekli".
     async scan_system_roots() {
       await delay(400);

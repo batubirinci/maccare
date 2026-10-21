@@ -14,7 +14,10 @@ use std::{
     io::{self, BufRead, BufReader, Read, Write},
     os::unix::{fs::MetadataExt, io::AsRawFd as _, net::UnixStream},
     path::{Path, PathBuf},
-    sync::{Mutex, PoisonError},
+    sync::{
+        Mutex, PoisonError,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Duration,
 };
 
@@ -46,6 +49,13 @@ pub(crate) trait HelperTransport {
 /// İstek gönderildikten sonra yanıt gelmedi (EOF ya da süre): yardımcı işi
 /// yarıda bırakmış olabilir.
 pub(crate) const REPLY_CUT: &str = "Süre sınırı aşıldı; öğe kısmen silinmiş olabilir.";
+/// Bağlantı kuruldu ama Challenge gelmedi (EOF ya da süre): launchd yardımcıyı
+/// başlatamıyor. Hata türü `NotConnected`.
+pub(crate) const HELPER_NOT_STARTED: &str = "yardımcı başlatılamadı";
+/// Challenge bekleme süresi (durum yoklaması takılmasın diye kısa).
+// ponytail: tek sabit; yavaş bir soğuk başlatma bunu aşarsa durum bir kez
+// "başlatılamıyor" der, yeniden sorgu düzelir.
+pub(crate) const CHALLENGE_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// Yardımcı soketi üzerinden nonce el sıkışması + tek istek, tek yanıt (sıra:
 /// `helper_protocol` modül belgesi). Bağlanan, okuyan ve yazan aynı süreçtir;
@@ -81,14 +91,24 @@ impl HelperTransport for SocketTransport {
                 "yardımcı soketi root'a ait değil",
             ));
         }
-        stream.set_read_timeout(Some(REPLY_TIMEOUT))?;
         stream.set_write_timeout(Some(REPLY_TIMEOUT))?;
+        // Challenge yalnız doğrulamayı bekler: kısa süre. launchd soketi tutup
+        // yardımcıyı başlatamıyorsa (bayat kayıt) bağlantı kurulur ama hiç gelmez.
+        stream.set_read_timeout(Some(CHALLENGE_TIMEOUT))?;
         let mut reader = BufReader::new(Read::take(&stream, 2 * helper_protocol::MAX_LINE));
-        let first = read_line(&mut reader)?;
+        let first = read_line(&mut reader).map_err(|error| match error.kind() {
+            io::ErrorKind::UnexpectedEof | io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut => {
+                io::Error::new(io::ErrorKind::NotConnected, HELPER_NOT_STARTED)
+            }
+            _ => error,
+        })?;
         // Gönderen reddi `Challenge` değil, doğrudan son `Response`'tur.
         let Ok(challenge) = serde_json::from_str::<Challenge>(&first) else {
             return parse_response(&first);
         };
+        // Yalnız Challenge'dan sonra: yardımcı reddedip kapattıysa macOS
+        // `setsockopt` EINVAL döner (yanıt yine de okunmuştur).
+        stream.set_read_timeout(Some(REPLY_TIMEOUT))?;
         let envelope = Envelope {
             nonce: challenge.nonce,
             request: request.clone(),
@@ -312,7 +332,13 @@ pub struct HelperStatusDto {
     pub reachable: bool,
     pub version: Option<String>,
     pub issue: Option<String>,
+    /// Kayıt "enabled" ama yardımcı başlatılamıyor (uygulama paketi
+    /// değiştirildikten sonra bayat SMAppService kaydı): `repair_helper` gerekir.
+    pub needs_repair: bool,
 }
+
+pub(crate) const STALE_REGISTRATION: &str =
+    "Yardımcı başlatılamıyor (uygulama güncellendikten sonra kayıt yenilenmeli).";
 
 /// Kayıt durumunu yardımcıya `ping` ile birleştirir.
 pub(crate) fn status_with(registration: &str, transport: &impl HelperTransport) -> HelperStatusDto {
@@ -354,6 +380,20 @@ pub(crate) fn status_with(registration: &str, transport: &impl HelperTransport) 
                     .to_owned(),
             );
         }
+        // Kayıtlı ama launchd yardımcıyı başlatamıyor (Challenge yok) ya da işi
+        // yüklemedi (soket yok): kayıt yenilenmeli. Root olmayan soket onarılmaz.
+        Err(error)
+            if registration == REGISTRATION_ENABLED
+                && matches!(
+                    error.kind(),
+                    io::ErrorKind::NotConnected
+                        | io::ErrorKind::NotFound
+                        | io::ErrorKind::ConnectionRefused
+                ) =>
+        {
+            dto.needs_repair = true;
+            dto.issue = Some(STALE_REGISTRATION.to_owned());
+        }
         Err(error) if registration == REGISTRATION_ENABLED => {
             dto.issue = Some(format!("Yardımcıya bağlanılamadı: {error}"));
         }
@@ -361,6 +401,112 @@ pub(crate) fn status_with(registration: &str, transport: &impl HelperTransport) 
     }
     dto
 }
+
+/// `SMAppService.daemon` kayıt işlemleri; testte sahte.
+pub(crate) trait DaemonService {
+    /// `REGISTRATION_*` adlarından biri.
+    fn status(&self) -> &'static str;
+    fn register(&self) -> Result<(), String>;
+    fn unregister(&self) -> Result<(), String>;
+    fn open_login_items(&self);
+}
+
+/// Gerçek `SMAppService.daemonServiceWithPlistName(PLIST_NAME)`.
+pub(crate) struct SmDaemon;
+
+impl DaemonService for SmDaemon {
+    fn status(&self) -> &'static str {
+        // SAFETY: salt okunur durum sorgusu.
+        registration_name(with_daemon(|service| unsafe { service.status() }))
+    }
+
+    fn register(&self) -> Result<(), String> {
+        // SAFETY: kullanıcının açık eylemiyle tek kayıt çağrısı.
+        with_daemon(|service| unsafe { service.registerAndReturnError() })
+            .map_err(|error| error.localizedDescription().to_string())
+    }
+
+    fn unregister(&self) -> Result<(), String> {
+        // SAFETY: kullanıcının açık eylemiyle kayıt kaldırma.
+        with_daemon(|service| unsafe { service.unregisterAndReturnError() })
+            .map_err(|error| error.localizedDescription().to_string())
+    }
+
+    fn open_login_items(&self) {
+        // SAFETY: yalnız Sistem Ayarları'nı açar.
+        unsafe { SMAppService::openSystemSettingsLoginItems() };
+    }
+}
+
+/// Kayıt ister. İlk kayıtta macOS onay ister (`RequiresApproval`, kayıt
+/// "Operation not permitted" döner): Giriş Öğeleri ayarları açılır.
+pub(crate) fn register_with(
+    daemon: &impl DaemonService,
+    transport: &impl HelperTransport,
+) -> Result<HelperStatusDto, String> {
+    let result = daemon.register();
+    let status = daemon.status();
+    if status == REGISTRATION_REQUIRES_APPROVAL {
+        daemon.open_login_items();
+    } else if let Err(error) = result
+        && status != REGISTRATION_ENABLED
+    {
+        return Err(format!("Yardımcı kaydedilemedi: {error}"));
+    }
+    Ok(status_with(status, transport))
+}
+
+/// Bayat kaydı yeniler: `unregister` → bekleme → `register` → durum.
+///
+/// Kaynak: SDK `ServiceManagement.framework/Headers/SMAppService.h`: "If an app
+/// updates either the plist or the executable for a LaunchAgent or LaunchDaemon,
+/// the SMAppService must be re-registered or it may not launch. It is
+/// recommended to also call unregister before re-registering if the executable
+/// has been changed." `unregister` "will not wait for the service to be
+/// reaped"; Developer Forums 768592: hemen ardından `register` "Operation not
+/// permitted" dönebiliyor, ~500 ms bekleme gideriyor. Yeniden kayıt onay
+/// isterse Giriş Öğeleri açılır (`register_with`).
+// ponytail: sabit bekleme; gerekirse `unregisterWithCompletionHandler` (block2)
+// tamamlanmasını bekleyip yeniden denemeye geçilir.
+pub(crate) fn repair_with(
+    daemon: &impl DaemonService,
+    transport: &impl HelperTransport,
+    pause: Duration,
+) -> Result<HelperStatusDto, String> {
+    daemon
+        .unregister()
+        .map_err(|error| format!("Yardımcı kaydı yenilenemedi: {error}"))?;
+    std::thread::sleep(pause);
+    register_with(daemon, transport)
+}
+
+const REPAIR_PAUSE: Duration = Duration::from_millis(1000);
+
+/// Sistem temizliği sürüyor mu. Yardımcı bağlantıları sırayla işlediğinden o
+/// sırada durum yoklaması Challenge alamaz; bayat kayıt sanılmasın ve onarım
+/// (unregister çalışan yardımcıyı öldürür) yapılmasın.
+static SYSTEM_CLEAN_RUNNING: AtomicBool = AtomicBool::new(false);
+
+pub(crate) struct SystemCleanGuard;
+
+impl SystemCleanGuard {
+    pub(crate) fn begin() -> Self {
+        SYSTEM_CLEAN_RUNNING.store(true, Ordering::SeqCst);
+        Self
+    }
+}
+
+impl Drop for SystemCleanGuard {
+    fn drop(&mut self) {
+        SYSTEM_CLEAN_RUNNING.store(false, Ordering::SeqCst);
+    }
+}
+
+pub(crate) fn system_clean_running() -> bool {
+    SYSTEM_CLEAN_RUNNING.load(Ordering::SeqCst)
+}
+
+const CLEAN_BUSY: &str = "Sistem temizliği sürüyor; yardımcı durumu işlem bitince sorgulanabilir.";
 
 fn registration_name(status: SMAppServiceStatus) -> &'static str {
     if status == SMAppServiceStatus::Enabled {
@@ -382,46 +528,43 @@ fn with_daemon<T>(action: impl FnOnce(&SMAppService) -> T) -> T {
     action(&service)
 }
 
-/// Yalnız Ayarlar'daki "Durumu yenile" ile çağrılır; açılışta çağrılmaz.
+/// Ayarlar'daki düğmeler ve izin penceresi çağırır; açılışta çağrılmaz.
 #[tauri::command(async)]
 pub fn helper_status() -> HelperStatusDto {
-    // SAFETY: salt okunur durum sorgusu.
-    let status = with_daemon(|service| unsafe { service.status() });
-    status_with(registration_name(status), &SocketTransport::system())
+    let registration = SmDaemon.status();
+    if system_clean_running() {
+        return HelperStatusDto {
+            registration: registration.to_owned(),
+            issue: Some(CLEAN_BUSY.to_owned()),
+            ..HelperStatusDto::default()
+        };
+    }
+    status_with(registration, &SocketTransport::system())
 }
 
-/// Kayıt ister. İlk kayıtta macOS onay ister (`RequiresApproval`, kayıt
-/// "Operation not permitted" döner): Giriş Öğeleri ayarları açılır.
 #[tauri::command(async)]
 pub fn register_helper() -> Result<HelperStatusDto, String> {
-    let (result, status) = with_daemon(|service| {
-        // SAFETY: kullanıcının açık eylemiyle tek kayıt çağrısı.
-        let result = unsafe { service.registerAndReturnError() };
-        // SAFETY: salt okunur durum sorgusu.
-        (result, unsafe { service.status() })
-    });
-    if status == SMAppServiceStatus::RequiresApproval {
-        // SAFETY: yalnız Sistem Ayarları'nı açar.
-        unsafe { SMAppService::openSystemSettingsLoginItems() };
-    } else if let Err(error) = result
-        && status != SMAppServiceStatus::Enabled
-    {
-        return Err(format!(
-            "Yardımcı kaydedilemedi: {}",
-            error.localizedDescription()
-        ));
+    register_with(&SmDaemon, &SocketTransport::system())
+}
+
+/// Yalnız izin penceresindeki "İzin ver" (durum `needsRepair` iken) çağırır;
+/// açılışta ya da taramada kendiliğinden onarım yapılmaz.
+#[tauri::command(async)]
+pub fn repair_helper() -> Result<HelperStatusDto, String> {
+    if system_clean_running() {
+        return Err(CLEAN_BUSY.to_owned());
     }
-    Ok(status_with(
-        registration_name(status),
-        &SocketTransport::system(),
-    ))
+    repair_with(&SmDaemon, &SocketTransport::system(), REPAIR_PAUSE)
 }
 
 #[tauri::command(async)]
 pub fn unregister_helper() -> Result<HelperStatusDto, String> {
-    // SAFETY: kullanıcının açık eylemiyle kayıt kaldırma.
-    with_daemon(|service| unsafe { service.unregisterAndReturnError() })
-        .map_err(|error| format!("Yardımcı kaldırılamadı: {}", error.localizedDescription()))?;
+    if system_clean_running() {
+        return Err(CLEAN_BUSY.to_owned());
+    }
+    SmDaemon
+        .unregister()
+        .map_err(|error| format!("Yardımcı kaldırılamadı: {error}"))?;
     Ok(helper_status())
 }
 
@@ -846,6 +989,7 @@ pub fn clean_system_root(
 ) -> Result<SystemCleanDto, String> {
     let home = super::get_verified_home()?;
     let mode = super::resolve_mode(&home, mode);
+    let _busy = SystemCleanGuard::begin();
     let report = clean_system_root_with(
         &home,
         &root,

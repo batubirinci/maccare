@@ -1069,3 +1069,171 @@ fn transport_error_mid_operation_moves_on_and_never_leaks_the_external_form() {
         assert!(!error.contains(HEX_A) && !error.contains(HEX_B), "{error}");
     }
 }
+
+// --- Bayat kayıt (uygulama değiştirildikten sonra) -----------------------------
+
+/// launchd soketi tutar ama yardımcıyı başlatamaz: bağlantı kurulur, Challenge
+/// hiç gelmez. Dinleyici hiç `accept` etmez.
+#[test]
+fn socket_that_never_sends_a_challenge_reports_helper_not_started() {
+    let (_guard, base) = temp();
+    let socket = base.join("stale.sock");
+    let _listener = UnixListener::bind(&socket).unwrap();
+    let started = std::time::Instant::now();
+
+    let error = own_socket(socket).call(&Request::Ping {}).unwrap_err();
+
+    assert_eq!(error.kind(), io::ErrorKind::NotConnected);
+    assert_eq!(error.to_string(), helper::HELPER_NOT_STARTED);
+    assert!(started.elapsed() < helper::CHALLENGE_TIMEOUT + std::time::Duration::from_secs(2));
+}
+
+#[test]
+fn socket_closed_before_the_challenge_reports_helper_not_started() {
+    let (_guard, base) = temp();
+    let socket = base.join("closed.sock");
+    let listener = UnixListener::bind(&socket).unwrap();
+    let server = std::thread::spawn(move || drop(listener.accept().unwrap()));
+
+    let error = own_socket(socket).call(&Request::Ping {}).unwrap_err();
+
+    server.join().unwrap();
+    assert_eq!(error.kind(), io::ErrorKind::NotConnected);
+}
+
+#[test]
+fn enabled_registration_without_a_running_helper_needs_repair() {
+    let not_started = || io::Error::new(io::ErrorKind::NotConnected, helper::HELPER_NOT_STARTED);
+    let stale = helper::status_with("enabled", &fake(move |_: &Request| Err(not_started())));
+
+    assert!(!stale.reachable);
+    assert!(stale.needs_repair);
+    assert!(
+        stale
+            .issue
+            .as_deref()
+            .unwrap()
+            .contains("Yardımcı başlatılamıyor (uygulama güncellendikten sonra kayıt yenilenmeli)")
+    );
+
+    // Kayıtsızken ya da onay beklerken onarım önerilmez; sağlam yardımcıda da.
+    for registration in ["notRegistered", "requiresApproval", "notFound"] {
+        let dto = helper::status_with(registration, &fake(move |_: &Request| Err(not_started())));
+        assert!(!dto.needs_repair, "{registration}");
+    }
+    let healthy = helper::status_with(
+        "enabled",
+        &fake(ok_with(Response {
+            version: Some(env!("CARGO_PKG_VERSION").to_owned()),
+            ..Response::default()
+        })),
+    );
+    assert!(!healthy.needs_repair);
+}
+
+/// Kayıt çağrılarını sırasıyla kaydeden sahte SMAppService.
+struct FakeDaemon {
+    calls: RefCell<Vec<&'static str>>,
+    status: Cell<&'static str>,
+    /// `register` sonrası durum.
+    after_register: &'static str,
+    unregister_fails: bool,
+}
+
+impl helper::DaemonService for FakeDaemon {
+    fn status(&self) -> &'static str {
+        self.calls.borrow_mut().push("status");
+        self.status.get()
+    }
+
+    fn register(&self) -> Result<(), String> {
+        self.calls.borrow_mut().push("register");
+        self.status.set(self.after_register);
+        Ok(())
+    }
+
+    fn unregister(&self) -> Result<(), String> {
+        self.calls.borrow_mut().push("unregister");
+        if self.unregister_fails {
+            return Err("Operation not permitted".to_owned());
+        }
+        self.status.set("notRegistered");
+        Ok(())
+    }
+
+    fn open_login_items(&self) {
+        self.calls.borrow_mut().push("open_login_items");
+    }
+}
+
+fn daemon(after_register: &'static str, unregister_fails: bool) -> FakeDaemon {
+    FakeDaemon {
+        calls: RefCell::new(Vec::new()),
+        status: Cell::new("enabled"),
+        after_register,
+        unregister_fails,
+    }
+}
+
+#[test]
+fn repair_unregisters_then_registers_and_requeries() {
+    let fake_daemon = daemon("enabled", false);
+    let transport = fake(ok_with(Response {
+        version: Some(env!("CARGO_PKG_VERSION").to_owned()),
+        ..Response::default()
+    }));
+
+    let dto = helper::repair_with(&fake_daemon, &transport, std::time::Duration::ZERO).unwrap();
+
+    assert_eq!(
+        fake_daemon.calls.borrow().as_slice(),
+        ["unregister", "register", "status"]
+    );
+    assert_eq!(dto.registration, "enabled");
+    assert!(dto.reachable && !dto.needs_repair);
+    assert_eq!(transport.seen.borrow().as_slice(), [Request::Ping {}]);
+}
+
+#[test]
+fn repair_that_needs_approval_again_opens_login_items() {
+    let fake_daemon = daemon("requiresApproval", false);
+
+    let dto = helper::repair_with(
+        &fake_daemon,
+        &fake(unreachable_helper),
+        std::time::Duration::ZERO,
+    )
+    .unwrap();
+
+    assert_eq!(
+        fake_daemon.calls.borrow().as_slice(),
+        ["unregister", "register", "status", "open_login_items"]
+    );
+    assert_eq!(dto.registration, "requiresApproval");
+}
+
+#[test]
+fn failed_unregister_stops_the_repair() {
+    let fake_daemon = daemon("enabled", true);
+
+    let error = helper::repair_with(
+        &fake_daemon,
+        &fake(unreachable_helper),
+        std::time::Duration::ZERO,
+    )
+    .unwrap_err();
+
+    assert!(error.contains("Operation not permitted"), "{error}");
+    assert_eq!(fake_daemon.calls.borrow().as_slice(), ["unregister"]);
+}
+
+/// Sistem temizliği sürerken (yardımcı tek bağlantıyla meşgul) durum sorgusu
+/// bayat kayıt sanmasın ve onarım kaydı silmesin.
+#[test]
+fn system_clean_guard_marks_the_helper_busy() {
+    assert!(!helper::system_clean_running());
+    let guard = helper::SystemCleanGuard::begin();
+    assert!(helper::system_clean_running());
+    drop(guard);
+    assert!(!helper::system_clean_running());
+}

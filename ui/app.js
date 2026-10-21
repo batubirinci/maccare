@@ -1021,9 +1021,14 @@
     helper: {
       title: 'Yönetici izni gerekiyor',
       reason: 'Sistem önbelleklerini, sistem günlüklerini ve harici disklerdeki Çöp Sepetlerini temizlemek için MacCare\'in yönetici yardımcısının arka planda çalışmasına izin verilmeli.',
-      hint: 'Sistem Ayarları → Genel → Giriş Öğeleri ve Uzantılar → Arka planda izin ver altında MacCare\'i açın; izin gelince işlem kendiliğinden sürer.',
-      // Kayıt ister; onay gerekiyorsa arka uç Giriş Öğeleri sayfasını kendisi açar (helper.rs register_helper).
-      open: () => invokeTauriDetailed('register_helper'),
+      hint: 'Sistem Ayarları → Genel → Giriş Öğeleri ve Uzantılar → Arka planda izin ver altında MacCare\'i açın; izin gelince işlem kendiliğinden sürer. MacCare güncellendiyse kayıt yenilenir ve onay yeniden istenebilir.',
+      // Kayıt ister; onay gerekiyorsa arka uç Giriş Öğeleri sayfasını kendisi açar (helper.rs register_with).
+      // Uygulama paketi değiştirildikten sonra kayıt bayat kalabilir (yardımcı başlatılamaz):
+      // o zaman kayıt yenilenir (repair_with: unregister → register). Yalnız bu düğmeyle.
+      open: async () => {
+        const before = await invokeTauriDetailed('helper_status');
+        return invokeTauriDetailed(before.ok && before.data?.needsRepair ? 'repair_helper' : 'register_helper');
+      },
       status: 'helper_status',
       granted: (data) => data?.registration === 'enabled' && !!data?.reachable,
     },
@@ -1379,7 +1384,10 @@
     const el = document.getElementById('helperStatusText');
     const approveBtn = document.getElementById('helperApproveBtn');
     if (!el || !status) return;
-    const base = HELPER_STATUS_TEXT[status.registration] || HELPER_STATUS_TEXT.notRegistered;
+    // Kayıt "enabled" olsa da yardımcı yanıt vermiyorsa (bayat kayıt) "verildi" denmez.
+    const base = status.registration === 'enabled' && !status.reachable
+      ? 'Yönetici izni: kayıtlı ama yardımcı çalışmıyor'
+      : HELPER_STATUS_TEXT[status.registration] || HELPER_STATUS_TEXT.notRegistered;
     // Onay bekleme sorunu zaten aynı cümleyle başlar: tekrarlamadan yalnız yönergeyi ekle.
     const issue = (status.issue || '').replace(/^Sistem Ayarları'nda onay bekliyor:\s*/, '');
     el.textContent = issue ? `${base} — ${issue}` : base;

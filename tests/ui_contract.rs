@@ -755,7 +755,8 @@ fn permission_modal_markup_and_kinds() {
     assert!(
         kinds.contains("invokeTauriDetailed('open_system_settings', { pane: 'fullDiskAccess' })")
     );
-    assert!(kinds.contains("invokeTauriDetailed('register_helper')"));
+    // Bayat kayıtta onarım, aksi halde kayıt (stale_helper_registration_… testi).
+    assert!(kinds.contains("'repair_helper' : 'register_helper'"));
     assert!(kinds.contains("data?.registration === 'enabled' && !!data?.reachable"));
     assert!(PERMISSION_LOGIC_JS.contains("const POLL_MS = 2000;"));
     assert!(PERMISSION_LOGIC_JS.contains("const TIMEOUT_MS = 5 * 60 * 1000;"));
@@ -2541,6 +2542,8 @@ fn preview_stub_mimics_security_model_commands() {
         "get_trash_size",
         "setFullDiskAccess",
         "autoGrantMs",
+        "repair_helper",
+        "needsRepair",
     ] {
         assert!(STUB.contains(command), "taslak {command} taklit etmeli");
     }
@@ -2548,4 +2551,28 @@ fn preview_stub_mimics_security_model_commands() {
         STUB.contains("calls.push({ command, args })"),
         "biçim parametreleri kaydedilir"
     );
+}
+
+/// Uygulama değiştirildikten sonra bayat kalan SMAppService kaydı: durum
+/// "verildi" demez, onarım yalnız izin penceresindeki "İzin ver" ile çalışır.
+#[test]
+fn stale_helper_registration_is_repaired_only_from_the_permission_dialog() {
+    let kinds = &APP_JS[APP_JS
+        .find("const PERMISSION_KINDS")
+        .expect("PERMISSION_KINDS")..];
+    let kinds = &kinds[..kinds.find("\n  };").expect("PERMISSION_KINDS sonu")];
+    assert!(kinds.contains("before.data?.needsRepair ? 'repair_helper' : 'register_helper'"));
+    assert!(kinds.contains("kayıt yenilenir"), "ipucu onarımı anlatır");
+    assert_eq!(
+        APP_JS.matches("repair_helper").count(),
+        1,
+        "onarım tek yerde: izin penceresinin açma eylemi (açılışta/taramada yok)"
+    );
+    let render = js_function_body(APP_JS, "function renderHelperStatus(");
+    assert!(
+        render.contains("status.registration === 'enabled' && !status.reachable"),
+        "ulaşılamayan yardımcı için 'verildi' yazılmaz"
+    );
+    assert!(APP_JS.contains("Yönetici izni: kayıtlı ama yardımcı çalışmıyor"));
+    assert!(registered_commands().contains("repair_helper"));
 }
