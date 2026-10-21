@@ -1310,14 +1310,18 @@ fn registration_changes_and_status_probe_wait_while_the_helper_is_busy() {
     assert!(transport.seen.borrow().is_empty(), "meşgulken yoklama yok");
 }
 
-/// Soğuk başlatma 3 sn'yi aştı (`NotConnected`): istek hiç gönderilmedi, öğe
-/// taramada kalır.
+/// Soğuk başlatma 3 sn'yi aştı (`NotConnected`): istek hiç gönderilmedi. İşlem
+/// durur (her öğede 3 sn beklenmez); bu ve kalan öğeler atlanır, taramada kalır.
 #[test]
-fn item_whose_request_was_never_sent_stays_in_the_scan() {
+fn helper_that_does_not_start_stops_the_operation_and_skips_the_rest() {
     let (_guard, home) = temp();
-    let items = [item("v/a.log", 70), item("v/b.log", 71)];
+    let items = [
+        item("v/a.log", 70),
+        item("v/b.log", 71),
+        item("v/c.log", 72),
+    ];
     let transport = fake(|request: &Request| match request {
-        Request::Erase { rel, .. } if rel == "v/a.log" => Err(io::Error::new(
+        Request::Erase { rel, .. } if rel == "v/b.log" => Err(io::Error::new(
             io::ErrorKind::NotConnected,
             helper::HELPER_NOT_STARTED,
         )),
@@ -1327,6 +1331,70 @@ fn item_whose_request_was_never_sent_stays_in_the_scan() {
 
     let report = clean(&home, &items, DisposalMode::Delete, &transport, &auth).unwrap();
 
-    assert_eq!(report.failed_count, 1);
-    assert_eq!(report.attempted, [item("v/b.log", 71)]);
+    assert_eq!(report.moved_count, 1);
+    assert_eq!(report.failed_count, 0);
+    assert_eq!(report.skipped_count, 2);
+    assert_eq!(report.attempted, [item("v/a.log", 70)]);
+    assert_eq!(erases(&transport.seen.borrow()).len(), 2, "c gönderilmez");
+    assert!(
+        report
+            .issues
+            .iter()
+            .any(|issue| issue == "2 öğe atlandı: yardımcı başlatılamadı"),
+        "{:?}",
+        report.issues
+    );
+    assert_eq!(auth.released.get(), 1);
+}
+
+/// unregister ile register arasındaki beklemede ölçüm başlarsa kayıt silinmiş
+/// kalmamalı: onarım kaydı tamamlar.
+struct BusyAfterUnregister<'a> {
+    inner: FakeDaemon,
+    activity: &'a helper::HelperActivity,
+    started: RefCell<Option<helper::ActivityGuard<'a>>>,
+}
+
+impl helper::DaemonService for BusyAfterUnregister<'_> {
+    fn status(&self) -> &'static str {
+        self.inner.status()
+    }
+
+    fn register(&self) -> Result<(), String> {
+        self.inner.register()
+    }
+
+    fn unregister(&self) -> Result<(), String> {
+        let result = self.inner.unregister();
+        *self.started.borrow_mut() = Some(self.activity.begin());
+        result
+    }
+
+    fn open_login_items(&self) {
+        self.inner.open_login_items();
+    }
+}
+
+#[test]
+fn repair_finishes_registering_even_if_the_helper_becomes_busy_meanwhile() {
+    let activity = idle();
+    let fake_daemon = BusyAfterUnregister {
+        inner: daemon("enabled", false),
+        activity: &activity,
+        started: RefCell::new(None),
+    };
+
+    let result = helper::repair_with(
+        &activity,
+        &fake_daemon,
+        &fake(unreachable_helper),
+        std::time::Duration::ZERO,
+    );
+
+    assert!(result.is_ok(), "{result:?}");
+    assert_eq!(
+        fake_daemon.inner.calls.borrow().as_slice(),
+        ["status", "unregister", "register", "status"]
+    );
+    assert_eq!(result.unwrap().registration, "enabled");
 }

@@ -457,6 +457,15 @@ pub(crate) fn register_with(
     transport: &impl HelperTransport,
 ) -> Result<HelperStatusDto, String> {
     activity.refuse_if_busy()?;
+    register_now(daemon, transport)
+}
+
+/// Meşguliyet denetimsiz kayıt: onarımın ikinci yarısı, `unregister`'dan sonra
+/// başlayan bir ölçüm kaydı silinmiş bırakmasın diye.
+fn register_now(
+    daemon: &impl DaemonService,
+    transport: &impl HelperTransport,
+) -> Result<HelperStatusDto, String> {
     let result = daemon.register();
     let status = daemon.status();
     if status == REGISTRATION_REQUIRES_APPROVAL {
@@ -499,7 +508,8 @@ pub(crate) fn repair_with(
         .unregister()
         .map_err(|error| format!("Yardımcı kaydı yenilenemedi: {error}"))?;
     std::thread::sleep(pause);
-    register_with(activity, daemon, transport)
+    // Kayıt silindi: bu arada başlayan bir ölçüm olsa da yeniden kaydedilir.
+    register_now(daemon, transport)
 }
 
 pub(crate) fn unregister_with(
@@ -990,13 +1000,18 @@ pub(crate) fn clean_system_root_with<A: Authorizer>(
                         response.reason.unwrap_or_else(|| "reddedildi".to_owned())
                     ));
                 }
+                // Challenge gelmedi: istek hiç gönderilmedi. Yardımcı başlamıyor;
+                // her öğede 3 sn beklenmez, bu ve kalanlar atlanır (taramada kalır).
+                Err(error) if error.kind() == io::ErrorKind::NotConnected => {
+                    let left = items.len() - index;
+                    dto.skipped_count += left;
+                    dto.issues
+                        .push(format!("{left} öğe atlandı: {HELPER_NOT_STARTED}"));
+                    break 'items;
+                }
                 Err(error) => {
                     dto.failed_count += 1;
                     dto.issues.push(format!("{}: {error}", item.rel));
-                    // Challenge gelmedi: istek hiç gönderilmedi, öğe taramada kalır.
-                    if error.kind() == io::ErrorKind::NotConnected {
-                        break;
-                    }
                 }
             }
             dto.attempted.push((*item).clone());

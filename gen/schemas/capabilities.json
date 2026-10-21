@@ -1,1 +1,1 @@
-{"default":{"identifier":"default","description":"Ana pencere: başlıktaki sürükleme bölgesinden pencereyi taşıma.","local":true,"windows":["main"],"permissions":["core:window:allow-start-dragging"]}}
+{"default":{"identifier":"default","description":"Ana pencere: başlıktaki sürükleme bölgesinden pencereyi taşıma ve Ayarlar'daki sürüm satırı için uygulama sürümünü okuma.","local":true,"windows":["main"],"permissions":["core:window:allow-start-dragging","core:app:allow-version"]}}
