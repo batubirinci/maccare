@@ -16,7 +16,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         Mutex, PoisonError,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicUsize, Ordering},
     },
     time::Duration,
 };
@@ -91,10 +91,12 @@ impl HelperTransport for SocketTransport {
                 "yardımcı soketi root'a ait değil",
             ));
         }
-        stream.set_write_timeout(Some(REPLY_TIMEOUT))?;
+        // Karşı uç kapandıysa macOS `setsockopt` EINVAL döner; o durumda okuma
+        // bloklamaz (EOF), zaman aşımı gereksizdir.
+        allow_closed_peer(stream.set_write_timeout(Some(REPLY_TIMEOUT)))?;
         // Challenge yalnız doğrulamayı bekler: kısa süre. launchd soketi tutup
         // yardımcıyı başlatamıyorsa (bayat kayıt) bağlantı kurulur ama hiç gelmez.
-        stream.set_read_timeout(Some(CHALLENGE_TIMEOUT))?;
+        allow_closed_peer(stream.set_read_timeout(Some(CHALLENGE_TIMEOUT)))?;
         let mut reader = BufReader::new(Read::take(&stream, 2 * helper_protocol::MAX_LINE));
         let first = read_line(&mut reader).map_err(|error| match error.kind() {
             io::ErrorKind::UnexpectedEof | io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut => {
@@ -108,7 +110,7 @@ impl HelperTransport for SocketTransport {
         };
         // Yalnız Challenge'dan sonra: yardımcı reddedip kapattıysa macOS
         // `setsockopt` EINVAL döner (yanıt yine de okunmuştur).
-        stream.set_read_timeout(Some(REPLY_TIMEOUT))?;
+        allow_closed_peer(stream.set_read_timeout(Some(REPLY_TIMEOUT)))?;
         let envelope = Envelope {
             nonce: challenge.nonce,
             request: request.clone(),
@@ -129,6 +131,15 @@ impl HelperTransport for SocketTransport {
             _ => error,
         })?;
         parse_response(&reply)
+    }
+}
+
+/// macOS: karşı ucu kapanmış sokette `SO_RCVTIMEO`/`SO_SNDTIMEO` EINVAL döner.
+/// Okuma o zaman hemen EOF verir, yazma EPIPE: zaman aşımı gerekmez.
+fn allow_closed_peer(result: io::Result<()>) -> io::Result<()> {
+    match result {
+        Err(error) if error.raw_os_error() == Some(libc::EINVAL) => Ok(()),
+        other => other,
     }
 }
 
@@ -441,9 +452,11 @@ impl DaemonService for SmDaemon {
 /// Kayıt ister. İlk kayıtta macOS onay ister (`RequiresApproval`, kayıt
 /// "Operation not permitted" döner): Giriş Öğeleri ayarları açılır.
 pub(crate) fn register_with(
+    activity: &HelperActivity,
     daemon: &impl DaemonService,
     transport: &impl HelperTransport,
 ) -> Result<HelperStatusDto, String> {
+    activity.refuse_if_busy()?;
     let result = daemon.register();
     let status = daemon.status();
     if status == REGISTRATION_REQUIRES_APPROVAL {
@@ -465,48 +478,102 @@ pub(crate) fn register_with(
 /// has been changed." `unregister` "will not wait for the service to be
 /// reaped"; Developer Forums 768592: hemen ardından `register` "Operation not
 /// permitted" dönebiliyor, ~500 ms bekleme gideriyor. Yeniden kayıt onay
-/// isterse Giriş Öğeleri açılır (`register_with`).
+/// isterse Giriş Öğeleri açılır (`register_with`). Önkoşul: kayıt `enabled`
+/// (yalnız bayat etkin kayıt onarılır; onay bekleyen ya da kayıtsız serviste
+/// `unregister` onayı/kaydı boşuna siler).
 // ponytail: sabit bekleme; gerekirse `unregisterWithCompletionHandler` (block2)
 // tamamlanmasını bekleyip yeniden denemeye geçilir.
 pub(crate) fn repair_with(
+    activity: &HelperActivity,
     daemon: &impl DaemonService,
     transport: &impl HelperTransport,
     pause: Duration,
 ) -> Result<HelperStatusDto, String> {
+    activity.refuse_if_busy()?;
+    if daemon.status() != REGISTRATION_ENABLED {
+        return Err(
+            "Yardımcı kaydı onarılamaz: kayıt etkin değil; önce yönetici izni verin.".to_owned(),
+        );
+    }
     daemon
         .unregister()
         .map_err(|error| format!("Yardımcı kaydı yenilenemedi: {error}"))?;
     std::thread::sleep(pause);
-    register_with(daemon, transport)
+    register_with(activity, daemon, transport)
+}
+
+pub(crate) fn unregister_with(
+    activity: &HelperActivity,
+    daemon: &impl DaemonService,
+    transport: &impl HelperTransport,
+) -> Result<HelperStatusDto, String> {
+    activity.refuse_if_busy()?;
+    daemon
+        .unregister()
+        .map_err(|error| format!("Yardımcı kaldırılamadı: {error}"))?;
+    Ok(status_for(activity, daemon, transport))
+}
+
+/// Meşgulken yoklama yapılmaz (yardımcı bağlantıları sırayla işler; Challenge
+/// gecikir ve kayıt yanlışlıkla bayat sayılırdı).
+pub(crate) fn status_for(
+    activity: &HelperActivity,
+    daemon: &impl DaemonService,
+    transport: &impl HelperTransport,
+) -> HelperStatusDto {
+    let registration = daemon.status();
+    if activity.busy() {
+        return HelperStatusDto {
+            registration: registration.to_owned(),
+            issue: Some(CLEAN_BUSY.to_owned()),
+            ..HelperStatusDto::default()
+        };
+    }
+    status_with(registration, transport)
 }
 
 const REPAIR_PAUSE: Duration = Duration::from_millis(1000);
 
-/// Sistem temizliği sürüyor mu. Yardımcı bağlantıları sırayla işlediğinden o
-/// sırada durum yoklaması Challenge alamaz; bayat kayıt sanılmasın ve onarım
-/// (unregister çalışan yardımcıyı öldürür) yapılmasın.
-static SYSTEM_CLEAN_RUNNING: AtomicBool = AtomicBool::new(false);
+/// Yardımcıyı meşgul eden süren işlem sayısı (sistem temizliği, sistem konumu
+/// ölçümü; iç içe ya da eşzamanlı olabilir). Meşgulken durum yoklaması
+/// yapılmaz, kayıt değiştirilmez (unregister çalışan yardımcıyı öldürür).
+pub(crate) struct HelperActivity(AtomicUsize);
 
-pub(crate) struct SystemCleanGuard;
+impl HelperActivity {
+    pub(crate) const fn new() -> Self {
+        Self(AtomicUsize::new(0))
+    }
 
-impl SystemCleanGuard {
-    pub(crate) fn begin() -> Self {
-        SYSTEM_CLEAN_RUNNING.store(true, Ordering::SeqCst);
-        Self
+    pub(crate) fn begin(&self) -> ActivityGuard<'_> {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        ActivityGuard(self)
+    }
+
+    pub(crate) fn busy(&self) -> bool {
+        self.0.load(Ordering::SeqCst) > 0
+    }
+
+    fn refuse_if_busy(&self) -> Result<(), String> {
+        if self.busy() {
+            return Err(CLEAN_BUSY.to_owned());
+        }
+        Ok(())
     }
 }
 
-impl Drop for SystemCleanGuard {
+/// Düşürülünce (panik dahil) sayaç bir azalır.
+pub(crate) struct ActivityGuard<'a>(&'a HelperActivity);
+
+impl Drop for ActivityGuard<'_> {
     fn drop(&mut self) {
-        SYSTEM_CLEAN_RUNNING.store(false, Ordering::SeqCst);
+        self.0.0.fetch_sub(1, Ordering::SeqCst);
     }
 }
 
-pub(crate) fn system_clean_running() -> bool {
-    SYSTEM_CLEAN_RUNNING.load(Ordering::SeqCst)
-}
+static ACTIVITY: HelperActivity = HelperActivity::new();
 
-const CLEAN_BUSY: &str = "Sistem temizliği sürüyor; yardımcı durumu işlem bitince sorgulanabilir.";
+pub(crate) const CLEAN_BUSY: &str =
+    "Sistem temizliği ya da ölçümü sürüyor; yardımcı durumu işlem bitince sorgulanabilir.";
 
 fn registration_name(status: SMAppServiceStatus) -> &'static str {
     if status == SMAppServiceStatus::Enabled {
@@ -531,41 +598,29 @@ fn with_daemon<T>(action: impl FnOnce(&SMAppService) -> T) -> T {
 /// Ayarlar'daki düğmeler ve izin penceresi çağırır; açılışta çağrılmaz.
 #[tauri::command(async)]
 pub fn helper_status() -> HelperStatusDto {
-    let registration = SmDaemon.status();
-    if system_clean_running() {
-        return HelperStatusDto {
-            registration: registration.to_owned(),
-            issue: Some(CLEAN_BUSY.to_owned()),
-            ..HelperStatusDto::default()
-        };
-    }
-    status_with(registration, &SocketTransport::system())
+    status_for(&ACTIVITY, &SmDaemon, &SocketTransport::system())
 }
 
 #[tauri::command(async)]
 pub fn register_helper() -> Result<HelperStatusDto, String> {
-    register_with(&SmDaemon, &SocketTransport::system())
+    register_with(&ACTIVITY, &SmDaemon, &SocketTransport::system())
 }
 
 /// Yalnız izin penceresindeki "İzin ver" (durum `needsRepair` iken) çağırır;
 /// açılışta ya da taramada kendiliğinden onarım yapılmaz.
 #[tauri::command(async)]
 pub fn repair_helper() -> Result<HelperStatusDto, String> {
-    if system_clean_running() {
-        return Err(CLEAN_BUSY.to_owned());
-    }
-    repair_with(&SmDaemon, &SocketTransport::system(), REPAIR_PAUSE)
+    repair_with(
+        &ACTIVITY,
+        &SmDaemon,
+        &SocketTransport::system(),
+        REPAIR_PAUSE,
+    )
 }
 
 #[tauri::command(async)]
 pub fn unregister_helper() -> Result<HelperStatusDto, String> {
-    if system_clean_running() {
-        return Err(CLEAN_BUSY.to_owned());
-    }
-    SmDaemon
-        .unregister()
-        .map_err(|error| format!("Yardımcı kaldırılamadı: {error}"))?;
-    Ok(helper_status())
+    unregister_with(&ACTIVITY, &SmDaemon, &SocketTransport::system())
 }
 
 // --- Sistem kökü satırları --------------------------------------------------
@@ -938,6 +993,10 @@ pub(crate) fn clean_system_root_with<A: Authorizer>(
                 Err(error) => {
                     dto.failed_count += 1;
                     dto.issues.push(format!("{}: {error}", item.rel));
+                    // Challenge gelmedi: istek hiç gönderilmedi, öğe taramada kalır.
+                    if error.kind() == io::ErrorKind::NotConnected {
+                        break;
+                    }
                 }
             }
             dto.attempted.push((*item).clone());
@@ -970,6 +1029,8 @@ pub(crate) fn clean_system_root_with<A: Authorizer>(
 pub fn scan_system_roots() -> Vec<SystemRootDto> {
     // SAFETY: salt okunur kimlik sorgusu.
     let uid = unsafe { libc::getuid() };
+    // Kök başına `size` (20 sn'ye dek) sıralı yardımcıyı meşgul eder.
+    let _busy = ACTIVITY.begin();
     let rows = scan_system_roots_with(
         &system_root_paths(Path::new("/Volumes"), uid),
         &SocketTransport::system(),
@@ -989,7 +1050,7 @@ pub fn clean_system_root(
 ) -> Result<SystemCleanDto, String> {
     let home = super::get_verified_home()?;
     let mode = super::resolve_mode(&home, mode);
-    let _busy = SystemCleanGuard::begin();
+    let _busy = ACTIVITY.begin();
     let report = clean_system_root_with(
         &home,
         &root,

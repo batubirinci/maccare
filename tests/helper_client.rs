@@ -1183,11 +1183,12 @@ fn repair_unregisters_then_registers_and_requeries() {
         ..Response::default()
     }));
 
-    let dto = helper::repair_with(&fake_daemon, &transport, std::time::Duration::ZERO).unwrap();
+    let dto =
+        helper::repair_with(&idle(), &fake_daemon, &transport, std::time::Duration::ZERO).unwrap();
 
     assert_eq!(
         fake_daemon.calls.borrow().as_slice(),
-        ["unregister", "register", "status"]
+        ["status", "unregister", "register", "status"]
     );
     assert_eq!(dto.registration, "enabled");
     assert!(dto.reachable && !dto.needs_repair);
@@ -1199,6 +1200,7 @@ fn repair_that_needs_approval_again_opens_login_items() {
     let fake_daemon = daemon("requiresApproval", false);
 
     let dto = helper::repair_with(
+        &idle(),
         &fake_daemon,
         &fake(unreachable_helper),
         std::time::Duration::ZERO,
@@ -1207,7 +1209,13 @@ fn repair_that_needs_approval_again_opens_login_items() {
 
     assert_eq!(
         fake_daemon.calls.borrow().as_slice(),
-        ["unregister", "register", "status", "open_login_items"]
+        [
+            "status",
+            "unregister",
+            "register",
+            "status",
+            "open_login_items"
+        ]
     );
     assert_eq!(dto.registration, "requiresApproval");
 }
@@ -1217,6 +1225,7 @@ fn failed_unregister_stops_the_repair() {
     let fake_daemon = daemon("enabled", true);
 
     let error = helper::repair_with(
+        &idle(),
         &fake_daemon,
         &fake(unreachable_helper),
         std::time::Duration::ZERO,
@@ -1224,16 +1233,100 @@ fn failed_unregister_stops_the_repair() {
     .unwrap_err();
 
     assert!(error.contains("Operation not permitted"), "{error}");
-    assert_eq!(fake_daemon.calls.borrow().as_slice(), ["unregister"]);
+    assert_eq!(
+        fake_daemon.calls.borrow().as_slice(),
+        ["status", "unregister"]
+    );
 }
 
-/// Sistem temizliği sürerken (yardımcı tek bağlantıyla meşgul) durum sorgusu
-/// bayat kayıt sanmasın ve onarım kaydı silmesin.
+/// Her test kendi etkinlik sayacını kullanır (küresel sayaç paralel testleri bozardı).
+fn idle() -> helper::HelperActivity {
+    helper::HelperActivity::new()
+}
+
+/// Onarım yalnız etkin (ama bayat) kayıtta: onay bekleyen ya da kayıtsız
+/// serviste `unregister` onayı/kaydı boşuna siler.
 #[test]
-fn system_clean_guard_marks_the_helper_busy() {
-    assert!(!helper::system_clean_running());
-    let guard = helper::SystemCleanGuard::begin();
-    assert!(helper::system_clean_running());
-    drop(guard);
-    assert!(!helper::system_clean_running());
+fn repair_requires_an_enabled_registration() {
+    for status in ["requiresApproval", "notRegistered", "notFound"] {
+        let fake_daemon = daemon("enabled", false);
+        fake_daemon.status.set(status);
+
+        let error = helper::repair_with(
+            &idle(),
+            &fake_daemon,
+            &fake(unreachable_helper),
+            std::time::Duration::ZERO,
+        )
+        .unwrap_err();
+
+        assert!(error.contains("kayıt etkin değil"), "{status}: {error}");
+        assert_eq!(
+            fake_daemon.calls.borrow().as_slice(),
+            ["status"],
+            "{status}"
+        );
+    }
+}
+
+/// Temizlik ve ölçüm (sıralı yardımcıyı meşgul eder) iç içe/eşzamanlı olabilir:
+/// sayaç, biri bitince diğeri sürerken meşgul kalır.
+#[test]
+fn activity_counter_stays_busy_until_every_guard_ends() {
+    let activity = idle();
+    assert!(!activity.busy());
+    let clean = activity.begin();
+    let measure = activity.begin();
+    drop(clean);
+    assert!(activity.busy(), "ölçüm hâlâ sürüyor");
+    drop(measure);
+    assert!(!activity.busy());
+}
+
+#[test]
+fn registration_changes_and_status_probe_wait_while_the_helper_is_busy() {
+    let activity = idle();
+    let _measuring = activity.begin();
+    let fake_daemon = daemon("enabled", false);
+    let transport = fake(unreachable_helper);
+
+    for result in [
+        helper::repair_with(
+            &activity,
+            &fake_daemon,
+            &transport,
+            std::time::Duration::ZERO,
+        ),
+        helper::register_with(&activity, &fake_daemon, &transport),
+        helper::unregister_with(&activity, &fake_daemon, &transport),
+    ] {
+        assert_eq!(result.unwrap_err(), helper::CLEAN_BUSY);
+    }
+    assert!(fake_daemon.calls.borrow().is_empty(), "kayda dokunulmaz");
+
+    let status = helper::status_for(&activity, &fake_daemon, &transport);
+    assert!(!status.needs_repair, "meşgulken bayat sayılmaz");
+    assert_eq!(status.issue.as_deref(), Some(helper::CLEAN_BUSY));
+    assert!(transport.seen.borrow().is_empty(), "meşgulken yoklama yok");
+}
+
+/// Soğuk başlatma 3 sn'yi aştı (`NotConnected`): istek hiç gönderilmedi, öğe
+/// taramada kalır.
+#[test]
+fn item_whose_request_was_never_sent_stays_in_the_scan() {
+    let (_guard, home) = temp();
+    let items = [item("v/a.log", 70), item("v/b.log", 71)];
+    let transport = fake(|request: &Request| match request {
+        Request::Erase { rel, .. } if rel == "v/a.log" => Err(io::Error::new(
+            io::ErrorKind::NotConnected,
+            helper::HELPER_NOT_STARTED,
+        )),
+        _ => freed(2),
+    });
+    let auth = authorizer(&[Ok(HEX_A)]);
+
+    let report = clean(&home, &items, DisposalMode::Delete, &transport, &auth).unwrap();
+
+    assert_eq!(report.failed_count, 1);
+    assert_eq!(report.attempted, [item("v/b.log", 71)]);
 }
