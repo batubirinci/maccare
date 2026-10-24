@@ -19,7 +19,11 @@ fn js_test_files() -> Vec<PathBuf> {
 #[test]
 fn every_logic_module_has_js_tests() {
     let files = js_test_files();
-    for name in ["diskmap_logic.test.mjs", "permission_logic.test.mjs"] {
+    for name in [
+        "band_logic.test.mjs",
+        "diskmap_logic.test.mjs",
+        "permission_logic.test.mjs",
+    ] {
         assert!(
             files.iter().any(|path| path.ends_with(name)),
             "tests/js/{name} koşulmalı"

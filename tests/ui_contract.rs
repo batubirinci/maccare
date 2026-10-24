@@ -1083,11 +1083,12 @@ fn csp_script_src_forbids_inline_scripts() {
     // Satır içi betik ve olay işleyici özniteliği olmadan CSP sıkı kalabilir.
     assert_eq!(
         INDEX_HTML.matches("<script").count(),
-        4,
-        "permission-logic.js + app.js + diskmap-logic.js + diskmap.js"
+        5,
+        "permission-logic.js + band-logic.js + app.js + diskmap-logic.js + diskmap.js"
     );
-    assert_eq!(INDEX_HTML.matches("<script src=").count(), 4);
+    assert_eq!(INDEX_HTML.matches("<script src=").count(), 5);
     assert!(INDEX_HTML.contains("<script src=\"permission-logic.js\"></script>"));
+    assert!(INDEX_HTML.contains("<script src=\"band-logic.js\"></script>"));
     assert!(INDEX_HTML.contains("<script src=\"app.js\"></script>"));
     assert!(INDEX_HTML.contains("<script src=\"diskmap-logic.js\"></script>"));
     assert!(INDEX_HTML.contains("<script src=\"diskmap.js\"></script>"));
@@ -2608,4 +2609,120 @@ fn statistics_task_count_is_labelled_as_operations() {
         "sayı temizlik işlemidir, oturum değil"
     );
     assert!(!INDEX_HTML.contains(r#"text-on-surface-variant">Oturum</span>"#));
+}
+
+#[test]
+fn inline_bands_never_mount_inside_hidden_sections() {
+    let logic = INDEX_HTML.find(r#"src="band-logic.js""#);
+    let app = INDEX_HTML.find(r#"src="app.js""#);
+    assert!(
+        logic.is_some() && logic < app,
+        "band-logic.js app.js'den önce yüklenir"
+    );
+    let toast = js_function_body(APP_JS, "function showToast(");
+    assert!(
+        toast.contains("MacCareBandLogic.firstVisible("),
+        "bant çapası görünür ilk düğmedir"
+    );
+    let alert = js_function_body(APP_JS, "function showInlineAlert(");
+    assert!(
+        alert.contains("MacCareBandLogic.firstVisible("),
+        "gizli bir bölüme kenetlenen bant görünmez"
+    );
+}
+
+#[test]
+fn disk_map_partial_clean_reports_through_one_band() {
+    // Tek bant ilkesi: aynı karta ikinci bant önceki bandı siler. Eskiden hata bandı
+    // ardından gelen başarı bandı tarafından eziliyor, ret nedeni hiç görünmüyordu.
+    assert!(
+        !DISKMAP_JS.contains("ui().showToast("),
+        "kısmi sonuç ayrı bir hata bandı açmaz; sonraki başarı bandı onu ezer"
+    );
+    assert!(
+        DISKMAP_JS.contains("İlk sorun:"),
+        "ret nedeni sonuç bandında yazar (diğer ekranlarla aynı kalıp)"
+    );
+    assert!(
+        DISKMAP_JS.contains("ui().showResultMotion(button, false,"),
+        "kısmi ya da boş sonuç hata durumunda bildirilir; düğme mint 'başarılı' olmaz"
+    );
+}
+
+/// WCAG göreli parlaklık (sRGB `#RRGGBB`).
+fn luminance(hex: &str) -> f64 {
+    let channel = |range: std::ops::Range<usize>| {
+        let value = f64::from(u8::from_str_radix(&hex[range], 16).expect("onaltılık renk")) / 255.0;
+        if value <= 0.03928 {
+            value / 12.92
+        } else {
+            ((value + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * channel(1..3) + 0.7152 * channel(3..5) + 0.0722 * channel(5..7)
+}
+
+fn contrast(first: &str, second: &str) -> f64 {
+    let (a, b) = (luminance(first), luminance(second));
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
+/// `selector {` kuralındaki `property: #RRGGBB` değeri.
+fn css_hex(selector: &str, property: &str) -> String {
+    let start = INDEX_HTML
+        .find(&format!("{selector} {{"))
+        .unwrap_or_else(|| panic!("{selector} kuralı yok"));
+    let rule = &INDEX_HTML[start..start + INDEX_HTML[start..].find('}').expect("kural kapanır")];
+    let body = &rule[rule.find('{').expect("kural gövdesi") + 1..];
+    let value = body
+        .split(';')
+        .find_map(|declaration| declaration.trim().strip_prefix(&format!("{property}:")))
+        .unwrap_or_else(|| panic!("{selector} {property} vermiyor"))
+        .trim_start();
+    value[..7].to_string()
+}
+
+#[test]
+fn dark_theme_primary_container_is_visible_and_readable() {
+    // Koyu kart yüzeyi (index.html `html.dark` bloğu).
+    let card = "#242C3A";
+    assert!(INDEX_HTML.contains(&format!("background-color: {card} !important")));
+    let fill = css_hex("html.dark .bg-primary-container", "background-color");
+    assert!(
+        contrast(&fill, card) >= 3.0,
+        "birincil düğme/çip/çubuk kartta seçilmeli (WCAG 1.4.11): {fill} {:.2}:1",
+        contrast(&fill, card)
+    );
+    let ink = css_hex("html.dark .bg-primary-container", "color");
+    assert!(
+        contrast(&ink, &fill) >= 4.5,
+        "düğme yazısı okunmalı (WCAG 1.4.3): {ink} üstünde {fill} {:.2}:1",
+        contrast(&ink, &fill)
+    );
+}
+
+#[test]
+fn dark_theme_success_pill_text_is_readable() {
+    let pill = css_hex("html.dark .bg-secondary-fixed", "background-color");
+    let ink = css_hex("html.dark .bg-secondary-fixed.text-on-surface", "color");
+    assert!(contrast(&ink, &pill) >= 4.5);
+    let pill_line = APP_JS
+        .lines()
+        .find(|line| line.contains("bg-secondary-fixed") && line.contains(">Başarılı</span>"))
+        .expect("İstatistikler 'Başarılı' hapı");
+    assert!(
+        pill_line.contains("text-on-surface"),
+        "hap text-on-surface taşımazsa koyu temada krem yazı teal zeminde 1,1:1: {pill_line}"
+    );
+}
+
+#[test]
+fn sidebar_scrolls_when_the_window_is_short() {
+    let start = INDEX_HTML.find("<aside").expect("kenar çubuğu");
+    let tag = &INDEX_HTML[start..start + INDEX_HTML[start..].find('>').unwrap()];
+    assert!(
+        tag.contains("overflow-y-auto"),
+        "800×600'de 'Ayarlar' ve 'Bu Mac' erişilebilir kalmalı: {tag}"
+    );
+    assert!(TAILWIND_CSS.contains(".overflow-y-auto{"));
 }

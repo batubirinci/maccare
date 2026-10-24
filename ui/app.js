@@ -754,11 +754,13 @@
     function showInlineAlert(anchorElement, message, type = 'error', autoDismissMs = BAND_ERROR_MS) {
       // Yapışkan çubuk ya da bölüm: rastgele bir flex satırı (ör. `shrink-0`) uyarıyı
       // metin genişliğine büyütüp pencereyi taşırıyordu.
-      const mount = (anchorElement
-        && (anchorElement.closest('.maccare-sticky-bar') || anchorElement.closest('section')))
-        || activePaneAnchor()
-        || document.querySelector('main')
-        || document.body;
+      // Gizli bir bölüme kenetlenen bant görünmez: yalnız görünür kenetleme noktaları sayılır.
+      const mount = MacCareBandLogic.firstVisible([
+        anchorElement && (anchorElement.closest('.maccare-sticky-bar') || anchorElement.closest('section')),
+        activePaneAnchor(),
+        document.querySelector('main'),
+        document.body,
+      ]) || document.body;
 
       // Aynı karta kenetlenmiş eski bandı kaldır (tek bant ilkesi)
       const existing = mount.querySelector(':scope > .maccare-inline-alert');
@@ -935,7 +937,10 @@
    */
   function showToast(message, type = 'info') {
     const activePane = document.querySelector('.view-pane:not(.hidden)');
-    const anchor = activePane ? (activePane.querySelector('button') || activePane.querySelector('.font-headline-sm')) : null;
+    // Tarama sonrası boşta bölümü gizlenir: ilk düğme gizliyse bant ve sarsıntı görünmez kalır.
+    const anchor = activePane
+      ? (MacCareBandLogic.firstVisible(activePane.querySelectorAll('button')) || activePane.querySelector('.font-headline-sm'))
+      : null;
 
     if (type === 'error') {
       MacCareMotion.applyOperationMotion('error', anchor, { message, type: 'error' });
@@ -4312,7 +4317,7 @@
               <td class="py-3 font-bold text-on-surface">${escapeHtml(item.operation || 'Hızlı Temizlik')}</td>
               <td class="py-3 text-on-surface-variant">${escapeHtml(item.category || 'Genel')}</td>
               <td class="py-3 text-primary font-bold">${formatBytes(item.bytes)}</td>
-              <td class="py-3 text-right"><span class="px-2 py-0.5 rounded-full bg-secondary-fixed font-label-sm text-label-sm uppercase border border-[#2C3442]">Başarılı</span></td>
+              <td class="py-3 text-right"><span class="px-2 py-0.5 rounded-full bg-secondary-fixed text-on-surface font-label-sm text-label-sm uppercase border border-[#2C3442]">Başarılı</span></td>
             </tr>
           `;
         }).join('');

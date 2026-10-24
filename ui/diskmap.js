@@ -677,10 +677,17 @@
       state.selection = new Map();
       if (report.root) state.root = report.root;
       if (Array.isArray(report.kinds)) state.kinds = report.kinds;
-      if (Array.isArray(report.issues) && report.issues.length) {
-        ui().showToast(`${report.issues.length} öğe ${ui().failText(mode)}: ${report.issues[0]}`, 'error');
+      const movedCount = report.movedCount || 0;
+      const issues = Array.isArray(report.issues) ? report.issues : [];
+      // Diğer ekranlarla aynı kalıp: kısmi ya da boş sonuç TEK hata bandıyla bildirilir. Ayrı bir
+      // hata bandı + başarı bandı aynı karta kenetlenip birbirini siliyordu (ret nedeni kayboluyordu).
+      if (issues.length || movedCount === 0) {
+        const parts = [`${movedCount} öğe ${ui().doneText(mode)}`];
+        if (issues.length) parts.push(`${issues.length} öğe ${ui().failText(mode)}`);
+        ui().showResultMotion(button, false, `${parts.join(', ')}. İlk sorun: ${issues[0] || 'bilinmiyor'}`);
+      } else {
+        ui().showResultMotion(button, true, `${movedCount} öğe ${ui().doneText(mode)} · ${bytes(report.freedBytes)} serbest`, { metrics: { items: report.movedCount || 0, bytes: report.freedBytes || 0 } });
       }
-      ui().showResultMotion(button, (report.movedCount || 0) > 0, `${report.movedCount || 0} öğe ${ui().doneText(mode)} · ${bytes(report.freedBytes)} serbest`, { metrics: { items: report.movedCount || 0, bytes: report.freedBytes || 0 } });
       // Geçerli klasör ağaçta hâlâ var (yalnız çocuklar seçilebilir); yerinde yenile.
       const ok = await loadNode(state.path, state.showAll ? 0 : CHILD_LIMIT);
       if (!ok) await loadNode([], CHILD_LIMIT);
