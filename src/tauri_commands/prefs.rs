@@ -21,12 +21,19 @@ pub struct PreferencesDto {
     pub duplicate_minimum_bytes: u64,
     pub large_app_bytes: u64,
     pub disk_warning_percent: u8,
+    /// Eski arayüz alanı göndermezse %100.
+    #[serde(default = "default_ui_scale")]
+    pub ui_scale_percent: u16,
     pub ignore_hidden_files: bool,
     pub protected_cookie_domains: Vec<String>,
     pub appearance: String,
     /// Eski arayüz alanı göndermezse `Trash`.
     #[serde(default)]
     pub default_disposal: DisposalMode,
+}
+
+fn default_ui_scale() -> u16 {
+    100
 }
 
 impl From<&Preferences> for PreferencesDto {
@@ -40,6 +47,7 @@ impl From<&Preferences> for PreferencesDto {
             duplicate_minimum_bytes: value.duplicate_minimum_bytes,
             large_app_bytes: value.large_app_bytes,
             disk_warning_percent: value.disk_warning_percent,
+            ui_scale_percent: value.ui_scale_percent,
             ignore_hidden_files: value.ignore_hidden_files,
             protected_cookie_domains: value.protected_cookie_domains.clone(),
             appearance: value.appearance.title().to_string(),
@@ -65,6 +73,7 @@ fn to_preferences(dto: &PreferencesDto) -> Preferences {
         duplicate_minimum_bytes: dto.duplicate_minimum_bytes,
         large_app_bytes: dto.large_app_bytes,
         disk_warning_percent: dto.disk_warning_percent,
+        ui_scale_percent: dto.ui_scale_percent,
         ignore_hidden_files: dto.ignore_hidden_files,
         protected_cookie_domains: dto
             .protected_cookie_domains

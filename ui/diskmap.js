@@ -448,7 +448,7 @@
    * Mantık saf modülde (diskmap-logic.js); burada yalnız arayüze bağlanır.
    * ---------------------------------------------------------------------- */
   function notify(message) {
-    ui().motion.showInlineAlert($('dmList'), message, 'warning', 3500);
+    ui().motion.showInlineAlert($('dmList'), message, 'warning', 8000);
   }
 
   function shakeEntry(index, source) {
@@ -568,10 +568,31 @@
     return true;
   }
 
+  /** Ekran okuyucuya duyuru: canlı bölge önce boşaltılır, aynı metin tekrar da okunur. */
+  function announce(message) {
+    const live = $('dmAnnouncer');
+    if (!live) return;
+    live.textContent = '';
+    setTimeout(() => {
+      live.textContent = message;
+    }, 60);
+  }
+
+  /** Liste ve breadcrumb yeniden çizilince odak gövdeye düşmesin: liste bölgesine taşınır. */
+  function focusList() {
+    const list = $('dmList');
+    if (!list) return;
+    if (!list.hasAttribute('tabindex')) list.setAttribute('tabindex', '-1');
+    list.focus({ preventScroll: true });
+  }
+
   async function drill(segments) {
     if (state.busy) return;
     state.showAll = false;
-    await loadNode(segments, CHILD_LIMIT);
+    if (!(await loadNode(segments, CHILD_LIMIT))) return;
+    focusList();
+    const name = state.path.length ? state.path[state.path.length - 1] : 'kök klasör';
+    announce(`Klasöre girildi: ${name}, ${currentChildren().length} öğe`);
   }
 
   function setBusy(busy) {
@@ -638,6 +659,7 @@
       const heading = $('dmBreadcrumb');
       if (heading) heading.setAttribute('tabindex', '-1');
       if (heading) heading.focus({ preventScroll: true });
+      if (state.node) announce(`Tarama bitti: ${bytes(state.node.allocated)}, ${state.node.files} dosya, ${state.node.dirs} klasör`);
     } finally {
       setBusy(false);
     }
@@ -753,7 +775,7 @@
       const res = await ui().invokeTauriDetailed('pick_folder');
       if (!res.ok) { ui().showInvokeError($('dmSelectFolderBtn'), res); return; }
       const picked = typeof res.data === 'string' ? res.data : null;
-      if (!picked) { ui().motion.showInlineAlert($('dmSelectFolderBtn'), 'Klasör seçilmedi', 'info', 2500); return; }
+      if (!picked) { ui().motion.showInlineAlert($('dmSelectFolderBtn'), 'Klasör seçilmedi', 'info', 6000); return; }
       state.folder = picked;
       if (scopeLabel) scopeLabel.textContent = picked;
       ui().syncChipGroupActive(chips, () => false);
@@ -810,11 +832,16 @@
       if (event.target.closest('[data-list-more]')) {
         state.listLimit += LIST_PAGE;
         renderList();
+        focusList();
+        announce('Daha fazla öğe gösterildi');
         return;
       }
       if (event.target.closest('[data-show-all]')) {
         state.showAll = true;
-        await loadNode(state.path, 0);
+        if (await loadNode(state.path, 0)) {
+          focusList();
+          announce('Tüm öğeler gösterildi');
+        }
         return;
       }
       if (event.target.closest('input[data-select]')) return; // onay kutusu 'change' ile işlenir

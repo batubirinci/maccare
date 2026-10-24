@@ -34,6 +34,8 @@ pub struct Preferences {
     pub duplicate_minimum_bytes: u64,
     pub large_app_bytes: u64,
     pub disk_warning_percent: u8,
+    /// Arayüz yazı boyutu: %100 (Normal), %115 (Büyük), %130 (Çok büyük); 100–150 arası geçerli.
+    pub ui_scale_percent: u16,
     pub protected_cookie_domains: Vec<String>,
     /// Temizlik komutu biçim göndermezse kullanılan biçim; eski dosyalarda yoktur → `Trash`.
     pub default_disposal: DisposalMode,
@@ -52,6 +54,7 @@ impl Default for Preferences {
             duplicate_minimum_bytes: 1024 * 1024,
             large_app_bytes: 1024 * 1024 * 1024,
             disk_warning_percent: 85,
+            ui_scale_percent: 100,
             protected_cookie_domains: Vec::new(),
             default_disposal: DisposalMode::Trash,
         }
@@ -67,6 +70,7 @@ impl Preferences {
             || self.duplicate_minimum_bytes > 1024 * 1024 * 1024
             || self.large_app_bytes > 512 * 1024 * 1024 * 1024
             || !(50..=99).contains(&self.disk_warning_percent)
+            || !(100..=150).contains(&self.ui_scale_percent)
         {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
