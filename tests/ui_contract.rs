@@ -1617,8 +1617,9 @@ fn button_states_have_one_rule_set_and_one_state_machine() {
 fn result_feedback_uses_the_button_state_machine() {
     for constant in [
         "const RESULT_HOLD_MS = 2400;",
-        "const BAND_SUCCESS_MS = 4000;",
-        "const BAND_ERROR_MS = 4500;",
+        // Okuma süresi (WCAG 2.2.1): başarı bandı 8 sn ve üzerinde durunca durur, hata bandı kalır.
+        "const BAND_SUCCESS_MS = 8000;",
+        "const BAND_ERROR_MS = 0;",
         "const COUNT_UP_MS = 520;",
     ] {
         assert!(APP_JS.contains(constant), "app.js {constant} tanımlamalı");
@@ -2851,6 +2852,138 @@ fn moving_to_the_trash_is_not_described_as_freed_space() {
     assert!(
         !DISKMAP_JS.contains("serbest`"),
         "Çöp modunda 'serbest' yazılmaz"
+    );
+}
+
+#[test]
+fn sidebar_exposes_the_current_screen_and_named_landmarks() {
+    let start = INDEX_HTML.find("<aside").expect("kenar çubuğu");
+    let end = start + INDEX_HTML[start..].find("</aside>").unwrap();
+    let sidebar = &INDEX_HTML[start..end];
+    let aside_tag = &sidebar[..sidebar.find('>').unwrap()];
+    assert!(aside_tag.contains("aria-label="), "{aside_tag}");
+    let navs: Vec<&str> = sidebar
+        .match_indices("<nav")
+        .map(|(at, _)| &sidebar[at..at + sidebar[at..].find('>').unwrap()])
+        .collect();
+    assert_eq!(navs.len(), 3, "Temizlik, Yönetim, Sistem");
+    for nav in navs {
+        assert!(nav.contains("aria-label="), "adsız navigasyon: {nav}");
+    }
+    assert!(
+        sidebar.contains("aria-current=\"page\""),
+        "başlangıçtaki etkin ekran bildirilmeli"
+    );
+    let update = js_function_body(APP_JS, "function updateNav(");
+    assert!(
+        update.contains("aria-current"),
+        "etkin ekran ekran okuyucuya bildirilir"
+    );
+}
+
+#[test]
+fn confirm_dialog_description_includes_the_visible_warnings() {
+    // "Geri alınamaz", güvenli silme notu ve kişisel dosya uyarısı pencerenin tanımına girer;
+    // yalnız görünür olanlar (gizli uyarı okunmaz).
+    let modal = js_function_body(APP_JS, "function showConfirmModal(");
+    assert!(modal.contains("setAttribute('aria-describedby'"));
+    for id in [
+        "modalDesc",
+        "modalIrreversible",
+        "modalSecureNote",
+        "modalWarningBox",
+    ] {
+        assert!(modal.contains(id), "{id} tanıma girmeli");
+    }
+}
+
+#[test]
+fn focus_is_rescued_after_busy_states_and_scan_flows() {
+    let rescue = js_function_body(APP_JS, "function rescueFocus(");
+    assert!(rescue.contains("document.activeElement") && rescue.contains("h1"));
+    for signature in [
+        "async function runScanFlow(",
+        "function showInvokeError(",
+        "function showResultMotion(",
+    ] {
+        assert!(
+            js_function_body(APP_JS, signature).contains("rescueFocus("),
+            "{signature} odağı kurtarmalı"
+        );
+    }
+    let run = js_function_body(APP_JS, "async function runScanFlow(");
+    assert!(
+        run.contains("parts.progress") && run.contains(".focus("),
+        "tarama başlayınca odak ilerleme bölgesine taşınır"
+    );
+}
+
+#[test]
+fn inline_bands_give_time_to_read_and_announce_reliably() {
+    // WCAG 2.2.1: hata bandı kullanıcı kapatana dek kalır, başarı bandı uzun sürer ve
+    // fare/odak üzerindeyken durur; canlı bölge boşken eklenip metin sonra yazılır.
+    assert!(APP_JS.contains("const BAND_ERROR_MS = 0;"));
+    let success = APP_JS
+        .split("const BAND_SUCCESS_MS = ")
+        .nth(1)
+        .and_then(|rest| rest.split(';').next())
+        .and_then(|value| value.trim().parse::<u32>().ok())
+        .expect("BAND_SUCCESS_MS");
+    assert!(success >= 8000, "başarı bandı {success} ms");
+    let alert = js_function_body(APP_JS, "function showInlineAlert(");
+    for needle in ["mouseenter", "focusin", "data-alert-text"] {
+        assert!(alert.contains(needle), "showInlineAlert {needle} içermeli");
+    }
+    assert!(
+        !APP_JS.contains("'warning', 3800") && !DISKMAP_JS.contains("'warning', 3500"),
+        "bilgi/uyarı bantları 4 saniyenin altında kapanmaz"
+    );
+}
+
+#[test]
+fn disk_map_announces_navigation_and_keeps_focus() {
+    assert!(INDEX_HTML.contains("id=\"dmAnnouncer\""));
+    assert!(INDEX_HTML.contains(".maccare-sr-only"));
+    assert!(DISKMAP_JS.contains("function announce("));
+    let drill = js_function_body(DISKMAP_JS, "async function drill(");
+    assert!(
+        drill.contains("announce(") && drill.contains("focusList("),
+        "klasöre girince konum duyurulur ve odak liste bölgesinde kalır"
+    );
+}
+
+#[test]
+fn ui_scale_setting_is_applied_and_saved() {
+    assert!(INDEX_HTML.contains("id=\"prefUiScale\""));
+    let at = INDEX_HTML.find("id=\"prefUiScale\"").unwrap();
+    let select = &INDEX_HTML[at..at + INDEX_HTML[at..].find("</select>").unwrap()];
+    for value in ["100", "115", "130"] {
+        assert!(
+            select.contains(&format!("<option value=\"{value}\"")),
+            "%{value} seçeneği"
+        );
+    }
+    let apply = js_function_body(APP_JS, "function applyUiScale(");
+    assert!(apply.contains("style.zoom"));
+    // Düzen en az 800 CSS piksel genişlik ister: zoom pencere genişliğiyle sınırlanır ve pencere
+    // yeniden boyutlanınca güncellenir (800 px'te %115 hero'yu tek sözcüklük sütuna sıkıştırıyordu).
+    assert!(
+        apply.contains("innerWidth"),
+        "ölçek pencere genişliğiyle sınırlanmalı"
+    );
+    assert!(
+        APP_JS.contains("addEventListener('resize', () => applyUiScale(")
+            || APP_JS.contains("addEventListener('resize', renderUiScale"),
+        "pencere boyutu değişince ölçek yeniden hesaplanır"
+    );
+    let startup = js_function_body(APP_JS, "async function loadInitialPreferences(");
+    assert!(
+        startup.contains("applyUiScale("),
+        "açılışta kayıtlı boyut uygulanır"
+    );
+    assert!(
+        APP_JS.contains("uiScalePercent:"),
+        "Ayarlar kaydı boyutu gönderir"
     );
 }
 

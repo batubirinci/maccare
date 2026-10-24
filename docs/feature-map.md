@@ -98,6 +98,11 @@ izin penceresi açılır (`tests/trash_permission.rs`, `full_disk_access_uses_th
 ## Bilinen sınırlar
 
 - `.app` boyutu yaklaşık mantıksal bayt tahminidir.
+- Yazı boyutu (Ayarlar: %100 / %115 / %130) tüm arayüze CSS zoom ile uygulanır ve pencere
+  genişliğiyle sınırlanır (zoom ≤ genişlik / 800): dar pencerede büyütme uygulanmaz, pencere
+  genişleyince devreye girer. Hata bandı kapatılana dek kalır; başarı bandı 8 sn sürer ve fare ya da
+  odak üzerindeyken durur. Etkin menü öğesi `aria-current`, onay penceresi uyarıları
+  `aria-describedby` ile ekran okuyucuya bildirilir.
 - Temizlik raporları ve istatistik "geri gelen alanı" yazar (`scanner::reclaimable_bytes`):
   başka bir sabit bağlantı (hard link) veriyi tutuyorsa 0, aksi hâlde mantıksal boyut ile ayrılmış
   blokların küçüğü (seyrek ve sıkıştırılmış dosyalar boyutlarından az yer tutar). Bir klasörde tüm

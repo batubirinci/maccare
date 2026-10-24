@@ -149,6 +149,7 @@
    * Error feedback for detailed invoke results: real backend message vs. preview hint.
    */
   function showInvokeError(triggerButton, detailed) {
+    rescueFocus(triggerButton);
     if (detailed && detailed.reason === 'backend') {
       showResultMotion(triggerButton, false, ipcErrorMessage(detailed.error));
     } else {
@@ -175,6 +176,29 @@
   }
 
   /**
+   * Odak devre dışı kalan ya da gizlenen bir öğede (ya da gövdede) kaldıysa etkin ekranın
+   * başlığına, mümkünse `preferred` öğeye taşır; klavye ve ekran okuyucu kullanıcısı kaybolmaz.
+   * Gecikme: çağıranların `finally` blokları düğmeleri yeniden etkinleştirdikten sonra çalışır.
+   */
+  function rescueFocus(preferred = null) {
+    setTimeout(() => {
+      const active = document.activeElement;
+      const lost = !active || active === document.body || active.disabled || active.getClientRects().length === 0;
+      if (!lost) return;
+      // `preferred` bir işlev olabilir: gecikmeden sonra, düğmeler yeniden etkinleşince çözülür.
+      const target = typeof preferred === 'function' ? preferred() : preferred;
+      if (target && !target.disabled && target.getClientRects().length > 0) {
+        target.focus();
+        return;
+      }
+      const heading = document.querySelector('.view-pane:not(.hidden) h1');
+      if (!heading) return;
+      if (!heading.hasAttribute('tabindex')) heading.setAttribute('tabindex', '-1');
+      heading.focus({ preventScroll: true });
+    }, 80);
+  }
+
+  /**
    * Idle → progress → results. `scanFn` returns an `invokeTauriDetailed` result
    * ({ ok, reason, error, data }); the results region is revealed only when it
    * resolves with ok !== false. On failure the idle region comes back and the
@@ -186,6 +210,11 @@
     parts.idle?.setAttribute('hidden', '');
     parts.results?.setAttribute('hidden', '');
     parts.progress?.removeAttribute('hidden');
+    if (parts.progress) {
+      // Tarama düğmesi devre dışı, boşta bölge gizli: odak ilerleme bölgesine geçer (okunur, kaybolmaz).
+      if (!parts.progress.hasAttribute('tabindex')) parts.progress.setAttribute('tabindex', '-1');
+      parts.progress.focus({ preventScroll: true });
+    }
     let index = 0;
     if (parts.stage) parts.stage.textContent = SCAN_STAGES[0];
     const timer = setInterval(() => {
@@ -203,6 +232,8 @@
       clearInterval(timer);
       parts.progress?.setAttribute('hidden', '');
       if (!revealed) parts.idle?.removeAttribute('hidden');
+      // Başarısız taramada odak boşta bölgenin ilk etkin düğmesine (tarama düğmesine) döner.
+      rescueFocus(revealed ? null : () => parts.idle?.querySelector('button:not([disabled])'));
     }
   }
 
@@ -303,8 +334,8 @@
   // showResultMotion yolunun (düğme + bant) süreleri yalnız bu dört sabitten gelir (spec Faz 3); doğrudan
   // showInlineAlert çağıran bildirimler, kart uçuşu ve damga gibi animasyonlar kendi sürelerini taşır.
   const RESULT_HOLD_MS = 2400; // başarı sonrası düğmenin eski hâline dönme süresi
-  const BAND_SUCCESS_MS = 4000; // başarı bandının kendiliğinden kapanması
-  const BAND_ERROR_MS = 4500; // hata bandının kendiliğinden kapanması
+  const BAND_SUCCESS_MS = 8000; // başarı bandının kendiliğinden kapanması (fare/odak üzerindeyken durur)
+  const BAND_ERROR_MS = 0; // hata bandı kullanıcı kapatana dek kalır (WCAG 2.2.1: okuma süresi ayarlanabilir)
   const COUNT_UP_MS = 520; // düğme etiketindeki sayaç animasyonu
 
   const MacCareMotion = (function () {
@@ -778,7 +809,7 @@
       banner.innerHTML = `
         <div class="flex items-center gap-2.5 min-w-0">
           <span class="material-symbols-outlined shrink-0" style="font-size:20px;" aria-hidden="true">${iconName}</span>
-          <span class="font-bold break-words">${escapeHtml(message)}</span>
+          <span class="font-bold break-words" data-alert-text></span>
         </div>
         <button type="button" class="maccare-inline-alert-dismiss" aria-label="Uyarıyı Kapat">
           <span class="material-symbols-outlined" style="font-size:16px;" aria-hidden="true">close</span>
@@ -795,6 +826,11 @@
       }
 
       mount.appendChild(banner);
+      // Canlı bölge önce boş eklenir, metin sonra yazılır: ekran okuyucu eklemeyi güvenle duyurur.
+      const textEl = banner.querySelector('[data-alert-text]');
+      setTimeout(() => {
+        if (textEl) textEl.textContent = message;
+      }, 60);
 
       const timerBar = banner.querySelector('.maccare-inline-alert-timer');
       if (timerBar && !_cachedReduceMotion && autoDismissMs > 0) {
@@ -805,7 +841,26 @@
       }
 
       if (autoDismissMs > 0) {
-        setTimeout(() => dismissInlineAlert(banner), autoDismissMs);
+        // Fare ya da klavye odağı bandın üzerindeyken süre durur; ayrılınca kalan süreyle sürer.
+        let remaining = autoDismissMs;
+        let startedAt = Date.now();
+        let timer = setTimeout(() => dismissInlineAlert(banner), remaining);
+        const pause = () => {
+          if (timer === null) return;
+          clearTimeout(timer);
+          timer = null;
+          remaining = Math.max(2500, remaining - (Date.now() - startedAt));
+          if (timerBar) timerBar.hidden = true;
+        };
+        const resume = () => {
+          if (timer !== null || !banner.isConnected) return;
+          startedAt = Date.now();
+          timer = setTimeout(() => dismissInlineAlert(banner), remaining);
+        };
+        banner.addEventListener('mouseenter', pause);
+        banner.addEventListener('focusin', pause);
+        banner.addEventListener('mouseleave', resume);
+        banner.addEventListener('focusout', resume);
       }
     }
 
@@ -906,6 +961,7 @@
    * @param {{label?: string, metrics?: {items: number, bytes: number}}} [opts] Düğme etiketi: metrics varsa sayaçlı "N öğe · X ✓"
    */
   function showResultMotion(triggerButton, ok, message, opts = {}) {
+    rescueFocus(triggerButton);
     const hasTauri = typeof window !== 'undefined' && !!window.__TAURI__;
     if (!hasTauri) {
       ok = false;
@@ -948,7 +1004,7 @@
       showResultMotion(anchor, true, message);
     } else {
       // Bilgi / Nötr durum: kehribar tonlu satır içi bant
-      MacCareMotion.showInlineAlert(anchor, message, 'warning', 3800);
+      MacCareMotion.showInlineAlert(anchor, message, 'warning', 8000);
     }
   }
 
@@ -1162,6 +1218,15 @@
     // Pencere yoksa kalıcı biçim asla sessizce seçilmez: yalnız Çöp Sepeti varsayılanı geçer.
     if (!modal) return Promise.resolve(disposal ? (allowTrash && defaultDisposal === 'Trash' ? 'Trash' : false) : true);
 
+    // Pencerenin tanımı: açıklama + O AN GÖRÜNEN uyarılar ("geri alınamaz", güvenli silme notu,
+    // kişisel dosya uyarısı); ekran okuyucu pencere açılınca hepsini okur.
+    const syncDescription = () => {
+      const ids = ['modalDesc'];
+      if (irreversibleEl && !irreversibleEl.hidden) ids.push('modalIrreversible');
+      if (secureNoteEl && !secureNoteEl.hidden) ids.push('modalSecureNote');
+      if (warnEl && !warnEl.classList.contains('hidden')) ids.push('modalWarningBox');
+      modal.setAttribute('aria-describedby', ids.join(' '));
+    };
     modalDisposalActive = disposal && !!disposalSelect;
     if (titleEl) titleEl.textContent = title;
     if (cancelBtn) cancelBtn.textContent = cancelText;
@@ -1187,7 +1252,10 @@
     };
     if (modalDisposalActive) {
       fillDisposalSelect(disposalSelect, allowTrash);
-      disposalSelect.onchange = applyTone;
+      disposalSelect.onchange = () => {
+        applyTone();
+        syncDescription();
+      };
     }
     applyTone();
 
@@ -1199,6 +1267,8 @@
         warnEl.classList.add('hidden');
       }
     }
+
+    syncDescription();
 
     if (detailsEl) {
       if (details && details.length > 0) {
@@ -1270,6 +1340,9 @@
       const isTarget = link.getAttribute('data-view') === viewId;
       link.classList.remove(...(isTarget ? INACTIVE_NAV_CLASSES : ACTIVE_NAV_CLASSES));
       link.classList.add(...(isTarget ? ACTIVE_NAV_CLASSES : INACTIVE_NAV_CLASSES));
+      // Etkin ekran yalnız renkle değil ekran okuyucuya da bildirilir.
+      if (isTarget) link.setAttribute('aria-current', 'page');
+      else link.removeAttribute('aria-current');
     });
   }
 
@@ -1457,6 +1530,25 @@
     if (el && keep !== undefined) el.textContent = keep ? 'Açık' : 'Kapalı';
   }
 
+  // İstenen yazı boyutu (%100–150); gerçek zoom pencere genişliğiyle sınırlanır.
+  let uiScaleRequested = 1;
+  const UI_MIN_CSS_WIDTH = 800; // düzen bunun altında sıkışır (pencere en az 800 px)
+
+  /**
+   * Yazı boyutu tercihi (%100–150): tüm arayüz CSS zoom ile ölçeklenir; geçersiz değer %100.
+   * Düzen en az 800 CSS piksel genişlik ister: zoom `innerWidth / 800` ile sınırlanır, dar
+   * pencerede büyütme uygulanmaz (800 px'te %115 başlıkları tek sözcüklük sütuna sıkıştırıyordu).
+   */
+  function applyUiScale(percent) {
+    if (percent !== undefined) {
+      const value = Number(percent);
+      uiScaleRequested = Number.isFinite(value) && value >= 100 && value <= 150 ? value / 100 : 1;
+    }
+    const scale = Math.max(1, Math.min(uiScaleRequested, window.innerWidth / UI_MIN_CSS_WIDTH));
+    document.documentElement.style.zoom = scale === 1 ? '' : String(Number(scale.toFixed(3)));
+  }
+  window.addEventListener('resize', () => applyUiScale());
+
   async function loadInitialPreferences() {
     const prefs = await invokeTauri('get_preferences');
     if (prefs) {
@@ -1464,6 +1556,7 @@
       const rmInput = document.getElementById('prefReduceMotion');
       if (rmInput) rmInput.checked = cachedReduceMotion;
       cachedDiskWarningPercent = prefs.diskWarningPercent ?? prefs.disk_warning_percent ?? DEFAULT_DISK_WARNING_PERCENT;
+      applyUiScale(prefs.uiScalePercent ?? prefs.ui_scale_percent);
       setLargeFileThreshold(prefs.clutterMinimumBytes ?? prefs.clutter_minimum_bytes);
       renderLocalStatsKpi(prefs);
       setDefaultDisposal(prefs.defaultDisposal);
@@ -4503,6 +4596,11 @@
       setDefaultDisposal(currentPrefs.defaultDisposal);
       const disposalPref = document.getElementById('prefDefaultDisposal');
       if (disposalPref) disposalPref.value = defaultDisposal;
+      const uiScalePref = document.getElementById('prefUiScale');
+      if (uiScalePref) {
+        uiScalePref.value = String(currentPrefs.uiScalePercent ?? currentPrefs.ui_scale_percent ?? 100);
+        uiScalePref.addEventListener('change', () => applyUiScale(uiScalePref.value));
+      }
       // Temizlik eşikleri: egui paritesindeki sayısal alanların karşılığı
       if (quickCleanAgeInput) {
         quickCleanAgeInput.value = String(currentPrefs.quickCleanAgeDays ?? currentPrefs.quick_clean_age_days ?? 30);
@@ -4609,6 +4707,7 @@
           largeAppBytes: currentPrefs?.largeAppBytes ?? currentPrefs?.large_app_bytes ?? 104857600,
           diskWarningPercent: currentPrefs?.diskWarningPercent ?? currentPrefs?.disk_warning_percent ?? 85,
           protectedCookieDomains: currentPrefs?.protectedCookieDomains ?? currentPrefs?.protected_cookie_domains ?? [],
+          uiScalePercent: Number(document.getElementById('prefUiScale')?.value) || (currentPrefs?.uiScalePercent ?? currentPrefs?.ui_scale_percent ?? 100),
           defaultDisposal: document.getElementById('prefDefaultDisposal')?.value || defaultDisposal
         };
 
@@ -4620,6 +4719,7 @@
           currentPrefs = updatedPrefs;
           setDefaultDisposal(updatedPrefs.defaultDisposal);
           setLargeFileThreshold(updatedPrefs.clutterMinimumBytes);
+          applyUiScale(updatedPrefs.uiScalePercent);
           renderLocalStatsKpi(updatedPrefs);
           setCachedReduceMotion(updatedPrefs.reduceMotion);
           cachedDiskWarningPercent = updatedPrefs.diskWarningPercent ?? cachedDiskWarningPercent;

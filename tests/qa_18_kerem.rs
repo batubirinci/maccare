@@ -122,6 +122,7 @@ fn custom_dto() -> PreferencesDto {
         duplicate_minimum_bytes: 5 * MIB,
         large_app_bytes: 3 * GIB,
         disk_warning_percent: 91,
+        ui_scale_percent: 115,
         ignore_hidden_files: true,
         protected_cookie_domains: vec!["ornek.com".into(), "mail.ornek.org".into()],
         appearance: "Koyu".into(),
