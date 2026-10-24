@@ -102,11 +102,28 @@ pub fn quality_flags(image: &image::DynamicImage) -> QualityFlags {
 /// Falls back to exact-hash buckets for very large libraries.
 pub const SIMILAR_HAMMING: u32 = 8;
 
+/// A dHash needs at least this many set bits to tell images apart. Hamming
+/// distance is at most `popcount(a) + popcount(b)`, so two flat or near-flat
+/// images (a blank page, a plain screenshot, a scan with one small mark) would
+/// always be "similar" whatever they show. Natural photos set roughly 20 to 45
+/// of the 64 bits.
+pub const MIN_INFORMATIVE_BITS: u32 = 12;
+
+/// False for hashes too sparse to compare (flat, or a single faint edge).
+pub fn is_comparable(hash: u64) -> bool {
+    hash.count_ones() >= MIN_INFORMATIVE_BITS
+}
+
 fn similar_groups(images: &[ImageResult]) -> Vec<Vec<usize>> {
     let hashed: Vec<(usize, u64)> = images
         .iter()
         .enumerate()
-        .filter_map(|(index, result)| result.dhash.map(|hash| (index, hash)))
+        .filter_map(|(index, result)| {
+            result
+                .dhash
+                .filter(|&hash| is_comparable(hash))
+                .map(|hash| (index, hash))
+        })
         .collect();
     if hashed.is_empty() {
         return Vec::new();

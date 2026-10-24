@@ -1460,7 +1460,6 @@ fn t5_unsupported_heic_files_are_reported_to_the_user() {
 }
 
 #[test]
-#[ignore = "BUG P20-B6: beyaz zeminli, içeriği farklı belge/ekran görüntüsü benzeri görüntüler dHash farkı <= 8 bit olduğu için benzer sayılıyor"]
 fn t5_different_white_background_documents_are_not_similar() {
     let _serial = serial();
     let (_guard, home) = home();
@@ -1494,7 +1493,6 @@ fn t5_different_white_background_documents_are_not_similar() {
 }
 
 #[test]
-#[ignore = "BUG P20-B6: düz siyah, beyaz ve gri görüntüler dHash=0 olduğu için benzer sayılıyor"]
 fn t5_unrelated_flat_images_are_not_similar() {
     let _serial = serial();
     let (_guard, home) = home();

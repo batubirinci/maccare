@@ -185,3 +185,24 @@ fn image_result_defaults_keep_old_fields() {
     };
     assert_eq!(entry.dhash, Some(7));
 }
+
+#[test]
+fn sparse_hashes_are_not_comparable_but_structured_ones_are() {
+    use scanner::photos::{MIN_INFORMATIVE_BITS, SIMILAR_HAMMING, is_comparable};
+    // Neden: uzaklık <= bit sayıları toplamı; 4+4 bitlik iki seyrek hash içerikten
+    // bağımsız olarak "benzer" çıkardı.
+    let (first, second) = (0b1111_u64, 0b1111_u64 << 8);
+    assert!(hamming(first, second) <= SIMILAR_HAMMING);
+    assert!(!is_comparable(first) && !is_comparable(second));
+    assert!(!is_comparable(0), "düz görüntü (dHash 0)");
+    assert!(!is_comparable((1 << (MIN_INFORMATIVE_BITS - 1)) - 1));
+    assert!(is_comparable((1 << MIN_INFORMATIVE_BITS) - 1));
+    assert!(
+        is_comparable(0x5555_5555_5555_5555),
+        "doğal fotoğraf ~32 bit"
+    );
+    assert!(
+        is_comparable(u64::MAX),
+        "yoğun gradyan hâlâ karşılaştırılır"
+    );
+}
