@@ -2101,7 +2101,6 @@ fn binary_plist(path: &Path, entries: &[(&str, plist::Value)]) {
 }
 
 #[test]
-#[ignore = "BUG P19-B1: ikili (bplist) Info.plist kalıntı taramasında okunamıyor"]
 fn s04_binary_info_plist_is_read_for_leftovers() {
     let _s = serial();
     let (_g, home) = fake_home();
@@ -2133,7 +2132,6 @@ fn s04_binary_info_plist_is_read_for_leftovers() {
 }
 
 #[test]
-#[ignore = "BUG P19-B1: ikili (bplist) LaunchAgent plist programı okunamıyor"]
 fn s04_binary_launch_agent_running_from_the_app_is_matched() {
     let _s = serial();
     let (_g, home) = fake_home();
