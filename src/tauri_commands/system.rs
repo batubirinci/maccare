@@ -122,9 +122,11 @@ pub(crate) fn empty_trash_at(home: &Path, secure: bool) -> std::io::Result<Empty
                 dto.removed_count += 1;
                 dto.freed_bytes = dto.freed_bytes.saturating_add(bytes);
             }
-            Err(error) => dto
-                .issues
-                .push(format!("{}: {error}", name.to_string_lossy())),
+            Err(error) => dto.issues.push(format!(
+                "{}: {}",
+                name.to_string_lossy(),
+                super::describe_error(&error)
+            )),
         }
     }
     Ok(dto)
@@ -178,7 +180,10 @@ fn disabled_labels(issues: &mut Vec<String>) -> std::collections::HashSet<String
     match startup::SystemLaunchctl.run(&["print-disabled", &target]) {
         Ok(output) => startup::parse_disabled(&output),
         Err(error) => {
-            issues.push(format!("Açık/kapalı durumu okunamadı: {error}"));
+            issues.push(format!(
+                "Açık/kapalı durumu okunamadı: {}",
+                super::describe_error(&error)
+            ));
             Default::default()
         }
     }
@@ -212,14 +217,14 @@ pub fn set_startup_item_enabled(label: String, enabled: bool) -> Result<StartupT
         enabled,
         &mut startup::SystemLaunchctl,
     )
-    .map_err(|error| error.to_string())?;
+    .map_err(|error| super::describe_error(&error))?;
     Ok(StartupToggleDto { label, enabled })
 }
 
 #[tauri::command]
 pub fn get_trash_size() -> Result<TrashSizeDto, String> {
     let home = super::get_verified_home()?;
-    trash_size_at(&home).map_err(|error| error.to_string())
+    trash_size_at(&home).map_err(|error| super::describe_error(&error))
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -244,14 +249,14 @@ pub fn check_full_disk_access() -> Result<AccessDto, String> {
     let home = super::get_verified_home()?;
     full_disk_access_at(&home)
         .map(|granted| AccessDto { granted })
-        .map_err(|error| error.to_string())
+        .map_err(|error| super::describe_error(&error))
 }
 
 /// Çöp'ü boşalt: `secure` yalnız güvenli silme seçildiğinde true.
 #[tauri::command(async)]
 pub fn empty_trash(secure: bool) -> Result<EmptyTrashDto, String> {
     let home = super::get_verified_home()?;
-    empty_trash_at(&home, secure).map_err(|error| error.to_string())
+    empty_trash_at(&home, secure).map_err(|error| super::describe_error(&error))
 }
 
 /// Open a fixed System Settings privacy pane. Only whitelisted panes; the

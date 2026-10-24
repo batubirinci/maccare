@@ -511,7 +511,8 @@ fn s04_partial_failure_reports_each_cause_and_moves_the_rest() {
     }
     quick::start_quick_scan_at(&home).unwrap();
 
-    // Taramadan sonra: biri silindi, biri büyüdü, biri sembolik bağlantıyla değişti.
+    // Taramadan sonra: biri silindi (hata sayılmaz, P16-B4), biri büyüdü, biri sembolik
+    // bağlantıyla değişti.
     fs::remove_file(dir.join("vanish.bin")).unwrap();
     fs::write(dir.join("grow.bin"), [4u8; 150]).unwrap();
     let decoy = home.join("decoy.txt");
@@ -521,9 +522,9 @@ fn s04_partial_failure_reports_each_cause_and_moves_the_rest() {
 
     let report = clean(&["Caches"], Some(DisposalMode::Trash)).unwrap();
     assert_eq!(report.moved_count, 2, "{:?}", report.issues);
-    assert_eq!(report.failed_count, 3, "{:?}", report.issues);
+    assert_eq!(report.failed_count, 2, "{:?}", report.issues);
     assert_eq!(report.freed_bytes, 200, "yalnız taşınan iki dosya sayılır");
-    assert_eq!(report.issues.len(), 3, "{:?}", report.issues);
+    assert_eq!(report.issues.len(), 2, "{:?}", report.issues);
     eprintln!("S4 issues: {:#?}", report.issues);
 
     assert!(!dir.join("keep1.bin").exists() && !dir.join("keep2.bin").exists());
@@ -545,7 +546,6 @@ fn s04_partial_failure_reports_each_cause_and_moves_the_rest() {
 }
 
 #[test]
-#[ignore = "BUG P16-B3: taşıma hataları kullanıcıya ham İngilizce işletim sistemi/iç mesajıyla gidiyor"]
 fn s04_failure_messages_are_turkish() {
     let _s = serial();
     let (_g, home) = fresh_home();
@@ -557,11 +557,17 @@ fn s04_failure_messages_are_turkish() {
     fs::remove_file(dir.join("vanish.bin")).unwrap();
     fs::write(dir.join("grow.bin"), [4u8; 150]).unwrap();
     let report = clean(&["Caches"], Some(DisposalMode::Trash)).unwrap();
-    assert_eq!(report.failed_count, 2);
+    // Kendiliğinden silinen dosya hata değildir (P16-B4); yalnız değişen dosya başarısız sayılır.
+    assert_eq!(report.failed_count, 1, "{:?}", report.issues);
+    assert_eq!(report.issues.len(), 1, "{:?}", report.issues);
     for issue in &report.issues {
         assert!(
             !issue.contains("os error") && !issue.contains("candidate changed"),
             "İngilizce/ham hata kullanıcıya gidiyor: {issue}"
+        );
+        assert!(
+            issue.contains("app/grow.bin") && issue.contains("taramadan sonra değişti"),
+            "Türkçe neden ve dosya yolu olmalı: {issue}"
         );
     }
 }
@@ -588,7 +594,7 @@ fn s04_swapped_scan_root_moves_nothing_from_either_tree() {
         report
             .issues
             .iter()
-            .all(|issue| issue.contains("scan root changed")),
+            .all(|issue| issue.contains("tarama klasörü taramadan sonra değişti")),
         "{:?}",
         report.issues
     );
@@ -1207,7 +1213,6 @@ fn s10_scan_results_are_stable_when_repeated_and_do_not_mutate_files() {
 /// Önbellek/günlük dosyaları uygulamalarca taramayla temizlik arasında kendiliğinden
 /// silinir; hedef zaten yok. Bu "başarısız" sayılırsa sonuç bandı kırmızı olur.
 #[test]
-#[ignore = "BUG P16-B4: taramadan sonra kendiliğinden silinen dosya 'taşınamadı' (başarısız) sayılıyor"]
 fn s04_file_that_vanished_by_itself_is_not_counted_as_a_failure() {
     let _s = serial();
     let (_g, home) = fresh_home();

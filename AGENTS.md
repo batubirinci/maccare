@@ -32,6 +32,7 @@ MacCare is an open-source Rust + Tauri 2 macOS maintenance app (HTML/CSS/JS UI i
 - Use tests-first: add a focused failing test, observe RED, implement the smallest fix, observe GREEN, then run the full gates.
 - Follow the user-supplied team workflow: explorer → researcher → plan → coder → tester → reviewer. Give agents explicit file ownership and remind them to preserve other agents' work. Keep shared-file edits sequential.
 - Treat review findings as required work unless explicitly documented as a nonblocking ruling in the SDD ledger.
+- User-facing error text goes through `tauri_commands::describe_error` / `describe_text` (OS errors by `errno`, known English constants by table): never put a raw `io::Error` `Display` into `issues` or `Err(String)`. A new `invalid("…")` constant needs a row in `ENGLISH_MESSAGES` (`tests/user_errors.rs` guards the scanner ones). A file that vanished after the scan is neither moved nor failed in Quick Clean.
 - Use Conventional Commit messages. Do not commit unrelated or pre-existing user changes.
 - In this environment, prefix shell commands with `rtk` when available.
 

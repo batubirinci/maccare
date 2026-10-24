@@ -815,7 +815,7 @@ fn broken_home_and_corrupted_store_return_defined_errors() {
             let euid = unsafe { libc::geteuid() };
             match outcome {
                 Err(message) => assert!(
-                    message.contains("Permission denied") || euid == 0,
+                    message.contains("izin yok") || euid == 0,
                     "okunamaz kök için izin hatası beklenirdi: {message}"
                 ),
                 Ok(dto) => assert_eq!(euid, 0, "root olmayan kullanıcıda hata beklenirdi: {dto:?}"),

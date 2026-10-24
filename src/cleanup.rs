@@ -341,7 +341,7 @@ impl RecycleBackend for TrashRecycle {
     }
 }
 
-const APP_MANAGEMENT_GUIDANCE: &str = "macOS bu uygulamayı koruyor. System Settings → Privacy & Security → App Management altından MacCare'e izin verin ya da uygulamayı Finder'dan Çöp Sepeti'ne elle taşıyın.";
+const APP_MANAGEMENT_GUIDANCE: &str = "macOS bu uygulamayı koruyor. Sistem Ayarları → Gizlilik ve Güvenlik → Uygulama Yönetimi altından MacCare'e izin verin ya da uygulamayı Finder'dan Çöp Sepeti'ne elle taşıyın.";
 
 fn is_permission_denial(error: &io::Error) -> bool {
     error.raw_os_error() == Some(libc::EPERM) || error.kind() == io::ErrorKind::PermissionDenied
@@ -372,7 +372,7 @@ impl<P: AppTrashBackend, R: RecycleBackend> AppTrashBackend for FallbackAppTrash
                 Ok(()) => Ok(()),
                 Err(recycle_error) if is_permission_denial(&recycle_error) => Err(io::Error::new(
                     io::ErrorKind::PermissionDenied,
-                    format!("{APP_MANAGEMENT_GUIDANCE} ({recycle_error})"),
+                    APP_MANAGEMENT_GUIDANCE,
                 )),
                 Err(recycle_error) => Err(recycle_error),
             };

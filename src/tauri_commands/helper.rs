@@ -791,8 +791,9 @@ pub(crate) fn scan_system_roots_with(
                     dto.unlisted_folders = unlisted;
                 }
                 Err(error) => {
-                    dto.issue
-                        .get_or_insert_with(|| format!("İçerik listelenemedi: {error}"));
+                    dto.issue.get_or_insert_with(|| {
+                        format!("İçerik listelenemedi: {}", super::describe_error(&error))
+                    });
                 }
             }
             dto
@@ -1011,7 +1012,8 @@ pub(crate) fn clean_system_root_with<A: Authorizer>(
                 }
                 Err(error) => {
                     dto.failed_count += 1;
-                    dto.issues.push(format!("{}: {error}", item.rel));
+                    dto.issues
+                        .push(format!("{}: {}", item.rel, super::describe_error(&error)));
                 }
             }
             dto.attempted.push((*item).clone());

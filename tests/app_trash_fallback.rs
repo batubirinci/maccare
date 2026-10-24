@@ -183,8 +183,8 @@ fn double_eperm_reports_turkish_guidance() {
         .as_ref()
         .expect_err("çift EPERM başarısız sayılmalı");
     assert!(
-        error.contains("App Management"),
-        "Türkçe yönlendirme App Management içermeli: {error}"
+        error.contains("Uygulama Yönetimi"),
+        "Türkçe yönlendirme Uygulama Yönetimi içermeli: {error}"
     );
     assert!(
         error.contains("Finder'dan Çöp Sepeti'ne"),
