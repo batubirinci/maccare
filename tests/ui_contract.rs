@@ -1111,7 +1111,8 @@ fn remaining_scan_screens_reveal_results_after_scan() {
         (
             "view-hizli-temizlik",
             "qcScanBtn",
-            ["qcCleanBtn", "qcRescanBtn", "qcCardCaches", "trashCard"].as_slice(),
+            // trashCard bilerek sonuç bölgesinin DIŞINDA (trash_is_reachable_from_every_cleaning_screen).
+            ["qcCleanBtn", "qcRescanBtn", "qcCardCaches"].as_slice(),
         ),
         (
             "view-tarayici-temizligi",
@@ -2244,7 +2245,9 @@ fn texts_are_mode_neutral_with_mode_specific_tails() {
         .lines()
         .find(|line| line.contains("const MODE_TAIL"))
         .expect("MODE_TAIL tanımlı olmalı");
-    assert!(tail.contains("Trash: 'Öğeler Çöp Sepeti\\'nden geri alınabilir.'"));
+    assert!(tail.contains(
+        "Trash: 'Öğeler Çöp Sepeti\\'nden geri alınabilir; alan Çöp Sepeti boşaltılınca açılır.'"
+    ));
     assert!(tail.contains("Delete: ''") && tail.contains("SecureDelete: ''"));
     let modal = js_function_body(APP_JS, "function showConfirmModal(");
     assert!(modal.contains("MODE_TAIL[mode]"));
@@ -2798,6 +2801,57 @@ fn browser_confirmation_names_each_row_like_the_card() {
         "genel kategori adları onayda kalmamalı"
     );
     assert!(APP_JS.contains("function browserRowLabel("));
+}
+
+#[test]
+fn trash_is_reachable_from_every_cleaning_screen() {
+    // Çöp kartı tarama sonuçlarının DIŞINDA yaşar: her şey temizlenip sonuçlar gizlense de
+    // kullanıcı Çöp'ü ölçüp boşaltabilir; Genel Bakış ve Disk Haritası ona götürür.
+    let pane = pane_body(INDEX_HTML, "view-hizli-temizlik");
+    assert!(pane.contains("id=\"trashCard\""));
+    let results = element_with_attr(pane, "data-scan-results");
+    assert!(
+        !results.contains("id=\"trashCard\""),
+        "Çöp kartı sonuç bölgesinde: resetScanFlow onu gizler"
+    );
+    for view in ["view-genel-bakis", "view-disk-haritasi"] {
+        assert!(
+            pane_body(INDEX_HTML, view).contains("data-goto-trash"),
+            "{view} Çöp'e götüren bir düğme taşımalı"
+        );
+    }
+    let shortcuts = js_function_body(APP_JS, "function initTrashShortcuts(");
+    assert!(shortcuts.contains("[data-goto-trash]"));
+    assert!(shortcuts.contains("switchView('hizli-temizlik'"));
+    assert!(shortcuts.contains("trashCard"));
+}
+
+#[test]
+fn moving_to_the_trash_is_not_described_as_freed_space() {
+    // Çöp'e taşıma alan açmaz: yer, Çöp Sepeti boşaltılınca açılır.
+    assert!(!INDEX_HTML.contains("Kazanılan Alan"));
+    assert!(!INDEX_HTML.contains("Kazanılan Hacim"));
+    assert!(INDEX_HTML.contains("Temizlenen Alan"));
+    assert!(INDEX_HTML.contains("Temizlenen Hacim"));
+    let tail = APP_JS
+        .lines()
+        .find(|line| line.contains("const MODE_TAIL"))
+        .expect("MODE_TAIL");
+    assert!(tail.contains("boşaltılınca"), "onay penceresi: {tail}");
+    let note = js_function_body(APP_JS, "function trashSpaceNote(");
+    assert!(note.contains("boşaltılınca") && note.contains("'Trash'"));
+    assert!(
+        APP_JS.matches("trashSpaceNote(mode)").count() >= 3,
+        "Genel Bakış balonu ve bandı, Hızlı Temizlik bandı"
+    );
+    assert!(
+        DISKMAP_JS.contains("ui().trashSpaceNote(mode)"),
+        "Disk Haritası sonucu"
+    );
+    assert!(
+        !DISKMAP_JS.contains("serbest`"),
+        "Çöp modunda 'serbest' yazılmaz"
+    );
 }
 
 #[test]

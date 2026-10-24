@@ -985,12 +985,16 @@
 
         <!-- 3 METRIC KPI TILES (tek yatay KPI bileşeni: ikon sağ, değer sol, alt satır açıklama) -->
         <section class="grid grid-cols-1 md:grid-cols-3 gap-5">
-          <!-- KPI 1: Kazanılan Alan -->
+          <!-- KPI 1: Temizlenen Alan -->
           <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-4 shadow-[3px_3px_0px_#2C3442] flex items-center justify-between gap-3">
             <div class="min-w-0">
-              <span class="font-label-sm text-label-sm uppercase text-on-surface-variant font-bold tracking-wider block">Kazanılan Alan</span>
+              <span class="font-label-sm text-label-sm uppercase text-on-surface-variant font-bold tracking-wider block">Temizlenen Alan</span>
               <div id="kpi1_val" class="font-headline-md text-headline-md text-on-surface font-extrabold mt-0.5">—</div>
-              <p class="font-body-sm text-body-sm text-on-surface-variant mt-0.5 leading-snug">Çöp Sepeti'ne taşınan toplam alan.</p>
+              <p class="font-body-sm text-body-sm text-on-surface-variant mt-0.5 leading-snug">Çöp Sepeti'ne taşınanların alanı, Çöp boşaltılınca açılır.</p>
+              <button type="button" data-goto-trash class="mt-1 inline-flex items-center gap-1 font-label-sm text-label-sm uppercase font-bold text-secondary underline cursor-pointer">
+                <span class="material-symbols-outlined text-[16px]" aria-hidden="true">delete</span>
+                Çöp Sepeti'ni göster
+              </button>
             </div>
             <div class="w-11 h-11 rounded-xl bg-primary-container/30 text-primary border-2 border-[#2C3442] flex items-center justify-center shrink-0">
               <span class="material-symbols-outlined text-[24px]" aria-hidden="true">save</span>
@@ -1244,7 +1248,24 @@
             </div>
           </section>
 
-          <!-- Çöp Sepeti Kartı (Ölçüm & Finder'da Açma) -->
+
+          <!-- Sistem Konumları (yetkili yardımcı): yalnız düğmeyle ölçülür, kendiliğinden taranmaz -->
+          <section id="systemRootsCard" class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-6 shadow-[3px_3px_0px_#2C3442] flex flex-col gap-4">
+            <div class="flex items-center justify-between flex-wrap gap-3 border-b-2 border-[#2C3442]/10 pb-3">
+              <div>
+                <span class="font-headline-sm text-headline-sm text-on-surface">Sistem konumları</span>
+                <span class="font-body-sm text-body-sm text-on-surface-variant block">Sistem önbellekleri, sistem günlükleri ve harici disklerdeki Çöp Sepetleri. Her temizlik yönetici parolası ya da Touch ID ister; yalnız uygulama klasörlerinin içi silinir, macOS bileşenlerine dokunulmaz.</span>
+              </div>
+              <button id="systemRootsScanBtn" type="button" class="maccare-disableable flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-surface-container-lowest text-on-surface font-label-md uppercase border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] hover:bg-[#FFF8EC] cursor-pointer">
+                <span class="material-symbols-outlined text-[18px]" aria-hidden="true">straighten</span>
+                <span>Sistem Konumlarını Ölç</span>
+              </button>
+            </div>
+            <ul id="systemRootsList" class="flex flex-col gap-3"></ul>
+          </section>
+        </div>
+
+        <!-- Çöp Sepeti Kartı: tarama sonuçlarının DIŞINDA (sonuçlar gizlense de erişilebilir) -->
           <section id="trashCard" class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-6 shadow-[3px_3px_0px_#2C3442] flex flex-col gap-4">
             <div class="flex items-center justify-between border-b-2 border-[#2C3442]/10 pb-3">
               <div class="flex items-center gap-3">
@@ -1278,22 +1299,6 @@
               </div>
             </div>
           </section>
-
-          <!-- Sistem Konumları (yetkili yardımcı): yalnız düğmeyle ölçülür, kendiliğinden taranmaz -->
-          <section id="systemRootsCard" class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-6 shadow-[3px_3px_0px_#2C3442] flex flex-col gap-4">
-            <div class="flex items-center justify-between flex-wrap gap-3 border-b-2 border-[#2C3442]/10 pb-3">
-              <div>
-                <span class="font-headline-sm text-headline-sm text-on-surface">Sistem konumları</span>
-                <span class="font-body-sm text-body-sm text-on-surface-variant block">Sistem önbellekleri, sistem günlükleri ve harici disklerdeki Çöp Sepetleri. Her temizlik yönetici parolası ya da Touch ID ister; yalnız uygulama klasörlerinin içi silinir, macOS bileşenlerine dokunulmaz.</span>
-              </div>
-              <button id="systemRootsScanBtn" type="button" class="maccare-disableable flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-surface-container-lowest text-on-surface font-label-md uppercase border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] hover:bg-[#FFF8EC] cursor-pointer">
-                <span class="material-symbols-outlined text-[18px]" aria-hidden="true">straighten</span>
-                <span>Sistem Konumlarını Ölç</span>
-              </button>
-            </div>
-            <ul id="systemRootsList" class="flex flex-col gap-3"></ul>
-          </section>
-        </div>
       </div>
 
       <!-- =================================================================== -->
@@ -1426,6 +1431,10 @@
           <footer id="dmStickyBar" class="maccare-sticky-bar w-full bg-[#FFF8EC]/90 backdrop-blur-md border-2 border-[#2C3442] rounded-2xl shadow-[3px_3px_0px_#2C3442] p-4 flex flex-col sm:flex-row flex-wrap items-center justify-between gap-4 select-none">
             <p class="font-body-sm text-body-sm text-on-surface-variant font-medium"><strong class="text-on-surface font-bold">SİLME BİÇİMİ:</strong> Onay penceresinde seçilir. Çöp Sepeti'ne taşınanlar Finder'dan geri alınabilir; kalıcı ve güvenli silme geri alınamaz.</p>
             <div class="flex items-center gap-3 flex-wrap shrink-0">
+              <button type="button" data-goto-trash class="inline-flex items-center gap-1 font-label-sm text-label-sm uppercase font-bold text-secondary underline cursor-pointer whitespace-nowrap">
+                <span class="material-symbols-outlined text-[16px]" aria-hidden="true">delete</span>
+                Çöp Sepeti'ni göster
+              </button>
               <span id="dmSelectionSummary" aria-live="polite" class="font-label-sm text-label-sm uppercase text-secondary font-bold whitespace-nowrap">Seçili öğe yok</span>
               <button id="dmTrashBtn" type="button" disabled aria-label="Seçili öğeleri onaydan sonra temizle; biçim onay penceresinde seçilir" class="maccare-disableable flex items-center gap-2 px-5 py-2.5 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase font-bold border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] cursor-pointer whitespace-nowrap"><span class="material-symbols-outlined text-[18px]" aria-hidden="true">delete_sweep</span><span>Seçilenleri Temizle</span></button>
             </div>
@@ -2451,7 +2460,7 @@
         <section class="grid grid-cols-1 md:grid-cols-3 gap-5">
           <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-4 shadow-[3px_3px_0px_#2C3442] flex items-center justify-between gap-3">
             <div class="min-w-0">
-              <span class="font-label-sm text-label-sm uppercase text-on-surface-variant font-bold tracking-wider block">Kazanılan Alan</span>
+              <span class="font-label-sm text-label-sm uppercase text-on-surface-variant font-bold tracking-wider block">Temizlenen Alan</span>
               <div id="statsCleanedDisplay" class="font-headline-md text-headline-md text-on-surface font-extrabold mt-0.5">0,0 <span class="font-headline-sm text-headline-sm text-on-surface-variant">GB</span></div>
               <p class="font-body-sm text-body-sm text-on-surface-variant mt-0.5 leading-snug">Seçili aralıkta Çöp Sepeti'ne taşınan alan.</p>
             </div>
@@ -2519,7 +2528,7 @@
                 <th class="pb-3">Tarih</th>
                 <th class="pb-3">İşlem Türü</th>
                 <th class="pb-3">Kategori</th>
-                <th class="pb-3">Kazanılan Hacim</th>
+                <th class="pb-3">Temizlenen Hacim</th>
                 <th class="pb-3 text-right">Durum</th>
               </tr>
             </thead>
