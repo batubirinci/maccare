@@ -2728,6 +2728,78 @@ fn sidebar_scrolls_when_the_window_is_short() {
     assert!(TAILWIND_CSS.contains(".overflow-y-auto{"));
 }
 
+/// `<input … id="{id}" …>` etiketi ve hemen ardından gelen `<span>` metni.
+fn browser_row(id: &str) -> (String, String) {
+    let at = INDEX_HTML
+        .find(&format!("id=\"{id}\""))
+        .unwrap_or_else(|| panic!("{id} satırı yok"));
+    let tag_start = INDEX_HTML[..at].rfind('<').unwrap();
+    let tag_end = at + INDEX_HTML[at..].find('>').unwrap();
+    let rest = &INDEX_HTML[tag_end..];
+    let label_start = rest.find("<span>").unwrap() + "<span>".len();
+    let label_end = rest[label_start..].find("</span>").unwrap();
+    (
+        INDEX_HTML[tag_start..=tag_end].to_owned(),
+        rest[label_start..label_start + label_end].to_owned(),
+    )
+}
+
+#[test]
+fn browser_rows_are_labelled_by_the_file_they_move() {
+    // Firefox "Geçmiş" satırı `places.sqlite` dosyasının tamamıdır: Mozilla orada yer imlerini
+    // de tutar. Etiket bunu söyler ve satır varsayılan olarak işaretli gelmez.
+    let (tag, label) = browser_row("firefoxCheckHistory");
+    assert!(label.contains("Yer İmleri"), "{label}");
+    assert!(
+        !tag.split_whitespace().any(|word| word == "checked"),
+        "yer imlerini de götüren satır varsayılan işaretli olmamalı: {tag}"
+    );
+    // Chrome `History` dosyası gezinti ve indirme kayıtlarının ikisini birden tutar.
+    let (_, label) = browser_row("chromeCheckHistory");
+    assert!(
+        label.contains("Gezinti") && label.contains("İndirme"),
+        "{label}"
+    );
+    // Safari çerez dosyası tüm siteleri kapsar; "izleme çerezi" ayrımı yoktur.
+    let (_, label) = browser_row("protectSafariCookies");
+    assert!(
+        label.contains("Tüm Çerezler") && !label.contains("İzleme"),
+        "{label}"
+    );
+    // Hiçbir satır "form kaydı" silmez.
+    for id in [
+        "safariCheckCache",
+        "protectSafariCookies",
+        "safariCheckHistory",
+        "chromeCheckCache",
+        "protectChromeCookies",
+        "chromeCheckHistory",
+        "firefoxCheckCache",
+        "protectFirefoxCookies",
+        "firefoxCheckHistory",
+    ] {
+        let (_, label) = browser_row(id);
+        assert!(!label.contains("Form"), "{id}: {label}");
+    }
+    // Güvence görünür: parola ve otomatik doldurma kayıtlarına dokunulmaz.
+    let pane = pane_body(INDEX_HTML, "view-tarayici-temizligi");
+    assert!(
+        pane.contains("Parolalar") && pane.contains("silinmez"),
+        "ekran parola/otomatik doldurma güvencesini yazmalı"
+    );
+}
+
+#[test]
+fn browser_confirmation_names_each_row_like_the_card() {
+    // Onay penceresi "Önbellek / Çerezler / Geçmiş" gibi genel adlar yerine kartlardaki satır
+    // etiketini kullanır; kullanıcı kartta okuduğunu onayda da görür.
+    assert!(
+        !APP_JS.contains("{ Cache: 'Önbellek', Cookies: 'Çerezler', History: 'Geçmiş' }"),
+        "genel kategori adları onayda kalmamalı"
+    );
+    assert!(APP_JS.contains("function browserRowLabel("));
+}
+
 #[test]
 fn quick_clean_sends_its_scan_id_and_handles_a_replaced_scan() {
     // Genel Bakış ile Hızlı Temizlik tek küresel tarama durumunu paylaşır; her ekran kendi

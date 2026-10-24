@@ -1549,6 +1549,11 @@
             </div>
           </section>
 
+          <p class="font-body-sm text-body-sm text-on-surface-variant flex items-center gap-2">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">lock</span>
+            Parolalar, otomatik doldurma ve kredi kartı bilgileri hiçbir zaman silinmez. Firefox geçmişi ile yer imlerini aynı dosyada tutar; o satır yer imlerini de Çöp Sepeti'ne taşır, bu yüzden işaretsiz gelir.
+          </p>
+
           <!-- 3 Browser Cards -->
           <section class="grid grid-cols-1 md:grid-cols-3 gap-5">
             <!-- Safari Card -->
@@ -1574,7 +1579,7 @@
                 <label for="protectSafariCookies" class="flex items-center justify-between p-2.5 rounded-lg bg-[#FFF8EC] border border-[#2C3442]/20 cursor-pointer hover:bg-[#FFF4DC] transition-colors">
                   <div class="flex items-center gap-2.5">
                     <input type="checkbox" id="protectSafariCookies" data-browser="Safari" data-category="Cookies" class="w-4 h-4 accent-[#4ECDC4] border border-[#2C3442] cursor-pointer">
-                    <span>İzleme Çerezleri</span>
+                    <span>Tüm Çerezler (giriş oturumları dahil)</span>
                   </div>
                   <div class="flex items-center gap-2">
                     <span class="browser-size-label font-bold text-on-surface" data-browser="Safari" data-category="Cookies">0 B</span>
@@ -1617,7 +1622,7 @@
                 <label for="protectChromeCookies" class="flex items-center justify-between p-2.5 rounded-lg bg-[#FFF8EC] border border-[#2C3442]/20 cursor-pointer hover:bg-[#FFF4DC] transition-colors">
                   <div class="flex items-center gap-2.5">
                     <input type="checkbox" id="protectChromeCookies" data-browser="Chrome" data-category="Cookies" class="w-4 h-4 accent-[#4ECDC4] border border-[#2C3442] cursor-pointer">
-                    <span>Web Depolama &amp; Çerezler</span>
+                    <span>Çerezler (giriş oturumları dahil)</span>
                   </div>
                   <div class="flex items-center gap-2">
                     <span class="browser-size-label font-bold text-on-surface" data-browser="Chrome" data-category="Cookies">0 B</span>
@@ -1627,7 +1632,7 @@
                 <label for="chromeCheckHistory" class="flex items-center justify-between p-2.5 rounded-lg bg-[#FFF8EC] border border-[#2C3442]/20 cursor-pointer hover:bg-[#FFF4DC] transition-colors">
                   <div class="flex items-center gap-2.5">
                     <input type="checkbox" id="chromeCheckHistory" data-browser="Chrome" data-category="History" checked class="w-4 h-4 accent-[#4ECDC4] border border-[#2C3442] cursor-pointer">
-                    <span>İndirme Geçmişi</span>
+                    <span>Gezinti ve İndirme Geçmişi</span>
                   </div>
                   <div class="flex items-center gap-2">
                     <span class="browser-size-label font-bold text-on-surface" data-browser="Chrome" data-category="History">0 B</span>
@@ -1650,7 +1655,7 @@
                 <label for="firefoxCheckCache" class="flex items-center justify-between p-2.5 rounded-lg bg-[#FFF8EC] border border-[#2C3442]/20 cursor-pointer hover:bg-[#FFF4DC] transition-colors">
                   <div class="flex items-center gap-2.5">
                     <input type="checkbox" id="firefoxCheckCache" data-browser="Firefox" data-category="Cache" checked class="w-4 h-4 accent-[#4ECDC4] border border-[#2C3442] cursor-pointer">
-                    <span>Başlangıç Önbelleği ve Betikler</span>
+                    <span>Sayfa Önbelleği</span>
                   </div>
                   <div class="flex items-center gap-2">
                     <span class="browser-size-label font-bold text-primary" data-browser="Firefox" data-category="Cache">0 B</span>
@@ -1660,7 +1665,7 @@
                 <label for="protectFirefoxCookies" class="flex items-center justify-between p-2.5 rounded-lg bg-[#FFF8EC] border border-[#2C3442]/20 cursor-pointer hover:bg-[#FFF4DC] transition-colors">
                   <div class="flex items-center gap-2.5">
                     <input type="checkbox" id="protectFirefoxCookies" data-browser="Firefox" data-category="Cookies" class="w-4 h-4 accent-[#4ECDC4] border border-[#2C3442] cursor-pointer">
-                    <span>Site Çerezleri</span>
+                    <span>Çerezler (giriş oturumları dahil)</span>
                   </div>
                   <div class="flex items-center gap-2">
                     <span class="browser-size-label font-bold text-on-surface" data-browser="Firefox" data-category="Cookies">0 B</span>
@@ -1669,8 +1674,8 @@
                 </label>
                 <label for="firefoxCheckHistory" class="flex items-center justify-between p-2.5 rounded-lg bg-[#FFF8EC] border border-[#2C3442]/20 cursor-pointer hover:bg-[#FFF4DC] transition-colors">
                   <div class="flex items-center gap-2.5">
-                    <input type="checkbox" id="firefoxCheckHistory" data-browser="Firefox" data-category="History" checked class="w-4 h-4 accent-[#4ECDC4] border border-[#2C3442] cursor-pointer">
-                    <span>Form &amp; Arama Kayıtları</span>
+                    <input type="checkbox" id="firefoxCheckHistory" data-browser="Firefox" data-category="History" class="w-4 h-4 accent-[#4ECDC4] border border-[#2C3442] cursor-pointer">
+                    <span>Geçmiş ve Yer İmleri (aynı dosya)</span>
                   </div>
                   <div class="flex items-center gap-2">
                     <span class="browser-size-label font-bold text-on-surface" data-browser="Firefox" data-category="History">0 B</span>

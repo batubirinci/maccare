@@ -2300,6 +2300,12 @@
   let activeBrowserFilter = 'all'; // 'all' | 'Safari' | 'Chrome' | 'Firefox'
   let activeBrowserCategory = null; // null | kartlardaki data-category değerleri
 
+  /** Kartta okunan satır etiketi: onay penceresi aynı adı kullanır (genel kategori adı yok). */
+  function browserRowLabel(browser, category) {
+    const box = document.querySelector(`input[type="checkbox"][data-browser="${browser}"][data-category="${category}"]`);
+    return box?.closest('label')?.querySelector('span')?.textContent.trim() || category;
+  }
+
   function initBrowserControls() {
     const scanBtn = document.getElementById('browserScanBtn');
     const cleanBtn = document.getElementById('browserCleanBtn');
@@ -2487,8 +2493,7 @@
         warningText,
         // Onay, gerçekten taşınacak dosyaları tarayıcı/kategori bazında sayar.
         details: Object.values(selection.reduce((groups, item) => {
-          const label = { Cache: 'Önbellek', Cookies: 'Çerezler', History: 'Geçmiş' }[item.category] || item.category;
-          const key = `${item.browser} · ${label}`;
+          const key = `${item.browser} · ${browserRowLabel(item.browser, item.category)}`;
           const entry = lastScannedBrowserEntries.find((e) => e.path === item.path);
           groups[key] = groups[key] || { key, count: 0, bytes: 0 };
           groups[key].count += 1;

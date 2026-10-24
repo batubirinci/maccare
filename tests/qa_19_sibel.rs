@@ -1523,20 +1523,6 @@ fn s07_browser_scan_matrix() {
         expect(
             "Chrome",
             "Default",
-            "Autofill",
-            "Chrome Profilleri/Default/Login Data",
-            30,
-        ),
-        expect(
-            "Chrome",
-            "Default",
-            "Autofill",
-            "Chrome Profilleri/Default/Web Data",
-            20,
-        ),
-        expect(
-            "Chrome",
-            "Default",
             "Cache",
             "Chrome Profilleri/Default/Cache/Cache_Data/f1",
             1000,
@@ -1585,20 +1571,6 @@ fn s07_browser_scan_matrix() {
         ),
         expect(
             "Firefox",
-            "abc.default-release",
-            "Autofill",
-            "Firefox Profilleri/abc.default-release/logins.json",
-            40,
-        ),
-        expect(
-            "Firefox",
-            "abc.default-release",
-            "Autofill",
-            "Firefox Profilleri/abc.default-release/key4.db",
-            60,
-        ),
-        expect(
-            "Firefox",
             "def.dev-edition-default",
             "History",
             "Firefox Profilleri/def.dev-edition-default/places.sqlite",
@@ -1631,13 +1603,6 @@ fn s07_browser_scan_matrix() {
             "Cookies",
             "Safari Verileri/Cookies.binarycookies",
             300,
-        ),
-        expect(
-            "Safari",
-            "Safari",
-            "Autofill",
-            "Safari Verileri/Form Values",
-            90,
         ),
         expect(
             "Safari",
@@ -1821,30 +1786,52 @@ fn s08_cache_selection_moves_only_cache_files() {
 }
 
 #[test]
-fn s08_backend_trusts_the_selection_even_for_password_files() {
+fn s08_backend_refuses_password_files_even_when_the_selection_names_them() {
+    // Eskiden bu test kusurun kanıtıydı: arka uç seçimle parola dosyalarını taşıyordu.
+    // Artık tarama bu dosyaları listelemez ve elle kurulmuş seçim de reddedilir.
     let _s = serial();
     let (_g, home) = fake_home();
     let _outside = browser_fixture(&home);
     std::fs::create_dir_all(home.join(".Trash")).unwrap();
     let scan = browser_cmd::scan_browser_at(&home).unwrap();
-    let selection = pick(&scan.entries, |e| e.category == "Autofill");
-    assert_eq!(selection.len(), 5);
-    let report =
-        browser_cmd::clean_browser_with_mode(&home, &selection, DisposalMode::Trash).unwrap();
-    eprintln!(
-        "[s08b] Autofill seçimi: moved={} failed={}",
-        report.moved_count, report.failed_count
-    );
+    assert!(pick(&scan.entries, |e| e.category == "Autofill").is_empty());
+    let forged: Vec<browser_cmd::BrowserSelectionDto> = [
+        ("Chrome", "Default", "Chrome Profilleri/Default/Login Data"),
+        ("Chrome", "Default", "Chrome Profilleri/Default/Web Data"),
+        (
+            "Firefox",
+            "abc.default-release",
+            "Firefox Profilleri/abc.default-release/logins.json",
+        ),
+        (
+            "Firefox",
+            "abc.default-release",
+            "Firefox Profilleri/abc.default-release/key4.db",
+        ),
+        ("Safari", "Safari", "Safari Verileri/Form Values"),
+    ]
+    .iter()
+    .map(
+        |(browser, profile, path)| browser_cmd::BrowserSelectionDto {
+            browser: (*browser).to_owned(),
+            profile: (*profile).to_owned(),
+            category: "Autofill".to_owned(),
+            path: (*path).to_owned(),
+        },
+    )
+    .collect();
+    let report = browser_cmd::clean_browser_with_mode(&home, &forged, DisposalMode::Trash).unwrap();
     assert_eq!(
-        report.moved_count, 5,
-        "parola dosyaları arka uçta seçimle taşınabiliyor"
+        (report.moved_count, report.failed_count),
+        (0, 5),
+        "{report:?}"
     );
-    assert!(!home.join(format!("{CHROME}/Default/Login Data")).exists());
+    assert!(home.join(format!("{CHROME}/Default/Login Data")).is_file());
     assert!(
-        !home
-            .join(format!("{FIREFOX}/abc.default-release/key4.db"))
-            .exists()
+        home.join(format!("{FIREFOX}/abc.default-release/key4.db"))
+            .is_file()
     );
+    assert!(home.join("Library/Safari/Form Values").is_file());
 }
 
 #[test]
