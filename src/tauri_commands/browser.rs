@@ -52,6 +52,10 @@ pub struct CleanReportDto {
     pub issues: Vec<String>,
 }
 
+/// Parola, otomatik doldurma ve kredi kartı kayıtları hiçbir koşulda temizlenmez.
+const AUTOFILL_PROTECTED: &str =
+    "parola, otomatik doldurma ve kredi kartı kayıtları MacCare tarafından silinmez";
+
 pub(crate) fn browser_kind_title(kind: BrowserKind) -> String {
     match kind {
         BrowserKind::Safari => "Safari",
@@ -80,7 +84,12 @@ fn relative_display(entry: &BrowserEntry) -> String {
 
 /// Inventory browser data files (read-only) and cache them for the clean step.
 pub(crate) fn scan_browser_at(home: &Path) -> std::io::Result<BrowserScanDto> {
-    let result = browser::scan(home, SystemTime::now());
+    let mut result = browser::scan(home, SystemTime::now());
+    // Parola ve otomatik doldurma dosyaları (Login Data, key4.db, logins.json, Form Values …)
+    // ne listelenir, ne toplama katılır, ne de seçilebilir: MacCare bunları silmez.
+    result
+        .entries
+        .retain(|entry| entry.category != BrowserCategory::Autofill);
     let entries = result
         .entries
         .iter()
@@ -132,6 +141,13 @@ pub(crate) fn clean_browser_with_mode(
     let mut recorded: std::collections::BTreeMap<StatsCategory, Vec<u64>> = Default::default();
 
     for chosen in selection {
+        if chosen.category == category_title(BrowserCategory::Autofill) {
+            report.failed_count += 1;
+            report
+                .issues
+                .push(format!("{}: {AUTOFILL_PROTECTED}", chosen.path));
+            continue;
+        }
         let Some(entry) = cached.iter().find(|entry| {
             browser_kind_title(entry.browser) == chosen.browser
                 && entry.profile == chosen.profile
