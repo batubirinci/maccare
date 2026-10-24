@@ -385,16 +385,18 @@ pub(crate) fn perform_quick_clean_at(
     let mut recorded_categories = std::collections::BTreeMap::<StatsCategory, Vec<u64>>::new();
 
     for candidate in &candidates {
+        // Taşımadan önce ölç: geri gelen alan hard link ve seyrek dosyada boyuttan azdır.
+        let reclaimed = scanner::candidate_reclaimable(&home_dir, candidate);
         match scanner::revalidate(&home_dir, candidate)
             .and_then(|()| system_trash.move_to_trash_with_hook(&home_dir, candidate, || {}))
         {
             Ok(()) => {
                 moved_count += 1;
-                freed_bytes = freed_bytes.saturating_add(candidate.identity.size);
+                freed_bytes = freed_bytes.saturating_add(reclaimed);
                 recorded_categories
                     .entry(stats_category(candidate.category))
                     .or_default()
-                    .push(candidate.identity.size);
+                    .push(reclaimed);
             }
             Err(err) => {
                 failed_count += 1;

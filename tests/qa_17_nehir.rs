@@ -663,7 +663,6 @@ fn n09_disk_map_counts_a_hard_link_once_and_delete_keeps_the_other_link() {
 }
 
 #[test]
-#[ignore = "BUG P17-B3: sabit bağlantılı dosya silindiğinde (öteki bağlantı sürerken) 'serbest bırakılan bayt' tam boyut yazılıyor"]
 fn n09b_freed_bytes_do_not_claim_space_that_a_surviving_hard_link_still_holds() {
     let _s = serial();
     let sb = sandbox();
@@ -688,6 +687,25 @@ fn n09b_freed_bytes_do_not_claim_space_that_a_surviving_hard_link_still_holds() 
         report.freed_bytes, 0,
         "veri ikinci bağlantıda duruyor: {report:?}"
     );
+}
+
+#[test]
+fn n09c_quick_clean_does_not_claim_space_that_a_surviving_hard_link_holds() {
+    let _s = serial();
+    let sb = sandbox();
+    make_trash(&sb.home);
+    let path = cache(&sb.home, "a/x.bin", &[1; 4096], 30);
+    fs::create_dir_all(sb.home.join("Documents")).unwrap();
+    fs::hard_link(&path, sb.home.join("Documents/keep.bin")).unwrap();
+    qk::start_quick_scan_at(&sb.home).unwrap();
+    let report =
+        qk::perform_quick_clean_at(&["Caches".to_owned()], Some(DisposalMode::Delete)).unwrap();
+    assert_eq!(report.moved_count, 1, "{report:?}");
+    assert_eq!(
+        report.freed_bytes, 0,
+        "veri öteki bağlantıda duruyor: {report:?}"
+    );
+    assert!(sb.home.join("Documents/keep.bin").is_file());
 }
 
 // ---------------------------------------------------------------------------

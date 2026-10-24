@@ -339,7 +339,7 @@ pub(crate) fn clean_duplicates_with_mode(
         })?;
         for (file, selected) in group.files.iter().zip(&group.selected) {
             if *selected {
-                planned_sizes.push(file.identity.size);
+                planned_sizes.push(root.reclaimable(file));
             }
         }
         plan_groups.push(cleanup::SelectedCleanupGroup {
@@ -462,7 +462,7 @@ pub(crate) fn clean_photos_with_mode(
         .collect::<std::io::Result<Vec<_>>>()?;
     let planned_sizes = selected_files
         .iter()
-        .map(|file| file.identity.size)
+        .map(|file| root.reclaimable(file))
         .collect::<Vec<_>>();
     let plan = cleanup::SelectedCleanupPlan {
         groups: vec![cleanup::SelectedCleanupGroup {

@@ -600,7 +600,6 @@ fn t2_bulk_selection_150_items_nested_and_duplicate_paths() {
 }
 
 #[test]
-#[ignore = "BUG P20-B3: sabit bağlantı taşımada rapor tam boyutu kazanılmış sayıyor (alan açılmadı)"]
 fn t2_hardlink_move_does_not_free_space_but_report_says_it_did() {
     let _serial = serial();
     let (_guard, home) = home();
@@ -650,7 +649,6 @@ fn t2_hardlink_move_does_not_free_space_but_report_says_it_did() {
 }
 
 #[test]
-#[ignore = "BUG P20-B2: Disk Haritası taşıma raporu seyrek dosyada mantıksal boyutu kazanılan alan diye bildiriyor"]
 fn t2_sparse_file_freed_bytes_use_logical_size() {
     let _serial = serial();
     let (_guard, home) = home();
@@ -669,6 +667,25 @@ fn t2_sparse_file_freed_bytes_use_logical_size() {
         "rapor {} B kazanıldı diyor, harita ayrılmış boyutu yalnız {} B azalttı",
         report.freed_bytes,
         really_freed
+    );
+}
+
+#[test]
+fn t2_folder_report_counts_only_space_that_really_comes_back() {
+    let _serial = serial();
+    let (_guard, home) = home();
+    write(&home.join("P/plain.bin"), 4096);
+    write(&home.join("P/shared.bin"), 8192);
+    fs::hard_link(home.join("P/shared.bin"), home.join("outside-link.bin")).unwrap();
+    let sparse = fs::File::create(home.join("P/vm.raw")).unwrap();
+    sparse.set_len(32 * 1024 * 1024).unwrap();
+    drop(sparse);
+    let dto = scan(&home, "");
+    let report = cmd::trash_disk_map_items_at(&home, dto.scan_id, &[seg(&["P"])]).unwrap();
+    assert_eq!(report.moved_count, 1, "{:?}", report.issues);
+    assert_eq!(
+        report.freed_bytes, 4096,
+        "yalnız düz dosya geri gelir: hard link'in öteki adı dışarıda, seyrek dosyanın bloğu yok"
     );
 }
 
@@ -1082,7 +1099,6 @@ fn t3_changed_copy_or_changed_keeper_after_scan_is_refused() {
 }
 
 #[test]
-#[ignore = "BUG P20-B3: sabit bağlantılı kopyayı temizlemede rapor tam boyutu kazanılmış sayıyor (alan açılmadı)"]
 fn t3_hardlinked_duplicates_are_listed_and_reported_as_freed() {
     let _serial = serial();
     let (_guard, home) = home();
