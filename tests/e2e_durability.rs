@@ -78,14 +78,14 @@ fn restart_preserves_statistics_and_preferences_exactly() {
             )
             .unwrap();
         let value = store.load_statistics().value;
-        assert_eq!(value.operations, 3);
+        assert_eq!(value.operations, 2, "iki temizlik = iki işlem");
         assert_eq!(value.logical_bytes, 35);
-        assert_eq!(value.history.len(), 3);
+        assert_eq!(value.history.len(), 2);
         assert_eq!(value.history[0].kind, OperationKind::QuickClean);
-        assert_eq!(value.history[1].kind, OperationKind::QuickClean);
-        assert_eq!(value.history[2].kind, OperationKind::SelectedFolder);
+        assert_eq!(value.history[1].kind, OperationKind::SelectedFolder);
+        assert_eq!(value.history[0].logical_bytes, 30);
         assert_eq!(value.history[0].category, StatsCategory::Cache);
-        assert_eq!(value.history[2].category, StatsCategory::Duplicate);
+        assert_eq!(value.history[1].category, StatsCategory::Duplicate);
         value
     };
     // Depo dosyası yalnızca sahte evin altında oluşmalı.
@@ -314,19 +314,18 @@ fn cleanup_midway_failure_keeps_ledger_and_trash_recoverable() {
         )
         .unwrap();
     let statistics = store.load_statistics().value;
-    assert_eq!(statistics.operations, 2);
+    assert_eq!(statistics.operations, 1, "kısmi temizlik de tek işlem");
     assert_eq!(statistics.logical_bytes, 40);
 
     // Yeniden başlatma sonrası da defter yalnız başarılı kısmı korur.
     drop(store);
     let reopened = LocalStore::for_home(&home).unwrap();
     let statistics = reopened.load_statistics().value;
-    assert_eq!((statistics.operations, statistics.logical_bytes), (2, 40));
-    assert!(
-        statistics
-            .history
-            .iter()
-            .all(|entry| entry.logical_bytes != 20)
+    assert_eq!((statistics.operations, statistics.logical_bytes), (1, 40));
+    assert_eq!(statistics.history.len(), 1);
+    assert_eq!(
+        statistics.history[0].logical_bytes, 40,
+        "satır yalnız başarılı dosyaların toplamıdır; başarısız 20 baytlık dosya yok"
     );
 }
 
@@ -419,7 +418,7 @@ fn fake_backend_midway_error_moves_only_healthy_items_and_records_only_successes
         )
         .unwrap();
     let statistics = store.load_statistics().value;
-    assert_eq!(statistics.operations, 2);
+    assert_eq!(statistics.operations, 1, "kısmi temizlik de tek işlem");
     assert_eq!(statistics.logical_bytes, 400);
 }
 

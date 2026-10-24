@@ -2576,3 +2576,36 @@ fn stale_helper_registration_is_repaired_only_from_the_permission_dialog() {
     assert!(APP_JS.contains("Yönetici izni: kayıtlı ama yardımcı çalışmıyor"));
     assert!(registered_commands().contains("repair_helper"));
 }
+
+#[test]
+fn deep_scan_large_file_label_follows_the_saved_threshold() {
+    assert!(
+        INDEX_HTML.contains(r#"id="deepLargeThresholdMb""#),
+        "Derin Analiz kutusu eşiği gösteren bir öğe taşır"
+    );
+    assert!(
+        !APP_JS.contains("hint: '500 MB üstü"),
+        "kategori ipucu eşiği sabit yazmaz"
+    );
+    let setter = js_function_body(APP_JS, "function setLargeFileThreshold(");
+    assert!(setter.contains("deepLargeThresholdMb"));
+    assert!(setter.contains("CATEGORY_INFO.LargeFiles.hint"));
+    let startup = js_function_body(APP_JS, "async function loadInitialPreferences(");
+    assert!(
+        startup.contains("setLargeFileThreshold("),
+        "açılışta kayıtlı eşik okunur"
+    );
+    assert!(
+        APP_JS.matches("setLargeFileThreshold(").count() >= 3,
+        "tanım + açılış + Ayarlar kaydı"
+    );
+}
+
+#[test]
+fn statistics_task_count_is_labelled_as_operations() {
+    assert!(
+        !APP_JS.contains(r#"text-on-surface-variant">Oturum</span>"#),
+        "sayı temizlik işlemidir, oturum değil"
+    );
+    assert!(!INDEX_HTML.contains(r#"text-on-surface-variant">Oturum</span>"#));
+}

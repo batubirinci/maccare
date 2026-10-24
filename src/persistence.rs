@@ -43,7 +43,7 @@ impl Default for Preferences {
     fn default() -> Self {
         Self {
             quick_clean_age_days: 7,
-            clutter_minimum_bytes: 100 * 1024 * 1024,
+            clutter_minimum_bytes: 500 * 1024 * 1024,
             clutter_minimum_age_days: 90,
             keep_local_statistics: true,
             reduce_motion: false,
@@ -133,6 +133,8 @@ impl StatsCategory {
     }
 }
 
+/// Bir temizliğin (komut + kategori) toplam boyutu; eski dosyalarda dosya
+/// başına satırlar kalır.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct HistoryEntry {
     pub kind: OperationKind,
@@ -307,17 +309,19 @@ impl LocalStore {
                 .duration_since(UNIX_EPOCH)
                 .unwrap_or_default()
                 .as_secs();
-            for &logical_bytes in sizes {
-                statistics.operations = statistics.operations.saturating_add(1);
-                statistics.logical_bytes = statistics.logical_bytes.saturating_add(logical_bytes);
-                statistics.history.push(HistoryEntry {
-                    kind,
-                    logical_bytes,
-                    at_unix_seconds: timestamp,
-                    category: category.unwrap_or_default(),
-                    disposal,
-                });
-            }
+            // Bir toplu çağrı = bir temizlik: tek işlem, tek günlük satırı.
+            let logical_bytes = sizes
+                .iter()
+                .fold(0_u64, |sum, &size| sum.saturating_add(size));
+            statistics.operations = statistics.operations.saturating_add(1);
+            statistics.logical_bytes = statistics.logical_bytes.saturating_add(logical_bytes);
+            statistics.history.push(HistoryEntry {
+                kind,
+                logical_bytes,
+                at_unix_seconds: timestamp,
+                category: category.unwrap_or_default(),
+                disposal,
+            });
             let text = toml::to_string(&statistics).map_err(io::Error::other)?;
             self.atomic_write("statistics.toml", text.as_bytes())
         })

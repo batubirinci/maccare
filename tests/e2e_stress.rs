@@ -623,8 +623,8 @@ fn stress_scan_clean_cycles_over_hundreds_of_small_files() {
         let stats = load_stats(&home);
         assert_eq!(
             stats.operations,
-            ((round + 1) * moved_per_round) as u64,
-            "tur {round}: kümülatif istatistik"
+            (round + 1) as u64,
+            "tur {round}: kümülatif istatistik (tur başına tek temizlik işlemi)"
         );
         assert_eq!(
             stats.logical_bytes,

@@ -1453,6 +1453,7 @@
       const rmInput = document.getElementById('prefReduceMotion');
       if (rmInput) rmInput.checked = cachedReduceMotion;
       cachedDiskWarningPercent = prefs.diskWarningPercent ?? prefs.disk_warning_percent ?? DEFAULT_DISK_WARNING_PERCENT;
+      setLargeFileThreshold(prefs.clutterMinimumBytes ?? prefs.clutter_minimum_bytes);
       renderLocalStatsKpi(prefs);
       setDefaultDisposal(prefs.defaultDisposal);
       // Temayı boot'ta uygula (Ayarlar ekranındaki radyo işaretlemesinden bağımsız)
@@ -1660,9 +1661,17 @@
     Logs: { title: 'Günlük dosyaları', hint: 'Eski tanılama kayıtları.', preselect: true },
     Development: { title: 'Geliştirici artıkları', hint: 'Xcode DerivedData ve simülatör önbellekleri.', preselect: true },
     Downloads: { title: 'Eski indirilenler', hint: '30 günden eski indirilen dosyalar. Kişisel olabilir, listeye göz atın.', preselect: false },
-    LargeFiles: { title: 'Büyük dosyalar', hint: '500 MB üstü belge ve videolar. Kişisel olabilir, listeye göz atın.', preselect: false },
+    LargeFiles: { title: 'Büyük dosyalar', hint: 'Ayarlar\'daki eşiğin üstünde belge ve videolar. Kişisel olabilir, listeye göz atın.', preselect: false },
   };
   const PERSONAL_CATEGORIES = ['Downloads', 'LargeFiles'];
+
+  // Derin Analiz "büyük dosyalar" eşiği Ayarlar'daki kayıtlı değerdir (varsayılan 500 MB).
+  function setLargeFileThreshold(bytes) {
+    const mb = Math.max(1, Math.round((Number(bytes) || 500 * 1024 * 1024) / (1024 * 1024)));
+    const label = document.getElementById('deepLargeThresholdMb');
+    if (label) label.textContent = String(mb);
+    CATEGORY_INFO.LargeFiles.hint = `${mb} MB üstü belge ve videolar. Kişisel olabilir, listeye göz atın.`;
+  }
   // Kategori → gözden geçirme dosyaları; liste <details> ilk açıldığında kurulur.
   let overviewItemsByCategory = new Map();
   // Tarama ya da temizlik sürerken tüm Genel Bakış kontrolleri kilitlenir.
@@ -4215,7 +4224,7 @@
     }
     const tasksEl = document.getElementById('statsTasksDisplay');
     if (tasksEl) {
-      tasksEl.innerHTML = `${taskCount} <span class="font-headline-sm text-headline-sm text-on-surface-variant">Oturum</span>`;
+      tasksEl.innerHTML = `${taskCount} <span class="font-headline-sm text-headline-sm text-on-surface-variant">İşlem</span>`;
     }
     const filterSummary = document.getElementById('statsFilterSummary');
     if (filterSummary) {
@@ -4563,6 +4572,7 @@
         if (saveRes.ok && saveRes.data?.ok) {
           currentPrefs = updatedPrefs;
           setDefaultDisposal(updatedPrefs.defaultDisposal);
+          setLargeFileThreshold(updatedPrefs.clutterMinimumBytes);
           renderLocalStatsKpi(updatedPrefs);
           setCachedReduceMotion(updatedPrefs.reduceMotion);
           cachedDiskWarningPercent = updatedPrefs.diskWarningPercent ?? cachedDiskWarningPercent;

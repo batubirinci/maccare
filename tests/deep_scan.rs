@@ -78,6 +78,59 @@ fn aged(path: &std::path::Path, bytes: u64, days: u64) {
 }
 
 #[test]
+fn default_large_file_threshold_is_the_documented_500_mib() {
+    assert_eq!(
+        persistence::Preferences::default().clutter_minimum_bytes,
+        500 << 20
+    );
+}
+
+#[test]
+fn deep_scan_large_file_threshold_follows_the_saved_preference() {
+    let guard = tempfile::tempdir().unwrap();
+    let home = guard.path().canonicalize().unwrap();
+    aged(&home.join("Movies/mid.mov"), 2 << 20, 0);
+    aged(&home.join("Movies/tiny.mov"), 10, 0);
+    let large_only = quick::DeepScanOptions {
+        downloads: false,
+        large_files: true,
+    };
+    let large_count = |result: &quick::QuickScanResultDto| {
+        result
+            .categories
+            .iter()
+            .find(|c| c.category == "LargeFiles")
+            .map_or(0, |c| c.item_count)
+    };
+
+    let before = quick::start_deep_scan_at(&home, &large_only).unwrap();
+    assert_eq!(large_count(&before), 0, "varsayılan eşik 2 MiB'ı yakalamaz");
+
+    let preferences = persistence::Preferences {
+        clutter_minimum_bytes: 1 << 20,
+        ..Default::default()
+    };
+    persistence::LocalStore::for_home(&home)
+        .unwrap()
+        .save_preferences(&preferences)
+        .unwrap();
+
+    let after = quick::start_deep_scan_at(&home, &large_only).unwrap();
+    assert_eq!(
+        large_count(&after),
+        1,
+        "Ayarlar'daki 1 MB eşiği uygulanmalı"
+    );
+    assert!(
+        after
+            .items
+            .iter()
+            .any(|item| item.path == "~/Movies/mid.mov")
+    );
+    assert!(after.items.iter().all(|item| !item.path.contains("tiny")));
+}
+
+#[test]
 fn deep_scan_adds_opt_in_downloads_and_large_files() {
     let guard = tempfile::tempdir().unwrap();
     let home = guard.path().canonicalize().unwrap();

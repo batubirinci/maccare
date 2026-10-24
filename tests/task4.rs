@@ -195,7 +195,10 @@ fn separate_store_handles_share_one_atomic_ledger() {
         });
     });
     let statistics = first.load_statistics().value;
-    assert_eq!(statistics.operations, 6);
+    assert_eq!(
+        statistics.operations, 2,
+        "iki eşzamanlı temizlik = iki işlem"
+    );
     assert_eq!(statistics.logical_bytes, 6);
 }
 
@@ -361,7 +364,7 @@ fn batched_statistics_use_the_saved_privacy_setting_at_commit_time() {
         .record_success_batch(OperationKind::Application, &[5, 7])
         .unwrap();
     let statistics = store.load_statistics().value;
-    assert_eq!(statistics.operations, 2);
+    assert_eq!(statistics.operations, 1);
     assert_eq!(statistics.logical_bytes, 12);
 }
 
@@ -454,10 +457,14 @@ fn successful_cleanup_is_recorded_once_in_local_statistics() {
         .unwrap();
     let statistics = store.load_statistics().value;
     assert_eq!(
-        statistics.operations, 2,
-        "each success counted exactly once"
+        statistics.operations, 1,
+        "one cleanup is one operation, recorded exactly once"
     );
-    assert_eq!(statistics.logical_bytes, 8);
+    assert_eq!(statistics.history.len(), 1);
+    assert_eq!(
+        statistics.logical_bytes, 8,
+        "only the two successes add bytes"
+    );
     let preferences = Preferences {
         keep_local_statistics: false,
         ..Preferences::default()
@@ -466,5 +473,9 @@ fn successful_cleanup_is_recorded_once_in_local_statistics() {
     store
         .record_success_batch(OperationKind::QuickClean, &sizes)
         .unwrap();
-    assert_eq!(store.load_statistics().value.operations, 2);
+    assert_eq!(
+        store.load_statistics().value.operations,
+        1,
+        "gizlilik kapalıyken yeni kayıt yazılmaz"
+    );
 }

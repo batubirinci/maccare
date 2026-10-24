@@ -938,7 +938,7 @@
               <fieldset class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1.5 p-3 rounded-xl bg-[#FFF8EC] border border-[#2C3442]/20">
                 <legend class="font-label-sm text-label-sm uppercase text-on-surface-variant font-bold tracking-wider px-1">Derin Analiz'e ekle (isteğe bağlı)</legend>
                 <label class="flex items-center gap-2 font-body-md text-body-md text-on-surface cursor-pointer"><input id="deepIncludeDownloads" type="checkbox" class="w-5 h-5 accent-[#4ECDC4] cursor-pointer"> 30 günden eski İndirilenler'i de incele</label>
-                <label class="flex items-center gap-2 font-body-md text-body-md text-on-surface cursor-pointer"><input id="deepIncludeLarge" type="checkbox" class="w-5 h-5 accent-[#4ECDC4] cursor-pointer"> 500 MB üstü büyük dosyaları da incele</label>
+                <label class="flex items-center gap-2 font-body-md text-body-md text-on-surface cursor-pointer"><input id="deepIncludeLarge" type="checkbox" class="w-5 h-5 accent-[#4ECDC4] cursor-pointer"> <span><span id="deepLargeThresholdMb">500</span> MB üstü büyük dosyaları da incele</span></label>
               </fieldset>
             </div>
           </div>
@@ -2453,7 +2453,7 @@
           <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-4 shadow-[3px_3px_0px_#2C3442] flex items-center justify-between gap-3">
             <div class="min-w-0">
               <span class="font-label-sm text-label-sm uppercase text-on-surface-variant font-bold tracking-wider block">Tamamlanan İşlem</span>
-              <div id="statsTasksDisplay" class="font-headline-md text-headline-md text-on-surface font-extrabold mt-0.5">0 <span class="font-headline-sm text-headline-sm text-on-surface-variant">Oturum</span></div>
+              <div id="statsTasksDisplay" class="font-headline-md text-headline-md text-on-surface font-extrabold mt-0.5">0 <span class="font-headline-sm text-headline-sm text-on-surface-variant">İşlem</span></div>
               <p class="font-body-sm text-body-sm text-on-surface-variant mt-0.5 leading-snug">Seçili aralıktaki temizlik oturumları.</p>
             </div>
             <div class="w-11 h-11 rounded-xl bg-secondary-container/40 text-secondary border-2 border-[#2C3442] flex items-center justify-center shrink-0">
