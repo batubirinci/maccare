@@ -159,8 +159,15 @@ fn read_plist_dictionary(directory: &Dir, name: &std::ffi::OsStr) -> io::Result<
     if meta.len() > MAX_INFO_PLIST_BYTES {
         return Err(invalid("plist çok büyük"));
     }
-    let file = io::Read::take(directory.open(name)?.into_std(), MAX_INFO_PLIST_BYTES);
-    plist::Value::from_reader(io::BufReader::new(file))
+    // Sınırlı okuma bellekte tutulur: ikili (bplist) biçim sonluğu dosya sonundan okur ve
+    // `Take` sarmalayıcısı `End` aramasını sınıra göre yapıp sonluğu bulamıyordu.
+    let mut bytes = Vec::new();
+    let mut limited = io::Read::take(directory.open(name)?.into_std(), MAX_INFO_PLIST_BYTES + 1);
+    io::Read::read_to_end(&mut limited, &mut bytes)?;
+    if bytes.len() as u64 > MAX_INFO_PLIST_BYTES {
+        return Err(invalid("plist çok büyük"));
+    }
+    plist::Value::from_reader(io::Cursor::new(bytes))
         .map_err(|error| invalid(&error.to_string()))?
         .into_dictionary()
         .ok_or_else(|| invalid("plist sözlük değil"))
