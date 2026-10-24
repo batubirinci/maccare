@@ -18,7 +18,7 @@ use crate::{
 };
 
 const DOWNLOADS_MIN_AGE: Duration = Duration::from_secs(30 * 24 * 60 * 60);
-const LARGE_FILE_BYTES: u64 = 500 * 1024 * 1024;
+const DEFAULT_LARGE_FILE_BYTES: u64 = 500 * 1024 * 1024;
 
 /// Global or shared state for storing scanned candidates between scan and clean steps.
 static LAST_SCAN: Mutex<Option<ScanState>> = Mutex::new(None);
@@ -182,6 +182,14 @@ fn quick_clean_age(home: &Path) -> Duration {
     Duration::from_secs(u64::from(days) * 24 * 60 * 60)
 }
 
+/// Derin Analiz "büyük dosya" eşiği: Ayarlar'daki kayıtlı değer; tercih
+/// okunamazsa 500 MiB varsayılanı.
+fn large_file_threshold(home: &Path) -> u64 {
+    crate::persistence::LocalStore::for_home(home)
+        .map(|store| store.load_preferences().value.clutter_minimum_bytes)
+        .unwrap_or(DEFAULT_LARGE_FILE_BYTES)
+}
+
 /// Scans caches & logs using existing `scanner::scan` safely, returns category totals and item counts.
 pub(crate) fn start_quick_scan_at(home: &Path) -> std::io::Result<QuickScanResultDto> {
     let config = ScanConfig::for_home(home.to_path_buf(), quick_clean_age(home), SystemTime::now());
@@ -212,7 +220,7 @@ pub(crate) fn start_deep_scan_at(
     }
     if options.large_files {
         let mut config = ScanConfig::for_home(home.to_path_buf(), Duration::ZERO, now);
-        config.minimum_size = LARGE_FILE_BYTES;
+        config.minimum_size = large_file_threshold(home);
         let kinds = [
             RootKind::LargeDesktop,
             RootKind::LargeDocuments,
@@ -423,9 +431,11 @@ pub(crate) fn get_statistics_at(home: &Path) -> std::io::Result<StatsDto> {
 
     let gigabytes = (stats.logical_bytes as f64) / (1024.0 * 1024.0 * 1024.0);
 
+    // Defter eskiden yeniye tutulur; arayüz ilk satırları gösterir: en yeni başta.
     let history = stats
         .history
         .into_iter()
+        .rev()
         .map(|entry| HistoryItemDto {
             operation: entry.kind.title().to_string(),
             category: entry.category.title().to_string(),
