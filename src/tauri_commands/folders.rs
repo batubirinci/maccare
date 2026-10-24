@@ -9,6 +9,7 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
+use super::disk_map::Scope;
 use crate::{
     cleanup::{self, SystemTrash},
     model::DisposalMode,
@@ -173,6 +174,57 @@ fn read_preferences(home: &Path) -> crate::persistence::Preferences {
         .unwrap_or_default()
 }
 
+/// Disk Haritası ile aynı korunan ağaç politikası (kimlik tabanlı, AGENTS.md): ev klasörü
+/// seçilince `.ssh`, `Keychains`, MacCare deposu ya da iCloud Drive içindeki dosyalar kopya
+/// ya da fotoğraf adayı olarak hiç sunulmaz. Konum çözülemezse hiçbir şey sunulmaz.
+fn protection_scope(home: &Path, root: &SelectedRoot) -> Scope {
+    scanner::open_verified_chain(home)
+        .map_or(Scope::Unknown, |(_, chain)| Scope::locate(&chain, root))
+}
+
+fn is_protected_file(scope: &Scope, file: &SelectedFile) -> bool {
+    let segments: Vec<String> = file
+        .relative_path
+        .components()
+        .map(|part| part.as_os_str().to_string_lossy().into_owned())
+        .collect();
+    scope.is_protected(&segments)
+}
+
+/// Korunan ağaçtaki fotoğrafları ve onlara giden benzerlik indekslerini düşürür.
+fn drop_protected_photos(result: &mut photos::PhotoResult, scope: &Scope) {
+    let keep: Vec<bool> = result
+        .images
+        .iter()
+        .map(|image| !is_protected_file(scope, &image.file))
+        .collect();
+    if keep.iter().all(|&kept| kept) {
+        return;
+    }
+    let mut new_index = vec![None; keep.len()];
+    let mut next = 0;
+    for (old, &kept) in keep.iter().enumerate() {
+        if kept {
+            new_index[old] = Some(next);
+            next += 1;
+        }
+    }
+    let mut flags = keep.iter();
+    result.images.retain(|_| *flags.next().unwrap_or(&true));
+    result.selected = vec![false; result.images.len()];
+    result.similar_groups = result
+        .similar_groups
+        .iter()
+        .map(|group| {
+            group
+                .iter()
+                .filter_map(|&old| new_index.get(old).copied().flatten())
+                .collect::<Vec<_>>()
+        })
+        .filter(|group| group.len() > 1)
+        .collect();
+}
+
 /// Scan a folder (or `~/Downloads` when unset) for exact duplicates.
 pub(crate) fn scan_duplicates_at(home: &Path, folder: &Path) -> std::io::Result<DuplicateScanDto> {
     let path = resolve_folder(home, folder);
@@ -187,6 +239,13 @@ pub(crate) fn scan_duplicates_at(home: &Path, folder: &Path) -> std::io::Result<
         &AtomicBool::new(false),
         |_| {},
     );
+    let scope = protection_scope(home, &root);
+    result.groups.retain_mut(|group| {
+        group.files.retain(|file| !is_protected_file(&scope, file));
+        group.selected = vec![false; group.files.len()];
+        group.keep = None;
+        group.files.len() > 1
+    });
     duplicates::protect_oldest(&mut result.groups);
     let groups = result
         .groups
@@ -320,7 +379,8 @@ pub(crate) fn clean_duplicates_with_mode(
 pub(crate) fn scan_photos_at(home: &Path, folder: &Path) -> std::io::Result<PhotoScanDto> {
     let path = resolve_folder(home, folder);
     let root = SelectedRoot::open(&path)?;
-    let result = photos::scan(root.clone(), &AtomicBool::new(false), |_| {});
+    let mut result = photos::scan(root.clone(), &AtomicBool::new(false), |_| {});
+    drop_protected_photos(&mut result, &protection_scope(home, &root));
     let photos_dto = result
         .images
         .iter()

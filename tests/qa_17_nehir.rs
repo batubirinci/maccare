@@ -1681,7 +1681,6 @@ fn n16c_roots_inside_protected_trees_and_roots_above_home_stay_protected() {
 }
 
 #[test]
-#[ignore = "BUG P17-B6: Çift Dosyalar korunan ağaç politikasını uygulamıyor; ev seçilince .ssh / Keychains / MacCare deposundaki kopyalar listelenir ve silinebilir"]
 fn n17_duplicates_never_offer_files_from_protected_home_trees() {
     let _s = serial();
     let sb = sandbox();
@@ -1713,28 +1712,54 @@ fn n17_duplicates_never_offer_files_from_protected_home_trees() {
 }
 
 #[test]
-fn n17b_duplicates_in_protected_trees_are_offered_today_and_deletable() {
-    // Mevcut davranışın kanıtı (BUG P17-B6'nın arka planı): ev seçilince
-    // `.ssh` içindeki özdeş dosyalar listelenir ve Delete ile silinir.
+fn n17b_duplicates_in_protected_trees_are_never_offered_or_deleted() {
+    // Eskiden bu test kusurun kanıtıydı (BUG P17-B6): ev seçilince `.ssh` içindeki
+    // özdeş dosyalar listelenir ve Delete ile silinirdi. Artık listelenmez; korunan
+    // ağaçtaki kopya ile korunmayan kopya aynı grupta olsa bile grup oluşmaz.
     let _s = serial();
     let sb = sandbox();
     let data = vec![7u8; DUP_SIZE];
     write(&sb.home.join(".ssh/key_a"), &data);
     write(&sb.home.join(".ssh/key_b"), &data);
+    write(&sb.home.join("Documents/key_backup"), &data);
     let scan = fo::scan_duplicates_at(&sb.home, &sb.home).unwrap();
-    assert_eq!(scan.groups.len(), 1, "{scan:?}");
-    let selection = select_all_but(&scan, 0, "key_a");
-    let report = fo::clean_duplicates_with_mode(
-        &sb.home,
-        &sb.home,
-        scan.state_id,
-        &[selection],
-        DisposalMode::Delete,
-    )
-    .unwrap();
-    assert_eq!(report.moved_count, 1, "{report:?}");
+    assert!(scan.groups.is_empty(), "{scan:?}");
     assert!(sb.home.join(".ssh/key_a").is_file());
-    assert!(!present(&sb.home.join(".ssh/key_b")));
+    assert!(sb.home.join(".ssh/key_b").is_file());
+    assert!(sb.home.join("Documents/key_backup").is_file());
+}
+
+#[test]
+fn n17c_photos_never_offer_files_from_protected_home_trees() {
+    // Fotoğraflar aynı SelectedRoot yolunu kullanır: iCloud Drive (`Mobile Documents`)
+    // ve anahtarlık gibi korunan ağaçlar listelenmez, normal klasörler listelenir.
+    let _s = serial();
+    let sb = sandbox();
+    let save = |relative: &str, seed: u32| {
+        let path = sb.home.join(relative);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        image::GrayImage::from_fn(64, 64, |x, y| {
+            image::Luma([((x * 7 + y * 13 + seed * 31) % 251) as u8])
+        })
+        .save(&path)
+        .unwrap();
+    };
+    save("Pictures/ok.png", 1);
+    save("Library/Mobile Documents/com~apple~CloudDocs/icloud.png", 2);
+    save("Library/Keychains/key.png", 3);
+    save(".ssh/scan.png", 4);
+    let dto = fo::scan_photos_at(&sb.home, &sb.home).unwrap();
+    let paths: Vec<&str> = dto.photos.iter().map(|p| p.path.as_str()).collect();
+    assert!(
+        paths.iter().any(|p| p.ends_with("/Pictures/ok.png")),
+        "normal klasör listelenmeli: {paths:?}"
+    );
+    assert!(
+        paths.iter().all(|p| !p.contains("/.ssh/")
+            && !p.contains("/Library/Keychains/")
+            && !p.contains("/Library/Mobile Documents/")),
+        "korunan ağaçtaki fotoğraflar sunuluyor: {paths:?}"
+    );
 }
 
 // ---------------------------------------------------------------------------
