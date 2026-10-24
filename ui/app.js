@@ -1760,6 +1760,19 @@
     if (cleanBtn) cleanBtn.disabled = overviewBusy || checked.length === 0;
   }
 
+  // Her ekran kendi taramasının kimliğini saklar: arka uç tek küresel durum tutar; başka ekran
+  // yeniden taradıysa temizlik reddedilir ve ekran boş duruma döner (bayat satır kalmaz).
+  const STALE_SCAN_PREFIX = 'Tarama sonuçları güncel değil';
+  let overviewScanStateId = null;
+  let qcScanStateId = null;
+
+  /** Tarama durumu yok ya da başka bir ekranın taramasıyla değişti. */
+  function isScanGone(res) {
+    if (res.reason !== 'backend') return false;
+    const message = ipcErrorMessage(res.error);
+    return message.includes('Önce tarama yapılmalıdır') || message.startsWith(STALE_SCAN_PREFIX);
+  }
+
   async function runOverviewScan(deep) {
     const trigger = document.getElementById(deep ? 'deepScanBtn' : 'quickScanBtn');
     const options = {
@@ -1773,6 +1786,7 @@
       return;
     }
     const scan = result.data || {};
+    overviewScanStateId = scan.stateId;
     renderOverviewResults(scan);
 
     const totalBytes = scan.totalBytes ?? 0;
@@ -1803,7 +1817,7 @@
     setOverviewBusy(true);
     let res;
     try {
-      res = await invokeTauriDetailed('perform_quick_clean', { categories, mode });
+      res = await invokeTauriDetailed('perform_quick_clean', { categories, mode, stateId: overviewScanStateId });
     } finally {
       MacCareMotion.setButtonBusy(cleanBtn, false);
       setOverviewBusy(false);
@@ -1812,8 +1826,9 @@
 
     if (!res.ok) {
       // İzin hatası vb.: backend tarama durumunu korur → sonuçlar ve seçim yerinde kalır,
-      // kullanıcı izni verip yeniden deneyebilir. Tarama durumu yoksa boş duruma dön.
-      if (res.reason === 'backend' && ipcErrorMessage(res.error).includes('Önce tarama yapılmalıdır')) {
+      // kullanıcı izni verip yeniden deneyebilir. Tarama durumu yoksa ya da başka ekran
+      // yeniden taradıysa boş duruma dön.
+      if (isScanGone(res)) {
         resetScanFlow('view-genel-bakis');
         showInvokeError(scanBtn, res);
         return;
@@ -2196,7 +2211,9 @@
           showInvokeError(scanBtn, res);
           return;
         }
-        renderQcResults(res.data || {});
+        const scan = res.data || {};
+        qcScanStateId = scan.stateId;
+        renderQcResults(scan);
         const heroTitle = document.querySelector('#view-hizli-temizlik h1');
         if (heroTitle) MacCareMotion.applyStampEffect(heroTitle, 'TARAMA TAMAM');
       } finally {
@@ -2228,7 +2245,7 @@
       setQcBusy(true);
       let res;
       try {
-        res = await invokeTauriDetailed('perform_quick_clean', { categories: selected, mode });
+        res = await invokeTauriDetailed('perform_quick_clean', { categories: selected, mode, stateId: qcScanStateId });
       } finally {
         MacCareMotion.setButtonBusy(cleanBtn, false);
         setQcBusy(false);
@@ -2236,8 +2253,8 @@
 
       if (!res.ok) {
         // İzin hatası: backend tarama durumunu korur → sonuçlar yerinde kalır.
-        // Durum yoksa (ör. Genel Bakış'taki tarama/temizlik tüketti) boş duruma dön.
-        if (res.reason === 'backend' && ipcErrorMessage(res.error).includes('Önce tarama yapılmalıdır')) {
+        // Durum yoksa ya da Genel Bakış yeniden taradıysa boş duruma dön.
+        if (isScanGone(res)) {
           resetScanFlow('view-hizli-temizlik');
           showInvokeError(scanBtn, res);
           return;

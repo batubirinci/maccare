@@ -9,6 +9,7 @@ const DISKMAP_JS: &str = include_str!("../ui/diskmap.js");
 const DISKMAP_LOGIC_JS: &str = include_str!("../ui/diskmap-logic.js");
 const TAILWIND_CSS: &str = include_str!("../ui/assets/vendor/tailwind.css");
 const MAIN_RS: &str = include_str!("../src/main.rs");
+const QUICK_RS: &str = include_str!("../src/tauri_commands/quick.rs");
 const INDEX_HTML: &str = include_str!("../ui/index.html");
 const TAURI_CONF: &str = include_str!("../tauri.conf.json");
 const INFO_PLIST: &str = include_str!("../Info.plist");
@@ -2359,8 +2360,8 @@ fn every_clean_flow_sends_the_chosen_mode() {
     assert!(DISKMAP_JS.contains("disposal: true"));
     for call in [
         // Çöp'e taşıma FDA istemez: bu akışlar izin penceresinden geçmez (K9 kapısı yalnız 3 komut).
-        "invokeTauriDetailed('perform_quick_clean', { categories, mode })",
-        "invokeTauriDetailed('perform_quick_clean', { categories: selected, mode })",
+        "invokeTauriDetailed('perform_quick_clean', { categories, mode, stateId: overviewScanStateId })",
+        "invokeTauriDetailed('perform_quick_clean', { categories: selected, mode, stateId: qcScanStateId })",
         "invokeTauriDetailed('clean_browser', { selection, mode })",
         "invokeTauriDetailed('clean_duplicates', { stateId, groups: selection, mode })",
         "invokeTauriDetailed('uninstall_apps', { selection: [app.path], mode })",
@@ -2725,4 +2726,40 @@ fn sidebar_scrolls_when_the_window_is_short() {
         "800×600'de 'Ayarlar' ve 'Bu Mac' erişilebilir kalmalı: {tag}"
     );
     assert!(TAILWIND_CSS.contains(".overflow-y-auto{"));
+}
+
+#[test]
+fn quick_clean_sends_its_scan_id_and_handles_a_replaced_scan() {
+    // Genel Bakış ile Hızlı Temizlik tek küresel tarama durumunu paylaşır; her ekran kendi
+    // taramasının kimliğini gönderir, arka uç başka ekran yeniden taradıysa reddeder.
+    let invocations: Vec<&str> = APP_JS
+        .lines()
+        .filter(|line| line.contains("'perform_quick_clean'"))
+        .collect();
+    assert_eq!(invocations.len(), 2, "Genel Bakış ve Hızlı Temizlik");
+    for line in invocations {
+        assert!(line.contains("stateId"), "kimlik gönderilmeli: {line}");
+    }
+    assert!(APP_JS.contains("overviewScanStateId = scan.stateId"));
+    assert!(APP_JS.contains("qcScanStateId = scan.stateId"));
+
+    // Rust sabiti ile arayüz öneki aynı metin.
+    let prefix = "Tarama sonuçları güncel değil";
+    assert!(
+        APP_JS.contains(&format!("const STALE_SCAN_PREFIX = '{prefix}'")),
+        "arayüz öneki tanımlı"
+    );
+    assert!(
+        QUICK_RS.contains("pub const STALE_SCAN: &str")
+            && QUICK_RS.contains(&format!("\"{prefix}: ")),
+        "Rust sabiti aynı önekle başlar"
+    );
+    assert_eq!(
+        APP_JS.matches("if (isScanGone(res))").count(),
+        2,
+        "iki ekran da kaybolan taramada boş duruma döner"
+    );
+    let helper = js_function_body(APP_JS, "function isScanGone(");
+    assert!(helper.contains("STALE_SCAN_PREFIX"));
+    assert!(helper.contains("Önce tarama yapılmalıdır"));
 }
