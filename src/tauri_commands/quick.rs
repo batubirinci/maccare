@@ -20,10 +20,18 @@ use crate::{
 const DOWNLOADS_MIN_AGE: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 const DEFAULT_LARGE_FILE_BYTES: u64 = 500 * 1024 * 1024;
 
+/// Başka bir ekran (Genel Bakış / Hızlı Temizlik) yeniden taradığında temizlik bununla
+/// reddedilir; `ui/app.js` aynı önekle tanır (`tests/ui_contract.rs` karşılaştırır).
+pub const STALE_SCAN: &str =
+    "Tarama sonuçları güncel değil: başka bir ekranda yeniden tarandı. Bu ekranda yeniden tarayın.";
+
 /// Global or shared state for storing scanned candidates between scan and clean steps.
 static LAST_SCAN: Mutex<Option<ScanState>> = Mutex::new(None);
 
 struct ScanState {
+    /// Bu taramanın kimliği: arayüz temizlikte gönderir, başka bir ekranda yeni tarama
+    /// durumu değiştirdiyse temizlik reddedilir (sessiz sıfır olmaz).
+    id: u64,
     candidates: Vec<FileCandidate>,
     home_path: PathBuf,
 }
@@ -56,6 +64,8 @@ pub struct QuickScanResultDto {
     /// Every opt-in (Downloads / LargeFiles) candidate, largest first: the user
     /// sees each personal file before it can be moved.
     pub items: Vec<ReviewItemDto>,
+    /// Taramanın kimliği; `perform_quick_clean` ile geri gönderilir.
+    pub state_id: u64,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -288,8 +298,10 @@ fn summarize_and_store(
         .collect();
 
     // Cache candidates for subsequent perform_quick_clean
+    let state_id = super::next_state_id();
     if let Ok(mut lock) = LAST_SCAN.lock() {
         *lock = Some(ScanState {
+            id: state_id,
             candidates,
             home_path: home.to_path_buf(),
         });
@@ -301,6 +313,7 @@ fn summarize_and_store(
         categories,
         issues,
         items,
+        state_id,
     }
 }
 
@@ -316,13 +329,26 @@ pub async fn start_quick_scan() -> Result<QuickScanResultDto, String> {
 pub async fn perform_quick_clean(
     categories: Vec<String>,
     mode: Option<DisposalMode>,
+    state_id: Option<u64>,
 ) -> Result<CleanReportDto, String> {
-    perform_quick_clean_at(&categories, mode)
+    perform_quick_clean_for(state_id, &categories, mode)
 }
 
 /// `perform_quick_clean` gövdesi. Biçim gelmezse varsayılan, taramanın
 /// kendi ev klasörünün tercihlerinden okunur (HOME çevresine bakılmaz).
+// Testlerin çağırdığı kimliksiz biçim; uygulama `perform_quick_clean_for` kullanır.
+#[allow(dead_code)]
 pub(crate) fn perform_quick_clean_at(
+    categories: &[String],
+    mode: Option<DisposalMode>,
+) -> Result<CleanReportDto, String> {
+    perform_quick_clean_for(None, categories, mode)
+}
+
+/// `state_id` verilirse temizlik yalnız o taramanın durumuna uygulanır; durum başka bir
+/// ekranın taramasıyla değiştiyse reddedilir. `None`: eski davranış (güncel durum).
+pub(crate) fn perform_quick_clean_for(
+    state_id: Option<u64>,
     categories: &[String],
     mode: Option<DisposalMode>,
 ) -> Result<CleanReportDto, String> {
@@ -347,6 +373,12 @@ pub(crate) fn perform_quick_clean_at(
         let state = guard
             .as_ref()
             .ok_or_else(|| "Önce tarama yapılmalıdır (Aday bulunamadı)".to_string())?;
+        if let Some(expected) = state_id
+            && state.id != expected
+        {
+            return Err(STALE_SCAN.to_string());
+        }
+        let scan_id = state.id;
         let home_path = state.home_path.clone();
         let mode = super::resolve_mode(&home_path, mode);
         let home_dir = scanner::open_verified_home(&home_path)
@@ -370,6 +402,7 @@ pub(crate) fn perform_quick_clean_at(
         };
         if let Some(rest) = rest.filter(|rest| !rest.is_empty()) {
             *guard = Some(ScanState {
+                id: scan_id,
                 candidates: rest,
                 home_path: home_path.clone(),
             });

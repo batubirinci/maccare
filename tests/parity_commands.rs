@@ -554,9 +554,18 @@ fn quick_clean_consumes_scan_state() {
     age_file_days(&file, 30);
 
     quick_cmd::start_quick_scan_at(&home).unwrap();
-    let first = block_on(quick_cmd::perform_quick_clean(vec!["Caches".into()], None)).unwrap();
+    let first = block_on(quick_cmd::perform_quick_clean(
+        vec!["Caches".into()],
+        None,
+        None,
+    ))
+    .unwrap();
     assert_eq!(first.moved_count, 1);
-    let second = block_on(quick_cmd::perform_quick_clean(vec!["Caches".into()], None));
+    let second = block_on(quick_cmd::perform_quick_clean(
+        vec!["Caches".into()],
+        None,
+        None,
+    ));
     assert!(
         second.unwrap_err().contains("Önce tarama"),
         "ikinci temizlik eski adayları denememeli"
@@ -576,11 +585,25 @@ fn quick_clean_keeps_unselected_categories() {
     }
 
     quick_cmd::start_quick_scan_at(&home).unwrap();
-    let caches = block_on(quick_cmd::perform_quick_clean(vec!["Caches".into()], None)).unwrap();
+    let caches = block_on(quick_cmd::perform_quick_clean(
+        vec!["Caches".into()],
+        None,
+        None,
+    ))
+    .unwrap();
     assert_eq!(caches.moved_count, 1);
-    let logs = block_on(quick_cmd::perform_quick_clean(vec!["Logs".into()], None)).unwrap();
+    let logs = block_on(quick_cmd::perform_quick_clean(
+        vec!["Logs".into()],
+        None,
+        None,
+    ))
+    .unwrap();
     assert_eq!(logs.moved_count, 1, "seçilmeyen kategori korunmalı");
-    let again = block_on(quick_cmd::perform_quick_clean(vec!["Caches".into()], None));
+    let again = block_on(quick_cmd::perform_quick_clean(
+        vec!["Caches".into()],
+        None,
+        None,
+    ));
     assert!(again.unwrap_err().contains("Önce tarama"));
 }
 
@@ -595,9 +618,21 @@ fn quick_clean_permission_error_keeps_scan() {
 
     quick_cmd::start_quick_scan_at(&home).unwrap();
     // .Trash yok: ön kontrol başarısız olur ve tarama durumu korunur.
-    assert!(block_on(quick_cmd::perform_quick_clean(vec!["Caches".into()], None)).is_err());
+    assert!(
+        block_on(quick_cmd::perform_quick_clean(
+            vec!["Caches".into()],
+            None,
+            None
+        ))
+        .is_err()
+    );
     make_trash(&home);
-    let retry = block_on(quick_cmd::perform_quick_clean(vec!["Caches".into()], None)).unwrap();
+    let retry = block_on(quick_cmd::perform_quick_clean(
+        vec!["Caches".into()],
+        None,
+        None,
+    ))
+    .unwrap();
     assert_eq!(retry.moved_count, 1);
 }
 
