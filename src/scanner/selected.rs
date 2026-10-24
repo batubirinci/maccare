@@ -41,6 +41,18 @@ impl SelectedRoot {
         })
     }
 
+    /// Space removing this reviewed file gives back, from its metadata now (hard links and
+    /// sparse files hold less than the scanned size); falls back to the scanned size.
+    // Yalnız Tauri komutları çağırır; scanner'ı o komutlar olmadan derleyen testler için.
+    #[allow(dead_code)]
+    pub fn reclaimable(&self, file: &SelectedFile) -> u64 {
+        self.open_parent(file)
+            .and_then(|(parent, name)| parent.symlink_metadata(&name))
+            .map_or(file.identity.size, |metadata| {
+                super::reclaimable_bytes(&metadata)
+            })
+    }
+
     /// Check the retained capability against its originally selected identity.
     pub fn revalidate_identity(&self) -> io::Result<()> {
         let metadata = self.dir.metadata(".")?;

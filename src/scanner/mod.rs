@@ -349,6 +349,29 @@ pub fn revalidate(home: &Dir, candidate: &FileCandidate) -> std::io::Result<()> 
     verify_candidate_leaf(&parent, &name, candidate).map(|_| ())
 }
 
+/// Space a removed regular file really gives back: nothing while another hard link keeps
+/// the data, and never more than its allocated blocks (sparse and compressed files hold
+/// less than their length). Reports and statistics use this instead of the logical size.
+pub fn reclaimable_bytes(metadata: &cap_std::fs::Metadata) -> u64 {
+    if metadata.nlink() > 1 {
+        0
+    } else {
+        metadata.len().min(metadata.blocks().saturating_mul(512))
+    }
+}
+
+/// `reclaimable_bytes` of a scanned candidate as it is on disk now (call before the move);
+/// falls back to the scanned size when the file cannot be inspected.
+// Yalnız Tauri komutları çağırır; scanner'ı o komutlar olmadan derleyen testler için.
+#[allow(dead_code)]
+pub fn candidate_reclaimable(home: &Dir, candidate: &FileCandidate) -> u64 {
+    open_candidate_parent(home, candidate)
+        .and_then(|(parent, name)| parent.symlink_metadata(&name))
+        .map_or(candidate.identity.size, |metadata| {
+            reclaimable_bytes(&metadata)
+        })
+}
+
 pub fn ensure_same_device(actual: u64, expected: u64) -> std::io::Result<()> {
     if actual == expected {
         Ok(())

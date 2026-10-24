@@ -43,6 +43,10 @@ pub struct DiskNode {
     pub kind: NodeKind,
     pub logical: u64,
     pub allocated: u64,
+    /// Space that really comes back when this node goes away (see
+    /// `scanner::reclaimable_bytes`), summed over its files. Hard-linked files count
+    /// 0 even when every link lies inside the node: an under-report, never an over-claim.
+    pub reclaimable: u64,
     pub files: u64,
     pub dirs: u64,
     pub device: u64,
@@ -59,6 +63,7 @@ impl DiskNode {
             kind,
             logical: 0,
             allocated: 0,
+            reclaimable: 0,
             files: 0,
             dirs: 0,
             device,
@@ -98,6 +103,7 @@ impl DiskNode {
                 if seen_files > FILES_PER_DIR {
                     folded.logical += child.logical;
                     folded.allocated += child.allocated;
+                    folded.reclaimable += child.reclaimable;
                     folded.files += 1;
                     folded.folded_count += 1;
                     continue;
@@ -137,6 +143,7 @@ impl DiskNode {
         };
         self.logical = self.logical.saturating_sub(removed.logical);
         self.allocated = self.allocated.saturating_sub(removed.allocated);
+        self.reclaimable = self.reclaimable.saturating_sub(removed.reclaimable);
         self.files = self.files.saturating_sub(removed.files);
         let own_dir = u64::from(matches!(removed.kind, NodeKind::Dir | NodeKind::Package));
         self.dirs = self.dirs.saturating_sub(removed.dirs + own_dir);
@@ -184,6 +191,7 @@ fn pop_frame(stack: &mut Vec<Frame>, root_slot: &mut Option<DiskNode>) {
         Some(parent) => {
             parent.node.logical += finished.node.logical;
             parent.node.allocated += finished.node.allocated;
+            parent.node.reclaimable += finished.node.reclaimable;
             parent.node.files += finished.node.files;
             parent.node.dirs += finished.node.dirs + 1;
             parent.node.children.push(finished.node);
@@ -251,6 +259,7 @@ fn sum_package(
             node.files += 1;
             node.logical += meta.len();
             node.allocated += allocated_of(&meta);
+            node.reclaimable += super::reclaimable_bytes(&meta);
         }
     }
 }
@@ -361,6 +370,7 @@ pub fn scan_tree(
                             bytes_seen += node.allocated;
                             frame.node.logical += node.logical;
                             frame.node.allocated += node.allocated;
+                            frame.node.reclaimable += node.reclaimable;
                             frame.node.files += node.files;
                             frame.node.dirs += 1;
                             frame.node.children.push(node);
@@ -408,11 +418,13 @@ pub fn scan_tree(
                     DiskNode::new(display, NodeKind::File, metadata.dev(), metadata.ino());
                 node.logical = metadata.len();
                 node.allocated = allocated_of(&metadata);
+                node.reclaimable = super::reclaimable_bytes(&metadata);
                 node.files = 1;
                 node.modified = modified_of(&metadata);
                 bytes_seen += node.allocated;
                 frame.node.logical += node.logical;
                 frame.node.allocated += node.allocated;
+                frame.node.reclaimable += node.reclaimable;
                 frame.node.files += 1;
                 frame.node.children.push(node);
             }

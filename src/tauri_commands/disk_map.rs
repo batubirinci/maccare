@@ -477,7 +477,12 @@ pub(crate) fn trash_disk_map_items_with_mode(
         };
         match outcome {
             Ok(()) => {
-                let bytes = state.tree.root.remove(segments).map_or(0, |n| n.logical);
+                // Geri gelen alan: hard link ve seyrek dosya mantıksal boyuttan azdır.
+                let bytes = state
+                    .tree
+                    .root
+                    .remove(segments)
+                    .map_or(0, |n| n.reclaimable);
                 report.moved_count += 1;
                 report.freed_bytes += bytes;
                 moved_sizes.push(bytes);
