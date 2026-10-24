@@ -236,7 +236,7 @@ pub(crate) fn start_deep_scan_at(
 #[tauri::command]
 pub async fn start_deep_scan(options: DeepScanOptions) -> Result<QuickScanResultDto, String> {
     let home = super::get_verified_home()?;
-    start_deep_scan_at(&home, &options).map_err(|error| error.to_string())
+    start_deep_scan_at(&home, &options).map_err(|error| super::describe_error(&error))
 }
 
 /// Category totals + review items; caches candidates for `perform_quick_clean`.
@@ -307,7 +307,7 @@ fn summarize_and_store(
 #[tauri::command]
 pub async fn start_quick_scan() -> Result<QuickScanResultDto, String> {
     let home = super::get_verified_home()?;
-    start_quick_scan_at(&home).map_err(|error| error.to_string())
+    start_quick_scan_at(&home).map_err(|error| super::describe_error(&error))
 }
 
 /// Moves selected candidates to macOS Trash using existing `cleanup::move_to_trash_with_hook`.
@@ -354,7 +354,8 @@ pub(crate) fn perform_quick_clean_at(
         // İzin hatası tarama durumunu tüketmemeli: önce Çöp Sepeti kontrolü
         // (yalnız taşımada; kalıcı biçim Çöp'e dokunmaz).
         if mode == DisposalMode::Trash {
-            scanner::trash_probe::check_trash(&home_dir).map_err(|error| error.to_string())?;
+            scanner::trash_probe::check_trash(&home_dir)
+                .map_err(|error| super::describe_error(&error))?;
         }
         // Seçili kategori yoksa hiçbir şey tüketilmez.
         let (selected, rest) = if allowed_categories.is_empty() {
@@ -387,9 +388,14 @@ pub(crate) fn perform_quick_clean_at(
     for candidate in &candidates {
         // Taşımadan önce ölç: geri gelen alan hard link ve seyrek dosyada boyuttan azdır.
         let reclaimed = scanner::candidate_reclaimable(&home_dir, candidate);
-        match scanner::revalidate(&home_dir, candidate)
-            .and_then(|()| system_trash.move_to_trash_with_hook(&home_dir, candidate, || {}))
-        {
+        let moved = match scanner::revalidate(&home_dir, candidate) {
+            // Taramadan sonra uygulamanın kendisi sildiyse amaç (dosyanın yerinde olmaması)
+            // zaten sağlandı: ne taşındı ne de başarısız sayılır.
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            checked => checked
+                .and_then(|()| system_trash.move_to_trash_with_hook(&home_dir, candidate, || {})),
+        };
+        match moved {
             Ok(()) => {
                 moved_count += 1;
                 freed_bytes = freed_bytes.saturating_add(reclaimed);
@@ -400,7 +406,11 @@ pub(crate) fn perform_quick_clean_at(
             }
             Err(err) => {
                 failed_count += 1;
-                issues.push(format!("{}: {err}", candidate.relative_path.display()));
+                issues.push(format!(
+                    "{}: {}",
+                    candidate.relative_path.display(),
+                    super::describe_error(&err)
+                ));
             }
         }
     }
@@ -457,5 +467,5 @@ pub(crate) fn get_statistics_at(home: &Path) -> std::io::Result<StatsDto> {
 pub async fn get_statistics() -> Result<StatsDto, String> {
     let home = super::get_verified_home()
         .map_err(|error| format!("İstatistik deposu açılamadı: {error}"))?;
-    get_statistics_at(&home).map_err(|error| error.to_string())
+    get_statistics_at(&home).map_err(|error| super::describe_error(&error))
 }

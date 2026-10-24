@@ -6,6 +6,8 @@ pub const TRASH_ACCESS_GUIDANCE: &str = "MacCare Çöp Sepeti'ne erişemiyor. Si
 
 pub const TRASH_WRITE_DENIED: &str = "Çöp Sepeti'ne yazılamıyor (~/.Trash izinleri). Finder'da Çöp Sepeti'nin sahibinin siz olduğunu kontrol edin.";
 
+pub const TRASH_MISSING: &str = "Çöp Sepeti klasörü (~/.Trash) bulunamadı. Finder'ı açıp Çöp Sepeti'ne bir öğe taşıyın ya da Mac'i yeniden başlatıp deneyin.";
+
 pub const TRASH_NOT_VERIFIED: &str =
     "Çöp Sepeti doğrulanmış bir klasör değil ya da başka bir diskte";
 
@@ -25,7 +27,12 @@ pub fn require_same_device(trash_device: u64, home_device: u64) -> io::Result<()
 /// the Trash without Full Disk Access but allows renaming into it. `lstat`
 /// plus `faccessat(W_OK|X_OK)` never read the directory's contents.
 pub fn check_trash(home: &Dir) -> io::Result<cap_std::fs::Metadata> {
-    let meta = home.symlink_metadata(".Trash")?;
+    let meta = home
+        .symlink_metadata(".Trash")
+        .map_err(|error| match error.kind() {
+            io::ErrorKind::NotFound => io::Error::new(io::ErrorKind::NotFound, TRASH_MISSING),
+            _ => error,
+        })?;
     if meta.file_type().is_symlink() || !meta.is_dir() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,

@@ -390,7 +390,7 @@ fn t2_stale_identity_is_refused_for_dir_and_file() {
         report
             .issues
             .iter()
-            .any(|i| i.contains("changed since scan"))
+            .any(|i| i.contains("dosya taramadan sonra değişti"))
     );
     assert!(home.join("D/old/new.bin").exists());
     assert!(home.join("D/f.bin").exists());
@@ -1091,7 +1091,7 @@ fn t3_changed_copy_or_changed_keeper_after_scan_is_refused() {
         report
             .issues
             .iter()
-            .all(|i| i.contains("keeper missing or changed")),
+            .all(|i| i.contains("saklanacak kopya yok ya da değişti")),
         "{:?}",
         report.issues
     );

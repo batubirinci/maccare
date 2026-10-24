@@ -261,7 +261,11 @@ pub(crate) fn uninstall_apps_with_mode(
                 }
                 Err(error) => {
                     dto.failed_count += 1;
-                    dto.issues.push(format!("{}: {error}", _path.display()));
+                    dto.issues.push(format!(
+                        "{}: {}",
+                        _path.display(),
+                        super::describe_text(error)
+                    ));
                 }
             }
         }
@@ -280,7 +284,7 @@ pub(crate) fn uninstall_apps_with_mode(
 #[tauri::command(async)]
 pub fn scan_apps() -> Result<AppScanDto, String> {
     let home = super::get_verified_home()?;
-    scan_apps_roots(&app_roots(&home)).map_err(|error| error.to_string())
+    scan_apps_roots(&app_roots(&home)).map_err(|error| super::describe_error(&error))
 }
 
 #[tauri::command(async)]
@@ -291,7 +295,7 @@ pub fn uninstall_apps(
     let home = super::get_verified_home()?;
     let mode = super::resolve_mode(&home, mode);
     uninstall_apps_with_mode(&home, &app_roots(&home), &selection, mode)
-        .map_err(|error| error.to_string())
+        .map_err(|error| super::describe_error(&error))
 }
 
 /// One reviewed leftover scan plus the identity of the app it belongs to.
@@ -476,7 +480,11 @@ pub(crate) fn clean_app_leftovers_with_mode(
             }
             Err(error) => {
                 dto.failed_count += 1;
-                dto.issues.push(format!("{}: {error}", item.display_path()));
+                dto.issues.push(format!(
+                    "{}: {}",
+                    item.display_path(),
+                    super::describe_error(&error)
+                ));
             }
         }
     }
@@ -494,7 +502,8 @@ pub(crate) fn clean_app_leftovers_with_mode(
 #[tauri::command(async)]
 pub fn scan_app_leftovers(app_path: String) -> Result<LeftoverScanDto, String> {
     let home = super::get_verified_home()?;
-    scan_app_leftovers_at(&home, &app_roots(&home), &app_path).map_err(|error| error.to_string())
+    scan_app_leftovers_at(&home, &app_roots(&home), &app_path)
+        .map_err(|error| super::describe_error(&error))
 }
 
 #[tauri::command(async)]
@@ -503,5 +512,6 @@ pub fn clean_app_leftovers(
     indexes: Vec<usize>,
     mode: Option<DisposalMode>,
 ) -> Result<AppCleanReportDto, String> {
-    clean_app_leftovers_with_mode(state_id, &indexes, mode).map_err(|error| error.to_string())
+    clean_app_leftovers_with_mode(state_id, &indexes, mode)
+        .map_err(|error| super::describe_error(&error))
 }

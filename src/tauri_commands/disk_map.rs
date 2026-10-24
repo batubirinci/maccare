@@ -487,7 +487,9 @@ pub(crate) fn trash_disk_map_items_with_mode(
                 report.freed_bytes += bytes;
                 moved_sizes.push(bytes);
             }
-            Err(error) => report.issues.push(format!("{display}: {error}")),
+            Err(error) => report
+                .issues
+                .push(format!("{display}: {}", super::describe_error(&error))),
         }
     }
     super::record_stats_or_issue(
@@ -534,7 +536,7 @@ pub fn start_disk_map_scan(
     {
         *slot = None;
     }
-    result.map_err(|error| error.to_string())
+    result.map_err(|error| super::describe_error(&error))
 }
 
 #[tauri::command]
@@ -553,7 +555,8 @@ pub fn get_disk_map_children(
     depth: u8,
     limit: usize,
 ) -> Result<DiskNodeDto, String> {
-    get_disk_map_children_at(scan_id, &path, depth, limit).map_err(|error| error.to_string())
+    get_disk_map_children_at(scan_id, &path, depth, limit)
+        .map_err(|error| super::describe_error(&error))
 }
 
 #[tauri::command(async)]
@@ -564,5 +567,6 @@ pub fn trash_disk_map_items(
 ) -> Result<DiskTrashReportDto, String> {
     let home = super::get_verified_home()?;
     let mode = super::resolve_mode(&home, mode);
-    trash_disk_map_items_with_mode(&home, scan_id, &paths, mode).map_err(|error| error.to_string())
+    trash_disk_map_items_with_mode(&home, scan_id, &paths, mode)
+        .map_err(|error| super::describe_error(&error))
 }

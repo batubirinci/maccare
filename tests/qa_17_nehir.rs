@@ -2709,7 +2709,6 @@ fn n29_trash_mode_without_a_trash_folder_fails_before_consuming_any_state_in_eve
 }
 
 #[test]
-#[ignore = "BUG P17-B10: Çöp Sepeti klasörü yokken kullanıcıya ham İngilizce işletim sistemi iletisi gidiyor (Çöp izin hatasında Türkçe yönlendirme var)"]
 fn n30_missing_trash_folder_gives_turkish_guidance() {
     let _s = serial();
     let sb = sandbox();
@@ -2724,7 +2723,6 @@ fn n30_missing_trash_folder_gives_turkish_guidance() {
 }
 
 #[test]
-#[ignore = "BUG P17-B10: Trash biçiminde klasör izin hatası ham 'Permission denied (os error 13)' olarak raporlanıyor; Delete biçimindeki Türkçe ret iletisi yok"]
 fn n30b_trash_mode_permission_failure_is_reported_in_turkish() {
     let _s = serial();
     let sb = sandbox();

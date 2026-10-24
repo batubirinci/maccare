@@ -158,7 +158,9 @@ pub(crate) fn clean_browser_with_mode(
             }
             Err(error) => {
                 report.failed_count += 1;
-                report.issues.push(format!("{display}: {error}"));
+                report
+                    .issues
+                    .push(format!("{display}: {}", super::describe_error(&error)));
             }
         }
     }
@@ -195,7 +197,7 @@ fn cached_entries() -> Option<Vec<BrowserEntry>> {
 #[tauri::command]
 pub fn scan_browser() -> Result<BrowserScanDto, String> {
     let home = super::get_verified_home()?;
-    scan_browser_at(&home).map_err(|error| error.to_string())
+    scan_browser_at(&home).map_err(|error| super::describe_error(&error))
 }
 
 /// FE entry point: move the confirmed browser selection to Trash.
@@ -206,5 +208,5 @@ pub fn clean_browser(
 ) -> Result<CleanReportDto, String> {
     let home = super::get_verified_home()?;
     let mode = super::resolve_mode(&home, mode);
-    clean_browser_with_mode(&home, &selection, mode).map_err(|error| error.to_string())
+    clean_browser_with_mode(&home, &selection, mode).map_err(|error| super::describe_error(&error))
 }

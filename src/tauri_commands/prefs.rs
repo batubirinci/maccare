@@ -93,7 +93,7 @@ pub(crate) fn save_preferences_at(home: &Path, dto: &PreferencesDto) -> std::io:
 #[tauri::command(async)]
 pub fn get_preferences() -> Result<PreferencesDto, String> {
     let home = super::get_verified_home()?;
-    get_preferences_at(&home).map_err(|error| error.to_string())
+    get_preferences_at(&home).map_err(|error| super::describe_error(&error))
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -107,5 +107,5 @@ pub fn save_preferences(preferences: PreferencesDto) -> Result<SaveResultDto, St
     let home = super::get_verified_home()?;
     save_preferences_at(&home, &preferences)
         .map(|_| SaveResultDto { ok: true })
-        .map_err(|error| error.to_string())
+        .map_err(|error| super::describe_error(&error))
 }

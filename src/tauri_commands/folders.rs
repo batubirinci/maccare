@@ -504,7 +504,11 @@ fn finish_folder_report(
                     moved_sizes.push(*size);
                 }
             }
-            Err(error) => dto.issues.push(format!("{}: {error}", _path.display())),
+            Err(error) => dto.issues.push(format!(
+                "{}: {}",
+                _path.display(),
+                super::describe_text(error)
+            )),
         }
     }
     super::record_stats_or_issue(
@@ -522,7 +526,7 @@ fn finish_folder_report(
 pub fn scan_duplicates(folder: Option<String>) -> Result<DuplicateScanDto, String> {
     let home = super::get_verified_home()?;
     scan_duplicates_at(&home, Path::new(&folder.unwrap_or_default()))
-        .map_err(|error| error.to_string())
+        .map_err(|error| super::describe_error(&error))
 }
 
 #[tauri::command(async)]
@@ -534,13 +538,14 @@ pub fn clean_duplicates(
     let home = super::get_verified_home()?;
     let mode = super::resolve_mode(&home, mode);
     clean_duplicates_with_mode(&home, &home, state_id, &groups, mode)
-        .map_err(|error| error.to_string())
+        .map_err(|error| super::describe_error(&error))
 }
 
 #[tauri::command(async)]
 pub fn scan_photos(folder: Option<String>) -> Result<PhotoScanDto, String> {
     let home = super::get_verified_home()?;
-    scan_photos_at(&home, Path::new(&folder.unwrap_or_default())).map_err(|error| error.to_string())
+    scan_photos_at(&home, Path::new(&folder.unwrap_or_default()))
+        .map_err(|error| super::describe_error(&error))
 }
 
 #[tauri::command(async)]
@@ -552,7 +557,7 @@ pub fn clean_photos(
     let home = super::get_verified_home()?;
     let mode = super::resolve_mode(&home, mode);
     clean_photos_with_mode(&home, &home, state_id, &selection, mode)
-        .map_err(|error| error.to_string())
+        .map_err(|error| super::describe_error(&error))
 }
 
 /// Native folder picker for custom scan roots (rfd, no shell-out).
