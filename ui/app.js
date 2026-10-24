@@ -968,7 +968,12 @@
   const DISPOSAL_BUSY = { Trash: 'Taşınıyor…', Delete: 'Siliniyor…', SecureDelete: 'Güvenli siliniyor…' };
   const DISPOSAL_FAIL = { Trash: 'taşınamadı', Delete: 'silinemedi', SecureDelete: 'güvenli silinemedi' };
   // Akış açıklamaları biçimden bağımsızdır; biçime özel kuyruk buradan eklenir (kalıcı uyarıyı #modalIrreversible verir).
-  const MODE_TAIL = { Trash: 'Öğeler Çöp Sepeti\'nden geri alınabilir.', Delete: '', SecureDelete: '' };
+  const MODE_TAIL = { Trash: 'Öğeler Çöp Sepeti\'nden geri alınabilir; alan Çöp Sepeti boşaltılınca açılır.', Delete: '', SecureDelete: '' };
+
+  /** Çöp'e taşıma alan açmaz: sonuç metinleri bunu söyler (kalıcı biçimlerde ek not yok). */
+  function trashSpaceNote(mode) {
+    return mode === 'Trash' ? ' Alan, Çöp Sepeti boşaltılınca açılır.' : '';
+  }
   const IRREVERSIBLE_TEXT = 'Bu işlem geri alınamaz. Seçilen öğeler Çöp Sepeti\'ne gitmeden silinir. Klasör seçiliyse taramadan sonra klasöre eklenen dosyalar da silinir.';
   const SECURE_DELETE_NOTE = 'Güvenli silme dosya içeriğinin üzerine sıfır yazar. SSD ve APFS disklerde tam yok etme garanti edilmez: disk eski blokları başka yerde tutabilir; APFS klonlarında diğer kopyanın blokları kalabilir. Seyrek, sıkıştırılmış ya da başka bağlantısı olan dosyalar güvenli silinemez; böyle bir dosya içeren seçili öğeye (klasörün tamamına) hiç dokunulmaz ve nedeni sonuçta gösterilir. Hassas veriler için en güvenli yol FileVault\'tur.';
   let defaultDisposal = 'Trash';
@@ -1363,6 +1368,7 @@
     initStaticDeviceInfo();
     initOverviewControls();
     initQuickCleanControls();
+    initTrashShortcuts();
     initBrowserControls();
     initDuplicateControls();
     initPhotosControls();
@@ -1852,15 +1858,29 @@
           : `Hiçbir öğe ${failText(mode)}.`);
     } else {
       const quoteEl = document.getElementById('robotQuote');
-      if (quoteEl) quoteEl.textContent = `"Harika! ${formatBytes(freed)} alan ${doneText(mode)}."`;
+      if (quoteEl) quoteEl.textContent = `"Harika! ${formatBytes(freed)} ${doneText(mode)}.${trashSpaceNote(mode)}"`;
       const heroTitle = document.querySelector('#view-genel-bakis h1');
       if (heroTitle) MacCareMotion.applyStampEffect(heroTitle, 'TEMİZLENDİ');
-      showResultMotion(feedbackBtn, true, `Temizlik tamamlandı: ${moved} öğe (${formatBytes(freed)}) ${doneText(mode)}.`, { metrics: { items: moved, bytes: freed } });
+      showResultMotion(feedbackBtn, true, `Temizlik tamamlandı: ${moved} öğe (${formatBytes(freed)}) ${doneText(mode)}.${trashSpaceNote(mode)}`, { metrics: { items: moved, bytes: freed } });
     }
     if (moved > 0) {
       initStatistics();
       if (typeof fetchStatisticsDetailed === 'function') fetchStatisticsDetailed();
     }
+  }
+
+  /** `[data-goto-trash]` düğmeleri (Genel Bakış, Disk Haritası) Çöp Sepeti kartına götürür. */
+  function initTrashShortcuts() {
+    document.querySelectorAll('[data-goto-trash]').forEach((button) => {
+      button.addEventListener('click', () => {
+        switchView('hizli-temizlik');
+        // Görünüm geçişi sürerken kart henüz görünür değil: geçiş bitince kaydır.
+        setTimeout(() => {
+          const card = document.getElementById('trashCard');
+          if (card) card.scrollIntoView({ behavior: cachedReduceMotion ? 'auto' : 'smooth', block: 'start' });
+        }, 320);
+      });
+    });
   }
 
   function initOverviewControls() {
@@ -2283,7 +2303,7 @@
           ? `${moved} öğe ${doneText(mode)}, ${failed} öğe ${failText(mode)}. İlk sorun: ${issues[0] || 'bilinmiyor'}`
           : `Hiçbir öğe ${failText(mode)}.`);
       } else {
-        showResultMotion(feedbackBtn, true, `Hızlı temizlik tamamlandı: ${moved} öğe (${formatBytes(freed)}) ${doneText(mode)}.`, { metrics: { items: moved, bytes: freed } });
+        showResultMotion(feedbackBtn, true, `Hızlı temizlik tamamlandı: ${moved} öğe (${formatBytes(freed)}) ${doneText(mode)}.${trashSpaceNote(mode)}`, { metrics: { items: moved, bytes: freed } });
       }
       if (moved > 0) {
         initStatistics();
@@ -4640,6 +4660,7 @@
     showInvokeError,
     showResultMotion,
     showToast,
+    trashSpaceNote,
     showConfirmModal,
     runScanFlow,
     resetScanFlow,

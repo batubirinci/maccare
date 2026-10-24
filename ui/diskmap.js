@@ -686,7 +686,7 @@
         if (issues.length) parts.push(`${issues.length} öğe ${ui().failText(mode)}`);
         ui().showResultMotion(button, false, `${parts.join(', ')}. İlk sorun: ${issues[0] || 'bilinmiyor'}`);
       } else {
-        ui().showResultMotion(button, true, `${movedCount} öğe ${ui().doneText(mode)} · ${bytes(report.freedBytes)} serbest`, { metrics: { items: report.movedCount || 0, bytes: report.freedBytes || 0 } });
+        ui().showResultMotion(button, true, `${movedCount} öğe ${ui().doneText(mode)} · ${bytes(report.freedBytes)}.${ui().trashSpaceNote(mode)}`, { metrics: { items: report.movedCount || 0, bytes: report.freedBytes || 0 } });
       }
       // Geçerli klasör ağaçta hâlâ var (yalnız çocuklar seçilebilir); yerinde yenile.
       const ok = await loadNode(state.path, state.showAll ? 0 : CHILD_LIMIT);
