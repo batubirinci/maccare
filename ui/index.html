@@ -142,7 +142,7 @@
       box-shadow: 1px 1px 0 rgba(242, 237, 227, 0.18) !important;
     }
 
-    /* ---- Primary: coral vurgu korunur, container koyu sıcak tona iner ---- */
+    /* ---- Primary: coral vurgu ve container koyuda da coral kalır ---- */
     html.dark .bg-primary {
       background-color: #FF6B6B !important;
     }
@@ -153,8 +153,12 @@
     html.dark .bg-error.text-on-primary {
       color: #FFFFFF !important;
     }
+    /* Container da koyuda coral kalır (düğme, çip, aktif nav, doluluk çubuğu): #3A2E2A kart
+       zeminiyle 1,1:1 verip görünmez oluyordu. Zemin açık olduğundan yazı koyu ink'e döner;
+       kural `html.dark .text-on-surface`tan SONRA durur, eşit özgüllükte bu kazanır. */
     html.dark .bg-primary-container {
-      background-color: #3A2E2A !important;
+      background-color: #FF6B6B !important;
+      color: #141C29 !important;
     }
     html.dark .bg-primary-container\/30 {
       background-color: rgba(255, 107, 107, 0.26) !important;
@@ -780,7 +784,7 @@
     </defs>
   </svg>
   <!-- SIDEBAR NAVIGATION -->
-  <aside class="fixed left-0 top-0 h-full w-60 bg-[#FFF8EC] border-r-2 border-[#2C3442] z-50 flex flex-col select-none">
+  <aside class="fixed left-0 top-0 h-full w-60 bg-[#FFF8EC] border-r-2 border-[#2C3442] z-50 flex flex-col select-none overflow-y-auto">
     <div class="flex flex-col">
       <!-- Native macOS trafik ışıkları için boşluk (titleBarStyle: Overlay) -->
       <div class="h-12 border-b-2 border-[#2C3442]/10" data-tauri-drag-region></div>
@@ -2760,6 +2764,7 @@
 
   <!-- Application script linked at the bottom -->
   <script src="permission-logic.js"></script>
+  <script src="band-logic.js"></script>
   <script src="app.js"></script>
   <script src="diskmap-logic.js"></script>
   <script src="diskmap.js"></script>
