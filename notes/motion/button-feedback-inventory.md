@@ -22,7 +22,7 @@ Hepsi: onay penceresi → `MacCareMotion.setButtonBusy(btn, true, 'Taşınıyor�
 
 | Düğme | Süre | Geri bildirim | Gerekçe |
 |---|---|---|---|
-| `quickScanBtn`, `deepScanBtn`, `qcScanBtn`, `browserScanBtn`, `dupScanBtn`, `photosScanBtn`, `appsScanBtn`, `startupScanBtn`, `dmScanBtn` | uzun | var | `runScanFlow`: ilerleme paneli (gerçek sayaçlar) ve hata bandı; tarama yalnız bu düğmelerle başlar |
+| `quickScanBtn`, `deepScanBtn`, `qcScanBtn`, `browserScanBtn`, `dupScanBtn`, `photosScanBtn`, `appsScanBtn`, `startupScanBtn`, `dmScanBtn` | uzun | var | `runScanFlow`: ilerleme paneli (geçen süre; Hızlı Temizlik, Genel Bakış, Çift Dosyalar, Fotoğraflar ve Uygulamalar'da arka ucun gerçek öğe sayacı ve İptal, Disk Haritası'nda kendi sayaçları), hata bandı, iptalde bilgi bandı; tarama yalnız bu düğmelerle başlar |
 | `dmCancelBtn` | anlık | var | ilerleme paneli kapanır; iptal metni satır içi bantta |
 | `overviewRescanBtn`, `qcRescanBtn`, `browserRescanBtn`, `dupRescanBtn`, `photosRescanBtn`, `appsRescanBtn`, `startupRescanBtn`, `dmRescanBtn` | anlık | gerekmez | ekran anında boşta durumuna döner; durum değişimi geri bildirimdir |
 

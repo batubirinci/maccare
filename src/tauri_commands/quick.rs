@@ -14,7 +14,7 @@ use crate::{
     cleanup::SystemTrash,
     model::{CleanCategory, DisposalMode},
     persistence::{OperationKind, StatsCategory},
-    scanner::{self, FileCandidate, ScanConfig, roots::RootKind},
+    scanner::{self, FileCandidate, ScanConfig, ScanEvent, roots::RootKind},
 };
 
 const DOWNLOADS_MIN_AGE: Duration = Duration::from_secs(30 * 24 * 60 * 60);
@@ -201,10 +201,24 @@ fn large_file_threshold(home: &Path) -> u64 {
 }
 
 /// Scans caches & logs using existing `scanner::scan` safely, returns category totals and item counts.
+// İptalsiz sarmalayıcı: testler çağırır; uygulama `_with` kullanır.
+#[allow(dead_code)]
 pub(crate) fn start_quick_scan_at(home: &Path) -> std::io::Result<QuickScanResultDto> {
+    start_quick_scan_with(home, &AtomicBool::new(false), |_| {})
+}
+
+/// `start_quick_scan_at` with a cancel flag and a counter of inspected entries.
+pub(crate) fn start_quick_scan_with(
+    home: &Path,
+    cancelled: &AtomicBool,
+    mut progress: impl FnMut(usize),
+) -> std::io::Result<QuickScanResultDto> {
     let config = ScanConfig::for_home(home.to_path_buf(), quick_clean_age(home), SystemTime::now());
-    let cancelled = AtomicBool::new(false);
-    let scan_result = scanner::scan(&config, &cancelled, |_event| {});
+    let scan_result = scanner::scan(&config, cancelled, forward(&mut progress, 0));
+    // Iptal: sonuç yok, `LAST_SCAN` önceki taramada kalır.
+    if scan_result.cancelled {
+        return Err(super::scan_control::cancelled_error());
+    }
     Ok(summarize_and_store(
         home,
         scan_result.candidates,
@@ -214,17 +228,42 @@ pub(crate) fn start_quick_scan_at(home: &Path) -> std::io::Result<QuickScanResul
 
 /// Opt-in deep analysis: Quick Clean roots plus old downloads and large
 /// personal files. Packages inside personal roots are never descended.
+// İptalsiz sarmalayıcı: testler çağırır; uygulama `_with` kullanır.
+#[allow(dead_code)]
 pub(crate) fn start_deep_scan_at(
     home: &Path,
     options: &DeepScanOptions,
 ) -> std::io::Result<QuickScanResultDto> {
+    start_deep_scan_with(home, options, &AtomicBool::new(false), |_| {})
+}
+
+/// `start_deep_scan_at` with a cancel flag and a counter of inspected entries.
+pub(crate) fn start_deep_scan_with(
+    home: &Path,
+    options: &DeepScanOptions,
+    cancelled: &AtomicBool,
+    mut progress: impl FnMut(usize),
+) -> std::io::Result<QuickScanResultDto> {
     let now = SystemTime::now();
-    let cancelled = AtomicBool::new(false);
     let base = ScanConfig::for_home(home.to_path_buf(), quick_clean_age(home), now);
-    let mut result = scanner::scan(&base, &cancelled, |_| {});
+    let mut result = scanner::scan(&base, cancelled, forward(&mut progress, 0));
+    // Aşamalar tek sayaçta toplanır: her aşamanın sayacı öncekilerin üstüne biner.
+    let mut inspected = result.inspected;
+    if result.cancelled {
+        return Err(super::scan_control::cancelled_error());
+    }
     if options.downloads {
         let config = ScanConfig::for_home(home.to_path_buf(), DOWNLOADS_MIN_AGE, now);
-        let extra = scanner::scan_roots(&config, &[RootKind::Downloads], &cancelled, |_| {});
+        let extra = scanner::scan_roots(
+            &config,
+            &[RootKind::Downloads],
+            cancelled,
+            forward(&mut progress, inspected),
+        );
+        if extra.cancelled {
+            return Err(super::scan_control::cancelled_error());
+        }
+        inspected += extra.inspected;
         result.candidates.extend(extra.candidates);
         result.issues.extend(extra.issues);
     }
@@ -236,17 +275,36 @@ pub(crate) fn start_deep_scan_at(
             RootKind::LargeDocuments,
             RootKind::LargeMovies,
         ];
-        let extra = scanner::scan_roots(&config, &kinds, &cancelled, |_| {});
+        let extra = scanner::scan_roots(
+            &config,
+            &kinds,
+            cancelled,
+            forward(&mut progress, inspected),
+        );
+        if extra.cancelled {
+            return Err(super::scan_control::cancelled_error());
+        }
         result.candidates.extend(extra.candidates);
         result.issues.extend(extra.issues);
     }
     Ok(summarize_and_store(home, result.candidates, result.issues))
 }
 
+/// Tarayıcının öğe sayacını (`base` kadar kaydırarak) `progress`e iletir.
+fn forward(progress: &mut impl FnMut(usize), base: usize) -> impl FnMut(ScanEvent) + '_ {
+    move |event| {
+        if let ScanEvent::Progress { inspected } = event {
+            progress(base + inspected);
+        }
+    }
+}
+
 #[tauri::command]
 pub async fn start_deep_scan(options: DeepScanOptions) -> Result<QuickScanResultDto, String> {
     let home = super::get_verified_home()?;
-    start_deep_scan_at(&home, &options).map_err(|error| super::describe_error(&error))
+    super::scan_control::run(|cancelled, progress| {
+        start_deep_scan_with(&home, &options, cancelled, progress)
+    })
 }
 
 /// Category totals + review items; caches candidates for `perform_quick_clean`.
@@ -320,7 +378,9 @@ fn summarize_and_store(
 #[tauri::command]
 pub async fn start_quick_scan() -> Result<QuickScanResultDto, String> {
     let home = super::get_verified_home()?;
-    start_quick_scan_at(&home).map_err(|error| super::describe_error(&error))
+    super::scan_control::run(|cancelled, progress| {
+        start_quick_scan_with(&home, cancelled, progress)
+    })
 }
 
 /// Moves selected candidates to macOS Trash using existing `cleanup::move_to_trash_with_hook`.

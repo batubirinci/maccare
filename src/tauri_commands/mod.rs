@@ -10,6 +10,7 @@ pub mod folders;
 pub mod helper;
 pub mod prefs;
 pub mod quick;
+pub mod scan_control;
 pub mod system;
 
 use std::path::{Path, PathBuf};

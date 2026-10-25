@@ -35,6 +35,8 @@ fn main() {
             tauri_commands::quick::start_deep_scan,
             tauri_commands::quick::perform_quick_clean,
             tauri_commands::quick::get_statistics,
+            tauri_commands::scan_control::cancel_scan,
+            tauri_commands::scan_control::scan_progress,
             tauri_commands::browser::scan_browser,
             tauri_commands::browser::clean_browser,
             tauri_commands::folders::scan_duplicates,

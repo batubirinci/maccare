@@ -23,6 +23,7 @@ fn every_logic_module_has_js_tests() {
         "band_logic.test.mjs",
         "diskmap_logic.test.mjs",
         "permission_logic.test.mjs",
+        "scan_logic.test.mjs",
     ] {
         assert!(
             files.iter().any(|path| path.ends_with(name)),

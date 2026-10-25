@@ -229,7 +229,19 @@ fn drop_protected_photos(result: &mut photos::PhotoResult, scope: &Scope) {
 }
 
 /// Scan a folder (or `~/Downloads` when unset) for exact duplicates.
+// İptalsiz sarmalayıcı: testler çağırır; uygulama `_with` kullanır.
+#[allow(dead_code)]
 pub(crate) fn scan_duplicates_at(home: &Path, folder: &Path) -> std::io::Result<DuplicateScanDto> {
+    scan_duplicates_with(home, folder, &AtomicBool::new(false), |_| {})
+}
+
+/// `scan_duplicates_at` with a cancel flag and a counter of inspected entries.
+pub(crate) fn scan_duplicates_with(
+    home: &Path,
+    folder: &Path,
+    cancelled: &AtomicBool,
+    progress: impl FnMut(usize),
+) -> std::io::Result<DuplicateScanDto> {
     let path = resolve_folder(home, folder);
     let root = SelectedRoot::open(&path)?;
     let preferences = read_preferences(home);
@@ -239,9 +251,13 @@ pub(crate) fn scan_duplicates_at(home: &Path, folder: &Path) -> std::io::Result<
             minimum_bytes: preferences.duplicate_minimum_bytes,
             ignore_hidden: preferences.ignore_hidden_files,
         },
-        &AtomicBool::new(false),
-        |_| {},
+        cancelled,
+        progress,
     );
+    // Iptal: sonuç yok, durum saklanmaz.
+    if result.cancelled {
+        return Err(super::scan_control::cancelled_error());
+    }
     let scope = protection_scope(home, &root);
     result.groups.retain_mut(|group| {
         group.files.retain(|file| !is_protected_file(&scope, file));
@@ -379,10 +395,26 @@ pub(crate) fn clean_duplicates_with_mode(
 }
 
 /// Scan a folder (or `~/Downloads` when unset) for photos with quality flags.
+// İptalsiz sarmalayıcı: testler çağırır; uygulama `_with` kullanır.
+#[allow(dead_code)]
 pub(crate) fn scan_photos_at(home: &Path, folder: &Path) -> std::io::Result<PhotoScanDto> {
+    scan_photos_with(home, folder, &AtomicBool::new(false), |_| {})
+}
+
+/// `scan_photos_at` with a cancel flag and a counter of inspected entries.
+pub(crate) fn scan_photos_with(
+    home: &Path,
+    folder: &Path,
+    cancelled: &AtomicBool,
+    progress: impl FnMut(usize),
+) -> std::io::Result<PhotoScanDto> {
     let path = resolve_folder(home, folder);
     let root = SelectedRoot::open(&path)?;
-    let mut result = photos::scan(root.clone(), &AtomicBool::new(false), |_| {});
+    let mut result = photos::scan(root.clone(), cancelled, progress);
+    // Iptal: sonuç yok, durum saklanmaz.
+    if result.cancelled {
+        return Err(super::scan_control::cancelled_error());
+    }
     drop_protected_photos(&mut result, &protection_scope(home, &root));
     let photos_dto = result
         .images
@@ -542,8 +574,14 @@ fn finish_folder_report(
 #[tauri::command(async)]
 pub fn scan_duplicates(folder: Option<String>) -> Result<DuplicateScanDto, String> {
     let home = super::get_verified_home()?;
-    scan_duplicates_at(&home, Path::new(&folder.unwrap_or_default()))
-        .map_err(|error| super::describe_error(&error))
+    super::scan_control::run(|cancelled, progress| {
+        scan_duplicates_with(
+            &home,
+            Path::new(&folder.unwrap_or_default()),
+            cancelled,
+            progress,
+        )
+    })
 }
 
 #[tauri::command(async)]
@@ -561,8 +599,14 @@ pub fn clean_duplicates(
 #[tauri::command(async)]
 pub fn scan_photos(folder: Option<String>) -> Result<PhotoScanDto, String> {
     let home = super::get_verified_home()?;
-    scan_photos_at(&home, Path::new(&folder.unwrap_or_default()))
-        .map_err(|error| super::describe_error(&error))
+    super::scan_control::run(|cancelled, progress| {
+        scan_photos_with(
+            &home,
+            Path::new(&folder.unwrap_or_default()),
+            cancelled,
+            progress,
+        )
+    })
 }
 
 #[tauri::command(async)]

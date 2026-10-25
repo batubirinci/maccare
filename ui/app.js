@@ -150,7 +150,10 @@
    */
   function showInvokeError(triggerButton, detailed) {
     rescueFocus(triggerButton);
-    if (detailed && detailed.reason === 'backend') {
+    // Kullanıcı taramayı iptal ettiyse bu hata değil, bilgidir.
+    if (isCancelledResult(detailed)) {
+      MacCareMotion.showInlineAlert(triggerButton, 'Tarama iptal edildi', 'info', 2500);
+    } else if (detailed && (detailed.reason === 'backend' || detailed.reason === 'busy')) {
       showResultMotion(triggerButton, false, ipcErrorMessage(detailed.error));
     } else {
       showResultMotion(triggerButton, false, 'Bağlantı yok: uygulama penceresinde dene');
@@ -161,8 +164,10 @@
    * ORTAK TARAMA AKIŞI: data-scan-idle → data-scan-progress → data-scan-results
    * Tarama yalnız kullanıcı tıklamasıyla başlar; bu yardımcılar yalnız görünürlüğü yönetir.
    * ======================================================================== */
-  const SCAN_STAGES = ['Tarama hazırlanıyor…', 'Dosyalar inceleniyor…', 'Sonuçlar derleniyor…'];
-  const SCAN_MIN_MS = 1200;
+  const { progressText, busyMessage, isCancelledResult, createScanSlot } = window.MacCareScanLogic;
+  // Tek seferde tek tarama: yuvayı alan ekran bitene kadar başka ekranın taraması reddedilir.
+  const scanSlot = createScanSlot();
+  const SCAN_TICK_MS = 500;
   const waitMs = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
   function scanParts(paneId) {
@@ -171,7 +176,8 @@
       idle: pane?.querySelector('[data-scan-idle]'),
       progress: pane?.querySelector('[data-scan-progress]'),
       results: pane?.querySelector('[data-scan-results]'),
-      stage: pane?.querySelector('[data-scan-stage]'),
+      detail: pane?.querySelector('[data-scan-progress] [data-scan-detail]'),
+      cancel: pane?.querySelector('[data-scan-progress] [data-scan-cancel]'),
     };
   }
 
@@ -203,8 +209,13 @@
    * ({ ok, reason, error, data }); the results region is revealed only when it
    * resolves with ok !== false. On failure the idle region comes back and the
    * caller shows the error (e.g. via showInvokeError).
+   * İlerleme uydurulmaz: panel geçen süreyi yazar; iptal edilebilen taramalarda arka ucun
+   * `scan_progress` sayacı (incelenen öğe) eklenir ve İptal düğmesi `cancel_scan` çağırır.
+   * Sonuç hemen gösterilir (yapay alt süre yok); başarısız tarama da gecikmeden döner.
    */
   async function runScanFlow(paneId, scanFn) {
+    const slot = scanSlot.tryStart(paneId);
+    if (!slot.ok) return { ok: false, reason: 'busy', error: busyMessage(slot.active) };
     const parts = scanParts(paneId);
     const reduce = document.body.classList.contains('reduce-motion');
     parts.idle?.setAttribute('hidden', '');
@@ -215,21 +226,47 @@
       if (!parts.progress.hasAttribute('tabindex')) parts.progress.setAttribute('tabindex', '-1');
       parts.progress.focus({ preventScroll: true });
     }
-    let index = 0;
-    if (parts.stage) parts.stage.textContent = SCAN_STAGES[0];
-    const timer = setInterval(() => {
-      index = Math.min(index + 1, SCAN_STAGES.length - 1);
-      if (parts.stage) parts.stage.textContent = SCAN_STAGES[index];
-    }, 900);
+    const startedAt = Date.now();
+    let inspected = 0;
+    let polling = false;
+    const paint = () => {
+      if (parts.detail) parts.detail.textContent = progressText({ elapsedMs: Date.now() - startedAt, inspected });
+    };
+    const resetCancel = () => {
+      if (!parts.cancel) return;
+      parts.cancel.disabled = false;
+      parts.cancel.textContent = 'İptal';
+    };
+    const onCancel = () => {
+      parts.cancel.disabled = true;
+      parts.cancel.textContent = 'İptal ediliyor…';
+      invokeTauriDetailed('cancel_scan');
+    };
+    resetCancel();
+    parts.cancel?.addEventListener('click', onCancel);
+    paint();
+    const timer = setInterval(async () => {
+      // Sayaç yalnız iptal edilebilen (tek yuvalı) taramalarda vardır; yoklama üst üste binmez.
+      if (parts.cancel && !polling) {
+        polling = true;
+        const progress = await invokeTauriDetailed('scan_progress');
+        polling = false;
+        if (progress.ok && progress.data && progress.data.active) inspected = progress.data.inspected || 0;
+      }
+      paint();
+    }, SCAN_TICK_MS);
     let revealed = false;
     try {
-      const [result] = await Promise.all([scanFn(), waitMs(reduce ? 0 : SCAN_MIN_MS)]);
+      const result = await scanFn();
       if (!result || result.ok === false) return result;
       revealScanResults(parts, reduce);
       revealed = true;
       return result;
     } finally {
       clearInterval(timer);
+      parts.cancel?.removeEventListener('click', onCancel);
+      resetCancel();
+      scanSlot.finish(paneId);
       parts.progress?.setAttribute('hidden', '');
       if (!revealed) parts.idle?.removeAttribute('hidden');
       // Başarısız taramada odak boşta bölgenin ilk etkin düğmesine (tarama düğmesine) döner.

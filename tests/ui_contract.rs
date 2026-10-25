@@ -1141,12 +1141,13 @@ fn csp_script_src_forbids_inline_scripts() {
     // Satır içi betik ve olay işleyici özniteliği olmadan CSP sıkı kalabilir.
     assert_eq!(
         INDEX_HTML.matches("<script").count(),
-        5,
-        "permission-logic.js + band-logic.js + app.js + diskmap-logic.js + diskmap.js"
+        6,
+        "permission-logic.js + band-logic.js + scan-logic.js + app.js + diskmap-logic.js + diskmap.js"
     );
-    assert_eq!(INDEX_HTML.matches("<script src=").count(), 5);
+    assert_eq!(INDEX_HTML.matches("<script src=").count(), 6);
     assert!(INDEX_HTML.contains("<script src=\"permission-logic.js\"></script>"));
     assert!(INDEX_HTML.contains("<script src=\"band-logic.js\"></script>"));
+    assert!(INDEX_HTML.contains("<script src=\"scan-logic.js\"></script>"));
     assert!(INDEX_HTML.contains("<script src=\"app.js\"></script>"));
     assert!(INDEX_HTML.contains("<script src=\"diskmap-logic.js\"></script>"));
     assert!(INDEX_HTML.contains("<script src=\"diskmap.js\"></script>"));
@@ -2607,6 +2608,8 @@ fn preview_stub_mimics_security_model_commands() {
         "autoGrantMs",
         "repair_helper",
         "needsRepair",
+        "cancel_scan",
+        "scan_progress",
     ] {
         assert!(STUB.contains(command), "taslak {command} taklit etmeli");
     }
@@ -2671,6 +2674,112 @@ fn statistics_task_count_is_labelled_as_operations() {
         "sayı temizlik işlemidir, oturum değil"
     );
     assert!(!INDEX_HTML.contains(r#"text-on-surface-variant">Oturum</span>"#));
+}
+
+/// P12-E5/P13-E2: tarama ilerlemesi zamanlayıcıyla uydurulmaz. Sahte aşama metni ve 1,2 sn yapay
+/// alt süre yoktur; panel geçen süreyi ve arka ucun gerçek sayacını gösterir.
+#[test]
+fn scan_flow_has_no_fake_stages_and_no_artificial_floor() {
+    for banned in [
+        "SCAN_STAGES",
+        "SCAN_MIN_MS",
+        "Sonuçlar derleniyor",
+        "Dosyalar inceleniyor",
+    ] {
+        assert!(!APP_JS.contains(banned), "app.js {banned} içermemeli");
+        assert!(
+            !INDEX_HTML.contains(banned),
+            "index.html {banned} içermemeli"
+        );
+    }
+    let flow = js_function_body(APP_JS, "async function runScanFlow");
+    assert!(
+        !flow.contains("waitMs("),
+        "başarısız tarama bile bekletilmemeli: {flow}"
+    );
+    assert!(
+        !flow.contains("Promise.all"),
+        "taramayı süre tabanına bağlayan Promise.all yok"
+    );
+}
+
+/// Yedi ilerleme panelinin hepsi geçen süreyi yazar (ekran okuyucuya her yarım saniyede
+/// okunmaz: `aria-live="off"`); iptal düğmesi yalnız gerçekten iptal edilebilen beş taramada var.
+#[test]
+fn scan_panels_show_elapsed_time_and_cancellable_ones_have_a_cancel_button() {
+    let progress_of = |pane_id: &str| -> String {
+        let pane = pane_body(INDEX_HTML, pane_id);
+        let start = pane.find("data-scan-progress").expect("ilerleme paneli");
+        let end = pane[start..]
+            .find("data-scan-results")
+            .expect("sonuç alanı")
+            + start;
+        pane[start..end].to_owned()
+    };
+    for (pane, cancellable) in [
+        ("view-genel-bakis", true),
+        ("view-hizli-temizlik", true),
+        ("view-tarayici-temizligi", false),
+        ("view-cift-dosyalar", true),
+        ("view-fotograflar", true),
+        ("view-uygulamalar", true),
+        ("view-baslangic", false),
+    ] {
+        let progress = progress_of(pane);
+        let detail = progress
+            .find("data-scan-detail")
+            .unwrap_or_else(|| panic!("{pane}: data-scan-detail yok"));
+        let tag_end = progress[detail..].find('>').unwrap() + detail;
+        assert!(
+            progress[detail..tag_end].contains("aria-live=\"off\""),
+            "{pane}: süre satırı aria-live=off olmalı"
+        );
+        assert_eq!(
+            progress.contains("data-scan-cancel"),
+            cancellable,
+            "{pane}: iptal düğmesi {cancellable} olmalı"
+        );
+    }
+    assert!(
+        progress_of("view-disk-haritasi").contains("dmCancelBtn"),
+        "Disk Haritası kendi iptal düğmesini korur"
+    );
+}
+
+/// `runScanFlow`: geçen süre + `scan_progress` yoklaması, `cancel_scan`, tek seferde tek tarama,
+/// iptalin hata gibi gösterilmemesi.
+#[test]
+fn run_scan_flow_polls_real_progress_cancels_and_allows_one_scan() {
+    let scan_logic = INDEX_HTML.find(r#"src="scan-logic.js""#);
+    let app = INDEX_HTML.find(r#"src="app.js""#);
+    assert!(
+        scan_logic.is_some() && scan_logic < app,
+        "scan-logic.js app.js'den önce yüklenir"
+    );
+    let flow = js_function_body(APP_JS, "async function runScanFlow");
+    for needed in [
+        "scan_progress",
+        "cancel_scan",
+        "scanSlot.tryStart(",
+        "scanSlot.finish(",
+        "progressText(",
+        "clearInterval(",
+    ] {
+        assert!(flow.contains(needed), "runScanFlow {needed} içermeli");
+    }
+    assert!(
+        flow.contains("busyMessage("),
+        "ikinci tarama açıklayıcı iletiyle reddedilir"
+    );
+    let parts = js_function_body(APP_JS, "function scanParts(");
+    for selector in ["data-scan-detail", "data-scan-cancel"] {
+        assert!(parts.contains(selector), "scanParts {selector} bulmalı");
+    }
+    let error = js_function_body(APP_JS, "function showInvokeError(");
+    assert!(
+        error.contains("isCancelledResult(") && error.contains("showInlineAlert("),
+        "iptal hata değil bilgi bandıdır: {error}"
+    );
 }
 
 #[test]
