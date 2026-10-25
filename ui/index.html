@@ -916,7 +916,7 @@
                 <div class="w-24 h-24 lg:w-28 lg:h-28 rounded-2xl bg-[#FFF8EC] border-2 border-[#2C3442] p-2 flex items-center justify-center shadow-[3px_3px_0px_#2C3442] transition-transform group-hover:-rotate-3 duration-200">
                   <img alt="MacCare Sevimli Disket Robot Maskot" class="w-full h-full object-contain" src="assets/icons/overview.svg">
                 </div>
-                <span class="absolute -top-2 -right-2 px-2 py-0.5 rounded-full bg-secondary-fixed text-on-surface font-label-sm text-label-sm border-2 border-[#2C3442] shadow-[1px_1px_0px_#2C3442]">CANLI</span>
+                <span class="absolute -top-2 -right-2 px-2 py-0.5 rounded-full bg-secondary-fixed text-on-surface font-label-sm text-label-sm border-2 border-[#2C3442] shadow-[1px_1px_0px_#2C3442]">HAZIR</span>
               </div>
               <div class="flex flex-col items-start gap-2">
                 <!-- Comic Talk Bubble -->
@@ -928,7 +928,7 @@
                 </div>
                 <div class="mt-1">
                   <h1 class="font-headline-lg text-headline-lg text-on-surface tracking-tight">MacCare Sistem Bakımı</h1>
-                  <p class="font-body-md text-body-md text-on-surface-variant">Mac'iniz güvende, optimize edilmiş ve hafif tutuluyor.</p>
+                  <p id="heroSubtitle" class="font-body-md text-body-md text-on-surface-variant">Taramayı siz başlatırsınız; MacCare yalnız seçtiğiniz öğeleri, onayınızdan sonra temizler.</p>
                 </div>
               </div>
             </div>
@@ -1101,6 +1101,10 @@
                   <span>— Kullanılan</span>
                   <span class="font-bold text-on-surface">— Serbest</span>
                 </div>
+                <div id="diskFullNotice" hidden role="status" class="flex items-center justify-between gap-3 flex-wrap p-2.5 rounded-lg bg-error-container/40 border-2 border-error text-error font-label-sm text-label-sm">
+                  <span id="diskFullText" class="font-bold normal-case"></span>
+                  <button type="button" data-goto-diskmap class="underline font-bold uppercase cursor-pointer">Disk Haritası'nı aç</button>
+                </div>
               </div>
             </div>
           </div>
@@ -1122,9 +1126,9 @@
             <div class="min-w-0">
               <div class="flex items-center gap-2 flex-wrap">
                 <h1 class="font-headline-lg text-headline-lg text-on-surface tracking-tight">Hızlı Temizlik</h1>
-                <span class="px-2 py-0.5 rounded-full bg-secondary-fixed text-on-surface font-label-sm text-label-sm uppercase border border-[#2C3442]">Canlı Tarama</span>
+                <span class="px-2 py-0.5 rounded-full bg-secondary-fixed text-on-surface font-label-sm text-label-sm uppercase border border-[#2C3442]">Elle Başlatılır</span>
               </div>
-              <p class="font-body-md text-body-md text-on-surface-variant mt-1">Önbellek, geçici sistem günlükleri ve geliştirme artıklarını güvenle temizleyin.</p>
+              <p class="font-body-md text-body-md text-on-surface-variant mt-1">Önbellek, geçici sistem günlükleri ve geliştirme artıklarını temizleyin.</p>
             </div>
           </div>
         </section>
@@ -1200,7 +1204,7 @@
                 <p id="qcCacheCount" class="font-body-sm text-body-sm text-on-surface-variant mt-1">Kullanıcı ve macOS kütüphanesi uygulama önbellekleri.</p>
               </div>
               <div class="pt-2 border-t border-[#2C3442]/10 font-label-sm text-label-sm text-secondary font-bold uppercase">
-                Güvenle Temizlenebilir
+                Yeniden Oluşturulabilir
               </div>
             </div>
 
@@ -1465,7 +1469,7 @@
                 <h1 class="font-headline-lg text-headline-lg text-on-surface tracking-tight">Tarayıcı Temizliği</h1>
                 <span class="px-2 py-0.5 rounded-full bg-tertiary-fixed text-on-surface font-label-sm text-label-sm uppercase border border-[#2C3442]">Gizlilik Odaklı</span>
               </div>
-              <p class="font-body-md text-body-md text-on-surface-variant mt-1">Web tarayıcılarının önbellek, çerez ve geçmiş kalıntılarını güvenle yönetin.</p>
+              <p class="font-body-md text-body-md text-on-surface-variant mt-1">Web tarayıcılarının önbellek, çerez ve geçmiş kalıntılarını yönetin.</p>
             </div>
           </div>
         </section>
