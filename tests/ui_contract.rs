@@ -4080,3 +4080,60 @@ fn leftover_modal_shows_the_scan_issues_before_the_confirmation() {
         "pencere tarama sorunlarını özetin yanında göstermeli"
     );
 }
+
+/// P18-B1: bozuk ya da aralık dışı ayar dosyası Ayarlar'a sessizce varsayılan olarak yansımaz;
+/// ekran nedeni gösterir (Kaydet bozuk dosyayı yedekler).
+#[test]
+fn settings_screen_shows_the_preferences_file_issue() {
+    let body = js_function_body(APP_JS, "async function initSettingsControls(");
+    let at = body
+        .find("currentPrefs.issue")
+        .expect("ayar dosyası sorunu okunmalı");
+    assert!(
+        body[at..].contains("showInlineAlert(saveBtn, currentPrefs.issue, 'warning', 0)"),
+        "sorun kalıcı uyarı bandında gösterilmeli"
+    );
+}
+
+/// P18-B7: İstatistikler ekranı kayıtları silebilir; silme ayrı onaydan geçer ve geri alınamaz
+/// uyarısını taşır (defter bozuksa tek onarım yolu da budur).
+#[test]
+fn statistics_screen_erases_the_records_only_after_a_confirmation() {
+    let pane = pane_body(INDEX_HTML, "view-istatistikler");
+    let button = opening_tag(pane, "statsResetBtn");
+    assert!(button.contains("type=\"button\""), "{button}");
+    let after = &pane[pane.find("id=\"statsResetBtn\"").unwrap()..];
+    assert!(
+        after[..after.find("</button>").unwrap()].contains("Kayıtları sil"),
+        "düğme adı Rust iletilerindeki ad olmalı"
+    );
+    let flow = js_function_body(APP_JS, "async function resetStatistics(");
+    let confirm = flow.find("showConfirmModal(").expect("onay penceresi şart");
+    let invoke = flow.find("'reset_statistics'").expect("komut çağrılmalı");
+    assert!(confirm < invoke, "silme onaydan sonra çalışmalı");
+    assert!(flow.contains("geri alınamaz"), "uyarı metni şart");
+    assert!(
+        js_function_body(APP_JS, "function initStatisticsView(").contains("statsResetBtn"),
+        "düğme bağlanmalı"
+    );
+}
+
+/// P18-B3: defter okunamıyorsa İstatistikler ekranı sıfır göstermek yerine nedeni söyler.
+#[test]
+fn statistics_screen_says_why_the_ledger_cannot_be_read() {
+    let pane = pane_body(INDEX_HTML, "view-istatistikler");
+    let band = opening_tag(pane, "statsLoadError");
+    assert!(
+        band.contains("role=\"alert\"") && band.contains("hidden"),
+        "{band}"
+    );
+    let fetch = js_function_body(APP_JS, "async function fetchStatisticsDetailed(");
+    assert!(
+        fetch.contains("getElementById('statsLoadError')"),
+        "hata bandı bu işlevde yönetilmeli"
+    );
+    assert!(
+        fetch.contains(".hidden = res.ok ||") && fetch.contains("ipcErrorMessage(res.error)"),
+        "başarıda gizlenmeli, arka uç hatasında nedeni göstermeli"
+    );
+}

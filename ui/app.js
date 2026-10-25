@@ -4579,6 +4579,12 @@
 
     const res = await invokeTauriDetailed('get_statistics');
     if (refreshBtn) refreshBtn.classList.remove('animate-spin');
+    const loadError = document.getElementById('statsLoadError');
+    if (loadError) {
+      // Defter okunamıyorsa (bozuk dosya) neden ekranda kalır; yenilemek ve "Kayıtları sil" yolu açık.
+      loadError.hidden = res.ok || res.reason !== 'backend';
+      loadError.textContent = loadError.hidden ? '' : ipcErrorMessage(res.error);
+    }
 
     if (res.ok) {
       cachedStatsData = res.data;
@@ -4601,6 +4607,28 @@
     if (triggerBtn) {
       showResultMotion(triggerBtn, false, ipcErrorMessage(res.error));
     }
+  }
+
+  /** "Kayıtları sil": ayrı onaydan sonra defteri siler (bozuk defteri de onarır). */
+  async function resetStatistics(triggerBtn) {
+    const confirmed = await showConfirmModal({
+      title: 'İstatistik kayıtları silinsin mi?',
+      description: 'Bu Mac\'taki temizlik geçmişi ve toplamlar silinir. Dosyalarınıza ve ayarlarınıza dokunulmaz.',
+      warningText: 'Bu işlem geri alınamaz.',
+      confirmText: 'Kayıtları sil',
+    });
+    if (!confirmed) return;
+    MacCareMotion.setButtonBusy(triggerBtn, true, 'Siliniyor…');
+    const res = await invokeTauriDetailed('reset_statistics');
+    MacCareMotion.setButtonBusy(triggerBtn, false);
+    if (!res.ok) {
+      showInvokeError(triggerBtn, res);
+      return;
+    }
+    cachedStatsData = null;
+    await fetchStatisticsDetailed();
+    initStatistics();
+    showResultMotion(triggerBtn, true, 'İstatistik kayıtları silindi.');
   }
 
   function initStatisticsView() {
@@ -4656,6 +4684,10 @@
 
     if (refreshBtn) {
       refreshBtn.addEventListener('click', () => fetchStatisticsDetailed(refreshBtn));
+    }
+    const resetBtn = document.getElementById('statsResetBtn');
+    if (resetBtn) {
+      resetBtn.addEventListener('click', () => resetStatistics(resetBtn));
     }
 
     fetchStatisticsDetailed();
@@ -4745,6 +4777,10 @@
         clutterMinMbInput.value = String(Math.max(1, Math.round(clutterBytes / (1024 * 1024))));
       }
       refreshUnsavedNote();
+      // Kayıtlı dosya bozuk ya da aralık dışıysa ekran bunu söyler (Kaydet bozuk dosyayı yedekler).
+      if (currentPrefs.issue && saveBtn) {
+        MacCareMotion.showInlineAlert(saveBtn, currentPrefs.issue, 'warning', 0);
+      }
     } else {
       // Tercihler YÜKLENEMEDİ (backend hatası ya da önizleme): Kaydet devre
       // dışı ve başlığında uyarı bandı. Aksi halde ?? varsayılanları

@@ -42,6 +42,7 @@ Hepsi: onay penceresi → `MacCareMotion.setButtonBusy(btn, true, 'Taşınıyor�
 | Düğme | Süre | Geri bildirim | Gerekçe |
 |---|---|---|---|
 | `sysMonitorRefreshBtn` | kısa | var | "Güncelleniyor…" (`setButtonBusy`) + `refresh_gauge` + `buttonResult` (F3b) |
+| `statsResetBtn` | kısa | var | onay penceresi ("geri alınamaz") → "Siliniyor…" (`setButtonBusy`) → `buttonResult` ("İstatistik kayıtları silindi."); bozuk defteri de onarır, hata `showInvokeError` bandında |
 | `statsRefreshBtn` | kısa | var | düğmenin kendisi `animate-spin` (önceden vardı) + `refresh_gauge`; sonuç `buttonResult` ("Tamamlandı ✓") ve bant |
 | `settingsSaveBtn` | kısa | var | "Kaydediliyor…" (`setButtonBusy`) + `buttonResult` + bant (F3b) |
 

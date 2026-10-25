@@ -289,7 +289,15 @@ pub(crate) fn record_stats_or_issue(
 pub(crate) fn resolve_mode(home: &Path, mode: Option<DisposalMode>) -> DisposalMode {
     mode.unwrap_or_else(|| {
         crate::persistence::LocalStore::for_home(home)
-            .map(|store| store.load_preferences().value.default_disposal)
+            .map(|store| {
+                let loaded = store.load_preferences();
+                // Bozuk dosyada kurtarılan biçim bile kullanılmaz: güvenli varsayılan Çöp.
+                if loaded.issue.is_some() {
+                    DisposalMode::Trash
+                } else {
+                    loaded.value.default_disposal
+                }
+            })
             .unwrap_or_default()
     })
 }

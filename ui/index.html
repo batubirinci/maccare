@@ -2502,11 +2502,20 @@
               <p class="font-body-md text-body-md text-on-surface-variant mt-1">Bu Mac üzerinde gerçekleştirilen tüm bakım işlemlerinin kümülatif geçmişi.</p>
             </div>
           </div>
-          <button id="statsRefreshBtn" type="button" class="relative z-10 flex items-center gap-2 px-5 py-2.5 rounded-xl bg-surface-container-lowest text-on-surface font-label-md uppercase border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] hover:bg-[#FFF8EC] cursor-pointer whitespace-nowrap shrink-0">
-            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">refresh</span>
-            <span>Yenile</span>
-          </button>
+          <div class="relative z-10 flex items-center gap-3 flex-wrap shrink-0">
+            <button id="statsResetBtn" type="button" class="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-surface-container-lowest text-on-surface font-label-md uppercase border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] hover:bg-[#FFF8EC] cursor-pointer whitespace-nowrap shrink-0">
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">delete_sweep</span>
+              <span>Kayıtları sil</span>
+            </button>
+            <button id="statsRefreshBtn" type="button" class="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-surface-container-lowest text-on-surface font-label-md uppercase border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] hover:bg-[#FFF8EC] cursor-pointer whitespace-nowrap shrink-0">
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">refresh</span>
+              <span>Yenile</span>
+            </button>
+          </div>
         </section>
+
+        <!-- Defter okunamıyorsa (bozuk dosya) sıfır göstermek yerine nedeni söyler; "Kayıtları sil" onarır -->
+        <p id="statsLoadError" role="alert" hidden class="w-full rounded-xl border-2 border-error bg-surface-container-lowest p-4 font-body-md text-body-md text-on-surface"></p>
 
         <!-- Çip Çifti Filtre Alanı: zaman aralığı (mevcut sözleşme) + kategori filtresi -->
         <div class="flex items-center justify-between flex-wrap gap-3">
