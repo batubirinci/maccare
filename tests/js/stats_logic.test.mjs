@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const { splitByDisposal, freesSpace, disposalLabel, trashedNoteText } = require('../../ui/stats-logic.js');
+const { splitByDisposal, freesSpace, disposalLabel, trashedNoteText, countOperations } = require('../../ui/stats-logic.js');
 
 const row = (bytes, disposal, kind = 'QuickClean') => ({ bytes, disposal, kind });
 
@@ -62,4 +62,14 @@ test('Çöp notu taşınan baytı söyler ve yerin ne zaman açılacağını aç
   const none = trashedNoteText(0, format);
   assert.doesNotMatch(none, /0 B/);
   assert.match(none, /boşaltılınca/);
+});
+
+test('işlem sayısı aynı eylemin kategori satırlarını tek sayar; numarasız eski satır tek başına sayılır', () => {
+  assert.equal(countOperations([]), 0);
+  assert.equal(countOperations(undefined), 0);
+  // Üç kategori satırı, tek tıklama.
+  assert.equal(countOperations([{ operationId: 7 }, { operationId: 7 }, { operationId: 7 }]), 1);
+  // İki ayrı işlem + iki numarasız eski satır.
+  assert.equal(countOperations([{ operationId: 7 }, { operationId: 7 }, { operationId: 8 }, { operationId: 0 }, {}]), 4);
+  assert.equal(countOperations([null, { operationId: 3 }]), 1);
 });

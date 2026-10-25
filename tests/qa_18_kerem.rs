@@ -159,6 +159,7 @@ fn state_names(home: &Path) -> Vec<String> {
 
 fn entry(kind: OperationKind, category: StatsCategory, bytes: u64, at: u64) -> HistoryEntry {
     HistoryEntry {
+        operation_id: 0,
         kind,
         logical_bytes: bytes,
         at_unix_seconds: at,
@@ -1003,6 +1004,135 @@ fn p18_b3_the_corrupt_statistics_error_is_turkish_and_says_how_to_recover() {
     assert!(message.contains("Kayıtları sil"), "{message}");
 }
 
+// --------------------------------------------- bir eylem = bir işlem (operation_id)
+
+#[test]
+fn op_one_action_with_several_categories_is_one_operation_with_one_row_each() {
+    let (_guard, home) = fake_home();
+    let store = LocalStore::for_home(&home).unwrap();
+
+    let id = store
+        .record_operation(
+            OperationKind::QuickClean,
+            DisposalMode::Trash,
+            &[
+                (StatsCategory::Cache, &[10, 20][..]),
+                (StatsCategory::Log, &[5][..]),
+                (StatsCategory::Development, &[][..]),
+            ],
+            None,
+        )
+        .unwrap()
+        .expect("kayıt yazılmalı");
+
+    let ledger = store.load_statistics().value;
+    assert_eq!((ledger.operations, ledger.logical_bytes), (1, 35));
+    assert_eq!(ledger.history.len(), 2, "boş kategori satır yazmaz");
+    assert!(ledger.history.iter().all(|row| row.operation_id == id));
+    assert_eq!(
+        ledger
+            .history
+            .iter()
+            .map(|row| (row.category, row.logical_bytes))
+            .collect::<Vec<_>>(),
+        [(StatsCategory::Cache, 30), (StatsCategory::Log, 5)]
+    );
+    // Hiçbir şey yoksa kayıt da, numara da yok.
+    assert_eq!(
+        store
+            .record_operation(OperationKind::QuickClean, DisposalMode::Trash, &[], None)
+            .unwrap(),
+        None
+    );
+}
+
+#[test]
+fn op_join_reuses_the_number_only_while_that_operation_is_the_last_row() {
+    let (_guard, home) = fake_home();
+    let store = LocalStore::for_home(&home).unwrap();
+    let part = |bytes: &'static [u64]| [(StatsCategory::Application, bytes)];
+
+    let first = store
+        .record_operation(
+            OperationKind::Application,
+            DisposalMode::Trash,
+            &part(&[7]),
+            None,
+        )
+        .unwrap()
+        .unwrap();
+    let joined = store
+        .record_operation(
+            OperationKind::Application,
+            DisposalMode::Trash,
+            &part(&[3]),
+            Some(first),
+        )
+        .unwrap()
+        .unwrap();
+    assert_eq!(joined, first);
+    let ledger = store.load_statistics().value;
+    assert_eq!(
+        (
+            ledger.operations,
+            ledger.logical_bytes,
+            ledger.history.len()
+        ),
+        (1, 10, 2)
+    );
+
+    // Araya başka bir işlem girince eski numara katılmaz.
+    let other = store
+        .record_operation(
+            OperationKind::QuickClean,
+            DisposalMode::Trash,
+            &part(&[1]),
+            None,
+        )
+        .unwrap()
+        .unwrap();
+    assert_ne!(other, first);
+    let late = store
+        .record_operation(
+            OperationKind::Application,
+            DisposalMode::Trash,
+            &part(&[1]),
+            Some(first),
+        )
+        .unwrap()
+        .unwrap();
+    assert!(late != first && late != other);
+    assert_eq!(store.load_statistics().value.operations, 3);
+    // 0 hiçbir zaman katılma numarası olmaz (eski satırlar 0 taşır).
+    let legacy = store
+        .record_operation(
+            OperationKind::Application,
+            DisposalMode::Trash,
+            &part(&[1]),
+            Some(0),
+        )
+        .unwrap()
+        .unwrap();
+    assert_ne!(legacy, 0);
+}
+
+#[test]
+fn op_opt_out_records_nothing_and_returns_no_number() {
+    let (_guard, home) = fake_home();
+    prefs::save_preferences_at(&home, &custom_dto()).unwrap(); // keep_local_statistics = false
+    let store = LocalStore::for_home(&home).unwrap();
+    let id = store
+        .record_operation(
+            OperationKind::QuickClean,
+            DisposalMode::Trash,
+            &[(StatsCategory::Cache, &[1][..])],
+            None,
+        )
+        .unwrap();
+    assert_eq!(id, None);
+    assert!(!store_dir(&home).join("statistics.toml").exists());
+}
+
 // ------------------------------------------------------------- S04 · istatistik
 
 #[test]
@@ -1029,7 +1159,6 @@ fn s04_quick_clean_with_one_category_is_one_operation() {
 }
 
 #[test]
-#[ignore = "BUG P18-B6: tek Hızlı Temizlik tıklaması seçili her kategori için ayrı işlem sayar"]
 fn bug_p18_b6_one_quick_clean_click_with_three_categories_is_one_operation() {
     let _serial = quick_serial();
     let (_guard, home) = fake_home();
@@ -1063,7 +1192,14 @@ fn bug_p18_b6_one_quick_clean_click_with_three_categories_is_one_operation() {
             .collect::<Vec<_>>()
     );
     assert_eq!(dto.task_count, 1, "bir temizlik = bir işlem");
-    assert_eq!(dto.history.len(), 1);
+    // Kategori kırılımı (İstatistikler'deki kategori süzgeci) korunur: üç satır, tek işlem numarası.
+    assert_eq!(dto.history.len(), 3);
+    assert!(
+        dto.history
+            .iter()
+            .all(|row| row.operation_id == dto.history[0].operation_id)
+    );
+    assert_ne!(dto.history[0].operation_id, 0);
 }
 
 #[test]
