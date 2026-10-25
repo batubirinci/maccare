@@ -3221,6 +3221,123 @@ fn long_notes_keep_a_readable_line_length() {
     );
 }
 
+/// `needle`dan hemen sonra gelen `#RRGGBB` (ör. `:root { --focus-ring: ` ardından değer).
+fn hex_after(needle: &str) -> String {
+    let at = INDEX_HTML
+        .find(needle)
+        .unwrap_or_else(|| panic!("{needle} bulunamadı"));
+    INDEX_HTML[at + needle.len()..][..7].to_string()
+}
+
+/// P15-E14: odak halkası açık temada krem üzerinde 2,63:1'ti (WCAG 1.4.11: en az 3:1).
+#[test]
+fn focus_ring_meets_non_text_contrast_in_both_themes() {
+    let light = hex_after(":root { --focus-ring: ");
+    for ground in ["#FFF8EC", "#FFFFFF"] {
+        assert!(
+            contrast(&light, ground) >= 3.0,
+            "açık tema odak halkası {light} {ground} üzerinde {:.2}:1",
+            contrast(&light, ground)
+        );
+    }
+    let dark = hex_after("html.dark { --focus-ring: ");
+    for ground in ["#1B212C", "#242C3A"] {
+        assert!(
+            contrast(&dark, ground) >= 3.0,
+            "koyu tema odak halkası {dark} {ground} üzerinde {:.2}:1",
+            contrast(&dark, ground)
+        );
+    }
+}
+
+/// P15-E20: arama kutusu yer tutucusu krem üzerinde 2,4:1'ti (UA varsayılanı #9CA3AF).
+#[test]
+fn search_placeholders_are_readable_in_both_themes() {
+    let light = hex_after(":root { --placeholder: ");
+    assert!(
+        contrast(&light, "#FFF8EC") >= 4.5,
+        "açık tema yer tutucu {light}: {:.2}:1",
+        contrast(&light, "#FFF8EC")
+    );
+    let dark = hex_after("html.dark { --placeholder: ");
+    assert!(
+        contrast(&dark, "#1B212C") >= 4.5,
+        "koyu tema yer tutucu {dark}: {:.2}:1",
+        contrast(&dark, "#1B212C")
+    );
+    assert!(
+        INDEX_HTML.contains("::placeholder { color: var(--placeholder)"),
+        "yer tutucu rengi değişkenden gelir"
+    );
+}
+
+/// P15-E13: Disk Haritası halkasındaki "%83" koyu kartta 1,12:1'ti (sabit `fill="#2C3442"`), iz de
+/// koyuda parlaktı. Metin temanın mürekkebini, iz kendi koyu rengini kullanır.
+#[test]
+fn disk_map_ring_follows_the_theme() {
+    let text = opening_tag(INDEX_HTML, "dmDiskRingText");
+    assert!(
+        text.contains("fill=\"currentColor\"") && text.contains("text-on-surface"),
+        "halka metni temanın mürekkebini izlemeli: {text}"
+    );
+    assert!(
+        !text.contains("#2C3442"),
+        "sabit mürekkep rengi kalmamalı: {text}"
+    );
+    let ring = &INDEX_HTML[INDEX_HTML.find("id=\"dmDiskRing\"").unwrap()..];
+    let track_end = ring.find("<circle id=\"dmDiskRingFill\"").unwrap();
+    let track = &ring[..track_end];
+    assert!(
+        track.contains("dm-ring-track") && !track.contains("stroke=\"#FFE9C7\""),
+        "iz sabit renk değil sınıf taşımalı: {track}"
+    );
+    // `.text-on-surface` ve `:hover` karşılığı aynı kuralı paylaşır; yardımcı son seçiciyi arar.
+    let ink = css_hex("html.dark .hover\\:text-on-surface:hover", "color");
+    let card = css_hex("html.dark .bg-surface-container-lowest", "background-color");
+    assert!(
+        contrast(&ink, &card) >= 4.5,
+        "koyu kartta halka metni: {:.2}:1",
+        contrast(&ink, &card)
+    );
+    let dark_track = css_hex("html.dark .dm-ring-track", "stroke");
+    assert_ne!(
+        dark_track.to_uppercase(),
+        "#FFE9C7",
+        "koyu iz açık tondaki iz olmamalı"
+    );
+    assert!(
+        contrast(&dark_track, "#FF6B6B") >= 3.0,
+        "dolu yay izden ayırt edilmeli: {:.2}:1",
+        contrast(&dark_track, "#FF6B6B")
+    );
+}
+
+/// P15-E19: koyu temada Disk Haritası satırı ne üzerine gelince ne de seçilince dolgu değiştiriyordu:
+/// `html.dark .bg-surface-container-lowest { ... !important }` her ikisini eziyordu.
+#[test]
+fn disk_map_rows_show_hover_and_selection_in_the_dark_theme() {
+    let card = css_hex("html.dark .bg-surface-container-lowest", "background-color");
+    for selector in [
+        "html.dark .dm-row.is-hover",
+        "html.dark .dm-row.is-selected",
+    ] {
+        let start = INDEX_HTML
+            .find(&format!("{selector} {{"))
+            .unwrap_or_else(|| panic!("{selector} kuralı yok"));
+        let rule = &INDEX_HTML[start..start + INDEX_HTML[start..].find('}').unwrap()];
+        assert!(
+            rule.contains("!important"),
+            "{selector} `!important`lı kart zeminini yenmeli: {rule}"
+        );
+        let fill = css_hex(selector, "background-color");
+        assert_ne!(
+            fill.to_uppercase(),
+            card.to_uppercase(),
+            "{selector} dolgusu kart zeminiyle aynı"
+        );
+    }
+}
+
 /// P15-E7: pil kartının 2x2 ölçüm kutuları dar kartta tek sütuna iner; "Desteklenmiyor" kırpılmaz.
 #[test]
 fn battery_measure_boxes_do_not_clip_their_values() {

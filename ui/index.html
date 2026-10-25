@@ -702,7 +702,14 @@
     .dm-row { min-height: 44px; cursor: pointer; touch-action: manipulation; transition: background-color 150ms var(--ease-smooth), border-color 150ms var(--ease-smooth); }
     .dm-row:hover, .dm-row.is-hover { background: #FFF4DC; }
     .dm-row.is-selected { background: #CFF7F3; border-color: #2C3442; }
-    html.dark .dm-row.is-selected { background: #17403D; border-color: #F2EDE3; }
+    /* Koyu tema: `html.dark .bg-surface-container-lowest { ... !important }` satırın kendi dolgusunu
+       eziyordu; üzerine gelme ve seçim görünsün diye aynı önemde, daha özgül kurallar. Seçim
+       üzerine-gelmeden sonra gelir: seçili satır üzerine gelince seçili kalır. */
+    html.dark .dm-row:hover, html.dark .dm-row.is-hover { background-color: #2E3748 !important; }
+    html.dark .dm-row.is-selected { background-color: #17403D !important; border-color: #F2EDE3; }
+    /* Disk halkası izi: açıkta krem, koyuda kartın biraz üstünde (dolu yay coral kalır, 3,5:1). */
+    .dm-ring-track { stroke: #FFE9C7; }
+    html.dark .dm-ring-track { stroke: #3A4457; }
     /* Koyu tema: koyu zeminde karo kenarı, seçim ve odak mürekkebi açık token'dan gelir
        (iç seçim halkası açık pastel dolgu üstünde koyu kalır). */
     html.dark .dm-tile-bg { stroke: var(--motion-ink); }
@@ -713,8 +720,15 @@
 
     /* (14) DÜĞME DURUMLARI (spec 2026-10-17 Faz 2): basma, klavye odağı, devre dışı, çalışıyor.
             İşaretlemeye dokunmadan tek kural kümesi. */
-    :root { --focus-ring: #FF6B6B; --dur-press: 110ms; }
+    /* Odak halkası WCAG 1.4.11'e göre zeminde en az 3:1 olmalı: açıkta #D93F45 krem üzerinde 4,19:1
+       (eski #FF6B6B 2,63:1'ti), koyuda #FF8A8A 7,12:1. */
+    :root { --focus-ring: #D93F45; --dur-press: 110ms; }
     html.dark { --focus-ring: #FF8A8A; }
+    /* Yer tutucu metni (arama kutuları): tarayıcı varsayılanı #9CA3AF krem üzerinde 2,40:1'ti;
+       açıkta #6B7280 4,58:1, koyuda #9CA3AF 6,36:1. */
+    :root { --placeholder: #6B7280; }
+    html.dark { --placeholder: #9CA3AF; }
+    input::placeholder, textarea::placeholder { color: var(--placeholder); opacity: 1; }
     /* Basma: gölgeli düğmeler mekanik olarak çöker; hover davranışı olmayanlar 1 px yükselir */
     button[class*="shadow-["]:not([class*="hover:"]):hover:not(:active):not(:disabled):not([aria-busy="true"]) {
       transform: translate(-1px, -1px);
@@ -1390,9 +1404,9 @@
           <section aria-label="Disk durumu ve kapsam notları" class="grid maccare-cards gap-4">
             <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-4 shadow-[2px_2px_0px_#2C3442] flex items-center gap-4">
               <svg id="dmDiskRing" viewBox="0 0 80 80" width="72" height="72" role="img" aria-label="Macintosh HD doluluk oranı" class="shrink-0">
-                <circle cx="40" cy="40" r="32" fill="none" stroke="#FFE9C7" stroke-width="12"></circle>
+                <circle class="dm-ring-track" cx="40" cy="40" r="32" fill="none" stroke-width="12"></circle>
                 <circle id="dmDiskRingFill" cx="40" cy="40" r="32" fill="none" stroke="#FF6B6B" stroke-width="12" stroke-linecap="round" stroke-dasharray="0 201" transform="rotate(-90 40 40)"></circle>
-                <text id="dmDiskRingText" x="40" y="45" text-anchor="middle" font-size="16" font-weight="700" fill="#2C3442">—</text>
+                <text id="dmDiskRingText" class="text-on-surface" x="40" y="45" text-anchor="middle" font-size="16" font-weight="700" fill="currentColor">—</text>
               </svg>
               <div class="min-w-0">
                 <span class="font-label-sm text-label-sm uppercase text-on-surface-variant font-bold block">Macintosh HD</span>
