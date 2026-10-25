@@ -1,10 +1,12 @@
 """MacCare arayüz önizleme sunucusu (yalnız geliştirme; uygulama paketine girmez).
 
-Yalnız /ui/ ve IPC taslağını (/tools/ui-preview-stub.js) önbelleksiz sunar; .git, target, .claude gibi
+Yalnız /ui/, IPC taslağını (/tools/ui-preview-stub.js) ve yerleşim denetimini
+(/tools/ui-layout-audit.js) önbelleksiz sunar; .git, target, .claude gibi
 dizinler açılmaz, düzenlenen ui/*.js her yüklemede yeniden okunur:
     python3 tools/ui-preview-server.py [port]        (varsayılan 8766)
     http://127.0.0.1:8766/ui/index.html#disk-haritasi
     http://127.0.0.1:8766/tools/ui-preview-stub.js   (IPC taslağı)
+    http://127.0.0.1:8766/tools/ui-layout-audit.js   (yerleşim denetimi)
 """
 import functools
 import http.server
@@ -14,12 +16,13 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 UI = os.path.join(ROOT, "ui")
 STUB = os.path.join(ROOT, "tools", "ui-preview-stub.js")
+AUDIT = os.path.join(ROOT, "tools", "ui-layout-audit.js")
 
 
 class PreviewHandler(http.server.SimpleHTTPRequestHandler):
     def send_head(self):
         target = os.path.realpath(self.translate_path(self.path))
-        if target != STUB and not (target + os.sep).startswith(UI + os.sep):
+        if target not in (STUB, AUDIT) and not (target + os.sep).startswith(UI + os.sep):
             self.send_error(404)
             return None
         return super().send_head()
