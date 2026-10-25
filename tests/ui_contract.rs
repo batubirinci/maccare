@@ -4205,3 +4205,58 @@ fn statistics_count_operations_not_rows_in_the_30_day_range() {
     );
     assert!(APP_JS.contains("countOperations") && APP_JS.contains("MacCareStatsLogic"));
 }
+
+/// P17-B7: dosya hatası olmayan bildirim (istatistik kaydedilemedi) `notes`ta gelir; arayüz onu
+/// "N öğe taşınamadı" diye saymaz ama her temizlik sonucunun yanında gösterir.
+#[test]
+fn clean_results_show_the_report_notes_without_counting_them_as_failures() {
+    let reader = js_function_body(APP_JS, "function readCleanReport(");
+    assert!(reader.contains("report.notes"), "notes okunmalı");
+    assert!(
+        reader.contains("issues.length")
+            && reader.contains("return { moved, freed, failed, issues, notes }"),
+        "failed hâlâ yalnız dosya sorunlarından türer"
+    );
+    let helper = js_function_body(APP_JS, "function withNotes(");
+    assert!(helper.contains("notes.join"), "{helper}");
+    // Her temizlik akışının sonuç cümlesi notları taşır.
+    for anchor in [
+        "Temizlik tamamlandı: ${moved} öğe",
+        "Hızlı temizlik tamamlandı:",
+        "Tarayıcı temizliği tamamlandı:",
+        "Kopyalar temizlendi:",
+        "fotoğraf (${formatBytes(freed)})",
+        "Çöp Sepeti boşaltıldı:",
+        "${app.name} (${formatBytes(freed)})",
+    ] {
+        let at = APP_JS
+            .find(anchor)
+            .unwrap_or_else(|| panic!("{anchor} bulunamadı"));
+        let skip = APP_JS[..at].chars().count().saturating_sub(260);
+        let before: String = APP_JS[..at].chars().skip(skip).collect();
+        assert!(before.contains("withNotes("), "{anchor}: not eklenmemiş");
+    }
+    assert!(
+        DISKMAP_JS.contains("ui().withNotes("),
+        "Disk Haritası da notları gösterir"
+    );
+    assert!(APP_JS.contains("withNotes,"), "köprüye açılmalı");
+}
+
+/// P19-B7: okunamayan tarayıcı kökü ya da profili sonuçta "0 B" diye kaybolmaz; Tarayıcı ekranı
+/// tarama sorunlarını gösterir (Fotoğraflar'daki `#photosNotice` kalıbı).
+#[test]
+fn browser_scan_shows_why_a_browser_could_not_be_read() {
+    let pane = pane_body(INDEX_HTML, "view-tarayici-temizligi");
+    let band = opening_tag(pane, "browserNotice");
+    assert!(
+        band.contains("role=\"status\"") && band.contains("hidden"),
+        "{band}"
+    );
+    let render = js_function_body(APP_JS, "function renderBrowserNotice(");
+    assert!(render.contains("hidden"), "{render}");
+    assert!(
+        APP_JS.matches("renderBrowserNotice(").count() >= 3,
+        "tanım + tarama + temizlik sonrası yenileme"
+    );
+}

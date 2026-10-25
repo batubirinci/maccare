@@ -56,9 +56,21 @@ pub struct SystemInfoDto {
     pub memory_bytes: Option<u64>,
 }
 
+// Geçersiz kılma bilgisi olmadan (yalnız plist anahtarı); testler çağırır, uygulama `_with` kullanır.
+#[allow(dead_code)]
 pub(crate) fn scan_startup_at(
     home: &Path,
     disabled: &std::collections::HashSet<String>,
+) -> StartupScanDto {
+    scan_startup_with(home, disabled, &Default::default())
+}
+
+/// `disabled` / `enabled_overrides`: the `launchctl print-disabled` labels marked `disabled` and
+/// `enabled`. A label with no override follows its plist's `Disabled` key.
+pub(crate) fn scan_startup_with(
+    home: &Path,
+    disabled: &std::collections::HashSet<String>,
+    enabled_overrides: &std::collections::HashSet<String>,
 ) -> StartupScanDto {
     let inventory = startup::scan_standard(home);
     StartupScanDto {
@@ -72,7 +84,7 @@ pub(crate) fn scan_startup_at(
                 run_at_load: entry.run_at_load,
                 keep_alive: entry.keep_alive,
                 toggleable: startup::can_toggle(&inventory, entry),
-                enabled: !disabled.contains(&entry.label),
+                enabled: entry.effective_enabled(disabled, enabled_overrides),
             })
             .collect(),
         issues: inventory.issues,
@@ -89,6 +101,10 @@ pub struct EmptyTrashDto {
     pub removed_count: usize,
     pub freed_bytes: u64,
     pub issues: Vec<String>,
+    /// Dosya hatası olmayan bildirimler (ör. istatistik kaydedilemedi). `issues` yalnız dosya
+    /// hatalarıdır: arayüz bunları "N öğe taşınamadı" diye sayar.
+    #[serde(default)]
+    pub notes: Vec<String>,
 }
 
 /// `~/.Trash` içindeki her girdiyi siler; klasörün kendisi kalır. İçeriği
@@ -144,7 +160,7 @@ pub(crate) fn empty_trash_at(home: &Path, secure: bool) -> std::io::Result<Empty
             crate::persistence::StatsCategory::Other,
             mode,
             &[dto.freed_bytes],
-            &mut dto.issues,
+            &mut dto.notes,
         );
     }
     Ok(dto)
@@ -193,10 +209,19 @@ fn current_uid() -> u32 {
     unsafe { libc::getuid() }
 }
 
-fn disabled_labels(issues: &mut Vec<String>) -> std::collections::HashSet<String> {
+/// `(disabled, enabled overrides)` from `launchctl print-disabled gui/<uid>`.
+fn launchctl_overrides(
+    issues: &mut Vec<String>,
+) -> (
+    std::collections::HashSet<String>,
+    std::collections::HashSet<String>,
+) {
     let target = format!("gui/{}", current_uid());
     match startup::SystemLaunchctl.run(&["print-disabled", &target]) {
-        Ok(output) => startup::parse_disabled(&output),
+        Ok(output) => (
+            startup::parse_disabled(&output),
+            startup::parse_enabled_overrides(&output),
+        ),
         Err(error) => {
             issues.push(format!(
                 "Açık/kapalı durumu okunamadı: {}",
@@ -211,8 +236,8 @@ fn disabled_labels(issues: &mut Vec<String>) -> std::collections::HashSet<String
 pub fn scan_startup() -> StartupScanDto {
     let home = super::get_verified_home().unwrap_or_default();
     let mut issues = Vec::new();
-    let disabled = disabled_labels(&mut issues);
-    let mut result = scan_startup_at(&home, &disabled);
+    let (disabled, enabled_overrides) = launchctl_overrides(&mut issues);
+    let mut result = scan_startup_with(&home, &disabled, &enabled_overrides);
     result.issues.extend(issues);
     result
 }

@@ -275,6 +275,7 @@ mod tests {
                     program: None,
                     run_at_load: false,
                     keep_alive: false,
+                    plist_disabled: false,
                 }],
                 issues: Vec::new(),
             }

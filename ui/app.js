@@ -2045,12 +2045,12 @@
     updateOverviewSelection();
     const feedbackBtn = remaining === 0 ? scanBtn : cleanBtn;
 
-    const { moved, freed, failed, issues } = readCleanReport(res.data || {});
+    const { moved, freed, failed, issues, notes } = readCleanReport(res.data || {});
     if (failed > 0 || moved === 0) {
       showResultMotion(feedbackBtn, false,
-        failed > 0
+        withNotes(failed > 0
           ? `${moved} öğe ${doneText(mode)}, ${failed} öğe ${failText(mode)}. İlk sorun: ${issues[0] || 'bilinmiyor'}`
-          : `Hiçbir öğe ${failText(mode)}.`);
+          : `Hiçbir öğe ${failText(mode)}.`, notes));
     } else {
       setOverviewHero({
         quote: `"Harika! ${formatBytes(freed)} ${doneText(mode)}.${trashSpaceNote(mode)}"`,
@@ -2058,7 +2058,7 @@
       });
       const heroTitle = document.querySelector('#view-genel-bakis h1');
       if (heroTitle) MacCareMotion.applyStampEffect(heroTitle, 'TEMİZLENDİ');
-      showResultMotion(feedbackBtn, true, `Temizlik tamamlandı: ${moved} öğe (${formatBytes(freed)}) ${doneText(mode)}.${trashSpaceNote(mode)}`, { metrics: { items: moved, bytes: freed } });
+      showResultMotion(feedbackBtn, true, withNotes(`Temizlik tamamlandı: ${moved} öğe (${formatBytes(freed)}) ${doneText(mode)}.${trashSpaceNote(mode)}`, notes), { metrics: { items: moved, bytes: freed } });
     }
     if (moved > 0) {
       initStatistics();
@@ -2115,7 +2115,14 @@
     const freed = report.freedBytes ?? report.freed_bytes ?? 0;
     const issues = Array.isArray(report.issues) ? report.issues : [];
     const failed = report.failedCount ?? report.failed_count ?? issues.length;
-    return { moved, freed, failed, issues };
+    // `notes`: dosya hatası olmayan bildirimler (ör. istatistik kaydedilemedi); `failed`e girmez.
+    const notes = Array.isArray(report.notes) ? report.notes : [];
+    return { moved, freed, failed, issues, notes };
+  }
+
+  /** Dosya hatası olmayan bildirimleri sonuç cümlesinin yanına ekler. */
+  function withNotes(message, notes) {
+    return Array.isArray(notes) && notes.length ? `${message} ${notes.join(' ')}` : message;
   }
 
   /**
@@ -2277,15 +2284,16 @@
       }
       const report = res.data || {};
       const issues = Array.isArray(report.issues) ? report.issues : [];
+      const notes = Array.isArray(report.notes) ? report.notes : [];
       const removed = report.removedCount ?? 0;
       const freed = report.freedBytes ?? 0;
       if (issues.length) {
         // Kalan boyut bilinmiyor: yeniden ölçülene kadar '—'.
         if (trashDisplay) trashDisplay.textContent = '—';
-        showResultMotion(trashEmptyBtn, false, `${removed} öğe ${doneText(mode)}, ${issues.length} öğe ${failText(mode)}. İlk sorun: ${issues[0]}`);
+        showResultMotion(trashEmptyBtn, false, withNotes(`${removed} öğe ${doneText(mode)}, ${issues.length} öğe ${failText(mode)}. İlk sorun: ${issues[0]}`, notes));
       } else {
         if (trashDisplay) trashDisplay.textContent = formatBytes(0);
-        showResultMotion(trashEmptyBtn, true, `Çöp Sepeti boşaltıldı: ${removed} öğe · ${formatBytes(freed)} ${doneText(mode)}.`, { metrics: { items: removed, bytes: freed } });
+        showResultMotion(trashEmptyBtn, true, withNotes(`Çöp Sepeti boşaltıldı: ${removed} öğe · ${formatBytes(freed)} ${doneText(mode)}.`, notes), { metrics: { items: removed, bytes: freed } });
       }
     });
 
@@ -2396,7 +2404,7 @@
       const attempted = Array.isArray(report.attempted) ? report.attempted : [];
       const sameItem = (a, b) => a.rel === b.rel && a.dev === b.dev && a.ino === b.ino;
       row.items = row.items.filter((item) => !attempted.some((done) => sameItem(done, item)));
-      const { moved, freed, failed, issues } = readCleanReport(report);
+      const { moved, freed, failed, issues, notes } = readCleanReport(report);
       row.bytes = Math.max(0, (row.bytes ?? 0) - freed);
       renderSystemRoots();
       setSystemBusy(false);
@@ -2407,9 +2415,9 @@
         const parts = [`${moved} öğe ${doneText(mode)}`];
         if (failed) parts.push(`${failed} öğe ${failText(mode)}`);
         if (skipped) parts.push(`${skipped} öğe atlandı (işlem durdu; satırda kalır, yeniden denenebilir)`);
-        showResultMotion(anchor, false, `${parts.join(', ')}. İlk sorun: ${issues[0] || 'bilinmiyor'}`);
+        showResultMotion(anchor, false, withNotes(`${parts.join(', ')}. İlk sorun: ${issues[0] || 'bilinmiyor'}`, notes));
       } else {
-        showResultMotion(anchor, true, `${moved} öğe · ${formatBytes(freed)} ${doneText(mode)}.`, { metrics: { items: moved, bytes: freed } });
+        showResultMotion(anchor, true, withNotes(`${moved} öğe · ${formatBytes(freed)} ${doneText(mode)}.`, notes), { metrics: { items: moved, bytes: freed } });
       }
     });
 
@@ -2494,13 +2502,13 @@
       updateQcSelection();
       const feedbackBtn = remaining === 0 ? scanBtn : cleanBtn;
 
-      const { moved, freed, failed, issues } = readCleanReport(res.data || {});
+      const { moved, freed, failed, issues, notes } = readCleanReport(res.data || {});
       if (failed > 0 || moved === 0) {
-        showResultMotion(feedbackBtn, false, failed > 0
+        showResultMotion(feedbackBtn, false, withNotes(failed > 0
           ? `${moved} öğe ${doneText(mode)}, ${failed} öğe ${failText(mode)}. İlk sorun: ${issues[0] || 'bilinmiyor'}`
-          : `Hiçbir öğe ${failText(mode)}.`);
+          : `Hiçbir öğe ${failText(mode)}.`, notes));
       } else {
-        showResultMotion(feedbackBtn, true, `Hızlı temizlik tamamlandı: ${moved} öğe (${formatBytes(freed)}) ${doneText(mode)}.${trashSpaceNote(mode)}`, { metrics: { items: moved, bytes: freed } });
+        showResultMotion(feedbackBtn, true, withNotes(`Hızlı temizlik tamamlandı: ${moved} öğe (${formatBytes(freed)}) ${doneText(mode)}.${trashSpaceNote(mode)}`, notes), { metrics: { items: moved, bytes: freed } });
       }
       if (moved > 0) {
         initStatistics();
@@ -2608,6 +2616,17 @@
       updateBrowserSelection();
     }
 
+    /** Okunamayan tarayıcı klasörü/profili sessizce "0 B" olmaz: ilk üç satır yazılır, kalanı sayılır. */
+    function renderBrowserNotice(issues) {
+      const notice = document.getElementById('browserNotice');
+      if (!notice) return;
+      const list = Array.isArray(issues) ? issues : [];
+      const lines = list.slice(0, 3);
+      if (list.length > 3) lines.push(`… ve ${list.length - 3} ayrıntı daha.`);
+      notice.replaceChildren(...lines.map((line) => Object.assign(document.createElement('span'), { textContent: line })));
+      notice.hidden = lines.length === 0;
+    }
+
     /** Tarama sonucunu kartlara yazar (tarama ve temizlik sonrası tazeleme ortak). */
     function renderBrowserResults(entries) {
       lastScannedBrowserEntries = entries;
@@ -2665,6 +2684,7 @@
           return;
         }
         renderBrowserResults(Array.isArray(res.data?.entries) ? res.data.entries : []);
+        renderBrowserNotice(res.data?.issues);
         const browserHeroTitle = document.querySelector('#view-tarayici-temizligi h1');
         if (browserHeroTitle) MacCareMotion.applyStampEffect(browserHeroTitle, 'İNCELENDİ');
       } finally {
@@ -2741,21 +2761,24 @@
       }
 
       // Raporun failedCount/issues alanları dürüstçe yansıtılır.
-      const { moved, freed, failed, issues } = readCleanReport(res.data || {});
+      const { moved, freed, failed, issues, notes } = readCleanReport(res.data || {});
       const firstIssue = issues[0] || 'bilinmiyor';
       if (failed > 0 && moved === 0) {
-        showResultMotion(cleanBtn, false, `Hiçbir öğe ${failText(mode)} (${failed} başarısız). İlk sorun: ${firstIssue}`);
+        showResultMotion(cleanBtn, false, withNotes(`Hiçbir öğe ${failText(mode)} (${failed} başarısız). İlk sorun: ${firstIssue}`, notes));
       } else if (failed > 0) {
-        MacCareMotion.showInlineAlert(cleanBtn, `${moved} öğe ${doneText(mode)}, ${failed} öğe ${failText(mode)}. İlk sorun: ${firstIssue}`, 'warning', 6000);
+        MacCareMotion.showInlineAlert(cleanBtn, withNotes(`${moved} öğe ${doneText(mode)}, ${failed} öğe ${failText(mode)}. İlk sorun: ${firstIssue}`, notes), 'warning', 6000);
       } else if (moved === 0) {
-        showResultMotion(cleanBtn, false, `Hiçbir öğe ${failText(mode)}.`);
+        showResultMotion(cleanBtn, false, withNotes(`Hiçbir öğe ${failText(mode)}.`, notes));
       } else {
-        showResultMotion(cleanBtn, true, `Tarayıcı temizliği tamamlandı: ${moved} öğe (${formatBytes(freed)}) ${doneText(mode)}.`, { metrics: { items: moved, bytes: freed } });
+        showResultMotion(cleanBtn, true, withNotes(`Tarayıcı temizliği tamamlandı: ${moved} öğe (${formatBytes(freed)}) ${doneText(mode)}.`, notes), { metrics: { items: moved, bytes: freed } });
       }
 
       // Tarayıcı taraması durumsuzdur: sonuçlar görünür kalır ve sessizce tazelenir.
       const postScanRes = await invokeTauriDetailed('scan_browser');
-      if (postScanRes.ok && Array.isArray(postScanRes.data?.entries)) renderBrowserResults(postScanRes.data.entries);
+      if (postScanRes.ok && Array.isArray(postScanRes.data?.entries)) {
+        renderBrowserResults(postScanRes.data.entries);
+        renderBrowserNotice(postScanRes.data.issues);
+      }
       if (moved > 0) {
         initStatistics();
         if (typeof fetchStatisticsDetailed === 'function') fetchStatisticsDetailed();
@@ -3040,14 +3063,14 @@
     dupView.stateId = null;
     dupView.groups = [];
     resetScanFlow('view-cift-dosyalar');
-    const { moved, freed, failed, issues } = readCleanReport(res.data || {});
+    const { moved, freed, failed, issues, notes } = readCleanReport(res.data || {});
     if (failed > 0 || moved === 0) {
       showResultMotion(scanBtn, false,
-        failed > 0
+        withNotes(failed > 0
           ? `${moved} dosya ${doneText(mode)}, ${failed} dosya ${failText(mode)}. İlk sorun: ${issues[0] || 'bilinmiyor'}`
-          : `Hiçbir kopya ${failText(mode)}.`);
+          : `Hiçbir kopya ${failText(mode)}.`, notes));
     } else {
-      showResultMotion(scanBtn, true, `Kopyalar temizlendi: ${moved} dosya (${formatBytes(freed)}) ${doneText(mode)}.`, { metrics: { items: moved, bytes: freed } });
+      showResultMotion(scanBtn, true, withNotes(`Kopyalar temizlendi: ${moved} dosya (${formatBytes(freed)}) ${doneText(mode)}.`, notes), { metrics: { items: moved, bytes: freed } });
     }
     if (moved > 0) {
       initStatistics();
@@ -3719,14 +3742,14 @@
         currentPhotos = [];
         currentPhotoSimilarGroups = [];
         resetScanFlow('view-fotograflar');
-        const { moved, freed, failed, issues } = readCleanReport(res.data || {});
+        const { moved, freed, failed, issues, notes } = readCleanReport(res.data || {});
         if (failed > 0 || moved === 0) {
           showResultMotion(scanBtn, false,
-            failed > 0
+            withNotes(failed > 0
               ? `${moved} fotoğraf ${doneText(mode)}, ${failed} fotoğraf ${failText(mode)}. İlk sorun: ${issues[0] || 'bilinmiyor'}`
-              : `Hiçbir fotoğraf ${failText(mode)}.`);
+              : `Hiçbir fotoğraf ${failText(mode)}.`, notes));
         } else {
-          showResultMotion(scanBtn, true, `${moved} fotoğraf (${formatBytes(freed)}) ${doneText(mode)}.`, { metrics: { items: moved, bytes: freed } });
+          showResultMotion(scanBtn, true, withNotes(`${moved} fotoğraf (${formatBytes(freed)}) ${doneText(mode)}.`, notes), { metrics: { items: moved, bytes: freed } });
         }
         if (moved === 0) return;
 
@@ -3863,7 +3886,7 @@
       return;
     }
 
-    let extra = { moved: 0, freed: 0, failed: 0, issues: [] };
+    let extra = { moved: 0, freed: 0, failed: 0, issues: [], notes: [] };
     let leftoverError = null;
     if (confirmed.withLeftovers) {
       const cleaned = await invokeTauriDetailed('clean_app_leftovers', {
@@ -3887,14 +3910,15 @@
     const anchor = document.getElementById('appsRescanBtn');
     document.querySelector('#view-uygulamalar [data-scan-results] h2')?.focus();
     const freed = report.freed + extra.freed;
+    const notes = [...report.notes, ...extra.notes];
     if (leftoverError || extra.failed > 0) {
-      showResultMotion(anchor, false, leftoverError
+      showResultMotion(anchor, false, withNotes(leftoverError
         ? `${app.name} ${doneText(mode)}, kalıntılar ${failText(mode)}: ${leftoverError}`
-        : `${app.name} ve ${extra.moved} kalıntı ${doneText(mode)}, ${extra.failed} kalıntı ${failText(mode)}. İlk sorun: ${extra.issues[0] || 'bilinmiyor'}`);
+        : `${app.name} ve ${extra.moved} kalıntı ${doneText(mode)}, ${extra.failed} kalıntı ${failText(mode)}. İlk sorun: ${extra.issues[0] || 'bilinmiyor'}`, notes));
     } else {
-      showResultMotion(anchor, true, extra.moved
+      showResultMotion(anchor, true, withNotes(extra.moved
         ? `${app.name} ve ${extra.moved} kalıntı (${formatBytes(freed)}) ${doneText(mode)}.`
-        : `${app.name} (${formatBytes(freed)}) ${doneText(mode)}.`, { metrics: { items: report.moved + extra.moved, bytes: freed } });
+        : `${app.name} (${formatBytes(freed)}) ${doneText(mode)}.`, notes), { metrics: { items: report.moved + extra.moved, bytes: freed } });
     }
     initStatistics();
     if (typeof fetchStatisticsDetailed === 'function') fetchStatisticsDetailed();
@@ -4977,6 +5001,7 @@
     escapeHtml,
     syncChipGroupActive,
     doneText,
+    withNotes,
     busyText,
     failText,
     motion: MacCareMotion,

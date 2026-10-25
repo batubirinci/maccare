@@ -41,6 +41,10 @@ pub struct AppCleanReportDto {
     pub failed_count: usize,
     pub freed_bytes: u64,
     pub issues: Vec<String>,
+    /// Dosya hatası olmayan bildirimler (ör. istatistik kaydedilemedi). `issues` yalnız dosya
+    /// hatalarıdır: arayüz bunları "N öğe taşınamadı" diye sayar.
+    #[serde(default)]
+    pub notes: Vec<String>,
 }
 
 fn modified_seconds(bundle: &AppBundle) -> u64 {
@@ -307,7 +311,7 @@ pub(crate) fn uninstall_apps_with_mode(
         mode,
         &[(StatsCategory::Application, &moved_sizes)],
         None,
-        &mut dto.issues,
+        &mut dto.notes,
     );
     // "Kaldır" tek eylemdir: ardından gelen kalıntı temizliği bu işleme katılır.
     if let Ok(mut last) = LAST_UNINSTALL.lock() {
@@ -626,7 +630,7 @@ pub(crate) fn clean_app_leftovers_with_mode(
         mode,
         &[(StatsCategory::Application, &sizes)],
         join,
-        &mut dto.issues,
+        &mut dto.notes,
     );
     Ok(dto)
 }

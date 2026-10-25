@@ -50,6 +50,10 @@ pub struct CleanReportDto {
     pub failed_count: usize,
     pub freed_bytes: u64,
     pub issues: Vec<String>,
+    /// Dosya hatası olmayan bildirimler (ör. istatistik kaydedilemedi). `issues` yalnız dosya
+    /// hatalarıdır: arayüz bunları "N öğe taşınamadı" diye sayar.
+    #[serde(default)]
+    pub notes: Vec<String>,
 }
 
 /// Parola, otomatik doldurma ve kredi kartı kayıtları hiçbir koşulda temizlenmez.
@@ -105,7 +109,12 @@ pub(crate) fn scan_browser_at(home: &Path) -> std::io::Result<BrowserScanDto> {
     store_state(home.to_path_buf(), result.entries);
     Ok(BrowserScanDto {
         entries,
-        issues: result.issues,
+        // Çekirdek ham işletim sistemi hatası taşır: kullanıcıya Türkçe cümleyle gider.
+        issues: result
+            .issues
+            .iter()
+            .map(|issue| super::describe_text(issue))
+            .collect(),
         inspected: result.inspected,
     })
 }
@@ -188,7 +197,7 @@ pub(crate) fn clean_browser_with_mode(
             category,
             mode,
             &sizes,
-            &mut report.issues,
+            &mut report.notes,
         );
     }
     Ok(report)

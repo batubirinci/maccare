@@ -61,6 +61,10 @@ pub struct FolderCleanReportDto {
     pub moved_count: usize,
     pub freed_bytes: u64,
     pub issues: Vec<String>,
+    /// Dosya hatası olmayan bildirimler (ör. istatistik kaydedilemedi). `issues` yalnız dosya
+    /// hatalarıdır: arayüz bunları "N öğe taşınamadı" diye sayar.
+    #[serde(default)]
+    pub notes: Vec<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Default)]
@@ -566,7 +570,7 @@ fn finish_folder_report(
         category,
         mode,
         &moved_sizes,
-        &mut dto.issues,
+        &mut dto.notes,
     );
     Ok(dto)
 }

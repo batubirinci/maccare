@@ -453,6 +453,7 @@ fn apps_and_startup_render_redesigned_cards_and_badges() {
                     program: Some("/usr/local/bin/agent".to_string()),
                     run_at_load: true,
                     keep_alive: false,
+                    plist_disabled: false,
                 },
                 startup::StartupEntry {
                     source: std::path::PathBuf::from(
@@ -463,6 +464,7 @@ fn apps_and_startup_render_redesigned_cards_and_badges() {
                     program: None,
                     run_at_load: false,
                     keep_alive: true,
+                    plist_disabled: false,
                 },
             ],
             issues: Vec::new(),

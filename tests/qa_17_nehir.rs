@@ -2607,7 +2607,6 @@ fn n16d_library_subtrees_outside_the_fixed_list_are_deletable_by_design() {
 }
 
 #[test]
-#[ignore = "BUG P17-B7: Çift Dosyalar raporunda istatistik kaydı hatası `issues`a girer; arayüz (failedCount yok) bunu 'dosya taşınamadı' sayar (aynı DTO biçimi Fotoğraflar ve Disk Haritası'nda da var)"]
 fn n27_statistics_write_failure_is_not_counted_as_a_failed_file() {
     let _s = serial();
     let sb = sandbox();
@@ -2663,9 +2662,11 @@ fn n27b_statistics_write_failure_still_completes_the_clean_and_names_the_cause()
     .unwrap();
     assert_eq!(report.moved_count, 1);
     assert!(!present(&sb.home.join("Downloads/drop.bin")));
-    assert_eq!(report.issues.len(), 1, "{report:?}");
+    // Neden adlandırılır ama dosya hatası değildir: `notes`ta durur, `issues` boş kalır (P17-B7).
+    assert!(report.issues.is_empty(), "{report:?}");
+    assert_eq!(report.notes.len(), 1, "{report:?}");
     assert!(
-        report.issues[0].starts_with("İstatistik kaydı yapılamadı"),
+        report.notes[0].starts_with("İstatistik kaydı yapılamadı"),
         "{report:?}"
     );
     // Bozuk dosya olduğu gibi kalır (üzerine yazılmaz).
