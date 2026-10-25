@@ -5,7 +5,11 @@
   <meta content="width=device-width, initial-scale=1.0" name="viewport">
   <meta content="web_dashboard" name="shell-type">
   <title>MacCare — Sistem Bakımı</title>
-  
+
+  <!-- Açılış teması: Rust'ın verdiği seçimi (window.__MACCARE_BOOT__) ilk boyamadan önce uygular.
+       Eşzamanlı ve stillerden önce olmalı (tests/ui_contract.rs `theme_boot_script_runs_first_in_the_head`). -->
+  <script src="theme-boot.js"></script>
+
   <!-- Web Fonts (yerel: ağ gerektirmez, CSP 'self' altında çalışır) -->
   <link href="assets/vendor/fonts/fonts.css" rel="stylesheet">
   <link href="assets/vendor/fonts/material-symbols.css" rel="stylesheet">

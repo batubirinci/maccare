@@ -62,7 +62,7 @@
    * listener registered on first use.
    * @param {string} value 'Açık'/'Light' | 'Koyu'/'Dark' | 'Sistem'/'System'
    */
-  function applyAppearance(value) {
+  function applyAppearance(value, { immediate = false } = {}) {
     const mode = String(value || 'Açık').trim();
     const isDark = mode === 'Koyu' || mode === 'Dark' || mode === 'dark';
     const isSystem = mode === 'Sistem' || mode === 'System' || mode === 'system';
@@ -70,10 +70,11 @@
 
     const prefersDark = !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
     const enableDark = isDark || (isSystem && prefersDark);
-    // Tema değişimi: yumuşak morfolojik geçiş (reduceMotion'da anında)
-    MacCareMotion.motionThemeChange(document.documentElement, () => {
-      document.documentElement.classList.toggle('dark', enableDark);
-    });
+    // Tema değişimi: yumuşak morfolojik geçiş (reduceMotion'da anında). Açılışta geçiş yok:
+    // sayfa zaten `theme-boot.js` ile doğru temada açılır, ikinci bir geçiş yanıp sönme olurdu.
+    const setDark = () => document.documentElement.classList.toggle('dark', enableDark);
+    if (immediate) setDark();
+    else MacCareMotion.motionThemeChange(document.documentElement, setDark);
 
     if (isSystem && !systemThemeListenerAttached && window.matchMedia) {
       const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
@@ -1600,8 +1601,9 @@
       setLargeFileThreshold(prefs.clutterMinimumBytes ?? prefs.clutter_minimum_bytes);
       renderLocalStatsKpi(prefs);
       setDefaultDisposal(prefs.defaultDisposal);
-      // Temayı boot'ta uygula (Ayarlar ekranındaki radyo işaretlemesinden bağımsız)
-      applyAppearance(prefs.appearance || 'Açık');
+      // Temayı boot'ta uygula (Ayarlar ekranındaki radyo işaretlemesinden bağımsız). Geçişsiz:
+      // sayfa `theme-boot.js` ile zaten doğru temada açıldı; geçiş yanıp sönme olurdu.
+      applyAppearance(prefs.appearance || 'Açık', { immediate: true });
     } else {
       // Web önizleme (IPC yok): tema yalnızca localStorage'dan gelir
       let storedAppearance = null;
@@ -1610,7 +1612,7 @@
       } catch (storageErr) {
         console.warn('[MacCare] Görünüm tercihi okunamadı:', storageErr);
       }
-      applyAppearance(storedAppearance || 'Açık');
+      applyAppearance(storedAppearance || 'Açık', { immediate: true });
     }
   }
 
@@ -4710,8 +4712,8 @@
       if (themeLightRadio) themeLightRadio.checked = appearance === 'Açık' || appearance === 'Light';
       if (themeDarkRadio) themeDarkRadio.checked = appearance === 'Koyu' || appearance === 'Dark';
       if (themeSystemRadio) themeSystemRadio.checked = appearance === 'Sistem' || appearance === 'System';
-      // Radyo işaretlemenin yanında görsel tema da uygulansın
-      applyAppearance(appearance);
+      // Radyo işaretlemenin yanında görsel tema da uygulansın (açılışta geçişsiz)
+      applyAppearance(appearance, { immediate: true });
 
       if (keepStatsCb) {
         keepStatsCb.checked = !!(currentPrefs.keepLocalStatistics ?? currentPrefs.keep_local_statistics);
@@ -4773,10 +4775,14 @@
       radio.addEventListener('change', () => {
         if (!radio.checked) return;
         applyAppearance(value);
-        try {
-          localStorage.setItem(APPEARANCE_STORAGE_KEY, value);
-        } catch (storageErr) {
-          console.warn('[MacCare] Görünüm tercihi saklanamadı:', storageErr);
+        // Tercih yalnız Application Support altında durur (AGENTS.md); localStorage yalnız
+        // Tauri köprüsü olmayan web önizlemesi içindir.
+        if (!window.__TAURI__) {
+          try {
+            localStorage.setItem(APPEARANCE_STORAGE_KEY, value);
+          } catch (storageErr) {
+            console.warn('[MacCare] Görünüm tercihi saklanamadı:', storageErr);
+          }
         }
         refreshUnsavedNote();
       });

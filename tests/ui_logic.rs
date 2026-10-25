@@ -26,6 +26,7 @@ fn every_logic_module_has_js_tests() {
         "scan_logic.test.mjs",
         "settings_logic.test.mjs",
         "stats_logic.test.mjs",
+        "theme_boot.test.mjs",
     ] {
         assert!(
             files.iter().any(|path| path.ends_with(name)),

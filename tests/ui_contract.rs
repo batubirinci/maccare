@@ -1141,10 +1141,10 @@ fn csp_script_src_forbids_inline_scripts() {
     // Satır içi betik ve olay işleyici özniteliği olmadan CSP sıkı kalabilir.
     assert_eq!(
         INDEX_HTML.matches("<script").count(),
-        8,
-        "permission-logic.js + band-logic.js + scan-logic.js + stats-logic.js + settings-logic.js + app.js + diskmap-logic.js + diskmap.js"
+        9,
+        "theme-boot.js + permission-logic.js + band-logic.js + scan-logic.js + stats-logic.js + settings-logic.js + app.js + diskmap-logic.js + diskmap.js"
     );
-    assert_eq!(INDEX_HTML.matches("<script src=").count(), 8);
+    assert_eq!(INDEX_HTML.matches("<script src=").count(), 9);
     assert!(INDEX_HTML.contains("<script src=\"permission-logic.js\"></script>"));
     assert!(INDEX_HTML.contains("<script src=\"band-logic.js\"></script>"));
     assert!(INDEX_HTML.contains("<script src=\"scan-logic.js\"></script>"));
@@ -3409,6 +3409,95 @@ fn settings_say_when_a_change_is_not_saved() {
         init.matches("refreshUnsavedNote()").count() >= 4,
         "tanım, form olayı, ilk yükleme ve başarılı kayıttan sonra çağrılır: {}",
         init.matches("refreshUnsavedNote()").count()
+    );
+}
+
+/// P15-E5: tema yalnız `DOMContentLoaded` sonrası `get_preferences` yanıtıyla uygulanıyordu; koyu
+/// kullanıcı önce 3-7 krem kare görüyordu (ilk boyama 32-60 ms, `html.dark` 43-137 ms). Pencere artık
+/// kodda kurulur: Rust kayıtlı seçimi okuyup sayfaya veri olarak verir ve pencere zeminini boyar.
+#[test]
+fn the_window_is_built_in_code_with_the_theme_known_before_first_paint() {
+    let conf: serde_json::Value = serde_json::from_str(TAURI_CONF).unwrap();
+    let window = &conf["app"]["windows"][0];
+    assert_eq!(
+        window["create"],
+        serde_json::json!(false),
+        "pencere kodda kurulur"
+    );
+    assert!(
+        window["label"].is_null() || window["label"] == "main",
+        "yetki dosyası (capabilities) `main` penceresini bekler: {}",
+        window["label"]
+    );
+    for needed in [
+        "WebviewWindowBuilder::from_config",
+        "initialization_script(",
+        "boot::data_script(",
+        ".visible(false)",
+        "set_background_color(",
+        ".show()",
+    ] {
+        assert!(MAIN_RS.contains(needed), "main.rs {needed} içermeli");
+    }
+    let hidden = MAIN_RS.find(".visible(false)").unwrap();
+    let background = MAIN_RS.find("set_background_color(").unwrap();
+    let show = MAIN_RS.find(".show()").unwrap();
+    assert!(
+        hidden < background && background < show,
+        "pencere gizli kurulur, zemini boyanır, sonra gösterilir"
+    );
+}
+
+/// `theme-boot.js` ilk boyamadan önce çalışır: `<head>`'in en başında, stil dosyalarından önce ve eşzamanlı.
+#[test]
+fn theme_boot_script_runs_first_in_the_head() {
+    let tag = "<script src=\"theme-boot.js\"></script>";
+    let boot = INDEX_HTML.find(tag).expect("theme-boot.js yüklenmeli");
+    let head_end = INDEX_HTML.find("</head>").unwrap();
+    assert!(boot < head_end, "<head> içinde olmalı");
+    let first_link = INDEX_HTML.find("<link ").unwrap();
+    let first_style = INDEX_HTML.find("<style").unwrap();
+    assert!(
+        boot < first_link && boot < first_style,
+        "stil dosyalarından ve stil bloklarından önce gelmeli"
+    );
+    assert!(
+        !tag.contains("defer") && !tag.contains("async"),
+        "eşzamanlı olmalı"
+    );
+}
+
+/// İlk yükleme anında uygulanır (geçişsiz) ve uygulamada `localStorage`a yazılmaz: tercihler yalnız
+/// `~/Library/Application Support/MacCare` altında durur (AGENTS.md); `localStorage` yalnız web önizlemesi içindir.
+#[test]
+fn first_appearance_is_applied_without_a_transition_and_never_stored_in_the_app() {
+    let apply = js_function_body(APP_JS, "function applyAppearance(");
+    assert!(
+        apply.contains("immediate"),
+        "ilk uygulama geçişsiz olabilmeli"
+    );
+    let init = js_function_body(APP_JS, "async function initSettingsControls(");
+    assert!(
+        init.contains("applyAppearance(appearance, { immediate: true })"),
+        "açılışta tema geçişsiz uygulanır"
+    );
+    // Asıl açılış yolu: tercih IPC'den gelince (ve web önizlemede localStorage'dan) tema uygulanır.
+    let boot = js_function_body(APP_JS, "async function loadInitialPreferences(");
+    for needed in [
+        "applyAppearance(prefs.appearance || 'Açık', { immediate: true })",
+        "applyAppearance(storedAppearance || 'Açık', { immediate: true })",
+    ] {
+        assert!(
+            boot.contains(needed),
+            "loadInitialPreferences {needed} kullanmalı"
+        );
+    }
+    let store = APP_JS
+        .find("localStorage.setItem(APPEARANCE_STORAGE_KEY")
+        .expect("web önizleme yazımı");
+    assert!(
+        APP_JS[store.saturating_sub(160)..store].contains("!window.__TAURI__"),
+        "uygulamada tercih localStorage'a yazılmaz"
     );
 }
 

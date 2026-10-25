@@ -4,6 +4,7 @@
 //! always revalidate through the existing verified Trash-move pipeline.
 
 pub mod apps;
+pub mod boot;
 pub mod browser;
 pub mod disk_map;
 pub mod folders;
