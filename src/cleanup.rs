@@ -653,6 +653,7 @@ fn full_display_path(candidate: &FileCandidate) -> std::path::PathBuf {
         scanner::roots::RootKind::SafariData => "~/Library/Safari",
         scanner::roots::RootKind::SafariCache => "~/Library/Caches/com.apple.Safari",
         scanner::roots::RootKind::ChromeProfiles => "~/Library/Application Support/Google/Chrome",
+        scanner::roots::RootKind::ChromeCacheProfiles => "~/Library/Caches/Google/Chrome",
         scanner::roots::RootKind::FirefoxProfiles => {
             "~/Library/Application Support/Firefox/Profiles"
         }

@@ -763,6 +763,7 @@ impl QuickCleanView {
             scanner::roots::RootKind::ChromeProfiles => {
                 "~/Library/Application Support/Google/Chrome"
             }
+            scanner::roots::RootKind::ChromeCacheProfiles => "~/Library/Caches/Google/Chrome",
             scanner::roots::RootKind::FirefoxProfiles => {
                 "~/Library/Application Support/Firefox/Profiles"
             }
