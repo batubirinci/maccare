@@ -205,7 +205,25 @@ fn scan_safari(home: &Dir, result: &mut BrowserScanResult) {
     }
 }
 
+/// Chrome on macOS (Chromium docs/user_data_dir.md, chrome/common/chrome_constants.h): profiles
+/// live in `~/Library/Application Support/Google/Chrome/<profile>`; the HTTP cache lives in the
+/// user cache dir `~/Library/Caches/Google/Chrome/<profile>/Cache`; since Chrome 96 the cookie
+/// database is `<profile>/Network/Cookies` (older versions: `<profile>/Cookies`, still listed).
 fn scan_chrome(home: &Dir, result: &mut BrowserScanResult) {
+    if let Some(ctx) = open_root_ctx(home, RootKind::ChromeCacheProfiles) {
+        for profile in profile_dirs(home, &ctx, is_chrome_profile) {
+            for cache_dir in ["Cache", "Code Cache"] {
+                walk_cache(
+                    home,
+                    &ctx,
+                    BrowserKind::Chrome,
+                    &profile,
+                    &Path::new(&profile).join(cache_dir),
+                    result,
+                );
+            }
+        }
+    }
     let Some(ctx) = open_root_ctx(home, RootKind::ChromeProfiles) else {
         return;
     };
@@ -213,6 +231,7 @@ fn scan_chrome(home: &Dir, result: &mut BrowserScanResult) {
         for (leaf, category) in [
             ("History", BrowserCategory::History),
             ("Cookies", BrowserCategory::Cookies),
+            ("Network/Cookies", BrowserCategory::Cookies),
             ("Login Data", BrowserCategory::Autofill),
             ("Web Data", BrowserCategory::Autofill),
         ] {

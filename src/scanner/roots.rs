@@ -10,6 +10,9 @@ pub enum RootKind {
     SafariData,
     SafariCache,
     ChromeProfiles,
+    /// Chrome's user cache dir (`~/Library/Caches/Google/Chrome/<profile>`): the HTTP cache lives
+    /// under `<profile>/Cache`, not in the profile dir (Chromium docs/user_data_dir.md).
+    ChromeCacheProfiles,
     FirefoxProfiles,
     FirefoxCacheProfiles,
     /// Deep-analysis opt-in roots (absent from `user_roots`). Constructed only
@@ -37,6 +40,7 @@ impl RootKind {
             Self::SafariData
             | Self::SafariCache
             | Self::ChromeProfiles
+            | Self::ChromeCacheProfiles
             | Self::FirefoxProfiles
             | Self::FirefoxCacheProfiles => CleanCategory::BrowserHistory,
             Self::Downloads => CleanCategory::Downloads,
@@ -76,6 +80,7 @@ impl RootKind {
             Self::ChromeProfiles => {
                 ["Library", "Application Support", "Google", "Chrome"].as_slice()
             }
+            Self::ChromeCacheProfiles => ["Library", "Caches", "Google", "Chrome"].as_slice(),
             Self::FirefoxProfiles => {
                 ["Library", "Application Support", "Firefox", "Profiles"].as_slice()
             }
@@ -96,6 +101,7 @@ impl RootKind {
             Self::SafariData => "Safari Verileri",
             Self::SafariCache => "Safari Önbelleği",
             Self::ChromeProfiles => "Chrome Profilleri",
+            Self::ChromeCacheProfiles => "Chrome Önbelleği",
             Self::FirefoxProfiles => "Firefox Profilleri",
             Self::FirefoxCacheProfiles => "Firefox Önbelleği",
             Self::Downloads => "İndirilenler",

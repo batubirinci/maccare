@@ -1754,7 +1754,6 @@ fn s07_browser_scan_matrix() {
 }
 
 #[test]
-#[ignore = "BUG P19-B6: Chrome Network/Cookies taranmıyor"]
 fn s07_chrome_cookies_under_network_folder_are_scanned() {
     let _s = serial();
     let (_g, home) = fake_home();
@@ -1772,7 +1771,6 @@ fn s07_chrome_cookies_under_network_folder_are_scanned() {
 }
 
 #[test]
-#[ignore = "BUG P19-B5: Library/Caches/Google/Chrome ne Hızlı Temizlik ne Tarayıcı taramasında"]
 fn s07_chrome_cache_under_library_caches_is_covered_by_quick_or_browser_scan() {
     let _s = serial();
     let (_g, home) = fake_home();
@@ -1808,6 +1806,109 @@ fn s07_chrome_cache_under_library_caches_is_covered_by_quick_or_browser_scan() {
         quick_bytes + browser_bytes >= 2048 + 4096,
         "Library/Caches/Google/Chrome ne Hızlı Temizlik'te ne Tarayıcı ekranında"
     );
+}
+
+/// Chromium belgeleri (docs/user_data_dir.md): macOS'ta kullanıcı önbellek klasörü
+/// `~/Library/Caches/Google/Chrome/<profil>`; HTTP önbelleği onun altındaki `Cache`, çerez
+/// veritabanı ise profilin `Network/Cookies` dosyasıdır (chrome_constants.h: kCacheDirname,
+/// kNetworkDataDirname, kCookieFilename). Tarayıcı ekranı ikisini de listeler ve temizler.
+#[test]
+fn s07_chrome_real_cache_is_listed_by_profile_and_cleaned_without_touching_its_siblings() {
+    let _s = serial();
+    let (_g, home) = fake_home();
+    std::fs::create_dir_all(home.join(".Trash")).unwrap();
+    let root = "Library/Caches/Google/Chrome";
+    filled(
+        &home.join(format!("{root}/Default/Cache/Cache_Data/f1")),
+        4096,
+    );
+    filled(
+        &home.join(format!("{root}/Profile 1/Cache/Cache_Data/g1")),
+        100,
+    );
+    // Profil olmayan kardeş klasör ve üst dizindeki dosya listelenmez.
+    filled(&home.join(format!("{root}/ShaderCache/s1")), 77);
+    filled(&home.join(format!("{root}/loose.bin")), 5);
+    let scan = browser_cmd::scan_browser_at(&home).unwrap();
+    let mut rows: Vec<(String, String, u64)> = scan
+        .entries
+        .iter()
+        .filter(|e| e.path.starts_with("Chrome Önbelleği/"))
+        .map(|e| (e.profile.clone(), e.category.clone(), e.size_bytes))
+        .collect();
+    rows.sort();
+    assert_eq!(
+        rows,
+        [
+            ("Default".to_owned(), "Cache".to_owned(), 4096),
+            ("Profile 1".to_owned(), "Cache".to_owned(), 100),
+        ]
+    );
+
+    let selection = pick(&scan.entries, |e| {
+        e.path.starts_with("Chrome Önbelleği/") && e.profile == "Default"
+    });
+    let report =
+        browser_cmd::clean_browser_with_mode(&home, &selection, DisposalMode::Trash).unwrap();
+    assert_eq!(
+        (report.moved_count, report.failed_count),
+        (1, 0),
+        "{:?}",
+        report.issues
+    );
+    assert!(
+        !home
+            .join(format!("{root}/Default/Cache/Cache_Data/f1"))
+            .exists()
+    );
+    for kept in [
+        "Profile 1/Cache/Cache_Data/g1",
+        "ShaderCache/s1",
+        "loose.bin",
+    ] {
+        assert!(home.join(format!("{root}/{kept}")).exists(), "{kept}");
+    }
+}
+
+#[test]
+fn s07_chrome_network_cookies_are_cleaned_and_history_stays() {
+    let _s = serial();
+    let (_g, home) = fake_home();
+    std::fs::create_dir_all(home.join(".Trash")).unwrap();
+    filled(&home.join(format!("{CHROME}/Default/Network/Cookies")), 64);
+    filled(&home.join(format!("{CHROME}/Default/Cookies")), 8);
+    filled(&home.join(format!("{CHROME}/Default/History")), 10);
+    let scan = browser_cmd::scan_browser_at(&home).unwrap();
+    let mut cookie_paths: Vec<_> = scan
+        .entries
+        .iter()
+        .filter(|e| e.category == "Cookies")
+        .map(|e| (e.path.clone(), e.size_bytes))
+        .collect();
+    cookie_paths.sort();
+    assert_eq!(
+        cookie_paths,
+        [
+            ("Chrome Profilleri/Default/Cookies".to_owned(), 8),
+            ("Chrome Profilleri/Default/Network/Cookies".to_owned(), 64),
+        ],
+        "eski ve yeni yerleşim birlikte"
+    );
+    let selection = pick(&scan.entries, |e| e.category == "Cookies");
+    let report =
+        browser_cmd::clean_browser_with_mode(&home, &selection, DisposalMode::Trash).unwrap();
+    assert_eq!(
+        (report.moved_count, report.failed_count),
+        (2, 0),
+        "{:?}",
+        report.issues
+    );
+    assert!(
+        !home
+            .join(format!("{CHROME}/Default/Network/Cookies"))
+            .exists()
+    );
+    assert!(home.join(format!("{CHROME}/Default/History")).exists());
 }
 
 #[test]
