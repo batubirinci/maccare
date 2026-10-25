@@ -334,6 +334,9 @@ struct LeftoverState {
     app_relative: std::path::PathBuf,
     app_device: u64,
     app_inode: u64,
+    /// Roots searched for another installed copy of the same bundle id.
+    roots: Vec<AppScanRoot>,
+    bundle_id: String,
     items: Vec<scanner::leftovers::Leftover>,
 }
 
@@ -355,6 +358,49 @@ impl LeftoverState {
             Err(error) => Err(error),
         }
     }
+}
+
+/// A bundle with the same `CFBundleIdentifier` (case-insensitive) that is still
+/// installed in one of `roots`, other than `skip` (root path, bundle name). A
+/// missing root is skipped, any other open error fails closed.
+fn other_installed_copy(
+    roots: &[AppScanRoot],
+    bundle_id: &str,
+    skip: Option<(&Path, &Path)>,
+) -> std::io::Result<Option<std::path::PathBuf>> {
+    for scan_root in roots {
+        let root = match SelectedRoot::open(&scan_root.path) {
+            Ok(root) => root,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(error),
+        };
+        for entry in root.dir.read_dir(".")?.flatten() {
+            let name = entry.file_name();
+            let is_app = Path::new(&name)
+                .extension()
+                .is_some_and(|extension| extension.eq_ignore_ascii_case("app"));
+            if !is_app || skip == Some((scan_root.path.as_path(), Path::new(&name))) {
+                continue;
+            }
+            let Ok(meta) = root.dir.symlink_metadata(&name) else {
+                continue;
+            };
+            if meta.file_type().is_symlink() || !meta.is_dir() {
+                continue;
+            }
+            let Ok(identity) = root
+                .dir
+                .open_dir(&name)
+                .and_then(|dir| scanner::leftovers::read_identity(&dir))
+            else {
+                continue;
+            };
+            if identity.bundle_id.eq_ignore_ascii_case(bundle_id) {
+                return Ok(Some(scan_root.path.join(&name)));
+            }
+        }
+    }
+    Ok(None)
 }
 
 /// One-shot leftover review slot: scan stores, clean takes.
@@ -410,8 +456,16 @@ pub(crate) fn scan_app_leftovers_at(
     }
     let identity = scanner::leftovers::read_identity(&root.dir.open_dir(&relative)?)?;
     let home_dir = scanner::open_verified_home(home)?;
-    let (items, issues) =
+    let (items, mut issues) =
         scanner::leftovers::find(&home_dir, &identity, &root_path.join(&relative));
+    if let Ok(Some(other)) =
+        other_installed_copy(roots, &identity.bundle_id, Some((&root_path, &relative)))
+    {
+        issues.push(format!(
+            "Aynı paket kimliğine sahip başka bir kopya kurulu: {}. Bu kopya kaldırılana kadar kalıntılar silinmez.",
+            other.display()
+        ));
+    }
     let state_id = super::next_state_id();
     let dto = LeftoverScanDto {
         state_id,
@@ -438,6 +492,8 @@ pub(crate) fn scan_app_leftovers_at(
         app_relative: relative,
         app_device: meta.dev(),
         app_inode: meta.ino(),
+        roots: roots.to_vec(),
+        bundle_id: identity.bundle_id,
         items,
     });
     Ok(dto)
@@ -480,6 +536,13 @@ pub(crate) fn clean_app_leftovers_with_mode(
         return Err(invalid_input(
             "Uygulama hâlâ yerinde; önce uygulamayı kaldırın",
         ));
+    }
+    // Aynı kimlikli başka kopya kuruluysa kalıntılar onun verisidir: reddet, taramayı koru.
+    if let Some(other) = other_installed_copy(&state.roots, &state.bundle_id, None)? {
+        return Err(invalid_input(&format!(
+            "Aynı paket kimliğine sahip başka bir kopya hâlâ kurulu ({}); kalıntılar silinmedi, o kopyayı kaldırdıktan sonra tekrar deneyin",
+            other.display()
+        )));
     }
     let LeftoverState { home, items, .. } = guard.take().expect("az önce doğrulandı");
     drop(guard);

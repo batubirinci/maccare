@@ -660,7 +660,6 @@ fn s04_bad_or_hostile_identities() {
 }
 
 #[test]
-#[ignore = "BUG P19-B2: aynı kimlikli öteki kopya kuruluyken kalıntı temizliği kullanıcı verisini siler"]
 fn s04_other_copy_of_the_same_app_still_installed() {
     let _s = serial();
     let (_g, home) = fake_home();
@@ -688,6 +687,50 @@ fn s04_other_copy_of_the_same_app_still_installed() {
                 .exists(),
         "aynı paket kimlikli öteki kopya hâlâ kuruluyken kullanıcı verisi kalıcı silindi"
     );
+}
+
+#[test]
+fn s04_refused_clean_keeps_the_scan_and_the_data_until_the_other_copy_is_gone() {
+    let _s = serial();
+    let (_g, home) = fake_home();
+    std::fs::create_dir_all(home.join(".Trash")).unwrap();
+    let user_copy = home.join("Applications/Widget.app");
+    let shared_copy = home.join("SharedApps/Widget Kopya.app");
+    make_app(&user_copy, "com.acme.Widget", "Widget", 10);
+    // Kimlik harf büyüklüğüne bakmaz, dosya adı da farklı olabilir.
+    make_app(&shared_copy, "COM.ACME.WIDGET", "Widget", 10);
+    let data = home.join("Library/Application Support/com.acme.Widget/user-data");
+    mk(
+        &home,
+        "Library/Application Support/com.acme.Widget/user-data",
+    );
+    let scan = leftover_scan(&home, &user_copy);
+    assert!(
+        scan.issues
+            .iter()
+            .any(|issue| issue.contains("Widget Kopya.app") && issue.contains("kopya")),
+        "tarama öteki kopyayı söylemeli: {:?}",
+        scan.issues
+    );
+    std::fs::rename(&user_copy, home.join(".Trash/Widget.app")).unwrap();
+
+    let error =
+        apps_cmd::clean_app_leftovers_with_mode(scan.state_id, &[0], Some(DisposalMode::Delete))
+            .expect_err("öteki kopya kuruluyken reddedilmeli");
+    assert!(error.to_string().contains("başka bir kopya"), "{error}");
+    assert!(data.exists(), "kullanıcı verisi yerinde kalmalı");
+
+    // Tarama tüketilmedi: öteki kopya gidince aynı taramayla temizlenir.
+    std::fs::remove_dir_all(&shared_copy).unwrap();
+    let report =
+        apps_cmd::clean_app_leftovers_with_mode(scan.state_id, &[0], Some(DisposalMode::Delete))
+            .unwrap();
+    assert_eq!(
+        (report.moved_count, report.failed_count),
+        (1, 0),
+        "{report:?}"
+    );
+    assert!(!data.exists());
 }
 
 // ---------------------------------------------------------------------------
