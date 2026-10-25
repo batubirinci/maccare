@@ -890,8 +890,9 @@ fn n10d_apfs_normalization_and_invalid_utf8_names_are_handled_without_panic() {
     }
 }
 
+/// Çöp adı `maccare-<pid>-<n>-<ad>`: 255 baytlık ad sınırı aşılmasın diye ad kesilir, uzantı kalır.
 #[test]
-fn n10e_255_byte_name_can_be_deleted_but_cannot_be_moved_to_trash() {
+fn n10e_255_byte_name_moves_to_trash_with_a_cut_name_that_keeps_its_extension() {
     let _s = serial();
     let sb = sandbox();
     make_trash(&sb.home);
@@ -901,25 +902,43 @@ fn n10e_255_byte_name_can_be_deleted_but_cannot_be_moved_to_trash() {
     qk::start_quick_scan_at(&sb.home).unwrap();
     let report =
         qk::perform_quick_clean_at(&["Caches".to_owned()], Some(DisposalMode::Trash)).unwrap();
-    eprintln!("[n10e] Trash modu, 255 baytlık ad: {report:?}");
-    // Güvenli başarısızlık şart: dosya kaybolmamalı ve yarım Çöp girdisi kalmamalı.
+    assert_eq!(report.moved_count, 1, "{report:?}");
+    assert!(!present(&path));
+    let names = trash_names(&sb.home);
+    assert_eq!(names.len(), 1, "{names:?}");
+    assert!(names[0].len() <= 255, "{} bayt", names[0].len());
     assert!(
-        report.moved_count == 1 || (path.is_file() && trash_names(&sb.home).is_empty()),
-        "{report:?} / çöp: {:?}",
-        trash_names(&sb.home)
+        names[0].starts_with("maccare-") && names[0].ends_with(".bin"),
+        "{}",
+        names[0]
     );
-    // Kalıcı silme aynı adı sorunsuz siler.
-    if path.is_file() {
-        qk::start_quick_scan_at(&sb.home).unwrap();
-        let report =
-            qk::perform_quick_clean_at(&["Caches".to_owned()], Some(DisposalMode::Delete)).unwrap();
-        assert_eq!(report.moved_count, 1, "{report:?}");
-        assert!(!present(&path));
-    }
+}
+
+/// Kesme UTF-8 karakter sınırında yapılır: çok baytlı adlar geçersiz ada dönüşmez.
+#[test]
+fn n10g_multibyte_long_names_are_cut_on_a_character_boundary() {
+    let _s = serial();
+    let sb = sandbox();
+    make_trash(&sb.home);
+    // 3 baytlık karakterler: 83 x 3 + ".bin" = 253 bayt (kaynak ad geçerli), Çöp öneki 255'i aşar.
+    let long = format!("{}.bin", "\u{20AC}".repeat(83));
+    assert_eq!(long.len(), 253);
+    cache(&sb.home, &format!("c/{long}"), &[1; 64], 30);
+    qk::start_quick_scan_at(&sb.home).unwrap();
+    let report =
+        qk::perform_quick_clean_at(&["Caches".to_owned()], Some(DisposalMode::Trash)).unwrap();
+    assert_eq!(report.moved_count, 1, "{report:?}");
+    let raw: Vec<_> = fs::read_dir(sb.home.join(".Trash"))
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    assert_eq!(raw.len(), 1);
+    let name = raw[0].to_str().expect("Çöp adı geçerli UTF-8 olmalı");
+    assert!(name.len() <= 255, "{} bayt", name.len());
+    assert!(name.ends_with(".bin"), "{name}");
 }
 
 #[test]
-#[ignore = "BUG P17-B4: Çöp adı `maccare-<pid>-<n>-<ad>` önekiyle 255 baytı aşınca yaklaşık 240+ baytlık adlı dosya Çöp'e taşınamıyor (ENAMETOOLONG)"]
 fn n10f_long_file_names_up_to_255_bytes_move_to_trash() {
     let _s = serial();
     let sb = sandbox();

@@ -919,7 +919,6 @@ fn s05_symlink_inside_a_leftover_is_never_followed() {
 }
 
 #[test]
-#[ignore = "BUG P19-B3: kalıntı klasörünün mtime değişimi taşımayı reddettiriyor"]
 fn s05_leftover_directory_that_gets_a_new_child_after_scan() {
     let _s = serial();
     let (_g, home) = fake_home();
@@ -945,6 +944,36 @@ fn s05_leftover_directory_that_gets_a_new_child_after_scan() {
         (report.moved_count, report.failed_count),
         (1, 0),
         "yeni dosya klasör kimliğini (dev/ino) bozmaz; taşıma sürmeli"
+    );
+}
+
+/// Klasör kimliği yalnız dev/ino'dur; dosya kalıntısı ise taramadan sonra değiştiyse yine reddedilir.
+#[test]
+fn s05_leftover_file_modified_after_scan_is_still_refused() {
+    let _s = serial();
+    let (_g, home) = fake_home();
+    let app = gone_app(&home, "com.acme.Widget", "Widget");
+    mk(&home, "Library/Preferences/com.acme.Widget.plist");
+    let scan = leftover_scan(&home, &app);
+    uninstall_by_hand(&home, &app);
+    std::thread::sleep(Duration::from_millis(20));
+    std::fs::write(
+        home.join("Library/Preferences/com.acme.Widget.plist"),
+        b"changed after the scan",
+    )
+    .unwrap();
+
+    let report =
+        apps_cmd::clean_app_leftovers_with_mode(scan.state_id, &[0], Some(DisposalMode::Trash))
+            .unwrap();
+    assert_eq!(
+        (report.moved_count, report.failed_count),
+        (0, 1),
+        "{report:?}"
+    );
+    assert!(
+        home.join("Library/Preferences/com.acme.Widget.plist")
+            .exists()
     );
 }
 
