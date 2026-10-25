@@ -843,9 +843,17 @@ fn broken_home_and_corrupted_store_return_defined_errors() {
 
         let prefs = prefs_cmd::get_preferences().expect("bozuk ayar → varsayılanla Ok");
         assert_eq!(prefs.duplicate_minimum_bytes, 1024 * 1024);
-        let stats = block_on(quick_cmd::get_statistics()).expect("bozuk istatistik → Ok");
-        assert_eq!(stats.task_count, 0);
-        assert!(stats.history.is_empty());
+        assert!(
+            prefs.issue.is_some(),
+            "bozuk ayar dosyası ekranda söylenmeli"
+        );
+        // Bozuk defter sıfır gibi görünmez (P18-B3): Türkçe neden ve çıkış yolu gelir.
+        let stats_error =
+            block_on(quick_cmd::get_statistics()).expect_err("bozuk istatistik → Err");
+        assert!(
+            stats_error.contains("statistics.toml") && stats_error.contains("Kayıtları sil"),
+            "{stats_error}"
+        );
 
         // Geçerli kayıt bozuk dosyanın üzerine yazabilmeli.
         let mut next = prefs;

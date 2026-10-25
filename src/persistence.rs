@@ -61,23 +61,135 @@ impl Default for Preferences {
     }
 }
 
+/// One range check of `Preferences::validate`: the sentence the Settings screen shows when a
+/// save is refused, and the reset `load_preferences` applies to a saved value that is out of range.
+struct Bound {
+    label: &'static str,
+    message: &'static str,
+    holds: fn(&Preferences) -> bool,
+    reset: fn(&mut Preferences, &Preferences),
+}
+
+const BOUNDS: &[Bound] = &[
+    Bound {
+        label: "Hızlı temizlik yaşı",
+        message: "Hızlı temizlik yaşı 1 ile 3650 gün arasında olmalı.",
+        holds: |p| (1..=3650).contains(&p.quick_clean_age_days),
+        reset: |p, d| p.quick_clean_age_days = d.quick_clean_age_days,
+    },
+    Bound {
+        label: "Büyük dosya eşiği",
+        message: "Büyük dosya eşiği 1 ile 10240 MB arasında olmalı.",
+        holds: |p| (1..=10 * 1024 * 1024 * 1024).contains(&p.clutter_minimum_bytes),
+        reset: |p, d| p.clutter_minimum_bytes = d.clutter_minimum_bytes,
+    },
+    Bound {
+        label: "Eski indirilenler eşiği",
+        message: "Eski indirilenler eşiği 1 ile 3650 gün arasında olmalı.",
+        holds: |p| (1..=3650).contains(&p.clutter_minimum_age_days),
+        reset: |p, d| p.clutter_minimum_age_days = d.clutter_minimum_age_days,
+    },
+    Bound {
+        label: "Çift dosya alt sınırı",
+        message: "Çift dosya alt sınırı 0 ile 1024 MB arasında olmalı.",
+        holds: |p| p.duplicate_minimum_bytes <= 1024 * 1024 * 1024,
+        reset: |p, d| p.duplicate_minimum_bytes = d.duplicate_minimum_bytes,
+    },
+    Bound {
+        label: "Büyük uygulama eşiği",
+        message: "Büyük uygulama eşiği 0 ile 512 GB arasında olmalı.",
+        holds: |p| p.large_app_bytes <= 512 * 1024 * 1024 * 1024,
+        reset: |p, d| p.large_app_bytes = d.large_app_bytes,
+    },
+    Bound {
+        label: "Disk uyarı eşiği",
+        message: "Disk uyarı eşiği %50 ile %99 arasında olmalı.",
+        holds: |p| (50..=99).contains(&p.disk_warning_percent),
+        reset: |p, d| p.disk_warning_percent = d.disk_warning_percent,
+    },
+    Bound {
+        label: "Yazı boyutu",
+        message: "Yazı boyutu %100 ile %150 arasında olmalı.",
+        holds: |p| (100..=150).contains(&p.ui_scale_percent),
+        reset: |p, d| p.ui_scale_percent = d.ui_scale_percent,
+    },
+];
+
+/// Shown when a clean was not recorded because a state file is unusable. The Settings and
+/// Statistics screens carry the buttons these sentences name.
+const PREFERENCES_NOT_RECORDED: &str = "Ayar dosyası (preferences.toml) bozuk olduğu için bu temizlik istatistiğe yazılmadı. Ayarlar ekranından ayarları kaydederek dosyayı onarabilirsiniz.";
+pub const LEDGER_NOT_RECORDED: &str = "İstatistik defteri (statistics.toml) bozuk olduğu için bu temizlik kaydedilmedi. İstatistikler ekranındaki \"Kayıtları sil\" düğmesiyle defteri sıfırlayabilirsiniz.";
+pub const LEDGER_UNREADABLE: &str = "İstatistik dosyası (statistics.toml) bozuk; kayıtlar okunamıyor. İstatistikler ekranındaki \"Kayıtları sil\" düğmesiyle sıfırlayabilirsiniz (bozuk kayıtlar da silinir).";
+
 impl Preferences {
-    /// Reject thresholds outside safe, useful bounds.
+    /// Reject thresholds outside safe, useful bounds; the message is the user-facing sentence.
     pub fn validate(&self) -> io::Result<()> {
-        if !(1..=3650).contains(&self.quick_clean_age_days)
-            || !(1..=10 * 1024 * 1024 * 1024).contains(&self.clutter_minimum_bytes)
-            || !(1..=3650).contains(&self.clutter_minimum_age_days)
-            || self.duplicate_minimum_bytes > 1024 * 1024 * 1024
-            || self.large_app_bytes > 512 * 1024 * 1024 * 1024
-            || !(50..=99).contains(&self.disk_warning_percent)
-            || !(100..=150).contains(&self.ui_scale_percent)
-        {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "preference threshold is out of range",
-            ));
+        match BOUNDS.iter().find(|bound| !(bound.holds)(self)) {
+            Some(bound) => Err(io::Error::new(io::ErrorKind::InvalidInput, bound.message)),
+            None => Ok(()),
         }
-        Ok(())
+    }
+
+    /// Read a saved file: a valid one as is; otherwise every readable, in-range field is kept and
+    /// only the broken ones fall back to the default (so a bad threshold cannot silently turn the
+    /// saved statistics opt-out back on). A file that does not parse at all gives the defaults.
+    fn parse(text: &str) -> Loaded<Self> {
+        if let Ok(value) = toml::from_str::<Self>(text)
+            && value.validate().is_ok()
+        {
+            return Loaded { value, issue: None };
+        }
+        let Ok(table) = text.parse::<toml::Table>() else {
+            return Loaded {
+                value: Self::default(),
+                issue: Some(
+                    "Ayar dosyası (preferences.toml) okunamadı; varsayılanlar gösteriliyor. Kaydederseniz bozuk dosya preferences.toml.bozuk-… adıyla saklanır."
+                        .to_owned(),
+                ),
+            };
+        };
+        let defaults = Self::default();
+        let mut value = Self::default();
+        let mut broken: Vec<String> = Vec::new();
+        macro_rules! take {
+            ($($field:ident),+ $(,)?) => {$(
+                if let Some(raw) = table.get(stringify!($field)) {
+                    match raw.clone().try_into() {
+                        Ok(parsed) => value.$field = parsed,
+                        Err(_) => broken.push(stringify!($field).to_owned()),
+                    }
+                }
+            )+};
+        }
+        take!(
+            quick_clean_age_days,
+            clutter_minimum_bytes,
+            clutter_minimum_age_days,
+            keep_local_statistics,
+            reduce_motion,
+            appearance,
+            ignore_hidden_files,
+            duplicate_minimum_bytes,
+            large_app_bytes,
+            disk_warning_percent,
+            ui_scale_percent,
+            protected_cookie_domains,
+            default_disposal,
+        );
+        for bound in BOUNDS {
+            if !(bound.holds)(&value) {
+                (bound.reset)(&mut value, &defaults);
+                broken.push(bound.label.to_owned());
+            }
+        }
+        let issue = format!(
+            "Ayar dosyasında (preferences.toml) geçersiz değerler var: {}. Bunlar için varsayılan gösteriliyor, diğer ayarlar korundu. Kaydederseniz bozuk dosya preferences.toml.bozuk-… adıyla saklanır.",
+            broken.join(", ")
+        );
+        Loaded {
+            value,
+            issue: Some(issue),
+        }
     }
 }
 
@@ -197,23 +309,11 @@ impl LocalStore {
         })
     }
 
-    /// Return defaults on missing, corrupt, or invalid data without rewriting the source.
+    /// Defaults when the file is missing; the readable fields (the rest default, `issue` names
+    /// them) when it is corrupt or out of range. Never rewrites the source.
     pub fn load_preferences(&self) -> Loaded<Preferences> {
         match self.read_text("preferences.toml") {
-            Ok(text) => match toml::from_str::<Preferences>(&text) {
-                Ok(value) if value.validate().is_ok() => Loaded { value, issue: None },
-                Ok(_) => Loaded {
-                    value: Preferences::default(),
-                    issue: Some(
-                        "Kaydedilmiş ayar sınır dışında; güvenli varsayılanlar kullanılıyor."
-                            .to_owned(),
-                    ),
-                },
-                Err(error) => Loaded {
-                    value: Preferences::default(),
-                    issue: Some(format!("Ayar dosyası okunamadı: {error}")),
-                },
-            },
+            Ok(text) => Preferences::parse(&text),
             Err(error) if error.kind() == io::ErrorKind::NotFound => Loaded {
                 value: Preferences::default(),
                 issue: None,
@@ -229,7 +329,27 @@ impl LocalStore {
     pub fn save_preferences(&self, preferences: &Preferences) -> io::Result<()> {
         preferences.validate()?;
         let text = toml::to_string(preferences).map_err(io::Error::other)?;
-        self.with_transaction(|| self.atomic_write("preferences.toml", text.as_bytes()))
+        self.with_transaction(|| {
+            // Bozuk dosya yedeksiz ezilmez: kullanıcı elle düzeltebilsin.
+            if self.load_preferences().issue.is_some() {
+                self.keep_corrupt_copy("preferences.toml")?;
+            }
+            self.atomic_write("preferences.toml", text.as_bytes())
+        })
+    }
+
+    /// Copy the current bytes of `name` to `<name>.bozuk-<unix seconds>` before it is replaced.
+    fn keep_corrupt_copy(&self, name: &str) -> io::Result<()> {
+        let bytes = match self.read_bytes(name) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(error) => return Err(error),
+        };
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs();
+        self.atomic_write(&format!("{name}.bozuk-{stamp}"), &bytes)
     }
 
     /// Load local successful-operation history with nonfatal corrupt fallback.
@@ -251,6 +371,16 @@ impl LocalStore {
                 issue: Some(format!("İstatistik dosyası açılamadı: {error}")),
             },
         }
+    }
+
+    /// Delete the statistics ledger ("Kayıtları sil"); it also repairs a corrupt one. A symlinked
+    /// ledger is unlinked itself, never its target. Returns whether a ledger was there.
+    pub fn reset_statistics(&self) -> io::Result<bool> {
+        self.with_transaction(|| match self.directory.remove_file("statistics.toml") {
+            Ok(()) => Ok(true),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+            Err(error) => Err(error),
+        })
     }
 
     /// Record one successful item using the privacy setting saved at commit time.
@@ -310,14 +440,22 @@ impl LocalStore {
         }
         self.with_transaction(|| {
             let preferences = self.load_preferences();
-            if preferences.issue.is_some() || !preferences.value.keep_local_statistics {
+            // Kapalı (okunabilen) tercih sessiz kalır; bozuk dosyada okunamayan alan varsayılan
+            // olarak açık görünür, o yüzden yazılmaz ve kullanıcıya söylenir.
+            if !preferences.value.keep_local_statistics {
                 return Ok(());
+            }
+            if preferences.issue.is_some() {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    PREFERENCES_NOT_RECORDED,
+                ));
             }
             let loaded = self.load_statistics();
             if loaded.issue.is_some() {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidData,
-                    "existing statistics are corrupt",
+                    LEDGER_NOT_RECORDED,
                 ));
             }
             let mut statistics = loaded.value;
@@ -366,6 +504,12 @@ impl LocalStore {
     }
 
     fn read_text(&self, name: &str) -> io::Result<String> {
+        String::from_utf8(self.read_bytes(name)?).map_err(|_| {
+            io::Error::new(io::ErrorKind::InvalidData, "state file is not valid UTF-8")
+        })
+    }
+
+    fn read_bytes(&self, name: &str) -> io::Result<Vec<u8>> {
         let before = self.directory.symlink_metadata(name)?;
         if before.file_type().is_symlink() || !before.is_file() {
             return Err(io::Error::new(
@@ -381,9 +525,9 @@ impl LocalStore {
                 "state file changed while opening",
             ));
         }
-        let mut text = String::new();
-        file.read_to_string(&mut text)?;
-        Ok(text)
+        let mut bytes = Vec::new();
+        file.read_to_end(&mut bytes)?;
+        Ok(bytes)
     }
 
     fn atomic_write(&self, name: &str, bytes: &[u8]) -> io::Result<()> {

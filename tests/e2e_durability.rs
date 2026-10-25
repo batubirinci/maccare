@@ -149,7 +149,9 @@ fn half_written_json_store_falls_back_to_defaults_without_panic() {
         .record_success_batch_with_category(OperationKind::QuickClean, StatsCategory::Cache, &[7])
         .unwrap_err();
     assert_eq!(error.kind(), io::ErrorKind::InvalidData);
-    assert!(error.to_string().contains("corrupt"));
+    // Türkçe ve çıkış yolunu söyler (P18-B4).
+    assert!(error.to_string().contains("statistics.toml"), "{error}");
+    assert!(error.to_string().contains("bozuk"), "{error}");
     assert_eq!(fs::read(dir.join("statistics.toml")).unwrap(), garbage);
 }
 
@@ -200,13 +202,18 @@ fn corrupt_preferences_fail_closed_and_write_no_statistics() {
     assert_eq!(loaded.value, Preferences::default());
     assert!(loaded.issue.is_some());
 
-    store
+    // Yazılmaz ama sessiz de geçilmez: temizlik raporuna girecek Türkçe bir hata döner (P18-B5).
+    let skipped = store
         .record_success_batch_with_category(
             OperationKind::QuickClean,
             StatsCategory::Cache,
             &[10, 20],
         )
-        .unwrap();
+        .unwrap_err();
+    assert!(
+        skipped.to_string().contains("preferences.toml"),
+        "{skipped}"
+    );
     assert!(
         !store_dir_of(&home).join("statistics.toml").exists(),
         "ayar dosyası okunamıyorsa istatistik yazılmamalı"

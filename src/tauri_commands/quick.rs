@@ -540,7 +540,14 @@ pub(crate) fn perform_quick_clean_for(
 pub(crate) fn get_statistics_at(home: &Path) -> std::io::Result<StatsDto> {
     let store = crate::persistence::LocalStore::for_home(home)
         .map_err(|error| std::io::Error::other(format!("İstatistik deposu açılamadı: {error}")))?;
-    let stats = store.load_statistics().value;
+    let loaded = store.load_statistics();
+    if loaded.issue.is_some() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            crate::persistence::LEDGER_UNREADABLE,
+        ));
+    }
+    let stats = loaded.value;
 
     let gigabytes = (stats.logical_bytes as f64) / (1024.0 * 1024.0 * 1024.0);
 
@@ -578,6 +585,18 @@ pub(crate) fn get_statistics_at(home: &Path) -> std::io::Result<StatsDto> {
         freed_bytes,
         trashed_bytes,
     })
+}
+
+/// Erase every recorded statistic (the user's explicit "Kayıtları sil"); preferences stay.
+pub(crate) fn reset_statistics_at(home: &Path) -> std::io::Result<bool> {
+    crate::persistence::LocalStore::for_home(home)?.reset_statistics()
+}
+
+#[tauri::command]
+pub async fn reset_statistics() -> Result<bool, String> {
+    let home = super::get_verified_home()
+        .map_err(|error| format!("İstatistik deposu açılamadı: {error}"))?;
+    reset_statistics_at(&home).map_err(|error| super::describe_error(&error))
 }
 
 #[tauri::command]

@@ -127,6 +127,7 @@ fn custom_dto() -> PreferencesDto {
         protected_cookie_domains: vec!["ornek.com".into(), "mail.ornek.org".into()],
         appearance: "Koyu".into(),
         default_disposal: DisposalMode::SecureDelete,
+        issue: None,
     }
 }
 
@@ -407,7 +408,6 @@ fn s02_nan_null_fractional_negative_overflow_and_string_payloads_fail_to_decode(
 }
 
 #[test]
-#[ignore = "BUG P18-B10: aralık dışı kayıt hatası İngilizce ve hangi alanın/aralığın hatalı olduğunu söylemiyor"]
 fn bug_p18_b10_range_error_message_is_turkish_and_names_the_field() {
     let (_guard, home) = fake_home();
     let mut dto = custom_dto();
@@ -454,17 +454,18 @@ fn s03_corrupt_preferences_variants_never_panic_and_fall_back_to_defaults() {
             true,
             7,
         ),
+        // Bozuk bir komşu alan geçerli alanı düşürmez (P18-B1): yaş 14 korunur.
         (
             "sayısal silme biçimi",
             b"quick_clean_age_days = 14\ndefault_disposal = 5\n".to_vec(),
             true,
-            7,
+            14,
         ),
         (
             "metin olarak bool",
             b"quick_clean_age_days = 14\nkeep_local_statistics = \"false\"\n".to_vec(),
             true,
-            7,
+            14,
         ),
         (
             "devasa sayı",
@@ -526,7 +527,7 @@ fn s03_corrupt_preferences_variants_never_panic_and_fall_back_to_defaults() {
 }
 
 #[test]
-fn s03_one_bad_field_resets_every_preference_to_defaults() {
+fn s03_one_bad_field_resets_only_that_field() {
     let (_guard, home) = fake_home();
     write_state(
         &home,
@@ -537,7 +538,18 @@ fn s03_one_bad_field_resets_every_preference_to_defaults() {
     let loaded = LocalStore::for_home(&home).unwrap().load_preferences();
 
     assert!(loaded.issue.is_some());
-    assert_eq!(loaded.value, Preferences::default(), "kısmi kurtarma yok");
+    // Kısmi kurtarma (P18-B1): yalnız bozuk eşik varsayılana döner; gizlilik, hareket, görünüm
+    // ve silme biçimi kullanıcının kayıtlı değeri olarak kalır.
+    assert_eq!(
+        loaded.value,
+        Preferences {
+            keep_local_statistics: false,
+            reduce_motion: true,
+            appearance: theme::Appearance::Dark,
+            default_disposal: DisposalMode::Delete,
+            ..Preferences::default()
+        }
+    );
 }
 
 #[test]
@@ -680,7 +692,6 @@ fn s03_failed_write_keeps_the_previous_bytes_and_leaves_no_temp_file() {
 }
 
 #[test]
-#[ignore = "BUG P18-B1: bozuk/aralık dışı preferences.toml Ayarlar'a sessizce varsayılan olarak yansır"]
 fn bug_p18_b1_corrupt_preferences_are_not_presented_as_defaults_without_notice() {
     let (_guard, home) = fake_home();
     write_state(
@@ -712,7 +723,6 @@ fn bug_p18_b1_corrupt_preferences_are_not_presented_as_defaults_without_notice()
 }
 
 #[test]
-#[ignore = "BUG P18-B1: Ayarlar'da gösterilen varsayılanlarla Kaydet, kaydedilmiş gizlilik opt-out'unu geri alır"]
 fn bug_p18_b1_next_save_silently_reverts_the_statistics_opt_out() {
     let (_guard, home) = fake_home();
     // Kullanıcı opt-out yaptı; dosyaya sonradan (elle düzenleme/başka sürüm) aralık dışı bir alan girdi.
@@ -722,11 +732,12 @@ fn bug_p18_b1_next_save_silently_reverts_the_statistics_opt_out() {
         b"quick_clean_age_days = 0\nkeep_local_statistics = false\n",
     );
 
-    // Arayüz tam bu DTO'yu alır (`currentPrefs`), bir eşiği değiştirir ve Kaydet der.
+    // Arayüz tam bu DTO'yu alır (`currentPrefs`), bir eşiği değiştirir ve Kaydet der. Geçerli
+    // alan (gizlilik tercihi) korunur: ekran 'Kapalı' gösterir, yalnız bozuk eşik varsayılana döner.
     let mut shown = prefs::get_preferences_at(&home).unwrap();
     assert!(
-        shown.keep_local_statistics,
-        "ekran 'Açık' gösterir (varsayılan)"
+        !shown.keep_local_statistics,
+        "ekran kaydedilmiş 'Kapalı'yı göstermeli"
     );
     shown.quick_clean_age_days = 14;
     prefs::save_preferences_at(&home, &shown).unwrap();
@@ -743,7 +754,6 @@ fn bug_p18_b1_next_save_silently_reverts_the_statistics_opt_out() {
 }
 
 #[test]
-#[ignore = "BUG P18-B2: Kaydet bozuk preferences.toml'ı yedeksiz ezer (istatistik dosyası için böyle bir koruma var)"]
 fn bug_p18_b2_save_over_a_corrupt_preferences_file_keeps_a_recoverable_copy() {
     let (_guard, home) = fake_home();
     let corrupt: &[u8] = b"quick_clean_age_days = 0\ndefault_disposal = \"Delete\"\nprotected_cookie_domains = [\"banka.com\"]\n";
@@ -765,7 +775,6 @@ fn bug_p18_b2_save_over_a_corrupt_preferences_file_keeps_a_recoverable_copy() {
 }
 
 #[test]
-#[ignore = "BUG P18-B3: bozuk statistics.toml iken get_statistics 'Ok(sıfır)' döner; İstatistikler ekranı 'kayıt yok' der"]
 fn bug_p18_b3_corrupt_statistics_are_reported_not_shown_as_zero() {
     let (_guard, home) = fake_home();
     write_state(
@@ -786,7 +795,6 @@ fn bug_p18_b3_corrupt_statistics_are_reported_not_shown_as_zero() {
 }
 
 #[test]
-#[ignore = "BUG P18-B4: bozuk defter her temizlikte İngilizce 'existing statistics are corrupt' hatası verir ve onarım yolu yok"]
 fn bug_p18_b4_corrupt_ledger_message_is_turkish_and_actionable() {
     let (_guard, home) = fake_home();
     write_state(&home, "statistics.toml", b"operations = ");
@@ -814,7 +822,6 @@ fn bug_p18_b4_corrupt_ledger_message_is_turkish_and_actionable() {
 }
 
 #[test]
-#[ignore = "BUG P18-B5: bozuk preferences.toml iken temizlik istatistiği sessizce yazılmaz; rapor boş"]
 fn bug_p18_b5_dropped_statistics_are_mentioned_in_the_clean_report() {
     let (_guard, home) = fake_home();
     write_state(&home, "preferences.toml", b"quick_clean_age_days = ");
@@ -837,6 +844,160 @@ fn bug_p18_b5_dropped_statistics_are_mentioned_in_the_clean_report() {
         !issues.is_empty(),
         "temizlik başarılı bildirildi ama istatistik düştü ve rapor bunu söylemiyor"
     );
+}
+
+// ---------------------------------------- P18 paketi: kurtarma, yedek, Türkçe hata
+
+fn field_error(mutate: impl FnOnce(&mut PreferencesDto)) -> String {
+    let (_guard, home) = fake_home();
+    let mut dto = custom_dto();
+    mutate(&mut dto);
+    prefs::save_preferences_at(&home, &dto)
+        .unwrap_err()
+        .to_string()
+}
+
+#[test]
+fn p18_b10_every_range_error_names_its_field_and_range_in_turkish() {
+    let cases: [(&str, String); 6] = [
+        (
+            "Hızlı temizlik",
+            field_error(|d| d.quick_clean_age_days = 0),
+        ),
+        ("Büyük dosya", field_error(|d| d.clutter_minimum_bytes = 0)),
+        (
+            "Eski indirilenler",
+            field_error(|d| d.clutter_minimum_age_days = 3651),
+        ),
+        (
+            "Çift dosya",
+            field_error(|d| d.duplicate_minimum_bytes = GIB + 1),
+        ),
+        ("Disk uyarı", field_error(|d| d.disk_warning_percent = 10)),
+        ("Yazı boyutu", field_error(|d| d.ui_scale_percent = 99)),
+    ];
+    for (label, message) in cases {
+        assert!(message.contains(label), "{label}: {message:?}");
+        assert!(
+            message.contains("arasında"),
+            "{label}: aralık yok: {message:?}"
+        );
+        assert!(
+            !message.contains("preference"),
+            "{label}: İngilizce: {message:?}"
+        );
+    }
+}
+
+#[test]
+fn p18_b1_valid_fields_survive_an_invalid_neighbour_and_the_screen_says_which_was_reset() {
+    let (_guard, home) = fake_home();
+    write_state(
+        &home,
+        "preferences.toml",
+        b"quick_clean_age_days = 0\nkeep_local_statistics = false\ndefault_disposal = \"Delete\"\nreduce_motion = true\ndisk_warning_percent = 70\nprotected_cookie_domains = [\"banka.com\"]\n",
+    );
+
+    let shown = prefs::get_preferences_at(&home).unwrap();
+
+    assert_eq!(
+        shown.quick_clean_age_days, 7,
+        "yalnız bozuk alan varsayılana döner"
+    );
+    assert!(!shown.keep_local_statistics);
+    assert_eq!(shown.default_disposal, DisposalMode::Delete);
+    assert!(shown.reduce_motion);
+    assert_eq!(shown.disk_warning_percent, 70);
+    assert_eq!(shown.protected_cookie_domains, ["banka.com"]);
+    let issue = shown.issue.expect("sorun bildirilmeli");
+    assert!(issue.contains("Hızlı temizlik"), "{issue}");
+    assert!(issue.contains("preferences.toml"), "{issue}");
+}
+
+#[test]
+fn p18_b1_wrong_type_field_is_reset_and_named() {
+    let (_guard, home) = fake_home();
+    write_state(
+        &home,
+        "preferences.toml",
+        b"quick_clean_age_days = \"abc\"\nreduce_motion = true\n",
+    );
+
+    let shown = prefs::get_preferences_at(&home).unwrap();
+
+    assert_eq!(shown.quick_clean_age_days, 7);
+    assert!(shown.reduce_motion);
+    assert!(shown.issue.expect("sorun").contains("quick_clean_age_days"));
+}
+
+#[test]
+fn p18_b1_unparsable_file_shows_defaults_with_an_issue_and_a_valid_file_has_none() {
+    let (_guard, home) = fake_home();
+    write_state(&home, "preferences.toml", b"quick_clean_age_days = ");
+    let shown = prefs::get_preferences_at(&home).unwrap();
+    assert_eq!(shown.quick_clean_age_days, 7);
+    assert!(shown.issue.expect("sorun").contains("preferences.toml"));
+
+    let (_guard2, home2) = fake_home();
+    prefs::save_preferences_at(&home2, &custom_dto()).unwrap();
+    let ok = prefs::get_preferences_at(&home2).unwrap();
+    assert!(ok.issue.is_none());
+    assert!(
+        as_json(&ok).get("issue").is_none(),
+        "sorun yokken anahtar hiç gönderilmez"
+    );
+}
+
+#[test]
+fn p18_b1_a_partly_bad_file_never_preselects_a_permanent_default_for_a_clean_without_mode() {
+    let (_guard, home) = fake_home();
+    write_state(
+        &home,
+        "preferences.toml",
+        b"quick_clean_age_days = 0\ndefault_disposal = \"Delete\"\n",
+    );
+    assert_eq!(
+        tauri_commands::resolve_mode(&home, None),
+        DisposalMode::Trash,
+        "bozuk dosyada biçim güvenli varsayılana düşer"
+    );
+}
+
+#[test]
+fn p18_b2_a_valid_preferences_file_is_not_backed_up_on_save() {
+    let (_guard, home) = fake_home();
+    prefs::save_preferences_at(&home, &custom_dto()).unwrap();
+    let before = state_names(&home);
+    prefs::save_preferences_at(&home, &recording_dto()).unwrap();
+    assert_eq!(state_names(&home), before);
+}
+
+#[test]
+fn p18_b2_an_unparsable_file_is_kept_byte_for_byte_before_it_is_replaced() {
+    let (_guard, home) = fake_home();
+    let corrupt: &[u8] = b"quick_clean_age_days = \xFF\xFE binary garbage";
+    write_state(&home, "preferences.toml", corrupt);
+
+    prefs::save_preferences_at(&home, &custom_dto()).unwrap();
+
+    let backup = state_names(&home)
+        .into_iter()
+        .find(|name| name.starts_with("preferences.toml.bozuk-"))
+        .expect("yedek dosyası");
+    assert_eq!(fs::read(store_dir(&home).join(backup)).unwrap(), corrupt);
+    assert!(prefs::get_preferences_at(&home).unwrap().issue.is_none());
+}
+
+#[test]
+fn p18_b3_the_corrupt_statistics_error_is_turkish_and_says_how_to_recover() {
+    let (_guard, home) = fake_home();
+    write_state(&home, "statistics.toml", b"operations = ");
+
+    let message = quick::get_statistics_at(&home).unwrap_err().to_string();
+
+    assert!(message.contains("statistics.toml"), "{message}");
+    assert!(message.contains("bozuk"), "{message}");
+    assert!(message.contains("Kayıtları sil"), "{message}");
 }
 
 // ------------------------------------------------------------- S04 · istatistik
@@ -1177,7 +1338,6 @@ fn s05_quick_clean_with_opt_out_still_reports_success_and_records_nothing() {
 }
 
 #[test]
-#[ignore = "BUG P18-B7: kayıtlı istatistikleri silme/sıfırlama yolu yok (opt-out yalnız yeni kaydı durdurur)"]
 fn bug_p18_b7_a_command_exists_to_erase_recorded_statistics() {
     let main_rs = fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/main.rs")).unwrap();
     let handler = main_rs
@@ -1196,6 +1356,77 @@ fn bug_p18_b7_a_command_exists_to_erase_recorded_statistics() {
         has_erase,
         "main.rs komut listesinde istatistik silen komut yok; yalnız get_statistics var"
     );
+}
+
+#[test]
+fn p18_b7_reset_removes_the_ledger_keeps_the_preferences_and_recording_resumes() {
+    let (_guard, home) = fake_home();
+    prefs::save_preferences_at(&home, &recording_dto()).unwrap();
+    let store = LocalStore::for_home(&home).unwrap();
+    store
+        .record_success_batch_with_category(OperationKind::QuickClean, StatsCategory::Cache, &[10])
+        .unwrap();
+    assert_eq!(quick::get_statistics_at(&home).unwrap().task_count, 1);
+    let prefs_before = fs::read(store_dir(&home).join("preferences.toml")).unwrap();
+
+    assert!(quick::reset_statistics_at(&home).unwrap());
+
+    assert!(!store_dir(&home).join("statistics.toml").exists());
+    let dto = quick::get_statistics_at(&home).unwrap();
+    assert_eq!((dto.task_count, dto.history.len()), (0, 0));
+    assert_eq!(
+        fs::read(store_dir(&home).join("preferences.toml")).unwrap(),
+        prefs_before
+    );
+    store
+        .record_success_batch_with_category(OperationKind::QuickClean, StatsCategory::Log, &[5])
+        .unwrap();
+    assert_eq!(quick::get_statistics_at(&home).unwrap().task_count, 1);
+
+    let (_guard2, empty_home) = fake_home();
+    assert!(
+        !quick::reset_statistics_at(&empty_home).unwrap(),
+        "silinecek defter yoksa hata değil, false"
+    );
+}
+
+#[test]
+fn p18_b7_reset_repairs_a_corrupt_ledger() {
+    let (_guard, home) = fake_home();
+    prefs::save_preferences_at(&home, &recording_dto()).unwrap();
+    write_state(&home, "statistics.toml", b"operations = ");
+    assert!(quick::get_statistics_at(&home).is_err());
+    let store = LocalStore::for_home(&home).unwrap();
+    assert!(
+        store
+            .record_success_batch_with_category(
+                OperationKind::QuickClean,
+                StatsCategory::Cache,
+                &[1]
+            )
+            .is_err()
+    );
+
+    quick::reset_statistics_at(&home).unwrap();
+
+    assert!(quick::get_statistics_at(&home).is_ok());
+    store
+        .record_success_batch_with_category(OperationKind::QuickClean, StatsCategory::Cache, &[1])
+        .unwrap();
+}
+
+#[test]
+fn p18_b7_reset_unlinks_a_symlinked_ledger_without_touching_its_target() {
+    let (_guard, home) = fake_home();
+    let secret = home.join("secret.toml");
+    fs::write(&secret, "operations = 7\n").unwrap();
+    LocalStore::for_home(&home).unwrap();
+    symlink(&secret, store_dir(&home).join("statistics.toml")).unwrap();
+
+    assert!(quick::reset_statistics_at(&home).unwrap());
+
+    assert!(fs::symlink_metadata(store_dir(&home).join("statistics.toml")).is_err());
+    assert_eq!(fs::read_to_string(&secret).unwrap(), "operations = 7\n");
 }
 
 #[test]
@@ -1695,15 +1926,14 @@ fn s09_symlinked_state_entries_are_refused_and_their_targets_stay_untouched() {
     .unwrap();
     let store = LocalStore::for_home(&home).unwrap();
     assert!(store.load_statistics().issue.is_some());
-    // Ayarlar dosyası da bağlantı olduğundan (issue) kayıt sessizce atlanır: hata dönmez.
+    // Ayarlar dosyası da bağlantı olduğundan (issue) kayıt yazılmaz ve temizlik raporuna
+    // girecek Türkçe bir hata döner (P18-B5).
+    let skipped = store
+        .record_success_batch_with_category(OperationKind::QuickClean, StatsCategory::Cache, &[1])
+        .unwrap_err();
     assert!(
-        store
-            .record_success_batch_with_category(
-                OperationKind::QuickClean,
-                StatsCategory::Cache,
-                &[1]
-            )
-            .is_ok()
+        skipped.to_string().contains("preferences.toml"),
+        "{skipped}"
     );
     // Ayarlar sağlam olsaydı istatistik bağlantısı yüzünden kayıt reddedilirdi.
     fs::remove_file(store_dir(&home).join("preferences.toml")).unwrap();

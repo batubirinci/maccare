@@ -30,6 +30,9 @@ pub struct PreferencesDto {
     /// Eski arayüz alanı göndermezse `Trash`.
     #[serde(default)]
     pub default_disposal: DisposalMode,
+    /// Kayıtlı dosya bozuk ya da aralık dışıysa nedeni (yalnız okuma; kaydederken yok sayılır).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub issue: Option<String>,
 }
 
 fn default_ui_scale() -> u16 {
@@ -52,6 +55,7 @@ impl From<&Preferences> for PreferencesDto {
             protected_cookie_domains: value.protected_cookie_domains.clone(),
             appearance: value.appearance.title().to_string(),
             default_disposal: value.default_disposal,
+            issue: None,
         }
     }
 }
@@ -89,7 +93,10 @@ fn to_preferences(dto: &PreferencesDto) -> Preferences {
 
 pub(crate) fn get_preferences_at(home: &Path) -> std::io::Result<PreferencesDto> {
     let store = LocalStore::for_home(home)?;
-    Ok(PreferencesDto::from(&store.load_preferences().value))
+    let loaded = store.load_preferences();
+    let mut dto = PreferencesDto::from(&loaded.value);
+    dto.issue = loaded.issue;
+    Ok(dto)
 }
 
 pub(crate) fn save_preferences_at(home: &Path, dto: &PreferencesDto) -> std::io::Result<()> {
