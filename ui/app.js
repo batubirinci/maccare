@@ -1442,6 +1442,7 @@
     initOverviewControls();
     initQuickCleanControls();
     initTrashShortcuts();
+    initDiskMapShortcut();
     initBrowserControls();
     initDuplicateControls();
     initPhotosControls();
@@ -1598,6 +1599,28 @@
    * warning tone based on the cached disk_warning_percent preference. Only
    * swaps classes that already exist in the design system; markup stays as-is.
    */
+  /**
+   * Disk uyarı eşiğini aşınca çubuğun renginin yanında yazılı öneri de gösterilir
+   * (yalnız renk yetmez): ne olduğu, eşik ve yer açmak için nereye bakılacağı.
+   */
+  function updateDiskFullNotice(diskPct) {
+    const notice = document.getElementById('diskFullNotice');
+    if (!notice) return;
+    const full = diskPct >= cachedDiskWarningPercent;
+    notice.hidden = !full;
+    const text = document.getElementById('diskFullText');
+    if (full && text) {
+      text.textContent = `Disk %${Math.round(diskPct)} dolu (uyarı eşiği %${cachedDiskWarningPercent}). Yer açmak için Disk Haritası'nda en büyük klasörlere bakın; Çöp'e taşınanlar Çöp boşaltılınca yer açar.`;
+    }
+  }
+
+  /** `[data-goto-diskmap]` düğmeleri Disk Haritası'nı açar. */
+  function initDiskMapShortcut() {
+    document.querySelectorAll('[data-goto-diskmap]').forEach((button) => {
+      button.addEventListener('click', () => switchView('disk-haritasi'));
+    });
+  }
+
   function applyDiskFillTone(bar, diskPct) {
     if (!bar) return;
     const warning = diskPct >= cachedDiskWarningPercent;
@@ -1690,6 +1713,7 @@
             bar.style.width = `${pct}%`;
             applyDiskFillTone(bar, pct);
           }
+          updateDiskFullNotice(diskTotal > 0 ? (diskUsed / diskTotal) * 100 : 0);
           const subText = ssdMeter.querySelector('.font-label-sm.text-on-surface-variant');
           if (subText) {
             subText.innerHTML = `<span>${diskUsed.toFixed(0)} GB Kullanılan</span><span>${(diskTotal - diskUsed).toFixed(0)} GB Serbest</span>`;
@@ -1808,7 +1832,7 @@
     });
     const categories = (scan.categories || []).filter((c) => (c.itemCount ?? 0) > 0);
     if (categories.length === 0) {
-      list.innerHTML = '<p class="p-6 rounded-2xl border-2 border-[#2C3442] font-body-md text-body-md text-on-surface">Temizlenecek bir şey bulunamadı. Mac\'in tertemiz.</p>';
+      list.innerHTML = '<p class="p-6 rounded-2xl border-2 border-[#2C3442] font-body-md text-body-md text-on-surface">Taranan alanlarda temizlenecek bir şey bulunamadı (tarayıcı verisi ve kişisel klasörler ayrı ekranlarda taranır).</p>';
       updateOverviewSelection();
       return;
     }
@@ -1872,15 +1896,30 @@
     return message.includes('Önce tarama yapılmalıdır') || message.startsWith(STALE_SCAN_PREFIX);
   }
 
+  // Genel Bakış robot cümlesi ve alt başlık gerçek duruma göre değişir; ölçülemeyen güvence yazılmaz.
+  const OVERVIEW_IDLE_HERO = {
+    quote: '"Hazırım, taramayı başlat."',
+    subtitle: 'Taramayı siz başlatırsınız; MacCare yalnız seçtiğiniz öğeleri, onayınızdan sonra temizler.',
+  };
+
+  function setOverviewHero({ quote, subtitle }) {
+    const quoteEl = document.getElementById('robotQuote');
+    if (quoteEl && quote !== undefined) quoteEl.textContent = quote;
+    const subtitleEl = document.getElementById('heroSubtitle');
+    if (subtitleEl && subtitle !== undefined) subtitleEl.textContent = subtitle;
+  }
+
   async function runOverviewScan(deep) {
     const trigger = document.getElementById(deep ? 'deepScanBtn' : 'quickScanBtn');
     const options = {
       downloads: !!document.getElementById('deepIncludeDownloads')?.checked,
       largeFiles: !!document.getElementById('deepIncludeLarge')?.checked,
     };
+    setOverviewHero({ quote: '"Taranıyor, lütfen bekleyin…"', subtitle: 'Seçili alanlar taranıyor; hiçbir dosyaya dokunulmuyor.' });
     const result = await runScanFlow('view-genel-bakis', () =>
       deep ? invokeTauriDetailed('start_deep_scan', { options }) : invokeTauriDetailed('start_quick_scan'));
     if (!result || !result.ok) {
+      setOverviewHero(OVERVIEW_IDLE_HERO);
       showInvokeError(trigger, result);
       return;
     }
@@ -1889,8 +1928,17 @@
     renderOverviewResults(scan);
 
     const totalBytes = scan.totalBytes ?? 0;
-    const quoteEl = document.getElementById('robotQuote');
-    if (quoteEl) quoteEl.textContent = `"Tarama bitti! ${formatBytes(totalBytes)} temizlenebilir dosya hazır."`;
+    if (totalBytes > 0) {
+      setOverviewHero({
+        quote: `"Tarama bitti! ${formatBytes(totalBytes)} temizlenebilir dosya hazır."`,
+        subtitle: `${formatBytes(totalBytes)} temizlenebilir dosya bulundu. Seçip onaylarsanız temizlenir.`,
+      });
+    } else {
+      setOverviewHero({
+        quote: '"Tarama bitti: bu alanlarda temizlenecek bir şey bulunamadı."',
+        subtitle: 'Taranan alanlarda (önbellek, günlük, geliştirici artıkları) temizlenecek bir şey yok. Tarayıcı verisi ve kişisel klasörler ayrı ekranlarda taranır.',
+      });
+    }
     const heroTitle = document.querySelector('#view-genel-bakis h1');
     if (heroTitle && totalBytes > 0) MacCareMotion.applyStampEffect(heroTitle, 'TEMİZLİĞE HAZIR');
   }
@@ -1950,8 +1998,10 @@
           ? `${moved} öğe ${doneText(mode)}, ${failed} öğe ${failText(mode)}. İlk sorun: ${issues[0] || 'bilinmiyor'}`
           : `Hiçbir öğe ${failText(mode)}.`);
     } else {
-      const quoteEl = document.getElementById('robotQuote');
-      if (quoteEl) quoteEl.textContent = `"Harika! ${formatBytes(freed)} ${doneText(mode)}.${trashSpaceNote(mode)}"`;
+      setOverviewHero({
+        quote: `"Harika! ${formatBytes(freed)} ${doneText(mode)}.${trashSpaceNote(mode)}"`,
+        subtitle: 'Temizlik bitti. Yeniden kontrol etmek için Hızlı Tarama\'yı kullanabilirsiniz.',
+      });
       const heroTitle = document.querySelector('#view-genel-bakis h1');
       if (heroTitle) MacCareMotion.applyStampEffect(heroTitle, 'TEMİZLENDİ');
       showResultMotion(feedbackBtn, true, `Temizlik tamamlandı: ${moved} öğe (${formatBytes(freed)}) ${doneText(mode)}.${trashSpaceNote(mode)}`, { metrics: { items: moved, bytes: freed } });

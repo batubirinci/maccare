@@ -2988,6 +2988,71 @@ fn ui_scale_setting_is_applied_and_saved() {
 }
 
 #[test]
+fn static_text_makes_no_claims_the_app_cannot_measure() {
+    // Uygulama güvenliği ya da optimizasyonu ölçmez; hiçbir şey "canlı" değildir (tarama
+    // düğmeyle başlar); "güvenle" cümleleri ek garanti ima eder; boş tarama "tertemiz" demez.
+    for claim in [
+        "Mac'iniz güvende",
+        "optimize edilmiş",
+        ">CANLI<",
+        "Canlı Tarama",
+        "Güvenle Temizlenebilir",
+        "güvenle temizleyin",
+        "güvenle yönetin",
+    ] {
+        assert!(
+            !INDEX_HTML.contains(claim),
+            "index.html '{claim}' iddiası taşımamalı"
+        );
+    }
+    assert!(!APP_JS.contains("tertemiz"), "boş sonuç 'tertemiz' demez");
+}
+
+#[test]
+fn overview_hero_text_follows_the_real_state() {
+    // Robot cümlesi ve alt başlık sabit değildir: tarama sürerken, sonuç varken ve sonuç
+    // yokken farklı, doğru bir şey söyler.
+    assert!(INDEX_HTML.contains("id=\"heroSubtitle\""));
+    let setter = js_function_body(APP_JS, "function setOverviewHero(");
+    assert!(setter.contains("robotQuote") && setter.contains("heroSubtitle"));
+    let scan = js_function_body(APP_JS, "async function runOverviewScan(");
+    assert!(
+        scan.contains("Taranıyor"),
+        "tarama sürerken robot 'Hazırım' demez"
+    );
+    assert!(
+        scan.contains("totalBytes > 0"),
+        "sonuç yokken 'temizlenebilir dosya hazır' denmez"
+    );
+    assert!(
+        scan.contains("OVERVIEW_IDLE_HERO"),
+        "başarısız taramada ilk metne dönülür"
+    );
+}
+
+#[test]
+fn a_full_disk_gets_written_advice_not_only_a_red_bar() {
+    assert!(INDEX_HTML.contains("id=\"diskFullNotice\""));
+    let at = INDEX_HTML.find("id=\"diskFullNotice\"").unwrap();
+    let notice = &INDEX_HTML[at..at + INDEX_HTML[at..].find("</div>").unwrap()];
+    assert!(
+        notice.contains("data-goto-diskmap"),
+        "Disk Haritası'na giden düğme"
+    );
+    let update = js_function_body(APP_JS, "function updateDiskFullNotice(");
+    assert!(update.contains("cachedDiskWarningPercent"));
+    assert!(update.contains("Yer açmak için"));
+    assert!(
+        APP_JS.matches("updateDiskFullNotice(").count() >= 2,
+        "tanım + ölçüm yenilenince çağrı"
+    );
+    let shortcut = js_function_body(APP_JS, "function initDiskMapShortcut(");
+    assert!(
+        shortcut.contains("[data-goto-diskmap]") && shortcut.contains("switchView('disk-haritasi'")
+    );
+}
+
+#[test]
 fn quick_clean_sends_its_scan_id_and_handles_a_replaced_scan() {
     // Genel Bakış ile Hızlı Temizlik tek küresel tarama durumunu paylaşır; her ekran kendi
     // taramasının kimliğini gönderir, arka uç başka ekran yeniden taradıysa reddeder.
