@@ -1101,7 +1101,6 @@ fn s07_unrecognised_mode_text_from_ipc_means_trash() {
 /// Çöp adı `maccare-<pid>-<n>-<ad>` olduğu için 255 baytlık dosya adı sınırına
 /// yakın adlar taşınamaz; kalıcı silme aynı dosyayı siler.
 #[test]
-#[ignore = "BUG P16-B6: 240+ baytlık dosya adı Çöp önekiyle (maccare-<pid>-<n>-, ~16 bayt) 255 baytı aşıyor, taşıma başarısız"]
 fn s08_long_leaf_name_still_moves_to_trash() {
     let _s = serial();
     let (_g, home) = fresh_home();

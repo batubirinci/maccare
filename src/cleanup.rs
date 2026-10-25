@@ -88,7 +88,9 @@ impl SystemTrash {
                     || meta.is_dir() != item.is_dir
                     || meta.dev() != item.device
                     || meta.ino() != item.inode
-                    || meta.modified()?.into_std() != item.modified
+                    // Klasörün mtime'ı içindeki her değişiklikte kayar (uygulama kapanırken
+                    // önbelleğine yazar): klasör kimliği yalnız dev/ino'dur.
+                    || (!item.is_dir && meta.modified()?.into_std() != item.modified)
                 {
                     return Err(io::Error::new(
                         io::ErrorKind::InvalidData,
@@ -195,10 +197,14 @@ impl SystemTrash {
         let mut destination = None;
         let mut source_identity = (0, 0);
         for _ in 0..128 {
-            let unique = format!(
-                ".Trash/maccare-{}-{}-{leaf}",
+            let prefix = format!(
+                "maccare-{}-{}-",
                 std::process::id(),
                 self.next_name.fetch_add(1, Ordering::Relaxed),
+            );
+            let unique = format!(
+                ".Trash/{prefix}{}",
+                fit_leaf(&leaf, NAME_MAX - prefix.len())
             );
             verify(parent, name)?;
             let source = parent.symlink_metadata(name)?;
@@ -239,6 +245,27 @@ impl SystemTrash {
         }
         Ok(())
     }
+}
+
+/// APFS and HFS+ limit one name to 255 bytes.
+const NAME_MAX: usize = 255;
+
+/// `leaf` within `budget` bytes: the stem is cut on a character boundary and a
+/// short extension is kept, so a 250-byte file name still fits behind the
+/// `maccare-<pid>-<n>-` prefix of its Trash name (which stays unique through `<n>`).
+fn fit_leaf(leaf: &str, budget: usize) -> String {
+    if leaf.len() <= budget {
+        return leaf.to_owned();
+    }
+    let extension = leaf
+        .rfind('.')
+        .filter(|&dot| dot > 0 && leaf.len() - dot <= 16)
+        .map_or("", |dot| &leaf[dot..]);
+    let mut end = budget.saturating_sub(extension.len());
+    while !leaf.is_char_boundary(end) {
+        end -= 1;
+    }
+    format!("{}{extension}", &leaf[..end])
 }
 
 /// Move a selected-folder file using the same no-clobber Trash operation.
