@@ -4090,8 +4090,21 @@ fn settings_screen_shows_the_preferences_file_issue() {
         .find("currentPrefs.issue")
         .expect("ayar dosyası sorunu okunmalı");
     assert!(
-        body[at..].contains("showInlineAlert(saveBtn, currentPrefs.issue, 'warning', 0)"),
-        "sorun kalıcı uyarı bandında gösterilmeli"
+        body[at..].contains("settingsFileIssue"),
+        "sorun Ayarlar ekranındaki kalıcı bantta gösterilmeli (başka ekrana kenetlenen satır içi uyarıda değil)"
+    );
+    let band = opening_tag(INDEX_HTML, "settingsFileIssue");
+    assert!(
+        band.contains("role=\"alert\"") && band.contains("hidden"),
+        "{band}"
+    );
+    assert!(
+        pane_body(INDEX_HTML, "view-ayarlar").contains("id=\"settingsFileIssue\""),
+        "bant Ayarlar bölmesinde olmalı"
+    );
+    assert!(
+        body.contains("fileIssue.hidden = true"),
+        "başarılı kayıttan sonra (dosya onarıldı) bant kapanmalı"
     );
 }
 
@@ -4135,5 +4148,44 @@ fn statistics_screen_says_why_the_ledger_cannot_be_read() {
     assert!(
         fetch.contains(".hidden = res.ok ||") && fetch.contains("ipcErrorMessage(res.error)"),
         "başarıda gizlenmeli, arka uç hatasında nedeni göstermeli"
+    );
+}
+
+/// P18-B8: eski indirilenler günü ve büyük uygulama eşiği Ayarlar'dan düzenlenir; Derin Analiz
+/// metni ve Uygulamalar listesi bu değerleri kullanır (sabit "30 gün" metni yok).
+#[test]
+fn age_and_large_app_thresholds_are_editable_and_shown() {
+    let settings = pane_body(INDEX_HTML, "view-ayarlar");
+    for (id, max) in [("prefClutterAgeDays", "3650"), ("prefLargeAppGb", "512")] {
+        let tag = opening_tag(settings, id);
+        assert!(
+            tag.contains("type=\"number\"") && tag.contains("min=\"1\""),
+            "{tag}"
+        );
+        assert!(tag.contains(&format!("max=\"{max}\"")), "{tag}");
+    }
+    let from = INDEX_HTML
+        .find("id=\"deepIncludeDownloads\"")
+        .expect("Derin Analiz kutusu");
+    let deep = &INDEX_HTML[from..from + INDEX_HTML[from..].find("</label>").unwrap()];
+    assert!(!deep.contains("30 günden"), "{deep}");
+    assert!(deep.contains("deepDownloadsAgeDays"), "{deep}");
+    assert!(INDEX_HTML.contains("id=\"deepDownloadsAgeDays\""));
+    let setter = js_function_body(APP_JS, "function setDownloadsAge(");
+    assert!(
+        setter.contains("deepDownloadsAgeDays") && setter.contains("CATEGORY_INFO.Downloads.hint")
+    );
+    assert!(
+        APP_JS.matches("setDownloadsAge(").count() >= 3,
+        "tanım + açılış + kayıt sonrası"
+    );
+    let apps = js_function_body(APP_JS, "function renderAppsList(");
+    assert!(
+        apps.contains("app.large") && apps.contains("Büyük"),
+        "liste büyük uygulamayı etiketler"
+    );
+    assert!(
+        APP_JS.contains("prefLargeAppGb") && !APP_JS.contains("104857600"),
+        "büyük uygulama eşiği formdan okunur, sabit 100 MB geçişi kalmaz"
     );
 }

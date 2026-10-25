@@ -263,7 +263,15 @@ fn out_of_range_preferences_fall_back_without_overwrite() {
     let bad = "quick_clean_age_days = 0\nclutter_minimum_bytes = 1\nclutter_minimum_age_days = 365\nkeep_local_statistics = true\n";
     fs::write(root.join("preferences.toml"), bad).unwrap();
     let loaded = store.load_preferences();
-    assert_eq!(loaded.value, Preferences::default());
+    // Yalnız aralık dışı alan varsayılana döner; okunabilen alanlar kalır (P18-B1).
+    assert_eq!(
+        loaded.value,
+        Preferences {
+            clutter_minimum_bytes: 1,
+            clutter_minimum_age_days: 365,
+            ..Preferences::default()
+        }
+    );
     assert!(loaded.issue.is_some());
     assert_eq!(
         fs::read_to_string(root.join("preferences.toml")).unwrap(),

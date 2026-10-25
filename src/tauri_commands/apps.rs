@@ -21,6 +21,8 @@ pub struct AppDto {
     pub size_bytes: u64,
     pub last_modified_unix_seconds: u64,
     pub complete: bool,
+    /// Ayarlar'daki büyük uygulama eşiğine ulaşıyor mu (eşik 0 ise hiçbiri işaretlenmez).
+    pub large: bool,
     /// "Shared" (/Applications, tüm kullanıcılar) veya "User" (~/Applications).
     pub source: String,
 }
@@ -99,6 +101,7 @@ fn scan_root_at(
             size_bytes: bundle.logical_bytes,
             last_modified_unix_seconds: modified_seconds(bundle),
             complete: bundle.complete,
+            large: false,
             source: source.to_owned(),
         })
         .collect();
@@ -307,11 +310,31 @@ pub(crate) fn uninstall_apps_with_mode(
     Ok(dto)
 }
 
+/// `scan_apps_roots_with` plus the "Büyük" mark from the saved `large_app_bytes`
+/// (unreadable preferences: the 1 GiB default).
+pub(crate) fn scan_apps_at(
+    home: &Path,
+    roots: &[AppScanRoot],
+    cancelled: &AtomicBool,
+    progress: impl FnMut(usize),
+) -> std::io::Result<AppScanDto> {
+    let mut scan = scan_apps_roots_with(roots, cancelled, progress)?;
+    let threshold = crate::persistence::LocalStore::for_home(home)
+        .map(|store| store.load_preferences().value.large_app_bytes)
+        .unwrap_or(crate::persistence::Preferences::default().large_app_bytes);
+    if threshold > 0 {
+        for app in &mut scan.apps {
+            app.large = app.size_bytes >= threshold;
+        }
+    }
+    Ok(scan)
+}
+
 #[tauri::command(async)]
 pub fn scan_apps() -> Result<AppScanDto, String> {
     let home = super::get_verified_home()?;
     super::scan_control::run(|cancelled, progress| {
-        scan_apps_roots_with(&app_roots(&home), cancelled, progress)
+        scan_apps_at(&home, &app_roots(&home), cancelled, progress)
     })
 }
 

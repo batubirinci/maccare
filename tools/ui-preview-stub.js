@@ -264,7 +264,7 @@
   let prefs = {
     quickCleanAgeDays: 30, clutterMinimumBytes: 500 * MB, clutterMinimumAgeDays: 30,
     keepLocalStatistics: true, reduceMotion: false, duplicateMinimumBytes: MB,
-    largeAppBytes: 100 * MB, diskWarningPercent: 85, ignoreHiddenFiles: true,
+    largeAppBytes: GB, diskWarningPercent: 85, ignoreHiddenFiles: true,
     protectedCookieDomains: [], appearance: 'Açık', defaultDisposal: 'Trash',
   };
   // Bayat kayıt senaryosu: setHelper({ registration: 'enabled', reachable: false, needsRepair: true,
@@ -275,7 +275,9 @@
   // partialSystemClean: true → clean_system_root yalnız ilk öğeyi dener, kalanı atlar (durma senaryosu).
   // autoGrantMs (K9 izin penceresi): "İzin ver" Sistem Ayarları'nı açınca izin bu kadar ms sonra
   // kendiliğinden gelir ve yarım işlem sürer; null → izin yalnız setHelper/setFullDiskAccess ile gelir.
-  const options = { partialSystemClean: false, autoGrantMs: 3000 };
+  // corruptLedger: true → get_statistics bozuk defter hatası fırlatır; reset_statistics onarır.
+  // corruptPrefs: 'metin' → get_preferences `issue` taşır (kayıtlı dosya bozuk).
+  const options = { partialSystemClean: false, autoGrantMs: 3000, corruptLedger: false, corruptPrefs: null };
   let fullDiskAccess = false;
   const FDA_ERROR = 'MacCare Çöp Sepeti\'ne erişemiyor. Sistem Ayarları → Gizlilik ve Güvenlik → Tam Disk Erişimi\'nden MacCare\'i açın ve yeniden deneyin.';
   const helperReady = () => helper.registration === 'enabled' && helper.reachable;
@@ -285,7 +287,7 @@
   const handlers = {
     get_battery: () => null,
     get_system_info: () => null,
-    get_preferences: () => ({ ...prefs }),
+    get_preferences: () => (options.corruptPrefs ? { ...prefs, issue: options.corruptPrefs } : { ...prefs }),
     save_preferences({ preferences }) { prefs = { ...preferences }; return { ok: true }; },
     open_system_settings({ pane }) {
       if (pane === 'fullDiskAccess') autoGrant(() => { fullDiskAccess = true; });
@@ -300,7 +302,26 @@
     },
     // Arka uç gibi: satırlar en yeni başta ve silme biçimi/işlem türü taşır; iki ayrı toplam
     // (geri açılan alan ve Çöp'e taşınan alan). `kind: 'TrashEmptied'` boşaltılan Çöp'tür.
+    reset_statistics() {
+      const had = !options.corruptLedger;
+      options.corruptLedger = false;
+      options.ledgerEmpty = true;
+      return had;
+    },
+    async scan_apps() {
+      return scanning(() => ({
+        apps: [
+          { name: 'Xcode', path: '/Applications/Xcode.app', sizeBytes: 12 * GB, lastModifiedUnixSeconds: 1700000000, complete: true, large: true, source: 'Shared' },
+          { name: 'Notlar Lite', path: '/Users/ornek/Applications/Notlar Lite.app', sizeBytes: 40 * MB, lastModifiedUnixSeconds: 1700000000, complete: true, large: false, source: 'User' },
+        ],
+        issues: [],
+      }));
+    },
     get_statistics: () => {
+      if (options.corruptLedger) {
+        throw new Error('İstatistik dosyası (statistics.toml) bozuk; kayıtlar okunamıyor. İstatistikler ekranındaki "Kayıtları sil" düğmesiyle sıfırlayabilirsiniz (bozuk kayıtlar da silinir).');
+      }
+      if (options.ledgerEmpty) return { cleanedGigabytes: 0, taskCount: 0, history: [], freedBytes: 0, trashedBytes: 0 };
       const now = Math.floor(Date.now() / 1000);
       const row = (operation, category, gb, daysAgo, disposal, kind) => ({
         operation, category, bytes: Math.round(gb * GB), timestamp: now - Math.round(daysAgo * 86400), disposal, kind,

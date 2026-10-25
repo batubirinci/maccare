@@ -45,7 +45,7 @@ use persistence::{
     HistoryEntry, LocalStore, OperationKind, Preferences, Statistics, StatsCategory,
 };
 use tauri_commands::{
-    folders,
+    apps as apps_cmd, folders,
     prefs::{self, PreferencesDto},
     quick,
 };
@@ -191,7 +191,10 @@ fn s01_fresh_home_returns_the_documented_defaults() {
 
     assert_eq!(dto.quick_clean_age_days, 7);
     assert_eq!(dto.clutter_minimum_bytes, 500 * MIB);
-    assert_eq!(dto.clutter_minimum_age_days, 90);
+    assert_eq!(
+        dto.clutter_minimum_age_days, 30,
+        "Derin Analiz'in bilinen 30 günü"
+    );
     assert!(dto.keep_local_statistics);
     assert!(!dto.reduce_motion);
     assert_eq!(dto.duplicate_minimum_bytes, MIB);
@@ -1597,7 +1600,6 @@ fn s08_duplicate_minimum_and_ignore_hidden_preferences_are_live() {
 }
 
 #[test]
-#[ignore = "BUG P18-B8: clutter_minimum_age_days kaydediliyor ama hiçbir yerde okunmuyor (Derin Analiz sabit 30 gün kullanır)"]
 fn bug_p18_b8_clutter_minimum_age_days_changes_the_deep_scan() {
     let _serial = quick_serial();
     let (_guard, home) = fake_home();
@@ -1624,6 +1626,98 @@ fn bug_p18_b8_clutter_minimum_age_days_changes_the_deep_scan() {
         "40 günlük dosya 3650 gün eşiğine rağmen öneriliyor: {:?}",
         result.items
     );
+}
+
+#[test]
+fn p18_b8_deep_scan_age_defaults_to_30_days_and_follows_the_saved_value() {
+    let _serial = quick_serial();
+    let (_guard, home) = fake_home();
+    for (name, days) in [("new.dmg", 20), ("old.dmg", 40), ("older.dmg", 50)] {
+        write(&home.join("Downloads").join(name), &[1u8; 32]);
+        age_days(&home.join("Downloads").join(name), days);
+    }
+    let listed = |home: &Path| -> Vec<String> {
+        let mut names: Vec<String> = quick::start_deep_scan_at(
+            home,
+            &quick::DeepScanOptions {
+                downloads: true,
+                large_files: false,
+            },
+        )
+        .unwrap()
+        .items
+        .iter()
+        .filter_map(|item| item.path.rsplit('/').next().map(str::to_owned))
+        .filter(|name| name.ends_with(".dmg"))
+        .collect();
+        names.sort();
+        names
+    };
+
+    assert_eq!(listed(&home), ["old.dmg", "older.dmg"], "varsayılan 30 gün");
+
+    let mut dto = default_dto(&home);
+    dto.clutter_minimum_age_days = 45;
+    prefs::save_preferences_at(&home, &dto).unwrap();
+    assert_eq!(listed(&home), ["older.dmg"], "45 gün: 40 günlük elenir");
+
+    dto.clutter_minimum_age_days = 10;
+    prefs::save_preferences_at(&home, &dto).unwrap();
+    assert_eq!(listed(&home), ["new.dmg", "old.dmg", "older.dmg"], "10 gün");
+}
+
+#[test]
+fn p18_b8_large_apps_are_marked_from_the_saved_threshold() {
+    let (_guard, home) = fake_home();
+    write(
+        &home.join("Applications/Big.app/Contents/MacOS/bin"),
+        &vec![1u8; 3 * MIB as usize],
+    );
+    write(
+        &home.join("Applications/Small.app/Contents/MacOS/bin"),
+        &[1u8; 10],
+    );
+    let roots = vec![apps_cmd::AppScanRoot {
+        path: home.join("Applications"),
+        source: "User",
+    }];
+    let marked = |home: &Path| -> Vec<String> {
+        let scan = apps_cmd::scan_apps_at(home, &roots, &AtomicBool::new(false), |_| {}).unwrap();
+        let mut large: Vec<String> = scan
+            .apps
+            .iter()
+            .filter(|app| app.large)
+            .map(|app| app.name.clone())
+            .collect();
+        large.sort();
+        large
+    };
+
+    let mut dto = default_dto(&home);
+    dto.large_app_bytes = 2 * MIB;
+    prefs::save_preferences_at(&home, &dto).unwrap();
+    assert_eq!(marked(&home), ["Big"]);
+
+    dto.large_app_bytes = 1;
+    prefs::save_preferences_at(&home, &dto).unwrap();
+    assert_eq!(marked(&home), ["Big", "Small"]);
+
+    dto.large_app_bytes = 0;
+    prefs::save_preferences_at(&home, &dto).unwrap();
+    assert!(marked(&home).is_empty(), "0 = işaretleme kapalı");
+
+    // Varsayılan 1 GiB: küçük paketler işaretlenmez.
+    let (_guard2, home2) = fake_home();
+    write(
+        &home2.join("Applications/Big.app/Contents/MacOS/bin"),
+        &vec![1u8; 3 * MIB as usize],
+    );
+    let roots2 = vec![apps_cmd::AppScanRoot {
+        path: home2.join("Applications"),
+        source: "User",
+    }];
+    let scan = apps_cmd::scan_apps_at(&home2, &roots2, &AtomicBool::new(false), |_| {}).unwrap();
+    assert!(scan.apps.iter().all(|app| !app.large));
 }
 
 fn backend_readers(field: &str) -> Vec<String> {
@@ -1680,7 +1774,6 @@ fn s08_live_preferences_have_a_backend_reader() {
 }
 
 #[test]
-#[ignore = "BUG P18-B8: large_app_bytes ve clutter_minimum_age_days için arka uçta (Tauri yolu) okuyan kod yok"]
 fn bug_p18_b8_every_saved_threshold_has_a_backend_reader() {
     let dead: Vec<&str> = ["large_app_bytes", "clutter_minimum_age_days"]
         .into_iter()

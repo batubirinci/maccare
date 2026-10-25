@@ -12,10 +12,12 @@
   'use strict';
 
   const MIB = 1024 * 1024;
+  const GIB = 1024 * MIB;
   const APPEARANCE = { Light: 'Açık', Dark: 'Koyu', System: 'Sistem', 'Açık': 'Açık', Koyu: 'Koyu', Sistem: 'Sistem' };
   const DEFAULTS = {
     appearance: 'Açık', reduceMotion: false, keepLocalStatistics: true, ignoreHiddenFiles: true,
-    quickCleanAgeDays: 30, clutterMinimumMb: 500, uiScalePercent: 100, defaultDisposal: 'Trash',
+    quickCleanAgeDays: 30, clutterMinimumMb: 500, clutterMinimumAgeDays: 30, largeAppGb: 1,
+    uiScalePercent: 100, defaultDisposal: 'Trash',
   };
 
   /**
@@ -29,6 +31,8 @@
     { key: 'ignoreHiddenFiles', label: 'Gizli dosyaları yok say', instant: false },
     { key: 'quickCleanAgeDays', label: 'Hızlı Temizlik yaşı', instant: false },
     { key: 'clutterMinimumMb', label: 'Büyük dosya eşiği', instant: false },
+    { key: 'clutterMinimumAgeDays', label: 'Eski indirilenler eşiği', instant: false },
+    { key: 'largeAppGb', label: 'Büyük uygulama eşiği', instant: false },
     { key: 'keepLocalStatistics', label: 'Yerel istatistik', instant: false },
     { key: 'defaultDisposal', label: 'Varsayılan silme biçimi', instant: false },
   ];
@@ -39,6 +43,7 @@
   /** Kayıtlı tercih (camelCase ya da snake_case) → form şekli; eksik alan güvenli varsayılan. */
   function fromSaved(prefs) {
     const bytes = pick(prefs, 'clutterMinimumBytes', 'clutter_minimum_bytes');
+    const appBytes = pick(prefs, 'largeAppBytes', 'large_app_bytes');
     return {
       appearance: APPEARANCE[pick(prefs, 'appearance', 'appearance')] ?? DEFAULTS.appearance,
       reduceMotion: !!(pick(prefs, 'reduceMotion', 'reduce_motion') ?? DEFAULTS.reduceMotion),
@@ -47,6 +52,9 @@
       quickCleanAgeDays: number(pick(prefs, 'quickCleanAgeDays', 'quick_clean_age_days'), DEFAULTS.quickCleanAgeDays),
       // Alan MB olarak gösterilir: tam MB olmayan kayıt değişmiş görünmesin.
       clutterMinimumMb: bytes === undefined || bytes === null ? DEFAULTS.clutterMinimumMb : Math.max(1, Math.round(Number(bytes) / MIB)),
+      clutterMinimumAgeDays: number(pick(prefs, 'clutterMinimumAgeDays', 'clutter_minimum_age_days'), DEFAULTS.clutterMinimumAgeDays),
+      // Alan GB olarak gösterilir: tam GB olmayan kayıt değişmiş görünmesin.
+      largeAppGb: appBytes === undefined || appBytes === null ? DEFAULTS.largeAppGb : Math.round(Number(appBytes) / GIB),
       uiScalePercent: number(pick(prefs, 'uiScalePercent', 'ui_scale_percent'), DEFAULTS.uiScalePercent),
       defaultDisposal: pick(prefs, 'defaultDisposal', 'default_disposal') || DEFAULTS.defaultDisposal,
     };
@@ -60,6 +68,8 @@
       ignoreHiddenFiles: !!(form && form.ignoreHiddenFiles),
       quickCleanAgeDays: number(form && form.quickCleanAgeDays, NaN),
       clutterMinimumMb: number(form && form.clutterMinimumMb, NaN),
+      clutterMinimumAgeDays: number(form && form.clutterMinimumAgeDays, NaN),
+      largeAppGb: number(form && form.largeAppGb, NaN),
       uiScalePercent: number(form && form.uiScalePercent, NaN),
       defaultDisposal: (form && form.defaultDisposal) || DEFAULTS.defaultDisposal,
     };
