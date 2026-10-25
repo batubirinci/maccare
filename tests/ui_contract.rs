@@ -4064,3 +4064,19 @@ fn quick_clean_sends_its_scan_id_and_handles_a_replaced_scan() {
     assert!(helper.contains("STALE_SCAN_PREFIX"));
     assert!(helper.contains("Önce tarama yapılmalıdır"));
 }
+
+/// P19-B2: aynı paket kimlikli başka kopya kuruluysa kalıntılar silinmez; tarama bunu
+/// `issues` içinde söyler ve kaldırma penceresi onaydan önce gösterir (silinmeden sonra değil).
+#[test]
+fn leftover_modal_shows_the_scan_issues_before_the_confirmation() {
+    let flow = js_function_body(APP_JS, "async function uninstallWithLeftovers(");
+    assert!(
+        flow.contains("issues: scan.data.issues"),
+        "tarama sorunları pencereye geçmeli"
+    );
+    let modal = js_function_body(APP_JS, "function showLeftoverModal(");
+    assert!(
+        modal.contains("leftovers.issues"),
+        "pencere tarama sorunlarını özetin yanında göstermeli"
+    );
+}

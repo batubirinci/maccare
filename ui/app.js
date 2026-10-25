@@ -3767,6 +3767,8 @@
     if (leftovers.failed) summary = `Uygulama (${appSize}) temizlenecek. Kalıntılar taranamadı; yalnız uygulama paketi temizlenir.`;
     else if (leftovers.items.length) summary = `Uygulama (${appSize}) ve ${leftovers.items.length} kalıntı (${formatBytes(leftovers.totalBytes)}) bulundu.`;
     else summary = `Uygulama (${appSize}) temizlenecek. Kalıntı bulunamadı.`;
+    // Taramanın uyarıları (ör. aynı kimlikli başka kopya kurulu) silmeden önce görünür.
+    if (leftovers.issues?.length) summary = [summary, ...leftovers.issues].join(' ');
     toggle.checked = true;
     const disposalSelect = document.getElementById('appLeftoverDisposal');
     const irreversible = document.getElementById('appLeftoverIrreversible');
@@ -3833,8 +3835,8 @@
     const scan = await invokeTauriDetailed('scan_app_leftovers', { appPath: app.path });
     // Kalıntı taraması başarısız olsa da (ör. Info.plist okunamadı) uygulama kaldırılabilir.
     const leftovers = scan.ok && scan.data
-      ? { stateId: scan.data.stateId, items: scan.data.items || [], totalBytes: scan.data.totalBytes || 0, failed: false }
-      : { stateId: null, items: [], totalBytes: 0, failed: true };
+      ? { stateId: scan.data.stateId, items: scan.data.items || [], totalBytes: scan.data.totalBytes || 0, issues: scan.data.issues || [], failed: false }
+      : { stateId: null, items: [], totalBytes: 0, issues: [], failed: true };
     const confirmed = await showLeftoverModal(app, leftovers, triggerButton);
     if (!confirmed) return;
 
