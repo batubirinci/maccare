@@ -1,0 +1,102 @@
+// Ayarlar formunun "kaydedilmedi" mantığı (ui/settings-logic.js) — Node yerleşik test koşucusu.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const { changedFields, unsavedNote } = require('../../ui/settings-logic.js');
+
+const saved = {
+  appearance: 'Açık',
+  reduceMotion: false,
+  keepLocalStatistics: true,
+  ignoreHiddenFiles: true,
+  quickCleanAgeDays: 30,
+  clutterMinimumBytes: 524_288_000,
+  uiScalePercent: 100,
+  defaultDisposal: 'Trash',
+};
+const form = {
+  appearance: 'Açık',
+  reduceMotion: false,
+  keepLocalStatistics: true,
+  ignoreHiddenFiles: true,
+  quickCleanAgeDays: 30,
+  clutterMinimumMb: 500,
+  uiScalePercent: 100,
+  defaultDisposal: 'Trash',
+};
+const keys = (changes) => changes.map((change) => change.key);
+
+test('kayıtlı değerle aynı form değişiklik saymaz', () => {
+  assert.deepEqual(changedFields(form, saved), []);
+  assert.equal(unsavedNote([]), '');
+});
+
+test('değişen alanlar etiketiyle gelir, anında uygulananlar işaretlenir', () => {
+  const changes = changedFields({ ...form, appearance: 'Koyu', quickCleanAgeDays: 45 }, saved);
+  assert.deepEqual(keys(changes), ['appearance', 'quickCleanAgeDays']);
+  assert.equal(changes[0].label, 'Tema');
+  assert.equal(changes[0].instant, true);
+  assert.equal(changes[1].label, 'Hızlı Temizlik yaşı');
+  assert.equal(changes[1].instant, false);
+});
+
+test('tema, hareketi azalt ve yazı boyutu hemen uygulanır; eşikler ve kayıt tercihleri uygulanmaz', () => {
+  const all = changedFields({
+    appearance: 'Koyu', reduceMotion: true, keepLocalStatistics: false, ignoreHiddenFiles: false,
+    quickCleanAgeDays: 7, clutterMinimumMb: 100, uiScalePercent: 125, defaultDisposal: 'Delete',
+  }, saved);
+  assert.equal(all.length, 8);
+  const instant = all.filter((change) => change.instant).map((change) => change.key).sort();
+  assert.deepEqual(instant, ['appearance', 'reduceMotion', 'uiScalePercent']);
+});
+
+test('İngilizce kayıtlı ad, snake_case anahtarlar ve sayı/metin farkı yanlış alarm vermez', () => {
+  assert.deepEqual(changedFields({ ...form, appearance: 'Koyu' }, { ...saved, appearance: 'Dark' }), []);
+  assert.deepEqual(changedFields({ ...form, appearance: 'Sistem' }, { ...saved, appearance: 'System' }), []);
+  const snake = {
+    appearance: 'Açık', reduce_motion: false, keep_local_statistics: true, ignore_hidden_files: true,
+    quick_clean_age_days: 30, clutter_minimum_bytes: 524_288_000, ui_scale_percent: 100, default_disposal: 'Trash',
+  };
+  assert.deepEqual(changedFields(form, snake), []);
+  assert.deepEqual(changedFields({ ...form, quickCleanAgeDays: '30', uiScalePercent: '100' }, saved), []);
+});
+
+test('MB alanı bayttan yuvarlanarak gösterilir: tam MB olmayan kayıt değişmiş görünmez', () => {
+  assert.deepEqual(changedFields({ ...form, clutterMinimumMb: 2 }, { ...saved, clutterMinimumBytes: 1_572_864 }), []);
+  assert.deepEqual(keys(changedFields({ ...form, clutterMinimumMb: 3 }, { ...saved, clutterMinimumBytes: 1_572_864 })), ['clutterMinimumMb']);
+});
+
+test('eksik ya da bozuk kayıt sıfır değişiklik değil güvenli varsayılanlarla karşılaştırılır', () => {
+  assert.deepEqual(changedFields(form, {}), [], 'varsayılanlar: Açık, 30 gün, 500 MB, %100, Trash');
+  assert.deepEqual(keys(changedFields({ ...form, appearance: 'Koyu' }, null)), ['appearance']);
+});
+
+test('not: yalnız hemen uygulanan alan ise kaydetmezsen ne olacağını söyler', () => {
+  const note = unsavedNote(changedFields({ ...form, appearance: 'Koyu' }, saved));
+  assert.match(note, /^Kaydedilmemiş değişiklik: Tema\./);
+  assert.match(note, /Tema hemen uygulanır/);
+  assert.match(note, /Ayarları Kaydet'e basmazsan/);
+  assert.match(note, /yeniden açılınca eski ayarlarına döner/);
+  assert.doesNotMatch(note, /uygulanmaz/);
+});
+
+test('not: birden çok anlık alan "ve" ile birleşir', () => {
+  const note = unsavedNote(changedFields({ ...form, appearance: 'Koyu', uiScalePercent: 125 }, saved));
+  assert.match(note, /Kaydedilmemiş değişiklik: Tema, Yazı boyutu\./);
+  assert.match(note, /Tema ve yazı boyutu hemen uygulanır/);
+});
+
+test('not: yalnız eşik değişirse "Kaydet\'e basılana kadar uygulanmaz" der', () => {
+  const note = unsavedNote(changedFields({ ...form, clutterMinimumMb: 1000 }, saved));
+  assert.match(note, /^Kaydedilmemiş değişiklik: Büyük dosya eşiği\./);
+  assert.match(note, /Ayarları Kaydet'e basılana kadar uygulanmaz/);
+  assert.doesNotMatch(note, /hemen uygulanır/);
+});
+
+test('not: karışık değişiklikte iki cümle de gelir', () => {
+  const note = unsavedNote(changedFields({ ...form, appearance: 'Koyu', clutterMinimumMb: 1000 }, saved));
+  assert.match(note, /Tema hemen uygulanır/);
+  assert.match(note, /Diğer değişiklikler Ayarları Kaydet'e basılana kadar uygulanmaz/);
+});

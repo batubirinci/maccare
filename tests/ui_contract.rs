@@ -1141,14 +1141,15 @@ fn csp_script_src_forbids_inline_scripts() {
     // Satır içi betik ve olay işleyici özniteliği olmadan CSP sıkı kalabilir.
     assert_eq!(
         INDEX_HTML.matches("<script").count(),
-        7,
-        "permission-logic.js + band-logic.js + scan-logic.js + stats-logic.js + app.js + diskmap-logic.js + diskmap.js"
+        8,
+        "permission-logic.js + band-logic.js + scan-logic.js + stats-logic.js + settings-logic.js + app.js + diskmap-logic.js + diskmap.js"
     );
-    assert_eq!(INDEX_HTML.matches("<script src=").count(), 7);
+    assert_eq!(INDEX_HTML.matches("<script src=").count(), 8);
     assert!(INDEX_HTML.contains("<script src=\"permission-logic.js\"></script>"));
     assert!(INDEX_HTML.contains("<script src=\"band-logic.js\"></script>"));
     assert!(INDEX_HTML.contains("<script src=\"scan-logic.js\"></script>"));
     assert!(INDEX_HTML.contains("<script src=\"stats-logic.js\"></script>"));
+    assert!(INDEX_HTML.contains("<script src=\"settings-logic.js\"></script>"));
     assert!(INDEX_HTML.contains("<script src=\"app.js\"></script>"));
     assert!(INDEX_HTML.contains("<script src=\"diskmap-logic.js\"></script>"));
     assert!(INDEX_HTML.contains("<script src=\"diskmap.js\"></script>"));
@@ -3336,6 +3337,79 @@ fn disk_map_rows_show_hover_and_selection_in_the_dark_theme() {
             "{selector} dolgusu kart zeminiyle aynı"
         );
     }
+}
+
+/// P15-E15: `::-webkit-scrollbar { display: none }` tüm kaydırma çubuklarını gizliyordu; içeriğin
+/// devam ettiği (silinecekler listesi, Disk Haritası listesi, onay penceresi) görünmüyordu.
+/// İnce, temalı ve görünür çubuk: `scrollbar-width: thin` + `--scroll-thumb` (zeminde en az 3:1).
+#[test]
+fn scrollbars_are_visible_thin_and_themed() {
+    for (position, _) in INDEX_HTML.match_indices("::-webkit-scrollbar {") {
+        let rule = &INDEX_HTML[position..position + INDEX_HTML[position..].find('}').unwrap()];
+        assert!(
+            !rule.contains("display: none"),
+            "kaydırma çubuğu gizlenmemeli: {rule}"
+        );
+    }
+    assert!(INDEX_HTML.contains("scrollbar-width: thin"), "ince çubuk");
+    assert!(
+        INDEX_HTML.contains("scrollbar-color: var(--scroll-thumb)"),
+        "çubuk rengi temadan gelir"
+    );
+    let light = hex_after(":root { --scroll-thumb: ");
+    for ground in ["#FFF8EC", "#FFFFFF"] {
+        assert!(
+            contrast(&light, ground) >= 3.0,
+            "açık tema çubuk {light} {ground} üzerinde {:.2}:1",
+            contrast(&light, ground)
+        );
+    }
+    let dark = hex_after("html.dark { --scroll-thumb: ");
+    for ground in ["#1B212C", "#242C3A"] {
+        assert!(
+            contrast(&dark, ground) >= 3.0,
+            "koyu tema çubuk {dark} {ground} üzerinde {:.2}:1",
+            contrast(&dark, ground)
+        );
+    }
+}
+
+/// P15-E22: tema, yazı boyutu ve "hareketi azalt" seçilince hemen uygulanır ama kalıcı kayıt
+/// "Ayarları Kaydet" ile olur; kaydetmeden çıkınca eski ayar döner ve forma bakan bunu bilmezdi.
+/// Form, kayıtlı tercihten ayrıldığı sürece `#settingsUnsavedNote` ne kaybolacağını söyler.
+#[test]
+fn settings_say_when_a_change_is_not_saved() {
+    let pane = pane_body(INDEX_HTML, "view-ayarlar");
+    let note = opening_tag(pane, "settingsUnsavedNote");
+    for needed in ["hidden", "role=\"status\""] {
+        assert!(
+            note.contains(needed),
+            "settingsUnsavedNote {needed} taşımalı: {note}"
+        );
+    }
+    assert!(
+        pane.find("id=\"settingsUnsavedNote\"").unwrap()
+            > pane.find("id=\"settingsSaveBtn\"").unwrap(),
+        "not Kaydet düğmesinin hemen altında durur"
+    );
+    let settings_logic = INDEX_HTML.find(r#"src="settings-logic.js""#);
+    let app = INDEX_HTML.find(r#"src="app.js""#);
+    assert!(
+        settings_logic.is_some() && settings_logic < app,
+        "settings-logic.js app.js'den önce yüklenir"
+    );
+    let init = js_function_body(APP_JS, "async function initSettingsControls(");
+    for needed in ["changedFields(", "unsavedNote(", "settingsUnsavedNote"] {
+        assert!(
+            init.contains(needed),
+            "initSettingsControls {needed} kullanmalı"
+        );
+    }
+    assert!(
+        init.matches("refreshUnsavedNote()").count() >= 4,
+        "tanım, form olayı, ilk yükleme ve başarılı kayıttan sonra çağrılır: {}",
+        init.matches("refreshUnsavedNote()").count()
+    );
 }
 
 /// P15-E7: pil kartının 2x2 ölçüm kutuları dar kartta tek sütuna iner; "Desteklenmiyor" kırpılmaz.
