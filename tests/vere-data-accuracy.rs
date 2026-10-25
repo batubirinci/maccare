@@ -727,11 +727,15 @@ fn turkish_titles_survive_serde_json_round_trip() {
         category: StatsCategory::Cache.title().to_owned(),
         bytes: 1_048_576,
         timestamp: 1_760_000_000,
+        disposal: "Trash".to_owned(),
+        kind: OperationKind::QuickClean.key().to_owned(),
     };
     let stats = quick_cmd::StatsDto {
         cleaned_gigabytes: 1.0,
         task_count: 1,
         history: vec![item.clone()],
+        freed_bytes: 0,
+        trashed_bytes: 1_048_576,
     };
     let json = serde_json::to_string(&stats).unwrap();
     assert!(

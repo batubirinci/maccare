@@ -1141,13 +1141,14 @@ fn csp_script_src_forbids_inline_scripts() {
     // Satır içi betik ve olay işleyici özniteliği olmadan CSP sıkı kalabilir.
     assert_eq!(
         INDEX_HTML.matches("<script").count(),
-        6,
-        "permission-logic.js + band-logic.js + scan-logic.js + app.js + diskmap-logic.js + diskmap.js"
+        7,
+        "permission-logic.js + band-logic.js + scan-logic.js + stats-logic.js + app.js + diskmap-logic.js + diskmap.js"
     );
-    assert_eq!(INDEX_HTML.matches("<script src=").count(), 6);
+    assert_eq!(INDEX_HTML.matches("<script src=").count(), 7);
     assert!(INDEX_HTML.contains("<script src=\"permission-logic.js\"></script>"));
     assert!(INDEX_HTML.contains("<script src=\"band-logic.js\"></script>"));
     assert!(INDEX_HTML.contains("<script src=\"scan-logic.js\"></script>"));
+    assert!(INDEX_HTML.contains("<script src=\"stats-logic.js\"></script>"));
     assert!(INDEX_HTML.contains("<script src=\"app.js\"></script>"));
     assert!(INDEX_HTML.contains("<script src=\"diskmap-logic.js\"></script>"));
     assert!(INDEX_HTML.contains("<script src=\"diskmap.js\"></script>"));
@@ -2966,6 +2967,83 @@ fn battery_measure_boxes_do_not_clip_their_values() {
     );
 }
 
+/// Çöp'e taşınan bayt yer açmaz. İstatistikler "Serbest Kalan Alan" olarak yalnız kalıcı/güvenli
+/// silinen ve boşaltılan Çöp'ü sayar; Çöp'e taşınan alan ayrı, boşaltılınca açılacağı söylenerek yazılır.
+#[test]
+fn statistics_separate_space_that_came_back_from_space_moved_to_the_trash() {
+    let stats = pane_body(INDEX_HTML, "view-istatistikler");
+    assert!(stats.contains("Serbest Kalan Alan"), "KPI etiketi");
+    assert!(
+        !stats.contains("Seçili aralıkta Çöp Sepeti'ne taşınan alan."),
+        "KPI notu Çöp'e taşınanı toplamda gösteriyordu"
+    );
+    require_id(stats, "statsTrashedNote");
+    let overview = pane_body(INDEX_HTML, "view-genel-bakis");
+    assert!(
+        overview.contains("Serbest Kalan Alan"),
+        "Genel Bakış KPI etiketi"
+    );
+    assert!(
+        !overview.contains(">Temizlenen Alan<"),
+        "eski etiket kalmamalı"
+    );
+    require_id(overview, "kpi1_note");
+
+    let init = js_function_body(APP_JS, "async function initStatistics(");
+    for needed in [
+        "freedBytes",
+        "trashedBytes",
+        "kpi1_note",
+        "trashedNoteText(",
+    ] {
+        assert!(init.contains(needed), "initStatistics {needed} kullanmalı");
+    }
+    assert!(
+        !init.contains("cleanedGigabytes"),
+        "Genel Bakış KPI'ı taşınan + silinen toplamı değil, geri açılan alanı gösterir"
+    );
+
+    let update = js_function_body(APP_JS, "function updateStatisticsUI(");
+    for needed in ["splitByDisposal(", "statsTrashedNote", "trashedNoteText("] {
+        assert!(
+            update.contains(needed),
+            "updateStatisticsUI {needed} kullanmalı"
+        );
+    }
+    let equivalence = update
+        .lines()
+        .find(|line| line.contains("photoCount"))
+        .expect("eşdeğerlik hesabı");
+    assert!(
+        equivalence.contains("split.freed"),
+        "eşdeğerlik geri açılan alandan hesaplanır: {equivalence}"
+    );
+    assert!(
+        update.contains("item.kind === 'TrashEmptied'"),
+        "kategori kırılımı boşaltılan Çöp'ü ikinci kez saymaz"
+    );
+}
+
+/// P18-B9: her günlük satırı silme biçimini söyler; satır hep "Başarılı" yazmaz.
+#[test]
+fn statistics_rows_say_how_each_item_left_the_folder() {
+    let update = js_function_body(APP_JS, "function updateStatisticsUI(");
+    assert!(
+        update.contains("disposalLabel("),
+        "satır hapı biçimi söyler"
+    );
+    assert!(
+        !update.contains(">Başarılı</span>"),
+        "her satır 'Başarılı' yazmamalı"
+    );
+    let scan_order = INDEX_HTML.find(r#"src="stats-logic.js""#);
+    let app = INDEX_HTML.find(r#"src="app.js""#);
+    assert!(
+        scan_order.is_some() && scan_order < app,
+        "stats-logic.js app.js'den önce yüklenir"
+    );
+}
+
 #[test]
 fn inline_bands_never_mount_inside_hidden_sections() {
     let logic = INDEX_HTML.find(r#"src="band-logic.js""#);
@@ -3063,8 +3141,8 @@ fn dark_theme_success_pill_text_is_readable() {
     assert!(contrast(&ink, &pill) >= 4.5);
     let pill_line = APP_JS
         .lines()
-        .find(|line| line.contains("bg-secondary-fixed") && line.contains(">Başarılı</span>"))
-        .expect("İstatistikler 'Başarılı' hapı");
+        .find(|line| line.contains("bg-secondary-fixed") && line.contains("disposalLabel("))
+        .expect("İstatistikler günlük satırı hapı");
     assert!(
         pill_line.contains("text-on-surface"),
         "hap text-on-surface taşımazsa koyu temada krem yazı teal zeminde 1,1:1: {pill_line}"
@@ -3182,7 +3260,7 @@ fn moving_to_the_trash_is_not_described_as_freed_space() {
     // Çöp'e taşıma alan açmaz: yer, Çöp Sepeti boşaltılınca açılır.
     assert!(!INDEX_HTML.contains("Kazanılan Alan"));
     assert!(!INDEX_HTML.contains("Kazanılan Hacim"));
-    assert!(INDEX_HTML.contains("Temizlenen Alan"));
+    assert!(INDEX_HTML.contains("Serbest Kalan Alan"));
     assert!(INDEX_HTML.contains("Temizlenen Hacim"));
     let tail = APP_JS
         .lines()

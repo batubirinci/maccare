@@ -1001,9 +1001,9 @@
           <!-- KPI 1: Temizlenen Alan -->
           <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-4 shadow-[3px_3px_0px_#2C3442] flex items-center justify-between gap-3">
             <div class="min-w-0">
-              <span class="font-label-sm text-label-sm uppercase text-on-surface-variant font-bold tracking-wider block">Temizlenen Alan</span>
+              <span class="font-label-sm text-label-sm uppercase text-on-surface-variant font-bold tracking-wider block">Serbest Kalan Alan</span>
               <div id="kpi1_val" class="font-headline-md text-headline-md text-on-surface font-extrabold mt-0.5">—</div>
-              <p class="font-body-sm text-body-sm text-on-surface-variant mt-0.5 leading-snug">Çöp Sepeti'ne taşınanların alanı, Çöp boşaltılınca açılır.</p>
+              <p id="kpi1_note" class="font-body-sm text-body-sm text-on-surface-variant mt-0.5 leading-snug">Çöp Sepeti'ne taşınan alan yer açmaz; Çöp boşaltılınca açılır.</p>
               <button type="button" data-goto-trash class="mt-1 inline-flex items-center gap-1 font-label-sm text-label-sm uppercase font-bold text-secondary underline cursor-pointer">
                 <span class="material-symbols-outlined text-[16px]" aria-hidden="true">delete</span>
                 Çöp Sepeti'ni göster
@@ -2492,9 +2492,10 @@
         <section class="grid maccare-cards gap-5">
           <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-4 shadow-[3px_3px_0px_#2C3442] flex items-center justify-between gap-3">
             <div class="min-w-0">
-              <span class="font-label-sm text-label-sm uppercase text-on-surface-variant font-bold tracking-wider block">Temizlenen Alan</span>
+              <span class="font-label-sm text-label-sm uppercase text-on-surface-variant font-bold tracking-wider block">Serbest Kalan Alan</span>
               <div id="statsCleanedDisplay" class="font-headline-md text-headline-md text-on-surface font-extrabold mt-0.5">0,0 <span class="font-headline-sm text-headline-sm text-on-surface-variant">GB</span></div>
-              <p class="font-body-sm text-body-sm text-on-surface-variant mt-0.5 leading-snug">Seçili aralıkta Çöp Sepeti'ne taşınan alan.</p>
+              <p class="font-body-sm text-body-sm text-on-surface-variant mt-0.5 leading-snug">Kalıcı silinen ve Çöp Sepeti'nden boşaltılan alan.</p>
+              <p id="statsTrashedNote" class="font-body-sm text-body-sm text-on-surface-variant mt-0.5 leading-snug">Çöp Sepeti'ne taşınan alan yer açmaz; Çöp boşaltılınca açılır.</p>
             </div>
             <div class="w-11 h-11 rounded-xl bg-primary-container/30 text-primary border-2 border-[#2C3442] flex items-center justify-center shrink-0">
               <span class="material-symbols-outlined text-[24px]" aria-hidden="true">save</span>
@@ -2820,6 +2821,7 @@
   <script src="permission-logic.js"></script>
   <script src="band-logic.js"></script>
   <script src="scan-logic.js"></script>
+  <script src="stats-logic.js"></script>
   <script src="app.js"></script>
   <script src="diskmap-logic.js"></script>
   <script src="diskmap.js"></script>

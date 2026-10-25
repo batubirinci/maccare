@@ -1199,7 +1199,6 @@ fn bug_p18_b7_a_command_exists_to_erase_recorded_statistics() {
 }
 
 #[test]
-#[ignore = "BUG P18-B9: günlük satırı silme biçimini taşımıyor; kalıcı silme Çöp'e taşımadan ayırt edilemez"]
 fn bug_p18_b9_history_rows_expose_the_disposal_mode() {
     let (_guard, home) = fake_home();
     LocalStore::for_home(&home)

@@ -165,6 +165,7 @@
    * Tarama yalnız kullanıcı tıklamasıyla başlar; bu yardımcılar yalnız görünürlüğü yönetir.
    * ======================================================================== */
   const { progressText, busyMessage, isCancelledResult, createScanSlot } = window.MacCareScanLogic;
+  const { splitByDisposal, disposalLabel, freesSpace, trashedNoteText } = window.MacCareStatsLogic;
   // Tek seferde tek tarama: yuvayı alan ekran bitene kadar başka ekranın taraması reddedilir.
   const scanSlot = createScanSlot();
   const SCAN_TICK_MS = 500;
@@ -1618,11 +1619,15 @@
   async function initStatistics() {
     const stats = await invokeTauri('get_statistics');
     if (stats) {
+      // Yer açan alan (kalıcı/güvenli silme + boşaltılan Çöp); Çöp'e taşınan ayrı yazılır.
       const kpi1 = document.getElementById('kpi1_val');
-      const cleanedGb = stats.cleanedGigabytes ?? stats.cleaned_gigabytes;
-      if (kpi1 && cleanedGb !== undefined) {
-        kpi1.innerHTML = `${formatDecimal(cleanedGb)} <span class="font-headline-sm text-headline-sm text-on-surface-variant">GB</span>`;
+      const freedBytes = stats.freedBytes ?? stats.freed_bytes ?? 0;
+      const trashedBytes = stats.trashedBytes ?? stats.trashed_bytes ?? 0;
+      if (kpi1) {
+        kpi1.innerHTML = `${formatDecimal(freedBytes / (1024 * 1024 * 1024))} <span class="font-headline-sm text-headline-sm text-on-surface-variant">GB</span>`;
       }
+      const kpi1Note = document.getElementById('kpi1_note');
+      if (kpi1Note) kpi1Note.textContent = trashedNoteText(trashedBytes, formatBytes);
       const kpi2 = document.getElementById('kpi2_val');
       const taskCount = stats.taskCount ?? stats.task_count;
       if (kpi2 && taskCount !== undefined) {
@@ -4448,28 +4453,21 @@
       ? history.filter((item) => (item.timestamp || 0) >= thirtyDaysAgo)
       : history;
 
-    let totalBytes = 0;
-    if (statsFilterRange === 'all') {
-      const gb = cachedStatsData.cleanedGigabytes ?? cachedStatsData.cleaned_gigabytes;
-      if (gb !== undefined && gb > 0) {
-        totalBytes = gb * 1024 * 1024 * 1024;
-      } else {
-        totalBytes = filtered.reduce((acc, h) => acc + (h.bytes || 0), 0);
-      }
-    } else {
-      totalBytes = filtered.reduce((acc, h) => acc + (h.bytes || 0), 0);
-    }
+    // Çöp'e taşınan bayt yer açmaz: KPI yalnız geri açılan alanı sayar, taşınan ayrı yazılır.
+    const split = splitByDisposal(filtered);
 
     const taskCount = statsFilterRange === '30' ? filtered.length : (cachedStatsData.taskCount ?? cachedStatsData.task_count ?? filtered.length);
 
     const cleanedEl = document.getElementById('statsCleanedDisplay');
     if (cleanedEl) {
-      cleanedEl.innerHTML = `${formatDecimal(totalBytes / (1024 * 1024 * 1024))} <span class="font-headline-sm text-headline-sm text-on-surface-variant">GB</span>`;
+      cleanedEl.innerHTML = `${formatDecimal(split.freed / (1024 * 1024 * 1024))} <span class="font-headline-sm text-headline-sm text-on-surface-variant">GB</span>`;
     }
     const tasksEl = document.getElementById('statsTasksDisplay');
     if (tasksEl) {
       tasksEl.innerHTML = `${taskCount} <span class="font-headline-sm text-headline-sm text-on-surface-variant">İşlem</span>`;
     }
+    const trashedNote = document.getElementById('statsTrashedNote');
+    if (trashedNote) trashedNote.textContent = trashedNoteText(split.trashed, formatBytes);
     const filterSummary = document.getElementById('statsFilterSummary');
     if (filterSummary) {
       filterSummary.textContent = statsFilterRange === '30' ? 'Son 30 günlük veriler filtrelendi' : 'Tüm geçmiş görüntüleniyor';
@@ -4477,20 +4475,22 @@
 
     const eqEl = document.getElementById('statsEquivalence');
     if (eqEl) {
-      const photoCount = Math.round(totalBytes / (3.5 * 1024 * 1024));
-      const videoMinutes = Math.round(totalBytes / (100 * 1024 * 1024));
+      const photoCount = Math.round(split.freed / (3.5 * 1024 * 1024));
+      const videoMinutes = Math.round(split.freed / (100 * 1024 * 1024));
       eqEl.textContent = `≈ ${photoCount.toLocaleString('tr-TR')} fotoğraf veya ${videoMinutes.toLocaleString('tr-TR')} dk video`;
     }
 
     const breakdownEl = document.getElementById('statsBreakdown');
     const breakdownTotal = document.getElementById('statsBreakdownTotal');
     if (breakdownTotal) {
-      breakdownTotal.textContent = formatBytes(totalBytes);
+      breakdownTotal.textContent = formatBytes(split.cleaned);
     }
 
     if (breakdownEl) {
       const groups = {};
       filtered.forEach((item) => {
+        // Boşaltılan Çöp bir kategori temizliği değil; taşınırken zaten sayıldı.
+        if (item.kind === 'TrashEmptied') return;
         const cat = item.category || 'Genel';
         if (!groups[cat]) groups[cat] = { bytes: 0, count: 0 };
         groups[cat].bytes += (item.bytes || 0);
@@ -4556,7 +4556,7 @@
               <td class="py-3 font-bold text-on-surface">${escapeHtml(item.operation || 'Hızlı Temizlik')}</td>
               <td class="py-3 text-on-surface-variant">${escapeHtml(item.category || 'Genel')}</td>
               <td class="py-3 text-primary font-bold">${formatBytes(item.bytes)}</td>
-              <td class="py-3 text-right"><span class="px-2 py-0.5 rounded-full bg-secondary-fixed text-on-surface font-label-sm text-label-sm uppercase border border-[#2C3442]">Başarılı</span></td>
+              <td class="py-3 text-right"><span class="px-2 py-0.5 rounded-full ${freesSpace(item) ? 'bg-secondary-fixed' : 'bg-surface-container-high'} text-on-surface font-label-sm text-label-sm uppercase border border-[#2C3442]">${escapeHtml(disposalLabel(item))}</span></td>
             </tr>
           `;
         }).join('');
