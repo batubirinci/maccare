@@ -72,9 +72,17 @@ pub(crate) fn app_roots(home: &Path) -> Vec<AppScanRoot> {
 }
 
 /// Inventory `.app` bundles under one Applications folder (read-only).
-fn scan_root_at(apps_dir: &Path, source: &str) -> std::io::Result<AppScanDto> {
+fn scan_root_at(
+    apps_dir: &Path,
+    source: &str,
+    cancelled: &AtomicBool,
+    progress: impl FnMut(usize),
+) -> std::io::Result<(AppScanDto, usize)> {
     let root = SelectedRoot::open(apps_dir)?;
-    let result = scanner::apps::scan(root.clone(), &AtomicBool::new(false), |_| {});
+    let result = scanner::apps::scan(root.clone(), cancelled, progress);
+    if result.cancelled {
+        return Err(super::scan_control::cancelled_error());
+    }
     let apps = result
         .bundles
         .iter()
@@ -94,23 +102,41 @@ fn scan_root_at(apps_dir: &Path, source: &str) -> std::io::Result<AppScanDto> {
             source: source.to_owned(),
         })
         .collect();
-    Ok(AppScanDto {
-        apps,
-        issues: result.issues,
-    })
+    Ok((
+        AppScanDto {
+            apps,
+            issues: result.issues,
+        },
+        result.inspected,
+    ))
 }
 
 /// Inventory every Applications root. A missing root is skipped silently;
 /// any other open error propagates. When no root can be opened at all, the
 /// underlying error is returned. The same `.app` name may appear once per
 /// root because the absolute paths differ.
+// İptalsiz sarmalayıcı: testler çağırır; uygulama `_with` kullanır.
+#[allow(dead_code)]
 pub(crate) fn scan_apps_roots(roots: &[AppScanRoot]) -> std::io::Result<AppScanDto> {
+    scan_apps_roots_with(roots, &AtomicBool::new(false), |_| {})
+}
+
+/// `scan_apps_roots` with a cancel flag and a counter of inspected entries.
+pub(crate) fn scan_apps_roots_with(
+    roots: &[AppScanRoot],
+    cancelled: &AtomicBool,
+    mut progress: impl FnMut(usize),
+) -> std::io::Result<AppScanDto> {
     let mut merged = AppScanDto::default();
     let mut last_missing = None;
     let mut opened_any = false;
+    let mut base = 0;
     for root in roots {
-        match scan_root_at(&root.path, root.source) {
-            Ok(part) => {
+        match scan_root_at(&root.path, root.source, cancelled, |inspected| {
+            progress(base + inspected)
+        }) {
+            Ok((part, inspected)) => {
+                base += inspected;
                 opened_any = true;
                 merged.apps.extend(part.apps);
                 merged.issues.extend(part.issues);
@@ -284,7 +310,9 @@ pub(crate) fn uninstall_apps_with_mode(
 #[tauri::command(async)]
 pub fn scan_apps() -> Result<AppScanDto, String> {
     let home = super::get_verified_home()?;
-    scan_apps_roots(&app_roots(&home)).map_err(|error| super::describe_error(&error))
+    super::scan_control::run(|cancelled, progress| {
+        scan_apps_roots_with(&app_roots(&home), cancelled, progress)
+    })
 }
 
 #[tauri::command(async)]

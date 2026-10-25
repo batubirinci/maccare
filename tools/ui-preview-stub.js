@@ -163,6 +163,25 @@
 
   const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+  /* ---- tarama denetimi: tek etkin tarama, iptal bayrağı, gerçek sayaç (arka uç scan_control gibi) ---- */
+  // `__MC_STUB__.setScanMs(8000)` taramaları uzatır; iptal ve ilerleme elle denenebilir.
+  let scanMs = 400;
+  let activeScan = null;
+  async function scanning(result) {
+    if (activeScan) throw new Error('Başka bir tarama sürüyor; bitmesini bekleyin ya da iptal edin');
+    const scan = (activeScan = { cancelled: false, inspected: 0, started: Date.now() });
+    try {
+      for (let step = 0; step < Math.max(1, Math.round(scanMs / 100)); step += 1) {
+        await delay(100);
+        if (scan.cancelled) throw new Error('Tarama iptal edildi');
+        scan.inspected += 137;
+      }
+      return result();
+    } finally {
+      activeScan = null;
+    }
+  }
+
   /* ---- öteki ekranlar: sahte tarama sonuçları (Rust DTO'ları, camelCase) ---- */
   const review = (category, path, sizeBytes) => ({ category, path, sizeBytes });
   // Logs bilerek boş: boş kategori seçilemez olmalı.
@@ -285,13 +304,17 @@
     open_in_finder: () => ({ ok: true }),
     cancel_disk_map_scan: () => { state.cancelled = true; },
 
-    async start_quick_scan() { await delay(400); return quickScanResult(QUICK_ITEMS); },
+    cancel_scan: () => { if (activeScan) activeScan.cancelled = true; },
+    scan_progress: () => (activeScan
+      ? { active: true, inspected: activeScan.inspected, elapsedMs: Date.now() - activeScan.started }
+      : { active: false, inspected: 0, elapsedMs: 0 }),
+
+    async start_quick_scan() { return scanning(() => quickScanResult(QUICK_ITEMS)); },
     async start_deep_scan({ options }) {
-      await delay(400);
       const opts = options || {};
-      return quickScanResult(QUICK_ITEMS
+      return scanning(() => quickScanResult(QUICK_ITEMS
         .concat(opts.downloads ? PERSONAL_ITEMS.downloads : [])
-        .concat(opts.largeFiles ? PERSONAL_ITEMS.largeFiles : []));
+        .concat(opts.largeFiles ? PERSONAL_ITEMS.largeFiles : [])));
     },
     async perform_quick_clean({ categories }) {
       await delay(400);
@@ -300,12 +323,12 @@
     },
     async scan_browser() { await delay(400); return { entries: BROWSER_ENTRIES, issues: [], inspected: 3 }; },
     async clean_browser({ selection }) { await delay(400); return cleanReport((selection || []).length, 0); },
-    async scan_duplicates() { await delay(400); folderStateId += 1; return { stateId: folderStateId, groups: DUP_GROUPS, issues: [] }; },
+    async scan_duplicates() { return scanning(() => { folderStateId += 1; return { stateId: folderStateId, groups: DUP_GROUPS, issues: [] }; }); },
     async clean_duplicates({ groups }) {
       await delay(400);
       return { movedCount: (groups || []).reduce((n, g) => n + g.removeIndexes.length, 0), freedBytes: 0, issues: [] };
     },
-    async scan_photos() { await delay(400); folderStateId += 1; return { stateId: folderStateId, photos: PHOTOS, similarGroups: PHOTO_SIMILAR, issues: PHOTO_ISSUES }; },
+    async scan_photos() { return scanning(() => { folderStateId += 1; return { stateId: folderStateId, photos: PHOTOS, similarGroups: PHOTO_SIMILAR, issues: PHOTO_ISSUES }; }); },
     async clean_photos({ selection }) { await delay(400); return { movedCount: (selection || []).length, freedBytes: 0, issues: [] }; },
 
     // Güvenlik modeli: biçim (`mode`/`secure`) taklitte yalnız `calls`'a kaydedilir; gerçek silme yok.
@@ -415,6 +438,8 @@
     setHelper(next) { helper = { ...helper, ...next }; },
     /** Tam Disk Erişimi durumunu ayarlar; izin penceresi yoklamada görür ve yarım işlemi sürdürür. */
     setFullDiskAccess(granted) { fullDiskAccess = !!granted; },
+    /** Hızlı Temizlik, Derin Analiz, Çift Dosyalar ve Fotoğraflar taramalarının süresi (ms). */
+    setScanMs(ms) { scanMs = Math.max(100, Number(ms) || 400); },
     setScenario(name) {
       if (name !== 'readonly' && !SCENARIOS[name]) throw new Error(`bilinmeyen senaryo: ${name}`);
       state.scenario = name;

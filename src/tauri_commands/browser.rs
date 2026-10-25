@@ -210,7 +210,7 @@ fn cached_entries() -> Option<Vec<BrowserEntry>> {
 }
 
 /// FE entry point: scan browsers under the current HOME.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn scan_browser() -> Result<BrowserScanDto, String> {
     let home = super::get_verified_home()?;
     scan_browser_at(&home).map_err(|error| super::describe_error(&error))

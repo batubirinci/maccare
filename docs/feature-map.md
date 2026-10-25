@@ -10,6 +10,15 @@ Durum işaretleri: **var** (kullanıcı akışı tamam), **bilgi** (salt bilgile
 Ortak kurallar (her ekranda):
 
 - Tarama yalnız kullanıcı düğmeye bastığında başlar; açılış ve gezinme tarama başlatmaz.
+- Tarama ilerlemesi uydurulmaz: panel geçen süreyi yazar; Hızlı Temizlik, Genel Bakış,
+  Çift Dosyalar, Fotoğraflar ve Uygulamalar'da arka ucun saydığı öğe sayısı da görünür ve
+  "İptal" taramayı gerçekten durdurur (iptal edilen tarama sonuç döndürmez, durum saklamaz,
+  önceki sonuçlar kullanılabilir kalır; hata değil bilgi bandı). Tarayıcı ve Başlangıç
+  taramaları saniyelik olduğu için iptal düğmesi taşımaz. Tek seferde tek tarama çalışır:
+  ikincisi hangi ekranın taradığını söyleyen iletiyle reddedilir. Sonuç yapay alt süre
+  olmadan gelir, hata da gecikmeden gösterilir (`scan_control.rs`, `ui/scan-logic.js`;
+  `tests/scan_control.rs`, `tests/js/scan_logic.test.mjs`,
+  `scan_flow_has_no_fake_stages_and_no_artificial_floor`).
 - Temizlik yalnız seçili öğeleri, ayrı bir onay penceresinden sonra yapar; silme biçimi
   aynı pencerede seçilir (Çöp Sepeti'ne taşı varsayılan; Kalıcı sil / Güvenli sil kırmızı
   pencere ve "geri alınamaz" bandıyla; güvenli silmede SSD/APFS notu). Ayarlar'daki
