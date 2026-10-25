@@ -114,8 +114,9 @@ pub(crate) fn empty_trash_at(home: &Path, secure: bool) -> std::io::Result<Empty
     let mut dto = EmptyTrashDto::default();
     for name in names {
         // Çöp içeriği kullanıcı seçimi değil, "hepsini boşalt": doğrulama
-        // silmeden hemen önceki taze lstat'tır; `erase` ayrıca ön tarama yapar.
-        match crate::eraser::erase(&trash, &name, device, secure, |parent, name| {
+        // silmeden hemen önceki taze lstat'tır; ön tarama yapılır ve sahibi olduğumuz salt
+        // okunur alt klasörlerin yazma biti açılır (Go modül önbelleği).
+        match crate::eraser::erase_repairing(&trash, &name, device, secure, |parent, name| {
             parent.symlink_metadata(name)
         }) {
             Ok(bytes) => {
