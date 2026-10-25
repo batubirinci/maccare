@@ -193,6 +193,9 @@ fn is_protected_file(scope: &Scope, file: &SelectedFile) -> bool {
 
 /// Korunan ağaçtaki fotoğrafları ve onlara giden benzerlik indekslerini düşürür.
 fn drop_protected_photos(result: &mut photos::PhotoResult, scope: &Scope) {
+    result
+        .unsupported
+        .retain(|file| !is_protected_file(scope, file));
     let keep: Vec<bool> = result
         .images
         .iter()
@@ -396,7 +399,7 @@ pub(crate) fn scan_photos_at(home: &Path, folder: &Path) -> std::io::Result<Phot
                 size_bytes: image.file.identity.size,
                 blurry: quality.blurry,
                 dark: quality.dark,
-                error: image.error.clone(),
+                error: image.error.as_deref().map(super::describe_text),
             }
         })
         .collect();
@@ -406,11 +409,25 @@ pub(crate) fn scan_photos_at(home: &Path, folder: &Path) -> std::io::Result<Phot
         .map(|image| image.file.clone())
         .collect::<Vec<_>>();
     let state_id = store_state(FolderState::Photos { root, files });
+    // HEIC/HEIF is never decoded: say so first, with a count, instead of dropping the files.
+    let mut issues = Vec::new();
+    if !result.unsupported.is_empty() {
+        issues.push(format!(
+            "{} HEIC/HEIF dosyası bu sürümde desteklenmediği için taranmadı; benzerlik, bulanıklık ve karanlık denetimi bu dosyalara uygulanmadı.",
+            result.unsupported.len()
+        ));
+    }
+    issues.extend(
+        result
+            .issues
+            .iter()
+            .map(|issue| super::describe_text(issue)),
+    );
     Ok(PhotoScanDto {
         state_id,
         photos: photos_dto,
         similar_groups: result.similar_groups,
-        issues: result.issues,
+        issues,
     })
 }
 

@@ -1993,6 +1993,9 @@
             <button id="photosRescanBtn" type="button" aria-label="Sonuçları kapat ve yeniden tara" class="px-4 py-2 rounded-xl bg-surface-container-lowest text-on-surface border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-lg text-label-lg uppercase cursor-pointer">Yeniden Tara</button>
           </div>
 
+          <!-- Taranmayan HEIC/HEIF ve okunamayan dosya ya da klasörler: runPhotosScan `issues` satırlarını yazar -->
+          <div id="photosNotice" hidden role="status" class="flex flex-col gap-1 p-3 rounded-xl bg-[#FFF8EC] border border-[#2C3442]/20 font-body-sm text-body-sm text-on-surface-variant"></div>
+
           <!-- Bulgu özeti kartları (sayılar tarama sonrası id'lerle yazılır) -->
           <section aria-label="Bulgu özeti" class="grid grid-cols-1 md:grid-cols-3 gap-5">
             <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-5 shadow-[3px_3px_0px_#2C3442] flex flex-col gap-3">
@@ -2031,6 +2034,7 @@
               <button id="photosFilterBlurry" type="button" data-filter="blurry" aria-pressed="false" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Bulanık (<span data-count-for="blurry">0</span>)</button>
               <button id="photosFilterDark" type="button" data-filter="dark" aria-pressed="false" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Karanlık (<span data-count-for="dark">0</span>)</button>
               <button id="photosFilterScreenshot" type="button" data-filter="screenshot" aria-pressed="false" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Ekran Görüntüsü (<span data-count-for="screenshot">0</span>)</button>
+              <button id="photosFilterUnreadable" type="button" data-filter="unreadable" aria-pressed="false" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Okunamadı (<span data-count-for="unreadable">0</span>)</button>
             </div>
           </section>
 

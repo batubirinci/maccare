@@ -3148,7 +3148,7 @@
   let photoSelection = new Set();
   // Filtreye uyan, listede görünen aday indeksleri ("Tümünü seç" yalnız bunları seçer).
   let photosVisibleIndexes = [];
-  // Aktif bulgu filtresi (W2-2): 'all' | 'similar' | 'blurry' | 'dark' | 'screenshot'
+  // Aktif bulgu filtresi (W2-2): 'all' | 'similar' | 'blurry' | 'dark' | 'screenshot' | 'unreadable'
   // Filtre yalnızca satır görünürlüğünü etkiler; seçim kümesi korunur.
   let photosActiveFilter = 'all';
   /**
@@ -3248,11 +3248,22 @@
       const blurryCount = currentPhotos.filter((p) => p.blurry).length;
       const screenshotCount = currentPhotos.filter((p) => isScreenshotPhoto(p)).length;
 
+      // Taranmayan HEIC/HEIF ve okunamayan öğeler sessizce kaybolmaz: ilk üç satır yazılır, kalanı sayılır.
+      const issues = Array.isArray(data.issues) ? data.issues : [];
+      const notice = document.getElementById('photosNotice');
+      if (notice) {
+        const lines = issues.slice(0, 3);
+        if (issues.length > 3) lines.push(`… ve ${issues.length - 3} ayrıntı daha (okunamayan dosya ya da klasör).`);
+        notice.replaceChildren(...lines.map((line) => Object.assign(document.createElement('span'), { textContent: line })));
+        notice.hidden = lines.length === 0;
+      }
+
       const setText = (id, text) => { const el = document.getElementById(id); if (el) el.textContent = text; };
       setText('photosSimilarCount', `${currentPhotoSimilarGroups.length} grup · ${similarCount} fotoğraf`);
       setText('photosScreenshotCount', `${screenshotCount} dosya`);
       setText('photosBlurryCount', `${blurryCount} bulanık fotoğraf`);
-      setText('photosScanSummary', `${currentPhotos.length.toLocaleString('tr-TR')} fotoğraf · ${formatBytes(totalBytes)}`);
+      const unreadableCount = currentPhotos.filter((p) => p.error).length;
+      setText('photosScanSummary', `${currentPhotos.length.toLocaleString('tr-TR')} fotoğraf · ${formatBytes(totalBytes)}${unreadableCount ? ` · ${unreadableCount} okunamadı` : ''}`);
 
       renderPhotosReviewPanel();
       // Tarama tamamlandı: hero başlığına onay damgası
@@ -3271,6 +3282,8 @@
       if (p.dark) reasons.push('Karanlık');
       if (isScreenshotPhoto(p)) reasons.push('Ekran Görüntüsü');
       if (similarExtras.has(index)) reasons.push('Benzer Kopya');
+      // Okunamayan görüntü nedeniyle (p.error) listelenir; geçerli ama büyük bir dosya olabilir.
+      if (p.error) reasons.push('Okunamadı');
       return reasons;
     }
 
@@ -3280,7 +3293,8 @@
       similar: 'Benzer Kopya',
       blurry: 'Bulanık',
       dark: 'Karanlık',
-      screenshot: 'Ekran Görüntüsü'
+      screenshot: 'Ekran Görüntüsü',
+      unreadable: 'Okunamadı'
     };
 
     function photosFilterMatchesReasons(filter, reasons) {
@@ -3476,7 +3490,9 @@
       // Aktif bulgu filtresi satır görünürlüğünü belirler (W2-2); seçim kümesi
       // ve temizlik akışı filtrelenmemiş adayların tamamı üzerinden çalışır.
       const visibleCandidates = candidates.filter(({ reasons }) => photosFilterMatchesReasons(photosActiveFilter, reasons));
-      photosVisibleIndexes = visibleCandidates.map(({ index }) => index);
+      // "Tümünü seç" okunamayan satırları dışlar: "128 MiB sınırını aşıyor" gibi geçerli bir fotoğraf
+      // toplu seçimle çöpe gitmemeli; o satırlar yalnız tek tek işaretlenir.
+      photosVisibleIndexes = visibleCandidates.filter(({ reasons }) => !reasons.includes('Okunamadı')).map(({ index }) => index);
       if (visibleCandidates.length === 0) {
         panel.innerHTML = `${headerHtml}<div class="p-4 rounded-xl bg-[#FFF8EC] border border-[#2C3442]/20 text-center font-body-sm text-on-surface-variant">Bu bulgu türüne uyan fotoğraf yok.</div>`;
         updatePhotosSelectionSummary();
@@ -3498,6 +3514,7 @@
               <div class="min-w-0 cursor-pointer photo-lightbox-trigger" data-lightbox-index="${index}" title="Büyük önizleme için tıklayın">
                 <span class="font-label-md text-label-md text-on-surface font-bold block truncate" title="${escapeAttr(photo.path)}">${escapeHtml(fileName)}</span>
                 <span class="font-body-sm text-body-sm text-on-surface-variant">${size}</span>
+                ${photo.error ? `<span class="font-body-sm text-body-sm text-on-surface-variant block">${escapeHtml(photo.error)}</span>` : ''}
               </div>
             </div>
             <div class="flex items-center gap-1.5 shrink-0">${badges}</div>
@@ -3506,7 +3523,7 @@
       }).join('');
 
       // Etiketi updatePhotosSelectionSummary yazar.
-      const selectAllHtml = `<div class="flex justify-end"><button id="photosSelectAllBtn" type="button"${photosBusy ? ' disabled' : ''} class="px-3 py-1.5 rounded-lg bg-surface-container-lowest text-on-surface font-label-sm text-label-sm uppercase font-bold border border-[#2C3442] cursor-pointer"></button></div>`;
+      const selectAllHtml = photosVisibleIndexes.length === 0 ? '' : `<div class="flex justify-end"><button id="photosSelectAllBtn" type="button"${photosBusy ? ' disabled' : ''} class="px-3 py-1.5 rounded-lg bg-surface-container-lowest text-on-surface font-label-sm text-label-sm uppercase font-bold border border-[#2C3442] cursor-pointer"></button></div>`;
       panel.innerHTML = `${headerHtml}${selectAllHtml}<div class="flex flex-col gap-2 max-h-96 overflow-y-auto">${rows}</div>`;
 
       panel.querySelectorAll('.photo-select-cb').forEach((cb) => {
