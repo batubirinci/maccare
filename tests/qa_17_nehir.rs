@@ -1412,7 +1412,6 @@ fn n15c_secure_delete_rejects_a_read_only_file_in_the_tree_before_zeroing_anythi
 }
 
 #[test]
-#[ignore = "BUG P17-B5: değişmez bayraklı (uchg) dosya ön denetimde görünmüyor; Delete klasör silmesi yarıda kalıyor, ağaç ve rapor 'hiçbir şey silinmedi' ile çelişiyor"]
 fn n15d_immutable_flag_in_tree_rejects_the_whole_item_before_deleting() {
     let _s = serial();
     let sb = sandbox();

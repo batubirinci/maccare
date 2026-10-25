@@ -607,9 +607,11 @@ fn empty_trash_skips_a_failing_entry_and_reports_it() {
     let (_guard, home) = home();
     write(&home.join(".Trash/ok.bin"), &[1u8; 4]);
     write(&home.join(".Trash/locked/inner.bin"), b"x");
+    // 0o500 (salt okunur) klasörün yazma biti artık açılıp silinir (P20-B7); girilemeyen
+    // (0o000) klasör ise ön denetimde reddedilir ve öteki girdiler yine silinir.
     fs::set_permissions(
         home.join(".Trash/locked"),
-        fs::Permissions::from_mode(0o500),
+        fs::Permissions::from_mode(0o000),
     )
     .unwrap();
 

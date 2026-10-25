@@ -38,6 +38,30 @@ pub fn erase(
     secure: bool,
     verify: impl Fn(&Dir, &OsStr) -> io::Result<Metadata>,
 ) -> io::Result<u64> {
+    erase_with(parent, name, device, secure, false, verify)
+}
+
+/// `erase`, ama sahibi olduğumuz, okunup gezilebilen salt okunur klasörlerin yazma
+/// bitini silmeden önce açar. Yalnız Çöp'ü boşaltma kullanır: kullanıcı Çöp'ün içindekileri
+/// zaten atmıştır ve Finder da böyle boşaltır (Go modül önbelleği 0555 klasörlerle gelir).
+pub fn erase_repairing(
+    parent: &Dir,
+    name: &OsStr,
+    device: u64,
+    secure: bool,
+    verify: impl Fn(&Dir, &OsStr) -> io::Result<Metadata>,
+) -> io::Result<u64> {
+    erase_with(parent, name, device, secure, true, verify)
+}
+
+fn erase_with(
+    parent: &Dir,
+    name: &OsStr,
+    device: u64,
+    secure: bool,
+    repair: bool,
+    verify: impl Fn(&Dir, &OsStr) -> io::Result<Metadata>,
+) -> io::Result<u64> {
     check_name(name)?;
     let verified = verify(parent, name)?;
     let meta = parent.symlink_metadata(name)?;
@@ -47,24 +71,26 @@ pub fn erase(
             "doğrulamadan sonra değişmiş; silinmedi",
         ));
     }
-    preflight(parent, name, &meta, device, secure)?;
-    erase_known(parent, name, &meta, device, secure)
+    preflight(parent, name, &meta, device, secure, repair)?;
+    remove_known(parent, name, &meta, device, secure, repair)
 }
 
 /// Salt okunur ön tarama: silme yarıda kalıp klasörü ya da paketi bozmasın
 /// diye, bilinen her ret nedeni öğeye dokunmadan önce aranır. Tek uyumsuz
 /// girdi "<göreli yol>: <neden>; hiçbir şey silinmedi" ile reddeder.
 // ponytail: ön tarama ile silme arasında ağaç değişebilir (yeni sabit
-// bağlantı, izin, bağlama noktası); ayrıca `faccessat` değişmez bayrakları
-// (uchg), yapışkan klasörde başkasına ait girdiyi ve macOS App Management
-// (TCC) EPERM'ini görmez. Bu durumlarda silme yine yarıda kalabilir. Ağaç
-// iki kez yürünür (ön tarama + silme); çok büyük klasörde süre ikiye katlanır.
+// bağlantı, izin, bayrak, bağlama noktası); ayrıca `faccessat` yapışkan klasörde
+// başkasına ait girdiyi ve macOS App Management (TCC) EPERM'ini görmez. Bu
+// durumlarda silme yine yarıda kalabilir. Değişmez bayraklar (uchg) `fstatat`
+// ile ayrıca aranır. Ağaç iki kez yürünür (ön tarama + silme); çok büyük
+// klasörde süre ikiye katlanır.
 fn preflight(
     parent: &Dir,
     name: &OsStr,
     meta: &Metadata,
     device: u64,
     secure: bool,
+    repair: bool,
 ) -> io::Result<()> {
     let relative = Path::new(name);
     if !has_access(parent, OsStr::new("."), libc::W_OK | libc::X_OK) {
@@ -74,7 +100,7 @@ fn preflight(
             "üst klasöre yazma izni yok",
         ));
     }
-    preflight_entry(parent, name, meta, device, secure, relative)
+    preflight_entry(parent, name, meta, device, secure, repair, relative)
 }
 
 fn preflight_entry(
@@ -83,6 +109,7 @@ fn preflight_entry(
     meta: &Metadata,
     device: u64,
     secure: bool,
+    repair: bool,
     relative: &Path,
 ) -> io::Result<()> {
     if meta.dev() != device {
@@ -92,11 +119,20 @@ fn preflight_entry(
             "başka bir diskte",
         ));
     }
+    if has_blocking_flags(parent, name) {
+        return Err(refuse(
+            relative,
+            io::ErrorKind::PermissionDenied,
+            "değişmez bayrağı (uchg) var; Finder'da Bilgi Al penceresinden Kilitli işaretini kaldırın",
+        ));
+    }
     if meta.file_type().is_symlink() {
         return Ok(());
     }
     if meta.is_dir() {
-        if !has_access(parent, name, libc::W_OK | libc::X_OK) {
+        let writable = has_access(parent, name, libc::W_OK | libc::X_OK)
+            || (repair && is_repairable(parent, name, meta));
+        if !writable {
             return Err(refuse(
                 relative,
                 io::ErrorKind::PermissionDenied,
@@ -132,6 +168,7 @@ fn preflight_entry(
                 &child_meta,
                 device,
                 secure,
+                repair,
                 &child_relative,
             )?;
         }
@@ -187,6 +224,38 @@ fn has_access(parent: &Dir, name: &OsStr, mode: libc::c_int) -> bool {
     }
 }
 
+/// Sahibi olduğumuz, okunup gezilebilen ama yazılamayan klasör: yazma biti açılabilir.
+fn is_repairable(parent: &Dir, name: &OsStr, meta: &Metadata) -> bool {
+    // SAFETY: argümansız, yan etkisiz sistem çağrısı.
+    meta.uid() == unsafe { libc::geteuid() } && has_access(parent, name, libc::R_OK | libc::X_OK)
+}
+
+/// Değişmez ya da yalnız-ekleme/silinemez bayrakları (uchg, uappnd, schg, sappnd, sunlnk):
+/// `unlink` EPERM verir ama `faccessat` görmez.
+#[cfg(target_os = "macos")]
+fn has_blocking_flags(parent: &Dir, name: &OsStr) -> bool {
+    const BLOCKING: u32 = 0x2 | 0x4 | 0x2_0000 | 0x4_0000 | 0x10_0000;
+    let Ok(c_name) = CString::new(name.as_bytes()) else {
+        return false;
+    };
+    // SAFETY: sıfırlanmış `stat` geçerli bir değerdir; geçerli dizin tutamacı ve NUL ile biten ad.
+    unsafe {
+        let mut stat: libc::stat = std::mem::zeroed();
+        libc::fstatat(
+            parent.as_raw_fd(),
+            c_name.as_ptr(),
+            &mut stat,
+            libc::AT_SYMLINK_NOFOLLOW,
+        ) == 0
+            && stat.st_flags & BLOCKING != 0
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn has_blocking_flags(_parent: &Dir, _name: &OsStr) -> bool {
+    false
+}
+
 /// Tek bileşenli, gerçek bir girdi adı olmalı.
 fn check_name(name: &OsStr) -> io::Result<()> {
     let bytes = name.as_bytes();
@@ -208,22 +277,46 @@ fn check_name(name: &OsStr) -> io::Result<()> {
 /// `erase` ise ad ve kimlik doğrular, ön tarama yapar). Klasörler derinlik öncelikli boşaltılır; ilk hata klasörü olduğu yerde
 /// bırakır ve nedeni döner.
 // ponytail: yarıda kalan klasör silmesi kalan içeriği yerinde bırakır; geri alma yok.
+// Üretim `erase`/`erase_repairing` kullanır; bu sarmalayıcıyı testler çağırır.
+#[allow(dead_code)]
 pub fn erase_entry(parent: &Dir, name: &OsStr, device: u64, secure: bool) -> io::Result<u64> {
+    remove_entry(parent, name, device, secure, false)
+}
+
+fn remove_entry(
+    parent: &Dir,
+    name: &OsStr,
+    device: u64,
+    secure: bool,
+    repair: bool,
+) -> io::Result<u64> {
     check_name(name)?;
     let meta = parent.symlink_metadata(name)?;
-    erase_known(parent, name, &meta, device, secure)
+    remove_known(parent, name, &meta, device, secure, repair)
 }
 
 /// `meta`, `name`'in silmeden hemen önce alınmış `lstat` sonucudur.
 ///
 /// Uyarı: yalnız taze lstat ile çağrılır; dosya dalında kimlik denetimi yok —
 /// üretimde `erase`/`erase_entry` kullanın.
+#[allow(dead_code)]
 pub(crate) fn erase_known(
     parent: &Dir,
     name: &OsStr,
     meta: &Metadata,
     device: u64,
     secure: bool,
+) -> io::Result<u64> {
+    remove_known(parent, name, meta, device, secure, false)
+}
+
+fn remove_known(
+    parent: &Dir,
+    name: &OsStr,
+    meta: &Metadata,
+    device: u64,
+    secure: bool,
+    repair: bool,
 ) -> io::Result<u64> {
     check_name(name)?;
     if meta.dev() != device {
@@ -245,6 +338,22 @@ pub(crate) fn erase_known(
                 "klasör silinirken değişti",
             ));
         }
+        if repair
+            && !has_access(parent, name, libc::W_OK | libc::X_OK)
+            && is_repairable(parent, name, meta)
+        {
+            // Açık tutamaçta: ada göre `chmod` araya konan öğeye uygulanabilirdi.
+            // SAFETY: `child` geçerli açık dizin tutamacı.
+            if unsafe {
+                libc::fchmod(
+                    child.as_raw_fd(),
+                    ((opened.mode() & 0o7777) | 0o200) as libc::mode_t,
+                )
+            } != 0
+            {
+                return Err(io::Error::last_os_error());
+            }
+        }
         // Önce adları topla: silerken okumak bazı dosya sistemlerinde girdi atlatır.
         let names = child
             .entries()?
@@ -252,12 +361,13 @@ pub(crate) fn erase_known(
             .collect::<io::Result<Vec<OsString>>>()?;
         let mut freed = 0u64;
         for child_name in names {
-            let erased = erase_entry(&child, &child_name, device, secure).map_err(|error| {
-                io::Error::new(
-                    error.kind(),
-                    format!("{}: {error}", child_name.to_string_lossy()),
-                )
-            })?;
+            let erased =
+                remove_entry(&child, &child_name, device, secure, repair).map_err(|error| {
+                    io::Error::new(
+                        error.kind(),
+                        format!("{}: {error}", child_name.to_string_lossy()),
+                    )
+                })?;
             freed = freed.saturating_add(erased);
         }
         parent.remove_dir(name)?;

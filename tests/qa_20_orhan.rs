@@ -1904,8 +1904,7 @@ fn t6_secure_empty_refuses_sparse_files_but_plain_empty_removes_them() {
 }
 
 #[test]
-#[ignore = "BUG P20-B7: Çöp boşaltma salt okunur alt klasörü olan öğeyi (ör. Go modül önbelleği) silemiyor"]
-fn t6_read_only_folder_in_trash_blocks_emptying_that_item_only() {
+fn t6_read_only_folder_in_trash_is_emptied_too() {
     if is_root() {
         return;
     }
@@ -1922,8 +1921,10 @@ fn t6_read_only_folder_in_trash_blocks_emptying_that_item_only() {
     .unwrap();
     let dto = system::empty_trash_at(&home, false).unwrap();
     eprintln!("[t6_ro] {dto:?}");
-    assert_eq!(dto.removed_count, 1, "{dto:?}");
-    // Finder'ın Çöp'ü boşaltışına denk bir beklenti: izin düzeltip silmek.
+    // İki üst öğe de gider: a.bin ve salt okunur alt klasörlü go-mod (izin düzeltilip silinir,
+    // Finder'ın Çöp'ü boşaltışı gibi).
+    assert_eq!((dto.removed_count, dto.freed_bytes), (2, 200), "{dto:?}");
+    assert!(dto.issues.is_empty(), "{:?}", dto.issues);
     assert!(
         !home.join(".Trash/go-mod").exists(),
         "salt okunur alt klasörlü öğe Çöp'te takıldı: {:?}",

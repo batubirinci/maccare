@@ -356,3 +356,91 @@ fn delete_preflight_keeps_folder_with_unwritable_subfolder_intact() {
         b"locked"
     );
 }
+
+fn chflags(path: &Path, flags: u32) {
+    let c_path = CString::new(path.as_os_str().as_bytes()).unwrap();
+    // SAFETY: NUL ile biten geçerli yol; yalnız tempdir içindeki öğe.
+    assert_eq!(
+        unsafe { libc::chflags(c_path.as_ptr(), flags as libc::c_uint) },
+        0
+    );
+}
+
+/// Bayraklar ve izinler test sonunda (geçse de kalsa da) geri verilir: tempdir silinebilsin.
+struct Restore(PathBuf);
+
+impl Drop for Restore {
+    fn drop(&mut self) {
+        let c_path = CString::new(self.0.as_os_str().as_bytes()).unwrap();
+        // SAFETY: NUL ile biten geçerli yol.
+        unsafe { libc::chflags(c_path.as_ptr(), 0) };
+        let _ = fs::set_permissions(&self.0, fs::Permissions::from_mode(0o755));
+    }
+}
+
+/// P20-B7: Çöp boşaltma, sahibi olduğumuz salt okunur alt klasörün yazma bitini açıp siler
+/// (Go modül önbelleği 0555 klasörlerle gelir). Normal silme ön denetimde yine reddeder.
+#[test]
+fn repairing_erase_removes_an_owned_read_only_subfolder_but_plain_erase_refuses() {
+    let (_guard, path, dir, device) = temp_root();
+    write(&path.join("mod/pkg/x.go"), b"go");
+    let _restore = Restore(path.join("mod/pkg"));
+    fs::set_permissions(path.join("mod/pkg"), fs::Permissions::from_mode(0o555)).unwrap();
+
+    let refused = eraser::erase(&dir, OsStr::new("mod"), device, false, accept).unwrap_err();
+    assert!(
+        refused.to_string().contains("hiçbir şey silinmedi"),
+        "{refused}"
+    );
+    assert!(path.join("mod/pkg/x.go").exists());
+
+    let freed = eraser::erase_repairing(&dir, OsStr::new("mod"), device, false, accept).unwrap();
+    assert_eq!(freed, 2);
+    assert!(!path.join("mod").exists());
+}
+
+/// Onarım yalnız okunup gezilebilen klasör içindir: erişilemeyen klasör ön denetimde reddedilir
+/// ve kardeş dosyalar silinmez.
+#[test]
+fn repairing_erase_still_refuses_a_folder_it_cannot_enter() {
+    let (_guard, path, dir, device) = temp_root();
+    let files = siblings(&path);
+    write(&path.join("a/locked/inner.bin"), b"locked");
+    let _restore = Restore(path.join("a/locked"));
+    fs::set_permissions(path.join("a/locked"), fs::Permissions::from_mode(0o000)).unwrap();
+
+    let error = eraser::erase_repairing(&dir, OsStr::new("a"), device, false, accept).unwrap_err();
+
+    assert!(
+        error.to_string().contains("hiçbir şey silinmedi"),
+        "{error}"
+    );
+    assert!(
+        files
+            .iter()
+            .all(|file| path.join("a").join(file.file_name().unwrap()).exists())
+    );
+}
+
+/// P17-B5: değişmez bayrak (uchg) `faccessat`'ta görünmez; ön denetim görmezse silme yarıda kalır.
+#[test]
+fn immutable_flag_in_a_tree_is_refused_before_anything_is_deleted() {
+    let (_guard, path, dir, device) = temp_root();
+    let files = siblings(&path);
+    let sticky = path.join("a/f06.bin");
+    let _restore = Restore(sticky.clone());
+    chflags(&sticky, 0x2);
+
+    for repair in [false, true] {
+        let result = if repair {
+            eraser::erase_repairing(&dir, OsStr::new("a"), device, false, accept)
+        } else {
+            eraser::erase(&dir, OsStr::new("a"), device, false, accept)
+        };
+        let message = result.unwrap_err().to_string();
+        assert!(message.contains("a/f06.bin: "), "{message}");
+        assert!(message.contains("uchg"), "{message}");
+        assert!(message.contains("hiçbir şey silinmedi"), "{message}");
+        assert!(files.iter().all(|file| file.exists()), "repair={repair}");
+    }
+}
