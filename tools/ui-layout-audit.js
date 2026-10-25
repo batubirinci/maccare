@@ -6,6 +6,10 @@
  *   await window.__MC_AUDIT.scanScreens();     // sekiz tarama ekranını sonuç durumuna getirip ölçer
  *   window.__MC_AUDIT.audit('#view-ayarlar');  // tek ekranı ölçer
  *
+ * `__MC_AUDIT.targets('#view-x')` etkileşimli öğelerden 24x24 px'in (WCAG 2.5.8) altında kalanları
+ * listeler; onay/radyo kutusunun hedefi etiketinin tamamıdır. `scanScreens()` her ekran için
+ * `smallTargets` sayısını da verir; `stickyBars()` yapışkan alt çubukların yüksekliğini ölçer.
+ *
  * Ölçüt: görünüm penceresini aşan öğe (`beyond`), kırpılan metin (`clipped`: overflow gizli ve
  * scrollWidth > clientWidth, bilinçli `truncate` hariç) ve ızgara çocuklarının en dar/geniş kartı
  * (`grids`). Düğme/hap çakışması ve metnin ezilmesi sayıyla çıkmaz: 800x600 ve 1080x800'de bakılır.
@@ -35,6 +39,32 @@
       }
     });
     return out;
+  }
+
+  const CONTROLS = 'button, a[href], summary, select, input, textarea, [role="button"], [role="option"], [role="tab"]';
+
+  function targets(rootSelector, minimum = 24) {
+    const root = document.querySelector(rootSelector);
+    const small = [];
+    root.querySelectorAll(CONTROLS).forEach((el) => {
+      // Treemap karoları veriye bağlı boyuttadır; aynı işlev liste satırında 24 px'lik hedefle sunulur.
+      if (el.getClientRects().length === 0 || el.closest('[hidden], .hidden, .maccare-sr-only, svg')) return;
+      const isCheck = el.matches('input[type="checkbox"], input[type="radio"]');
+      const label = isCheck ? el.closest('label') || (el.id && document.querySelector(`label[for="${el.id}"]`)) : null;
+      const box = (label || el).getBoundingClientRect();
+      if (box.width === 0 || box.height === 0) return;
+      if (box.width < minimum || box.height < minimum) {
+        small.push({ el: describe(el).slice(0, 60), width: Math.round(box.width), height: Math.round(box.height), viaLabel: !!label });
+      }
+    });
+    return small;
+  }
+
+  /** Yapışkan alt çubukların yüksekliği ve görünür alandaki payı (ekran kaydırılmadan). */
+  function stickyBars() {
+    return [...document.querySelectorAll('.maccare-sticky-bar')]
+      .filter((el) => el.getClientRects().length)
+      .map((el) => ({ id: el.id, height: Math.round(el.getBoundingClientRect().height), share: Math.round((100 * el.getBoundingClientRect().height) / innerHeight) }));
   }
 
   const SCREENS = [
@@ -78,11 +108,13 @@
         beyond: a.beyond.length, clipped: a.clipped.length,
         clippedEx: a.clipped.slice(0, 2), beyondEx: a.beyond.slice(0, 2),
         grids: a.grids.map((g) => `${g.columns}c/${g.min}px`).join(' '),
+        smallTargets: targets('#' + paneId),
+        bars: stickyBars(),
       };
     }
     window.__TAURI__.core.invoke = original;
     return result;
   }
 
-  window.__MC_AUDIT = { audit, scanScreens };
+  window.__MC_AUDIT = { audit, targets, stickyBars, scanScreens };
 })();
