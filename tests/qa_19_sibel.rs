@@ -2474,7 +2474,6 @@ fn s06_disabled_key_in_the_plist_is_reflected_in_enabled() {
 }
 
 #[test]
-#[ignore = "BUG P19-B9: 200 bin girdiden büyük paketin boyutu sessizce kesiliyor"]
 fn s01_bundle_with_more_than_200k_entries_reports_its_full_size() {
     let _s = serial();
     let (_g, home) = fake_home();

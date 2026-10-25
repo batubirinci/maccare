@@ -221,8 +221,27 @@ fn secure_delete_refuses_sparse_file_but_plain_delete_removes_it() {
     );
     assert_eq!(fs::metadata(path.join("sparse.bin")).unwrap().len(), size);
     let freed = eraser::erase(&dir, OsStr::new("sparse.bin"), device, false, accept).unwrap();
-    assert_eq!(freed, size);
+    // Geri açılan alan, seyrek dosyada ayrılan bloklardır; mantıksal boy değil (P20-B8).
+    assert_eq!(freed, meta.len().min(meta.blocks() * 512));
+    assert!(freed < size);
     assert!(!path.join("sparse.bin").exists());
+}
+
+/// Sabit bağlantılı dosyada veri son bağlantı gidince geri gelir: önceki bağlantılar 0, sonuncusu
+/// tamamı bildirir (toplam bir kez sayılır).
+#[test]
+fn freed_bytes_count_a_hard_linked_file_once_when_its_last_link_goes() {
+    let (_guard, path, dir, device) = temp_root();
+    write(&path.join("a/x.bin"), &vec![1u8; 8192]);
+    fs::hard_link(path.join("a/x.bin"), path.join("a/y.bin")).unwrap();
+    let both = eraser::erase(&dir, OsStr::new("a"), device, false, accept).unwrap();
+    assert_eq!(both, 8192, "iki bağlantı da gitti: veri bir kez");
+
+    write(&path.join("b/x.bin"), &vec![1u8; 8192]);
+    fs::hard_link(path.join("b/x.bin"), path.join("outside.bin")).unwrap();
+    let one = eraser::erase(&dir, OsStr::new("b"), device, false, accept).unwrap();
+    assert_eq!(one, 0, "başka bağlantı veriyi tutuyor: yer açılmadı");
+    assert!(path.join("outside.bin").exists());
 }
 
 #[test]

@@ -729,6 +729,7 @@ fn turkish_titles_survive_serde_json_round_trip() {
         timestamp: 1_760_000_000,
         disposal: "Trash".to_owned(),
         kind: OperationKind::QuickClean.key().to_owned(),
+        operation_id: 1,
     };
     let stats = quick_cmd::StatsDto {
         cleaned_gigabytes: 1.0,

@@ -155,9 +155,13 @@ izin penceresi açılır (`tests/trash_permission.rs`, `full_disk_access_uses_th
   `aria-describedby` ile ekran okuyucuya bildirilir.
 - Temizlik raporları ve istatistik "geri gelen alanı" yazar (`scanner::reclaimable_bytes`):
   başka bir sabit bağlantı (hard link) veriyi tutuyorsa 0, aksi hâlde mantıksal boyut ile ayrılmış
-  blokların küçüğü (seyrek ve sıkıştırılmış dosyalar boyutlarından az yer tutar). Bir klasörde tüm
-  bağlantılar içerideyse bile sabit bağlantılı dosya 0 sayılır: eksik bildirir, fazla vaat etmez.
-  Çöp'e taşıma alanı yine de Çöp boşaltılana kadar açmaz.
+  blokların küçüğü (seyrek ve sıkıştırılmış dosyalar boyutlarından az yer tutar). Kalıcı/güvenli silme
+  ve Çöp'ü boşaltma dönüşü de aynı kuralı izler (`eraser::reclaimed_by`): sabit bağlantılı verinin
+  tamamı SON bağlantı gidince bir kez bildirilir. Hızlı Tarama toplamı aynı inode'u bir kez sayar,
+  Çöp boyutu (`trash_bytes`) sabit bağlantılı veriyi yalnız tüm bağlantıları Çöp'teyse ve bir kez
+  sayar, Çift Dosyalar aynı inode'un adlarını kopya saymaz (`tests/qa_17_nehir.rs`: `n07b_…`,
+  `n08_…`; `tests/qa_20_orhan.rs`: `t6_trash_size_…`). Çöp'e taşıma alanı yine de Çöp boşaltılana
+  kadar açmaz.
 - Disk Haritası çok kalabalık klasörlerde (2000+ öğe) tüm karoları çizer; liste
   ilk 300 satırı gösterir, gerisi "N öğe daha göster" ile yüklenir.
 - Karo etiketleri ortalama karakter genişliğiyle kısaltılır; kesme noktası yaklaşıktır.

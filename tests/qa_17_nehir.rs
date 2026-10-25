@@ -552,7 +552,6 @@ fn n06_hard_linked_cache_file_is_never_zeroed_by_secure_delete() {
 }
 
 #[test]
-#[ignore = "BUG P17-B1: Hızlı Tarama sabit bağlantılı (nlink>1) iki yolu iki ayrı aday sayıyor; toplam boyut iki katı"]
 fn n07_quick_scan_counts_a_hard_linked_file_once() {
     let _s = serial();
     let sb = sandbox();
@@ -564,8 +563,35 @@ fn n07_quick_scan_counts_a_hard_linked_file_once() {
     assert_eq!(scan.total_bytes, 4096, "{scan:?}");
 }
 
+/// Sabit bağlantılı iki yol tek veridir: Hızlı Tarama toplamı da, o ikisini temizleyince geri
+/// gelen alan da 4096 bayttır (ilk bağlantı 0, son bağlantı tamamını geri açar).
 #[test]
-#[ignore = "BUG P17-B2: Çift Dosyalar aynı inode'a işaret eden iki sabit bağlantıyı 'kopya' grubu yapıyor; silmek yer açmaz ama 'kazanılan' bayt yazılır"]
+fn n07b_hard_links_are_counted_once_in_the_scan_and_free_the_data_once() {
+    let _s = serial();
+    let sb = sandbox();
+    let x = cache(&sb.home, "p/x.bin", &[5; 4096], 30);
+    fs::create_dir_all(sb.home.join("Library/Caches/q")).unwrap();
+    fs::hard_link(&x, sb.home.join("Library/Caches/q/y.bin")).unwrap();
+    let scan = qk::start_quick_scan_at(&sb.home).unwrap();
+    assert_eq!(scan.total_items, 2, "iki yol iki aday");
+    let caches = scan
+        .categories
+        .iter()
+        .find(|c| c.category == "Caches")
+        .unwrap();
+    assert_eq!(
+        (caches.item_count, caches.total_bytes),
+        (2, 4096),
+        "{scan:?}"
+    );
+
+    let report =
+        qk::perform_quick_clean_at(&["Caches".to_owned()], Some(DisposalMode::Delete)).unwrap();
+    assert_eq!(report.moved_count, 2, "{report:?}");
+    assert_eq!(report.freed_bytes, 4096, "{report:?}");
+}
+
+#[test]
 fn n08_duplicates_do_not_report_hard_links_of_one_inode_as_duplicates() {
     let _s = serial();
     let sb = sandbox();
@@ -608,8 +634,9 @@ fn n08b_hard_linked_duplicate_pair_is_refused_by_secure_delete_and_data_survives
         DisposalMode::SecureDelete,
     )
     .unwrap();
+    // Aynı inode'a giden iki yol tek kayıt sayılır (P17-B2): grup {link.bin, real_copy.bin}.
     assert_eq!(report.moved_count, 0, "{report:?}");
-    assert_eq!(report.issues.len(), 2, "{report:?}");
+    assert_eq!(report.issues.len(), 1, "{report:?}");
     assert!(
         report
             .issues

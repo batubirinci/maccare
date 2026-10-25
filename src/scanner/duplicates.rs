@@ -159,7 +159,12 @@ pub fn scan(
     let mut issues = walked.issues;
     let mut by_hash: HashMap<(u64, blake3::Hash), Vec<SelectedFile>> = HashMap::new();
     let mut inspected = walked.inspected;
-    for (size, files) in by_size {
+    for (size, mut files) in by_size {
+        // Aynı inode'a giden sabit bağlantılar tek veridir: biri ötekinin kopyası sayılmaz ve ikinci
+        // kez özetlenmez (silmek yer açmaz). Yol sırasındaki ilki temsilcidir.
+        files.sort_by(|a, b| a.relative_path.cmp(&b.relative_path));
+        let mut seen = std::collections::HashSet::new();
+        files.retain(|file| seen.insert((file.identity.device, file.identity.inode)));
         if files.len() < 2 {
             continue;
         }
