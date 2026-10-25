@@ -604,6 +604,16 @@
         position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
       }
     }
+    /* (18) EN BÜYÜK İÇERİK GENİŞLİĞİ: görünüm paneli en çok 72rem (1152 px) olur ve ortalanır.
+       1920 px pencerede panel 1616 px'e uzuyor, satırlar 126-218 karaktere çıkıyordu. 1456 px'ten
+       dar pencerelerde panel zaten bundan dardır, davranış değişmez. Sınır `main`de değil panelde:
+       yapışkan alt çubuklar paneli izler. */
+    .view-pane { max-width: 72rem; margin-left: auto; margin-right: auto; }
+    /* Okuma ölçüsü: 1152 px'lik panelde bile uzun açıklama paragrafı satır başına 100-177 karaktere
+       uzuyordu; okunaklı aralık 45-90. `ch` rakam genişliğidir, bu yazı tipinde ortalama harfin ~1,7
+       katı: 80ch ~102, 65ch ~109 karakter/satır verdi, 50ch ~84. Yalnız uzun notlara verilir
+       (kartlardaki kısa metin dar zaten). */
+    .maccare-measure { max-width: 50ch; }
     /* (17) HEDEF BOYUTU: etkileşimli öğe en az 24x24 px (WCAG 2.5.8). Satır içi bağlantı
        düğmeleri, özetler ve etiketler bu sınıfla 12-18 px'lik yüksekliği 24 px'e çıkarır. */
     .maccare-target { min-height: 1.5rem; min-width: 1.5rem; }
@@ -1275,7 +1285,7 @@
                 <span class="font-label-md text-label-md text-on-surface font-bold uppercase">Geliştirme Artıkları Özeti:</span>
                 <span id="qcDevStatusBadge" class="px-2 py-0.5 rounded-full bg-secondary-fixed text-on-surface font-label-sm uppercase border border-[#2C3442]">Tespit Edildi</span>
               </div>
-              <p id="qcDevDescText" class="font-body-sm text-body-sm text-on-surface-variant mt-0.5">Xcode DerivedData, Gradle, Cargo ve önbellek dizinlerinde temizlenebilir dosyalar bulundu.</p>
+              <p id="qcDevDescText" class="maccare-measure font-body-sm text-body-sm text-on-surface-variant mt-0.5">Xcode DerivedData, Gradle, Cargo ve önbellek dizinlerinde temizlenebilir dosyalar bulundu.</p>
             </div>
           </section>
 
@@ -1559,7 +1569,7 @@
             <span class="material-symbols-outlined text-secondary text-[24px]" aria-hidden="true">verified_user</span>
             <div>
               <span class="font-label-md text-label-md text-on-surface font-bold uppercase block">Gizlilik &amp; Oturum Güvenliği Bildirimi:</span>
-              <p class="font-body-sm text-body-sm text-on-surface-variant">Tarayıcı çerezleri silindiğinde web sitelerindeki aktif oturumlarınız kapanabilir. Bu nedenle çerez temizliği MacCare'de her zaman isteğe bağlıdır ve varsayılan olarak seçilmez.</p>
+              <p class="maccare-measure font-body-sm text-body-sm text-on-surface-variant">Tarayıcı çerezleri silindiğinde web sitelerindeki aktif oturumlarınız kapanabilir. Bu nedenle çerez temizliği MacCare'de her zaman isteğe bağlıdır ve varsayılan olarak seçilmez.</p>
             </div>
           </div>
 
@@ -1591,7 +1601,7 @@
             </div>
           </section>
 
-          <p class="font-body-sm text-body-sm text-on-surface-variant flex items-center gap-2">
+          <p class="maccare-measure font-body-sm text-body-sm text-on-surface-variant flex items-center gap-2">
             <span class="material-symbols-outlined text-[18px]" aria-hidden="true">lock</span>
             Parolalar, otomatik doldurma ve kredi kartı bilgileri hiçbir zaman silinmez. Firefox geçmişi ile yer imlerini aynı dosyada tutar; o satır yer imlerini de Çöp Sepeti'ne taşır, bu yüzden işaretsiz gelir.
           </p>
@@ -2269,7 +2279,7 @@
           <p id="startupHiddenNote" class="font-body-sm text-body-sm text-on-surface-variant"></p>
 
           <div class="p-4 rounded-xl bg-[#FFF8EC] border-2 border-[#2C3442] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <p class="font-body-sm text-body-sm text-on-surface">Bu liste LaunchAgent/Daemon alt kümesidir. Oturum açma öğelerinin tamamı Sistem Ayarları › Genel › Oturum Açma Öğeleri'ndedir.</p>
+            <p class="maccare-measure font-body-sm text-body-sm text-on-surface">Bu liste LaunchAgent/Daemon alt kümesidir. Oturum açma öğelerinin tamamı Sistem Ayarları › Genel › Oturum Açma Öğeleri'ndedir.</p>
             <button id="startupOpenLoginItemsBtn" type="button" aria-label="Sistem Ayarları'nda Oturum Açma Öğeleri bölümünü aç" class="px-4 py-2 rounded-xl bg-surface-container-lowest text-on-surface border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-md text-label-md uppercase font-bold cursor-pointer shrink-0">Sistem Ayarları'nı Aç</button>
           </div>
         </div>

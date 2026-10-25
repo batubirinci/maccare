@@ -21,6 +21,10 @@ Ortak kurallar (her ekranda):
   `small_controls_reach_the_24_px_minimum_target`). 700 px'ten kısa pencerede yapışkan alt
   çubuklar sıkılaşır ve açıklama görsel olarak gizlenir, ekran okuyucuya açık kalır:
   800x600'de 126 px yerine 62 px (`sticky_bars_shrink_on_short_windows`).
+  Görünüm paneli en çok 72rem (1152 px) olur ve ortalanır (`.view-pane`): 1456 px'ten geniş
+  pencerede içerik 1616 px'e uzamaz; uzun açıklama notları `.maccare-measure` (50ch, ~84 karakter)
+  ile okunaklı satır uzunluğunda kalır (`view_panes_have_a_maximum_content_width_and_stay_centred`,
+  `long_notes_keep_a_readable_line_length`).
   Yazı ölçeği: etiket-sm 11, etiket-md 12, gövde-sm 13 px; hiçbir metin 11 px'in altında değildir
   (`type_scale_keeps_text_at_or_above_11_px`); Ayarlar'daki yazı ölçeği bunun üstüne biner.
 - Tarama ilerlemesi uydurulmaz: panel geçen süreyi yazar; Hızlı Temizlik, Genel Bakış,
