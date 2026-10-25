@@ -3090,6 +3090,71 @@ fn sticky_bars_shrink_on_short_windows() {
     }
 }
 
+/// P15-E18: metnin çoğu 10-12 px'ti (kenar çubuğu ve etiketler dahil, görünen metin öğelerinin
+/// %31'i 10 px). Ölçek: etiket-sm 11, etiket-md 12, gövde-sm 13; hiçbir metin 11 px'in altında kalmaz.
+#[test]
+fn type_scale_keeps_text_at_or_above_11_px() {
+    const TW_CONFIG: &str = include_str!("../ui/tw.config.js");
+    let size_of = |source: &str, token: &str| -> u32 {
+        // `fontFamily` aynı anahtar adlarını taşır: yalnız `fontSize` bloğuna bak.
+        let block = &source[source.find("fontSize: {").expect("fontSize bloğu")..];
+        let at = block
+            .find(&format!("\"{token}\": [\""))
+            .unwrap_or_else(|| panic!("{token} tanımlı olmalı"));
+        let rest = &block[at + token.len() + 6..];
+        let digits = &rest[..rest.find("px").unwrap()];
+        digits
+            .parse()
+            .unwrap_or_else(|_| panic!("{token}: boyut okunamadı: {digits:?}"))
+    };
+    for (token, minimum) in [
+        ("label-sm", 11),
+        ("label-md", 12),
+        ("body-sm", 13),
+        ("label-lg", 13),
+    ] {
+        let size = size_of(TW_CONFIG, token);
+        assert!(size >= minimum, "{token} en az {minimum} px olmalı: {size}");
+    }
+    // Derlenmiş CSS yapılandırmayı izler (yeniden derlemeyi unutmak sessiz kalmasın).
+    for (class, size) in [
+        (".text-label-sm{", 11),
+        (".text-label-md{", 12),
+        (".text-body-sm{", 13),
+    ] {
+        let at = TAILWIND_CSS
+            .find(class)
+            .unwrap_or_else(|| panic!("{class} derlenmeli"));
+        assert!(
+            TAILWIND_CSS[at..].starts_with(&format!("{class}font-size:{size}px")),
+            "tailwind.css {class} {size} px olmalı: {}",
+            &TAILWIND_CSS[at..at + 60]
+        );
+    }
+    // Sabit yazılmış küçük boyutlar: `text-[Npx]` ve CSS `font-size: Npx` (simge boyutları ≥ 14).
+    for (name, source) in [
+        ("index.html", INDEX_HTML),
+        ("app.js", APP_JS),
+        ("diskmap.js", DISKMAP_JS),
+    ] {
+        for marker in ["text-[", "font-size:"] {
+            for (position, _) in source.match_indices(marker) {
+                let after = source[position + marker.len()..].trim_start();
+                let digits: String = after.chars().take_while(char::is_ascii_digit).collect();
+                if digits.is_empty() || !after[digits.len()..].starts_with("px") {
+                    continue;
+                }
+                let size: u32 = digits.parse().unwrap();
+                assert!(
+                    size >= 11,
+                    "{name}: {marker}{size}px 11 px'in altında: ...{}",
+                    &source[position.saturating_sub(40)..position + 30]
+                );
+            }
+        }
+    }
+}
+
 /// P15-E7: pil kartının 2x2 ölçüm kutuları dar kartta tek sütuna iner; "Desteklenmiyor" kırpılmaz.
 #[test]
 fn battery_measure_boxes_do_not_clip_their_values() {

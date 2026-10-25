@@ -3546,7 +3546,7 @@
         const fileName = (photo.path || '').split('/').pop();
         const size = formatBytes(photo.sizeBytes ?? photo.size_bytes ?? 0);
         const badges = reasons
-          .map((r) => `<span class="px-1.5 py-0.5 rounded bg-surface-container-high text-on-surface text-[10px] font-bold border border-[#2C3442]/30 uppercase">${r}</span>`)
+          .map((r) => `<span class="px-1.5 py-0.5 rounded bg-surface-container-high text-on-surface text-[11px] font-bold border border-[#2C3442]/30 uppercase">${r}</span>`)
           .join('');
         return `
           <label class="flex items-center justify-between p-3 rounded-xl bg-[#FFF8EC] border border-[#2C3442]/20 cursor-pointer hover:bg-[#FFF4DC] transition-colors gap-3">
