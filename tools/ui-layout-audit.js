@@ -10,6 +10,10 @@
  * listeler; onay/radyo kutusunun hedefi etiketinin tamamıdır. `scanScreens()` her ekran için
  * `smallTargets` sayısını da verir; `stickyBars()` yapışkan alt çubukların yüksekliğini ölçer.
  *
+ * `__MC_AUDIT.fonts('#view-x')` görünen metnin yazı boyutu dağılımını verir (`histogram`: px → öğe
+ * sayısı; simge yazı tipi hariç) ve en küçük boyuttaki öğeleri örnekler (`smallest`); SVG metni
+ * `svgText` altında ayrı sayılır.
+ *
  * Ölçüt: görünüm penceresini aşan öğe (`beyond`), kırpılan metin (`clipped`: overflow gizli ve
  * scrollWidth > clientWidth, bilinçli `truncate` hariç) ve ızgara çocuklarının en dar/geniş kartı
  * (`grids`). Düğme/hap çakışması ve metnin ezilmesi sayıyla çıkmaz: 800x600 ve 1080x800'de bakılır.
@@ -27,7 +31,8 @@
       if (el.getClientRects().length === 0) return;
       const box = el.getBoundingClientRect();
       if (box.width === 0 || box.height === 0) return;
-      if (box.right > viewport + 1 && !el.closest('svg')) out.beyond.push({ el: describe(el), right: Math.round(box.right), width: Math.round(box.width) });
+      // Kırpılmış not (`.maccare-sticky-note`, 1 px) ve simge dışı ölçüm artefaktları sayılmaz.
+      if (box.right > viewport + 1 && !el.closest('svg, .maccare-sticky-note')) out.beyond.push({ el: describe(el), right: Math.round(box.right), width: Math.round(box.width) });
       const style = getComputedStyle(el);
       const clips = style.overflowX === 'hidden' || style.textOverflow === 'ellipsis';
       if (clips && el.scrollWidth > el.clientWidth + 1 && !el.classList.contains('truncate') && !el.classList.contains('maccare-sr-only')) {
@@ -58,6 +63,27 @@
       }
     });
     return small;
+  }
+
+  /** Görünen metnin yazı boyutu dağılımı: kendi metin düğümü olan öğeler, simge yazı tipi hariç. */
+  function fonts(rootSelector) {
+    const root = document.querySelector(rootSelector);
+    const histogram = {};
+    const svgText = {};
+    const byPx = {};
+    root.querySelectorAll('*').forEach((el) => {
+      if (el.getClientRects().length === 0 || el.closest('[hidden], .hidden, .maccare-sr-only')) return;
+      if (el.classList.contains('material-symbols-outlined')) return;
+      const own = [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim());
+      if (!own) return;
+      const px = Math.round(parseFloat(getComputedStyle(el).fontSize) * 10) / 10;
+      const bucket = el.closest('svg') ? svgText : histogram;
+      bucket[px] = (bucket[px] || 0) + 1;
+      if (!el.closest('svg')) (byPx[px] = byPx[px] || []).push(`${el.tagName.toLowerCase()}.${[...el.classList].filter((c) => /^(font-|text-)/.test(c)).slice(0, 2).join('.')} "${el.textContent.trim().slice(0, 24)}"`);
+    });
+    const sizes = Object.keys(byPx).map(Number).sort((a, b) => a - b);
+    const smallest = sizes.length ? { px: sizes[0], examples: byPx[sizes[0]].slice(0, 6) } : null;
+    return { histogram, svgText, smallest };
   }
 
   /** Yapışkan alt çubukların yüksekliği ve görünür alandaki payı (ekran kaydırılmadan). */
@@ -109,6 +135,7 @@
         clippedEx: a.clipped.slice(0, 2), beyondEx: a.beyond.slice(0, 2),
         grids: a.grids.map((g) => `${g.columns}c/${g.min}px`).join(' '),
         smallTargets: targets('#' + paneId),
+        fonts: fonts('#' + paneId),
         bars: stickyBars(),
       };
     }
@@ -116,5 +143,5 @@
     return result;
   }
 
-  window.__MC_AUDIT = { audit, targets, stickyBars, scanScreens };
+  window.__MC_AUDIT = { audit, targets, fonts, stickyBars, scanScreens };
 })();

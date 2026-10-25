@@ -21,6 +21,8 @@ Ortak kurallar (her ekranda):
   `small_controls_reach_the_24_px_minimum_target`). 700 px'ten kısa pencerede yapışkan alt
   çubuklar sıkılaşır ve açıklama görsel olarak gizlenir, ekran okuyucuya açık kalır:
   800x600'de 126 px yerine 62 px (`sticky_bars_shrink_on_short_windows`).
+  Yazı ölçeği: etiket-sm 11, etiket-md 12, gövde-sm 13 px; hiçbir metin 11 px'in altında değildir
+  (`type_scale_keeps_text_at_or_above_11_px`); Ayarlar'daki yazı ölçeği bunun üstüne biner.
 - Tarama ilerlemesi uydurulmaz: panel geçen süreyi yazar; Hızlı Temizlik, Genel Bakış,
   Çift Dosyalar, Fotoğraflar ve Uygulamalar'da arka ucun saydığı öğe sayısı da görünür ve
   "İptal" taramayı gerçekten durdurur (iptal edilen tarama sonuç döndürmez, durum saklamaz,
