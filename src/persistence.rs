@@ -273,6 +273,10 @@ pub struct HistoryEntry {
     /// Eski kayıtlarda yoktur → `Trash` (o sürümler yalnız taşırdı).
     #[serde(default)]
     pub disposal: DisposalMode,
+    /// Bir kullanıcı eyleminin (tek tıklama) satırları aynı numarayı taşır; arayüz işlemi bu
+    /// numarayla sayar. Eski satırlarda yoktur → 0 (her biri tek başına sayılır).
+    #[serde(default)]
+    pub operation_id: u64,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
@@ -412,6 +416,8 @@ impl LocalStore {
     }
 
     /// Record successful items with category and disposal mode in one transaction.
+    // Uygulama `record_operation` kullanır; bu sarmalayıcıyı testler çağırır.
+    #[allow(dead_code)]
     pub fn record_disposed_batch(
         &self,
         kind: OperationKind,
@@ -435,15 +441,37 @@ impl LocalStore {
         disposal: DisposalMode,
         sizes: &[u64],
     ) -> io::Result<()> {
-        if sizes.is_empty() {
-            return Ok(());
+        let part = (category.unwrap_or_default(), sizes);
+        self.record_operation(kind, disposal, &[part], None)
+            .map(|_| ())
+    }
+
+    /// Bir kullanıcı eylemi = bir işlem: `operations` bir artar, boş olmayan her kategori için
+    /// bir günlük satırı yazılır ve satırlar aynı `operation_id`'yi taşır. `join`, aynı eylemin
+    /// önceki kaydının numarasıdır (kaldırmanın kalıntı temizliği): defterin SON satırı o
+    /// numarayı taşıyorsa yeni işlem açılmaz. Dönen değer işlem numarasıdır; yazılacak bir şey
+    /// yoksa ya da gizlilik kapalıysa `None`.
+    pub fn record_operation(
+        &self,
+        kind: OperationKind,
+        disposal: DisposalMode,
+        parts: &[(StatsCategory, &[u64])],
+        join: Option<u64>,
+    ) -> io::Result<Option<u64>> {
+        let total = |sizes: &[u64]| {
+            sizes
+                .iter()
+                .fold(0_u64, |sum, &size| sum.saturating_add(size))
+        };
+        if parts.iter().all(|(_, sizes)| sizes.is_empty()) {
+            return Ok(None);
         }
         self.with_transaction(|| {
             let preferences = self.load_preferences();
             // Kapalı (okunabilen) tercih sessiz kalır; bozuk dosyada okunamayan alan varsayılan
             // olarak açık görünür, o yüzden yazılmaz ve kullanıcıya söylenir.
             if !preferences.value.keep_local_statistics {
-                return Ok(());
+                return Ok(None);
             }
             if preferences.issue.is_some() {
                 return Err(io::Error::new(
@@ -463,24 +491,39 @@ impl LocalStore {
                 .duration_since(UNIX_EPOCH)
                 .unwrap_or_default()
                 .as_secs();
-            // Bir toplu çağrı = bir temizlik: tek işlem, tek günlük satırı.
-            let logical_bytes = sizes
-                .iter()
-                .fold(0_u64, |sum, &size| sum.saturating_add(size));
-            statistics.operations = statistics.operations.saturating_add(1);
-            // Boşaltılan Çöp, taşınırken zaten sayılan baytlardır: temizlenen toplamına girmez.
-            if kind != OperationKind::TrashEmptied {
-                statistics.logical_bytes = statistics.logical_bytes.saturating_add(logical_bytes);
-            }
-            statistics.history.push(HistoryEntry {
-                kind,
-                logical_bytes,
-                at_unix_seconds: timestamp,
-                category: category.unwrap_or_default(),
-                disposal,
+            let joined = join.filter(|&id| {
+                id != 0
+                    && statistics
+                        .history
+                        .last()
+                        .is_some_and(|last| last.operation_id == id)
             });
+            let operation_id = match joined {
+                Some(id) => id,
+                None => {
+                    statistics.operations = statistics.operations.saturating_add(1);
+                    statistics.operations
+                }
+            };
+            for (category, sizes) in parts.iter().filter(|(_, sizes)| !sizes.is_empty()) {
+                let logical_bytes = total(sizes);
+                // Boşaltılan Çöp, taşınırken zaten sayılan baytlardır: temizlenen toplamına girmez.
+                if kind != OperationKind::TrashEmptied {
+                    statistics.logical_bytes =
+                        statistics.logical_bytes.saturating_add(logical_bytes);
+                }
+                statistics.history.push(HistoryEntry {
+                    kind,
+                    logical_bytes,
+                    at_unix_seconds: timestamp,
+                    category: *category,
+                    disposal,
+                    operation_id,
+                });
+            }
             let text = toml::to_string(&statistics).map_err(io::Error::other)?;
-            self.atomic_write("statistics.toml", text.as_bytes())
+            self.atomic_write("statistics.toml", text.as_bytes())?;
+            Ok(Some(operation_id))
         })
     }
 

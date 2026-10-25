@@ -4189,3 +4189,19 @@ fn age_and_large_app_thresholds_are_editable_and_shown() {
         "büyük uygulama eşiği formdan okunur, sabit 100 MB geçişi kalmaz"
     );
 }
+
+/// P16-B1/P18-B6: bir tıklama birden çok kategori satırı yazar ama tek işlemdir; "Son 30 gün"
+/// işlem sayısı satır sayısı değil, ayrık işlem numarası sayısıdır (tüm zamanlarla tutarlı).
+#[test]
+fn statistics_count_operations_not_rows_in_the_30_day_range() {
+    let body = js_function_body(APP_JS, "function updateStatisticsUI(");
+    assert!(
+        body.contains("countOperations(filtered)"),
+        "30 günlük işlem sayısı ayrık işlem numaralarından hesaplanmalı"
+    );
+    assert!(
+        !body.contains("statsFilterRange === '30' ? filtered.length"),
+        "satır sayısı işlem sayısı değildir"
+    );
+    assert!(APP_JS.contains("countOperations") && APP_JS.contains("MacCareStatsLogic"));
+}

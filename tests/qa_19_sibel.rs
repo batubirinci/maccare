@@ -1088,7 +1088,6 @@ fn s05_missing_mode_uses_the_saved_default() {
 }
 
 #[test]
-#[ignore = "BUG P19-B4: Kaldır + kalıntı temizliği iki işlem sayılıyor"]
 fn s05_uninstall_plus_leftovers_counts_as_one_operation() {
     let _s = serial();
     let (_g, home) = fake_home();
@@ -1120,6 +1119,64 @@ fn s05_uninstall_plus_leftovers_counts_as_one_operation() {
         stats.task_count, 1,
         "kullanıcının tek 'Kaldır' eylemi tek işlem sayılmalı"
     );
+    // İki satır (paket + kalıntı) aynı işlem numarasını taşır.
+    assert_eq!(stats.history.len(), 2);
+    assert_eq!(stats.history[0].operation_id, stats.history[1].operation_id);
+    assert_ne!(stats.history[0].operation_id, 0);
+}
+
+/// Kalıntılar yalnız EN SON kaldırmaya katılır: araya başka bir kaldırma girerse kalıntı temizliği
+/// kendi işlemidir.
+#[test]
+fn s05_leftovers_join_only_the_most_recent_uninstall() {
+    let _s = serial();
+    let (_g, home) = fake_home();
+    std::fs::create_dir_all(home.join(".Trash")).unwrap();
+    let first = gone_app(&home, "com.acme.Widget", "Widget");
+    let second = gone_app(&home, "com.acme.Gadget", "Gadget");
+    mk(&home, "Library/Caches/com.acme.Widget/data");
+    let scan = leftover_scan(&home, &first);
+    for app in [&first, &second] {
+        apps_cmd::uninstall_apps_with_mode(
+            &home,
+            &roots(&home),
+            &[app.display().to_string()],
+            DisposalMode::Trash,
+        )
+        .unwrap();
+    }
+    apps_cmd::clean_app_leftovers_with_mode(scan.state_id, &[0], Some(DisposalMode::Trash))
+        .unwrap();
+    let stats = quick_cmd::get_statistics_at(&home).unwrap();
+    assert_eq!(
+        stats.task_count, 3,
+        "iki kaldırma + kendi başına kalıntı temizliği"
+    );
+}
+
+/// Kalıntı temizliği, kaldırma kaydı yazılamadıysa (gizlilik kapalı) yeni bir işlem açmaz.
+#[test]
+fn s05_leftovers_after_an_uninstall_with_statistics_off_record_nothing() {
+    let _s = serial();
+    let (_g, home) = fake_home();
+    std::fs::create_dir_all(home.join(".Trash")).unwrap();
+    let mut preferences = prefs_cmd::get_preferences_at(&home).unwrap();
+    preferences.keep_local_statistics = false;
+    prefs_cmd::save_preferences_at(&home, &preferences).unwrap();
+    let app = gone_app(&home, "com.acme.Widget", "Widget");
+    mk(&home, "Library/Caches/com.acme.Widget/data");
+    let scan = leftover_scan(&home, &app);
+    apps_cmd::uninstall_apps_with_mode(
+        &home,
+        &roots(&home),
+        &[app.display().to_string()],
+        DisposalMode::Trash,
+    )
+    .unwrap();
+    apps_cmd::clean_app_leftovers_with_mode(scan.state_id, &[0], Some(DisposalMode::Trash))
+        .unwrap();
+    let stats = quick_cmd::get_statistics_at(&home).unwrap();
+    assert_eq!((stats.task_count, stats.history.len()), (0, 0));
 }
 
 // ---------------------------------------------------------------------------

@@ -240,7 +240,7 @@ pub(crate) fn uninstall_apps_with_mode(
         }
         matched_any = true;
         let home_dir = verified_home_for(home, &root, mode)?;
-        plans.push((root, home_dir, bundles));
+        plans.push((root, root_spec.path.clone(), home_dir, bundles));
     }
     if !matched_any {
         return Err(std::io::Error::new(
@@ -252,7 +252,8 @@ pub(crate) fn uninstall_apps_with_mode(
     // report while a pipeline failure aborts with Err.
     let mut dto = AppCleanReportDto::default();
     let mut moved_sizes = Vec::new();
-    for (root, home_dir, bundles) in plans {
+    let mut moved_paths = Vec::new();
+    for (root, root_path, home_dir, bundles) in plans {
         let plan = cleanup::AppCleanupPlan {
             bundles,
             confirmed: true,
@@ -286,6 +287,7 @@ pub(crate) fn uninstall_apps_with_mode(
                     if let Some(bundle) = plan.bundles.get(position) {
                         dto.freed_bytes += bundle.logical_bytes;
                         moved_sizes.push(bundle.logical_bytes);
+                        moved_paths.push(root_path.join(&bundle.relative_path));
                     }
                 }
                 Err(error) => {
@@ -299,16 +301,25 @@ pub(crate) fn uninstall_apps_with_mode(
             }
         }
     }
-    super::record_stats_or_issue(
+    let operation = super::record_operation_or_issue(
         home,
         OperationKind::Application,
-        StatsCategory::Application,
         mode,
-        &moved_sizes,
+        &[(StatsCategory::Application, &moved_sizes)],
+        None,
         &mut dto.issues,
     );
+    // "Kaldır" tek eylemdir: ardından gelen kalıntı temizliği bu işleme katılır.
+    if let Ok(mut last) = LAST_UNINSTALL.lock() {
+        *last = operation.map(|id| (moved_paths, id));
+    }
     Ok(dto)
 }
+
+/// App paths of the most recent uninstall and the operation number it was recorded under.
+// ponytail: tek global yuva, arayüz bir seferde bir kaldırmayı yürütür.
+static LAST_UNINSTALL: std::sync::Mutex<Option<(Vec<std::path::PathBuf>, u64)>> =
+    std::sync::Mutex::new(None);
 
 /// `scan_apps_roots_with` plus the "Büyük" mark from the saved `large_app_bytes`
 /// (unreadable preferences: the 1 GiB default).
@@ -567,7 +578,14 @@ pub(crate) fn clean_app_leftovers_with_mode(
             other.display()
         )));
     }
+    let app_path = state.app_root.join(&state.app_relative);
     let LeftoverState { home, items, .. } = guard.take().expect("az önce doğrulandı");
+    // Bu uygulamanın kaldırması en son kaldırmaysa kalıntı temizliği o işleme katılır.
+    let join = LAST_UNINSTALL.lock().ok().and_then(|last| {
+        last.as_ref()
+            .filter(|(paths, _)| paths.contains(&app_path))
+            .map(|(_, id)| *id)
+    });
     drop(guard);
     let mode = super::resolve_mode(&home, mode);
     let mut seen = std::collections::HashSet::new();
@@ -602,12 +620,12 @@ pub(crate) fn clean_app_leftovers_with_mode(
             }
         }
     }
-    super::record_stats_or_issue(
+    super::record_operation_or_issue(
         &home,
         OperationKind::Application,
-        StatsCategory::Application,
         mode,
-        &sizes,
+        &[(StatsCategory::Application, &sizes)],
+        join,
         &mut dto.issues,
     );
     Ok(dto)

@@ -134,6 +134,7 @@ fn category_breakdown_aggregates_and_sorts() {
         at_unix_seconds: at,
         category,
         disposal: model::DisposalMode::Trash,
+        operation_id: 0,
     };
     let history = vec![
         entry(StatsCategory::Cache, 100, 10),

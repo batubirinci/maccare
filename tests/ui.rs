@@ -1630,6 +1630,7 @@ fn statistics_history_uses_turkish_names_and_readable_time() {
                 at_unix_seconds: 0,
                 category: persistence::StatsCategory::Cache,
                 disposal: model::DisposalMode::Trash,
+                operation_id: 0,
             }],
         },
         ..Default::default()

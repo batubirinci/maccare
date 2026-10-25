@@ -270,16 +270,35 @@ pub(crate) fn record_stats_or_issue(
     sizes: &[u64],
     issues: &mut Vec<String>,
 ) {
-    if sizes.is_empty() {
-        return;
+    record_operation_or_issue(home, kind, disposal, &[(category, sizes)], None, issues);
+}
+
+/// `record_stats_or_issue` for one user action that spans several categories (one click = one
+/// operation, one history row per category) or that continues an earlier operation (`join`: a
+/// bundle uninstall and the cleanup of its leftovers). Returns the operation number, `None` when
+/// nothing was recorded.
+pub(crate) fn record_operation_or_issue(
+    home: &Path,
+    kind: crate::persistence::OperationKind,
+    disposal: DisposalMode,
+    parts: &[(crate::persistence::StatsCategory, &[u64])],
+    join: Option<u64>,
+    issues: &mut Vec<String>,
+) -> Option<u64> {
+    if parts.iter().all(|(_, sizes)| sizes.is_empty()) {
+        return None;
     }
-    let record = crate::persistence::LocalStore::for_home(home)
-        .and_then(|store| store.record_disposed_batch(kind, category, disposal, sizes));
-    if let Err(error) = record {
-        issues.push(format!(
-            "İstatistik kaydı yapılamadı: {}",
-            describe_error(&error)
-        ));
+    match crate::persistence::LocalStore::for_home(home)
+        .and_then(|store| store.record_operation(kind, disposal, parts, join))
+    {
+        Ok(id) => id,
+        Err(error) => {
+            issues.push(format!(
+                "İstatistik kaydı yapılamadı: {}",
+                describe_error(&error)
+            ));
+            None
+        }
     }
 }
 

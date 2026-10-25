@@ -53,5 +53,21 @@
       : "Çöp Sepeti'ne taşınan alan yer açmaz; Çöp boşaltılınca açılır.";
   }
 
-  return { splitByDisposal, freesSpace, disposalLabel, trashedNoteText };
+  /**
+   * İşlem sayısı: bir eylemin (tek tıklama) kategori satırları aynı `operationId`'yi taşır ve tek
+   * sayılır; numarasız eski satırların her biri tek başına bir işlemdir.
+   */
+  function countOperations(history) {
+    const seen = new Set();
+    let alone = 0;
+    (Array.isArray(history) ? history : []).forEach((item) => {
+      if (!item) return;
+      const id = Number(item.operationId);
+      if (id > 0) seen.add(id);
+      else alone += 1;
+    });
+    return seen.size + alone;
+  }
+
+  return { splitByDisposal, freesSpace, disposalLabel, trashedNoteText, countOperations };
 });

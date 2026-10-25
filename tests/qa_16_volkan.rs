@@ -315,7 +315,6 @@ fn s02_trash_mode_moves_selected_category_and_records_one_operation() {
 /// Kullanıcı Hızlı Temizlik'te üç kutuyu seçip TEK "Temizle" der. Görev
 /// tanımı ve afdab0b mesajı: bir temizlik = bir işlem.
 #[test]
-#[ignore = "BUG P16-B1: tek Temizle tıklaması seçili kategori sayısı kadar işlem sayıyor (3 kutu = 3 işlem)"]
 fn s02_one_click_with_three_categories_counts_one_operation() {
     let _s = serial();
     let (_g, home) = standard_home();
@@ -338,9 +337,10 @@ fn s02_one_click_with_three_categories_counts_one_operation() {
     );
 }
 
-/// Karakterizasyon: aynı tıklamanın bugünkü davranışı (kategori başına satır).
+/// Bir tıklama bir işlemdir ama günlük kategori kırılımını korur: kategori başına bir satır,
+/// hepsi aynı `operation_id`'yi taşır (arayüz işlemi bu numarayla sayar).
 #[test]
-fn s02_one_click_with_three_categories_writes_one_row_per_category_today() {
+fn s02_one_click_with_three_categories_writes_one_row_per_category_under_one_operation_id() {
     let _s = serial();
     let (_g, home) = standard_home();
     quick::start_quick_scan_at(&home).unwrap();
@@ -361,7 +361,18 @@ fn s02_one_click_with_three_categories_writes_one_row_per_category_today() {
             StatsCategory::Development
         ]
     );
-    assert_eq!(recorded.operations, 3, "bugünkü davranış: işlem = satır");
+    assert_eq!(recorded.operations, 1, "bir tıklama = bir işlem");
+    let ids: std::collections::HashSet<u64> =
+        recorded.history.iter().map(|h| h.operation_id).collect();
+    assert_eq!(ids.len(), 1, "{ids:?}");
+    assert!(!ids.contains(&0), "yeni satırlar işlem numarası taşır");
+    let dto = quick::get_statistics_at(&home).unwrap();
+    assert_eq!(dto.task_count, 1);
+    assert!(
+        dto.history
+            .iter()
+            .all(|row| row.operation_id == recorded.history[0].operation_id)
+    );
 }
 
 #[test]

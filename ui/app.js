@@ -167,7 +167,7 @@
    * Tarama yalnız kullanıcı tıklamasıyla başlar; bu yardımcılar yalnız görünürlüğü yönetir.
    * ======================================================================== */
   const { progressText, busyMessage, isCancelledResult, createScanSlot } = window.MacCareScanLogic;
-  const { splitByDisposal, disposalLabel, freesSpace, trashedNoteText } = window.MacCareStatsLogic;
+  const { splitByDisposal, disposalLabel, freesSpace, trashedNoteText, countOperations } = window.MacCareStatsLogic;
   const { changedFields, unsavedNote } = window.MacCareSettingsLogic;
   // Tek seferde tek tarama: yuvayı alan ekran bitene kadar başka ekranın taraması reddedilir.
   const scanSlot = createScanSlot();
@@ -4471,7 +4471,8 @@
     // Çöp'e taşınan bayt yer açmaz: KPI yalnız geri açılan alanı sayar, taşınan ayrı yazılır.
     const split = splitByDisposal(filtered);
 
-    const taskCount = statsFilterRange === '30' ? filtered.length : (cachedStatsData.taskCount ?? cachedStatsData.task_count ?? filtered.length);
+    // İşlem = kullanıcı eylemi: bir tıklamanın kategori satırları tek sayılır.
+    const taskCount = statsFilterRange === '30' ? countOperations(filtered) : (cachedStatsData.taskCount ?? cachedStatsData.task_count ?? countOperations(filtered));
 
     const cleanedEl = document.getElementById('statsCleanedDisplay');
     if (cleanedEl) {

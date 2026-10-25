@@ -104,6 +104,8 @@ pub struct HistoryItemDto {
     pub disposal: String,
     /// `OperationKind` key; `TrashEmptied` rows free the space of earlier Trash moves.
     pub kind: String,
+    /// Rows of one user action share this number (0 on old rows, each counted alone).
+    pub operation_id: u64,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -524,16 +526,19 @@ pub(crate) fn perform_quick_clean_for(
         }
     }
 
-    for (category, sizes) in recorded_categories {
-        super::record_stats_or_issue(
-            &home_path,
-            OperationKind::QuickClean,
-            category,
-            mode,
-            &sizes,
-            &mut issues,
-        );
-    }
+    // Bir tıklama = bir işlem: kategori başına satır (süzgeç için), tek işlem numarası.
+    let parts: Vec<(StatsCategory, &[u64])> = recorded_categories
+        .iter()
+        .map(|(category, sizes)| (*category, sizes.as_slice()))
+        .collect();
+    super::record_operation_or_issue(
+        &home_path,
+        OperationKind::QuickClean,
+        mode,
+        &parts,
+        None,
+        &mut issues,
+    );
     Ok(CleanReportDto {
         moved_count,
         failed_count,
@@ -583,6 +588,7 @@ pub(crate) fn get_statistics_at(home: &Path) -> std::io::Result<StatsDto> {
             timestamp: entry.at_unix_seconds,
             disposal: entry.disposal.key().to_owned(),
             kind: entry.kind.key().to_owned(),
+            operation_id: entry.operation_id,
         })
         .collect();
 
