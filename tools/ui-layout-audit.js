@@ -14,6 +14,9 @@
  * sayısı; simge yazı tipi hariç) ve en küçük boyuttaki öğeleri örnekler (`smallest`); SVG metni
  * `svgText` altında ayrı sayılır.
  *
+ * `__MC_AUDIT.measure('#view-x')` panelin genişliğini ve en uzun paragraf satırının tahmini
+ * karakter sayısını verir (geniş pencerede satır uzunluğu: 45-90 karakter okunaklıdır).
+ *
  * Ölçüt: görünüm penceresini aşan öğe (`beyond`), kırpılan metin (`clipped`: overflow gizli ve
  * scrollWidth > clientWidth, bilinçli `truncate` hariç) ve ızgara çocuklarının en dar/geniş kartı
  * (`grids`). Düğme/hap çakışması ve metnin ezilmesi sayıyla çıkmaz: 800x600 ve 1080x800'de bakılır.
@@ -86,6 +89,24 @@
     return { histogram, svgText, smallest };
   }
 
+  /** Panel genişliği ve en uzun paragraf satırı (paragraf yüksekliği / satır yüksekliği → satır sayısı). */
+  function measure(rootSelector) {
+    const root = document.querySelector(rootSelector);
+    const box = root.getBoundingClientRect();
+    let longest = { chars: 0, text: '' };
+    root.querySelectorAll('p').forEach((p) => {
+      if (!p.getClientRects().length || p.closest('[hidden], .hidden, .maccare-sr-only')) return;
+      const text = p.textContent.trim();
+      if (text.length < 40) return;
+      const style = getComputedStyle(p);
+      const lineHeight = parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.4;
+      const lines = Math.max(1, Math.round(p.getBoundingClientRect().height / lineHeight));
+      const perLine = Math.round(text.length / lines);
+      if (perLine > longest.chars) longest = { chars: perLine, text: text.slice(0, 30) };
+    });
+    return { paneWidth: Math.round(box.width), paneLeft: Math.round(box.left), viewport: innerWidth, longest };
+  }
+
   /** Yapışkan alt çubukların yüksekliği ve görünür alandaki payı (ekran kaydırılmadan). */
   function stickyBars() {
     return [...document.querySelectorAll('.maccare-sticky-bar')]
@@ -136,6 +157,7 @@
         grids: a.grids.map((g) => `${g.columns}c/${g.min}px`).join(' '),
         smallTargets: targets('#' + paneId),
         fonts: fonts('#' + paneId),
+        layout: measure('#' + paneId),
         bars: stickyBars(),
       };
     }
@@ -143,5 +165,5 @@
     return result;
   }
 
-  window.__MC_AUDIT = { audit, targets, fonts, stickyBars, scanScreens };
+  window.__MC_AUDIT = { audit, targets, fonts, measure, stickyBars, scanScreens };
 })();

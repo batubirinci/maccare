@@ -3155,6 +3155,72 @@ fn type_scale_keeps_text_at_or_above_11_px() {
     }
 }
 
+/// P15-E12: `main` içeriğinde `max-width` yoktu: 1440 px'te 1136, 1920 px'te 1616 px; en uzun satır
+/// 126-218 karakter, içerik altı yarıya yakın boş kalıyordu. Her görünüm paneli en çok 72rem
+/// (1152 px) olur ve ortalanır; 1456 px'ten dar pencerelerde panel zaten bundan dardır, değişmez.
+#[test]
+fn view_panes_have_a_maximum_content_width_and_stay_centred() {
+    let start = INDEX_HTML
+        .find(".view-pane {")
+        .expect(".view-pane kuralı olmalı");
+    let rule = &INDEX_HTML[start..start + INDEX_HTML[start..].find('}').unwrap()];
+    for needed in [
+        "max-width: 72rem",
+        "margin-left: auto",
+        "margin-right: auto",
+    ] {
+        assert!(
+            rule.contains(needed),
+            ".view-pane {needed} içermeli: {rule}"
+        );
+    }
+    // Panelleri saran `main` sınır koymaz: yapışkan alt çubuklar paneli izler, pencereyi değil.
+    let main_start = INDEX_HTML.find("<main").expect("main");
+    let main_tag =
+        &INDEX_HTML[main_start..main_start + INDEX_HTML[main_start..].find('>').unwrap()];
+    assert!(
+        !main_tag.contains("max-w-"),
+        "sınır panelde, main'de değil: {main_tag}"
+    );
+}
+
+/// P15-E12 (okuma ölçüsü): 1152 px'lik panelde bile dört açıklama paragrafı satır başına 100-177 karaktere
+/// uzuyordu (okunaklı aralık 45-90). `.maccare-measure` bunları 50ch'de tutar: `ch` rakam genişliğidir,
+/// bu yazı tipinde ortalama harfin ~1,7 katı; ölçümde 80ch ~102, 65ch ~109 karakter/satır verdi, 50ch ~84.
+#[test]
+fn long_notes_keep_a_readable_line_length() {
+    let start = INDEX_HTML
+        .find(".maccare-measure {")
+        .expect(".maccare-measure kuralı olmalı");
+    let rule = &INDEX_HTML[start..start + INDEX_HTML[start..].find('}').unwrap()];
+    assert!(rule.contains("max-width: 50ch"), "{rule}");
+    assert!(
+        opening_tag(INDEX_HTML, "qcDevDescText").contains("maccare-measure"),
+        "Hızlı Temizlik geliştirme açıklaması"
+    );
+    for snippet in [
+        "Tarayıcı çerezleri silindiğinde",
+        "Bu liste LaunchAgent/Daemon alt kümesidir",
+    ] {
+        let at = INDEX_HTML
+            .find(snippet)
+            .unwrap_or_else(|| panic!("{snippet}"));
+        let tag_start = INDEX_HTML[..at].rfind("<p ").unwrap();
+        assert!(
+            INDEX_HTML[tag_start..at].contains("maccare-measure"),
+            "{snippet}: paragraf maccare-measure taşımalı"
+        );
+    }
+    let lock = INDEX_HTML
+        .find("Parolalar, otomatik doldurma ve kredi kartı")
+        .unwrap();
+    let lock_tag = INDEX_HTML[..lock].rfind("<p ").unwrap();
+    assert!(
+        INDEX_HTML[lock_tag..lock].contains("maccare-measure"),
+        "tarayıcı güvence notu"
+    );
+}
+
 /// P15-E7: pil kartının 2x2 ölçüm kutuları dar kartta tek sütuna iner; "Desteklenmiyor" kırpılmaz.
 #[test]
 fn battery_measure_boxes_do_not_clip_their_values() {
