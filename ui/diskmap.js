@@ -289,7 +289,7 @@
       ? `${node.files} dosya`
       : (node.kind === 'package' ? 'paket' : (node.kind === 'folded' ? 'küçük dosyalar' : KIND_TITLES[kind] || 'dosya'));
     const lockBadge = node.protected ? '<span class="material-symbols-outlined text-[16px] text-on-surface-variant" aria-label="Korunan konum" title="Korunan konum: hiçbir biçimde silinmez">lock</span>' : '';
-    const checkbox = `<input type="checkbox" data-select="${index}" aria-label="${esc(node.name)} seç" class="w-4 h-4 accent-[#4ECDC4] border border-[#2C3442] shrink-0" ${checked ? 'checked' : ''} ${canSelect ? '' : 'disabled'}>`;
+    const checkbox = `<input type="checkbox" data-select="${index}" aria-label="${esc(node.name)} seç" class="w-6 h-6 accent-[#4ECDC4] border border-[#2C3442] shrink-0" ${checked ? 'checked' : ''} ${canSelect ? '' : 'disabled'}>`;
     const drill = isDir ? `<button type="button" data-drill="${index}" aria-label="${esc(node.name)} klasörüne gir" class="w-7 h-7 rounded-lg border border-[#2C3442]/30 hover:bg-[#FFF8EC] flex items-center justify-center cursor-pointer shrink-0"><span class="material-symbols-outlined text-[16px]" aria-hidden="true">chevron_right</span></button>` : '';
     const reveal = node.kind === 'folded' ? '' : `<button type="button" data-reveal="${index}" aria-label="${esc(node.name)} öğesini Finder'da göster" class="w-7 h-7 rounded-lg border border-[#2C3442]/30 hover:bg-[#FFF8EC] flex items-center justify-center cursor-pointer shrink-0"><span class="material-symbols-outlined text-[16px]" aria-hidden="true">folder_open</span></button>`;
     return [

@@ -2952,6 +2952,144 @@ fn truncated_names_carry_their_full_text_as_a_tooltip() {
     }
 }
 
+/// Etiketsiz tek bir `<tag ...>` açılış etiketi: `needle`ı içeren ilk etiketin tamamı.
+fn tag_containing<'a>(source: &'a str, tag: &str, needle: &str) -> &'a str {
+    let mut from = 0;
+    while let Some(found) = source[from..].find(&format!("<{tag}")) {
+        let start = from + found;
+        let end = start + source[start..].find('>').expect("etiket kapanmalı");
+        if source[start..=end].contains(needle) {
+            return &source[start..=end];
+        }
+        from = end;
+    }
+    panic!("<{tag} ... {needle}> bulunamadı");
+}
+
+/// P15-E17: etkileşimli hedefler en az 24x24 px (WCAG 2.5.8). "Finder'da göster" 101x12,
+/// "Tarayıcı Temizliği'ne Git" 163x16, "Dosyaları gör" özeti 688x14 ve 16-20 px'lik onay kutuları
+/// ölçüm aracında (`tools/ui-layout-audit.js` `targets`) 24 px'in altında kalıyordu.
+#[test]
+fn small_controls_reach_the_24_px_minimum_target() {
+    let rule_start = INDEX_HTML
+        .find(".maccare-target {")
+        .expect(".maccare-target kuralı olmalı");
+    let rule = &INDEX_HTML[rule_start..rule_start + INDEX_HTML[rule_start..].find('}').unwrap()];
+    for needed in ["min-height: 1.5rem", "min-width: 1.5rem"] {
+        assert!(
+            rule.contains(needed),
+            ".maccare-target {needed} içermeli: {rule}"
+        );
+    }
+    let go_browser = opening_tag(INDEX_HTML, "goBrowserCleanBtn");
+    assert!(go_browser.contains("maccare-target"), "{go_browser}");
+    let trash_buttons: Vec<&str> = INDEX_HTML
+        .split("<button")
+        .filter(|piece| {
+            piece.starts_with(' ') && piece[..piece.find('>').unwrap()].contains("data-goto-trash")
+        })
+        .map(|piece| &piece[..piece.find('>').unwrap()])
+        .collect();
+    assert!(
+        trash_buttons.len() >= 2,
+        "Çöp'e götüren düğmeler: {}",
+        trash_buttons.len()
+    );
+    for tag in trash_buttons {
+        assert!(
+            tag.contains("maccare-target"),
+            "Çöp'ü göster düğmesi: {tag}"
+        );
+    }
+    assert!(
+        INDEX_HTML.contains("<summary class=\"maccare-target cursor-pointer"),
+        "Başlangıç özeti 18 px'ti"
+    );
+    assert!(
+        APP_JS.contains("<summary class=\"maccare-target cursor-pointer"),
+        "Genel Bakış 'Dosyaları gör' özeti 14 px'ti"
+    );
+    let reveal = tag_containing(APP_JS, "button", "data-reveal=");
+    assert!(
+        reveal.contains("maccare-target"),
+        "Finder'da göster 12 px'ti: {reveal}"
+    );
+
+    // Onay ve radyo kutuları 24 px; etiketli satırlar 24 px'ten alçak kalmaz.
+    for id in ["qcCheckCaches", "qcCheckLogs", "qcCheckDev", "dmSelectAll"] {
+        let tag = opening_tag(INDEX_HTML, id);
+        assert!(
+            tag.contains("w-6 h-6") && !tag.contains("w-5 h-5") && !tag.contains("w-4 h-4"),
+            "{id}: {tag}"
+        );
+    }
+    assert!(
+        tag_containing(DISKMAP_JS, "input", "data-select=").contains("w-6 h-6"),
+        "Disk Haritası satır kutusu 16 px'ti"
+    );
+    let dup = js_function_body(APP_JS, "function renderDupResults(");
+    assert!(
+        tag_containing(dup, "input", "data-include=").contains("w-6 h-6"),
+        "grup kutusu 20 px'ti"
+    );
+    let labels: Vec<&str> = dup
+        .split("<label ")
+        .skip(1)
+        .map(|piece| &piece[..piece.find('>').unwrap()])
+        .collect();
+    assert!(
+        labels.len() >= 2,
+        "Çift Dosyalar etiketleri: {}",
+        labels.len()
+    );
+    for label in labels {
+        assert!(
+            label.contains("maccare-target"),
+            "Saklanacak/Çöpe taşı etiketi 20 px'ti: {label}"
+        );
+    }
+}
+
+/// P15-E16: kısa pencerede (800x600) yapışkan alt çubuklar görünür alanın beşte birini alıyordu.
+/// 700 px'ten kısa pencerede açıklama paragrafı görsel olarak gizlenir (ekran okuyucuya açık
+/// kalır) ve çubuk sıkılaşır; onay penceresi aynı bilgiyi zaten söyler.
+#[test]
+fn sticky_bars_shrink_on_short_windows() {
+    let media = INDEX_HTML
+        .find("@media (max-height: 700px)")
+        .expect("kısa pencere kuralı olmalı");
+    let block_end = media
+        + INDEX_HTML[media..]
+            .find("\n    }\n")
+            .expect("kural kapanmalı");
+    let block = &INDEX_HTML[media..block_end];
+    for needed in [
+        ".maccare-sticky-note",
+        "clip:",
+        "footer.maccare-sticky-bar",
+        "padding:",
+    ] {
+        assert!(
+            block.contains(needed),
+            "kısa pencere kuralı {needed} içermeli: {block}"
+        );
+    }
+    assert!(
+        !block.contains("display: none"),
+        "not ekran okuyucuya açık kalmalı (clip, display:none değil)"
+    );
+    for id in ["dmStickyBar", "dupStickyBar", "photosStickyBar"] {
+        let start = INDEX_HTML
+            .find(&format!("id=\"{id}\""))
+            .unwrap_or_else(|| panic!("{id}"));
+        let end = start + INDEX_HTML[start..].find("</footer>").unwrap();
+        assert!(
+            INDEX_HTML[start..end].contains("maccare-sticky-note"),
+            "{id}: açıklama paragrafı maccare-sticky-note taşımalı"
+        );
+    }
+}
+
 /// P15-E7: pil kartının 2x2 ölçüm kutuları dar kartta tek sütuna iner; "Desteklenmiyor" kırpılmaz.
 #[test]
 fn battery_measure_boxes_do_not_clip_their_values() {

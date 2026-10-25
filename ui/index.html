@@ -595,6 +595,18 @@
       bottom: 0;
       z-index: 30;
     }
+    /* (16) KISA PENCERE: 700 px'ten kısa pencerede (800x600) alt çubuk görünür alanın beşte birini
+       alıyordu. Açıklama görsel olarak gizlenir ama ekran okuyucuya açık kalır (clip; display:none
+       değil); onay penceresi aynı bilgiyi zaten söyler. */
+    @media (max-height: 700px) {
+      footer.maccare-sticky-bar { padding: 0.5rem 1rem; gap: 0.5rem; }
+      .maccare-sticky-bar .maccare-sticky-note {
+        position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+      }
+    }
+    /* (17) HEDEF BOYUTU: etkileşimli öğe en az 24x24 px (WCAG 2.5.8). Satır içi bağlantı
+       düğmeleri, özetler ve etiketler bu sınıfla 12-18 px'lik yüksekliği 24 px'e çıkarır. */
+    .maccare-target { min-height: 1.5rem; min-width: 1.5rem; }
 
     /* (12) CTA NABZI: seçim yokken çöpe taşı butonu hafifçe "bana dokun" der.
             Glow --motion-coral/--motion-ink değişkenlerinden gelir; html.dark altında
@@ -980,7 +992,7 @@
           <div id="overviewResultList" class="flex flex-col gap-3"></div>
           <div class="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-xl bg-[#FFF8EC] border-2 border-[#2C3442]/20">
             <span class="font-body-sm text-body-sm text-on-surface-variant">Tarayıcı verisi bu taramaya dahil değildir.</span>
-            <button id="goBrowserCleanBtn" type="button" class="flex items-center gap-1 font-label-sm text-label-sm text-secondary hover:underline uppercase font-bold cursor-pointer shrink-0">
+            <button id="goBrowserCleanBtn" type="button" class="maccare-target flex items-center gap-1 font-label-sm text-label-sm text-secondary hover:underline uppercase font-bold cursor-pointer shrink-0">
               <span>Tarayıcı Temizliği'ne Git</span>
               <span class="material-symbols-outlined text-[16px]" aria-hidden="true">chevron_right</span>
             </button>
@@ -1004,7 +1016,7 @@
               <span class="font-label-sm text-label-sm uppercase text-on-surface-variant font-bold tracking-wider block">Serbest Kalan Alan</span>
               <div id="kpi1_val" class="font-headline-md text-headline-md text-on-surface font-extrabold mt-0.5">—</div>
               <p id="kpi1_note" class="font-body-sm text-body-sm text-on-surface-variant mt-0.5 leading-snug">Çöp Sepeti'ne taşınan alan yer açmaz; Çöp boşaltılınca açılır.</p>
-              <button type="button" data-goto-trash class="mt-1 inline-flex items-center gap-1 font-label-sm text-label-sm uppercase font-bold text-secondary underline cursor-pointer">
+              <button type="button" data-goto-trash class="maccare-target mt-1 inline-flex items-center gap-1 font-label-sm text-label-sm uppercase font-bold text-secondary underline cursor-pointer">
                 <span class="material-symbols-outlined text-[16px]" aria-hidden="true">delete</span>
                 Çöp Sepeti'ni göster
               </button>
@@ -1207,7 +1219,7 @@
                   <span class="material-symbols-outlined text-primary text-[20px]" aria-hidden="true">folder_zip</span>
                   Sistem Önbellekleri
                 </span>
-                <input id="qcCheckCaches" aria-label="Sistem önbelleklerini seç" checked data-category="Caches" class="w-5 h-5 rounded accent-[#4ECDC4] border-2 border-[#2C3442] cursor-pointer" type="checkbox">
+                <input id="qcCheckCaches" aria-label="Sistem önbelleklerini seç" checked data-category="Caches" class="w-6 h-6 rounded accent-[#4ECDC4] border-2 border-[#2C3442] cursor-pointer" type="checkbox">
               </div>
               <div>
                 <div id="qcCacheSize" class="font-display text-display text-on-surface font-extrabold mt-1">-- <span class="font-headline-sm text-headline-sm text-on-surface-variant">B</span></div>
@@ -1224,7 +1236,7 @@
                   <span class="material-symbols-outlined text-secondary text-[20px]" aria-hidden="true">description</span>
                   Sistem Günlükleri
                 </span>
-                <input id="qcCheckLogs" aria-label="Sistem günlüklerini seç" checked data-category="Logs" class="w-5 h-5 rounded accent-[#4ECDC4] border-2 border-[#2C3442] cursor-pointer" type="checkbox">
+                <input id="qcCheckLogs" aria-label="Sistem günlüklerini seç" checked data-category="Logs" class="w-6 h-6 rounded accent-[#4ECDC4] border-2 border-[#2C3442] cursor-pointer" type="checkbox">
               </div>
               <div>
                 <div id="qcLogsSize" class="font-display text-display text-on-surface font-extrabold mt-1">-- <span class="font-headline-sm text-headline-sm text-on-surface-variant">B</span></div>
@@ -1241,7 +1253,7 @@
                   <span class="material-symbols-outlined text-tertiary-container text-[20px]" aria-hidden="true">code</span>
                   Geliştirme Artıkları
                 </span>
-                <input id="qcCheckDev" aria-label="Geliştirme artıklarını seç" checked data-category="Development" class="w-5 h-5 rounded accent-[#4ECDC4] border-2 border-[#2C3442] cursor-pointer" type="checkbox">
+                <input id="qcCheckDev" aria-label="Geliştirme artıklarını seç" checked data-category="Development" class="w-6 h-6 rounded accent-[#4ECDC4] border-2 border-[#2C3442] cursor-pointer" type="checkbox">
               </div>
               <div>
                 <div id="qcDevSize" class="font-display text-display text-on-surface font-extrabold mt-1">-- <span class="font-headline-sm text-headline-sm text-on-surface-variant">B</span></div>
@@ -1439,7 +1451,7 @@
               </div>
               <div id="dmListHeader" hidden class="flex items-center justify-between gap-2 flex-wrap px-1">
                 <label class="flex items-center gap-2 cursor-pointer font-label-sm text-label-sm uppercase font-bold text-on-surface">
-                  <input id="dmSelectAll" type="checkbox" aria-label="Görünen tüm öğeleri seç" class="w-4 h-4 accent-[#4ECDC4] border border-[#2C3442] shrink-0">
+                  <input id="dmSelectAll" type="checkbox" aria-label="Görünen tüm öğeleri seç" class="w-6 h-6 accent-[#4ECDC4] border border-[#2C3442] shrink-0">
                   <span id="dmSelectAllLabel">Tümünü seç</span>
                 </label>
                 <button id="dmClearSelection" type="button" disabled class="px-2.5 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Seçimi temizle</button>
@@ -1449,9 +1461,9 @@
             </section>
           </div>
           <footer id="dmStickyBar" class="maccare-sticky-bar w-full bg-[#FFF8EC]/90 backdrop-blur-md border-2 border-[#2C3442] rounded-2xl shadow-[3px_3px_0px_#2C3442] p-4 flex flex-col sm:flex-row flex-wrap items-center justify-between gap-4 select-none">
-            <p class="font-body-sm text-body-sm text-on-surface-variant font-medium"><strong class="text-on-surface font-bold">SİLME BİÇİMİ:</strong> Onay penceresinde seçilir. Çöp Sepeti'ne taşınanlar Finder'dan geri alınabilir; kalıcı ve güvenli silme geri alınamaz.</p>
+            <p class="maccare-sticky-note font-body-sm text-body-sm text-on-surface-variant font-medium"><strong class="text-on-surface font-bold">SİLME BİÇİMİ:</strong> Onay penceresinde seçilir. Çöp Sepeti'ne taşınanlar Finder'dan geri alınabilir; kalıcı ve güvenli silme geri alınamaz.</p>
             <div class="flex items-center gap-3 flex-wrap shrink-0">
-              <button type="button" data-goto-trash class="inline-flex items-center gap-1 font-label-sm text-label-sm uppercase font-bold text-secondary underline cursor-pointer whitespace-nowrap">
+              <button type="button" data-goto-trash class="maccare-target inline-flex items-center gap-1 font-label-sm text-label-sm uppercase font-bold text-secondary underline cursor-pointer whitespace-nowrap">
                 <span class="material-symbols-outlined text-[16px]" aria-hidden="true">delete</span>
                 Çöp Sepeti'ni göster
               </button>
@@ -1886,7 +1898,7 @@
 
           <!-- Güvenlik notlu yapışkan alt eylem çubuğu (dupCleanBtn id sözleşmesi) -->
           <footer id="dupStickyBar" data-dup-when-found class="maccare-sticky-bar w-full bg-[#FFF8EC]/90 backdrop-blur-md border-2 border-[#2C3442] rounded-2xl shadow-[3px_3px_0px_#2C3442] p-4 flex flex-col sm:flex-row flex-wrap items-center justify-between gap-4 select-none">
-            <div class="flex items-center gap-2.5 max-w-xl min-w-0">
+            <div class="maccare-sticky-note flex items-center gap-2.5 max-w-xl min-w-0">
               <div class="w-8 h-8 rounded-full bg-secondary-fixed border border-[#2C3442] flex items-center justify-center text-on-surface shrink-0">
                 <span class="material-symbols-outlined text-[16px]" aria-hidden="true">verified</span>
               </div>
@@ -2059,7 +2071,7 @@
           <!-- Seçim + Temizle Sticky Barı: photosCleanBtn hero'dan buraya taşındı
                (id ve öznitelikleri değişmez; app.js dinleyicisi id tabanlıdır) -->
           <footer id="photosStickyBar" class="maccare-sticky-bar w-full bg-[#FFF8EC]/90 backdrop-blur-md border-2 border-[#2C3442] rounded-2xl shadow-[3px_3px_0px_#2C3442] p-4 flex flex-col sm:flex-row flex-wrap items-center justify-between gap-4 select-none">
-            <div class="flex items-center gap-2.5 max-w-xl min-w-0">
+            <div class="maccare-sticky-note flex items-center gap-2.5 max-w-xl min-w-0">
               <div class="w-8 h-8 rounded-full bg-secondary-fixed border border-[#2C3442] flex items-center justify-center text-on-surface shrink-0">
                 <span class="material-symbols-outlined text-[16px]" aria-hidden="true">verified</span>
               </div>
@@ -2249,7 +2261,7 @@
           </section>
 
           <details id="startupReadonlyDetails" class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-4 shadow-[3px_3px_0px_#2C3442]">
-            <summary class="cursor-pointer font-label-lg text-label-lg uppercase text-on-surface">Arka plan hizmetleri (salt okunur)</summary>
+            <summary class="maccare-target cursor-pointer py-1.5 font-label-lg text-label-lg uppercase text-on-surface">Arka plan hizmetleri (salt okunur)</summary>
             <p class="mt-1.5 font-body-sm text-body-sm text-on-surface-variant">LaunchDaemon'lar ve Apple bileşenleri MacCare'den açılıp kapatılamaz; yalnız listelenir.</p>
             <ul id="startupReadonlyList" class="mt-1.5 flex flex-col gap-1 font-body-sm text-body-sm text-on-surface"></ul>
           </details>

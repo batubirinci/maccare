@@ -17,6 +17,10 @@ Ortak kurallar (her ekranda):
   çubuk özetleri sığmayınca sarar; kırpılan ad tam hâlini `title` olarak taşır
   (`card_grids_follow_the_content_width_not_the_window` ve komşu testler). Ölçüm:
   `tools/ui-layout-audit.js` (IPC taslağından sonra yüklenir; `__MC_AUDIT.scanScreens()`).
+  Etkileşimli öğeler en az 24x24 px'tir (WCAG 2.5.8; `.maccare-target`, 24 px onay kutuları;
+  `small_controls_reach_the_24_px_minimum_target`). 700 px'ten kısa pencerede yapışkan alt
+  çubuklar sıkılaşır ve açıklama görsel olarak gizlenir, ekran okuyucuya açık kalır:
+  800x600'de 126 px yerine 62 px (`sticky_bars_shrink_on_short_windows`).
 - Tarama ilerlemesi uydurulmaz: panel geçen süreyi yazar; Hızlı Temizlik, Genel Bakış,
   Çift Dosyalar, Fotoğraflar ve Uygulamalar'da arka ucun saydığı öğe sayısı da görünür ve
   "İptal" taramayı gerçekten durdurur (iptal edilen tarama sonuç döndürmez, durum saklamaz,

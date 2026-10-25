@@ -1883,7 +1883,7 @@
       const key = escapeAttr(c.category);
       const itemCount = (overviewItemsByCategory.get(c.category) || []).length;
       const details = itemCount
-        ? `<details class="mt-1.5" data-overview-files="${key}"><summary class="cursor-pointer font-label-md text-label-md uppercase text-secondary">Dosyaları gör (${itemCount.toLocaleString('tr-TR')})</summary></details>`
+        ? `<details class="mt-1.5" data-overview-files="${key}"><summary class="maccare-target cursor-pointer py-1.5 font-label-md text-label-md uppercase text-secondary">Dosyaları gör (${itemCount.toLocaleString('tr-TR')})</summary></details>`
         : '';
       return `<div data-overview-row="${key}" class="flex flex-col p-4 rounded-2xl border-2 border-[#2C3442] bg-surface-container-lowest shadow-[3px_3px_0px_#2C3442]">
         <div class="flex items-center gap-3">
@@ -2882,16 +2882,16 @@
           const fileName = dupBaseName(f.path);
           const nameLine = fileName !== name ? `<span class="block truncate font-label-md text-label-md text-on-surface" title="${escapeAttr(f.path)}">${escapeHtml(fileName)}</span>` : '';
           return `<li class="flex flex-wrap items-center gap-3 p-3 rounded-xl border-2 ${keep ? 'border-[#2C3442] bg-[#FFF8EC]' : 'border-[#2C3442]/20'}">
-            <label class="flex items-center gap-2 cursor-pointer"><input type="radio" name="dupKeep${g.index}" data-group="${g.index}" data-keep="${i}" aria-label="${where} konumundaki kopyayı sakla" ${keep ? 'checked' : ''}${dis} class="w-5 h-5 accent-[#4ECDC4] cursor-pointer"> <span class="font-label-md text-label-md uppercase text-on-surface" aria-hidden="true">Bunu sakla</span></label>
+            <label class="maccare-target flex items-center gap-2 cursor-pointer"><input type="radio" name="dupKeep${g.index}" data-group="${g.index}" data-keep="${i}" aria-label="${where} konumundaki kopyayı sakla" ${keep ? 'checked' : ''}${dis} class="w-5 h-5 accent-[#4ECDC4] cursor-pointer"> <span class="font-label-md text-label-md uppercase text-on-surface" aria-hidden="true">Bunu sakla</span></label>
             <span class="flex-1 min-w-0" style="min-width:12rem">${nameLine}<span class="block break-words font-body-md text-body-md text-on-surface" title="${escapeAttr(f.path)}">${escapeHtml(f.displayFolder || f.path)}</span><span class="font-body-sm text-body-sm text-on-surface-variant">${escapeHtml(dupDate(f.modifiedUnixSeconds))} · ${formatBytes(f.sizeBytes)}</span></span>
             <span class="px-2 py-0.5 rounded-full border border-[#2C3442] font-label-sm text-label-sm uppercase ${keep ? 'bg-secondary-fixed text-on-surface' : (removing ? 'bg-tertiary-fixed text-on-surface' : 'text-on-surface-variant')}">${badge}</span>
-            ${keep ? '' : `<label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" data-group="${g.index}" data-remove="${i}" aria-label="${where} konumundaki kopyayı çöpe taşı" ${removing ? 'checked' : ''}${g.included ? dis : ' disabled'} class="w-5 h-5 accent-[#4ECDC4] cursor-pointer"> <span class="font-label-md text-label-md uppercase text-on-surface" aria-hidden="true">Çöpe taşı</span></label>`}
-            <button type="button" data-reveal="${escapeAttr(f.path)}" aria-label="${where} konumunu Finder'da göster"${dis} class="font-label-sm text-label-sm uppercase text-secondary hover:underline font-bold cursor-pointer">Finder'da göster</button>
+            ${keep ? '' : `<label class="maccare-target flex items-center gap-2 cursor-pointer"><input type="checkbox" data-group="${g.index}" data-remove="${i}" aria-label="${where} konumundaki kopyayı çöpe taşı" ${removing ? 'checked' : ''}${g.included ? dis : ' disabled'} class="w-5 h-5 accent-[#4ECDC4] cursor-pointer"> <span class="font-label-md text-label-md uppercase text-on-surface" aria-hidden="true">Çöpe taşı</span></label>`}
+            <button type="button" data-reveal="${escapeAttr(f.path)}" aria-label="${where} konumunu Finder'da göster"${dis} class="maccare-target inline-flex items-center font-label-sm text-label-sm uppercase text-secondary hover:underline font-bold cursor-pointer">Finder'da göster</button>
           </li>`;
         }).join('');
         return `<article class="dup-group-item rounded-2xl border-2 border-[#2C3442] bg-surface-container-lowest shadow-[3px_3px_0px_#2C3442]">
           <header class="flex items-center gap-3 p-4">
-            <input type="checkbox" aria-label="${escapeAttr(name)} grubunu temizliğe dahil et" data-include="${g.index}" ${g.included ? 'checked' : ''}${dis} class="w-5 h-5 shrink-0 accent-[#4ECDC4] cursor-pointer">
+            <input type="checkbox" aria-label="${escapeAttr(name)} grubunu temizliğe dahil et" data-include="${g.index}" ${g.included ? 'checked' : ''}${dis} class="w-6 h-6 shrink-0 accent-[#4ECDC4] cursor-pointer">
             ${dupThumb(g.files[0])}
             <button type="button" data-toggle="${g.index}" aria-expanded="${open}"${open ? ` aria-controls="dupRows${g.index}"` : ''}${dis} class="flex-1 min-w-0 text-left cursor-pointer">
               <span class="block truncate font-headline-sm text-headline-sm text-on-surface" title="${escapeAttr(name)}">${escapeHtml(name)}</span>
