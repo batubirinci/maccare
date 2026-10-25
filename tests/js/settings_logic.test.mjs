@@ -13,6 +13,8 @@ const saved = {
   ignoreHiddenFiles: true,
   quickCleanAgeDays: 30,
   clutterMinimumBytes: 524_288_000,
+  clutterMinimumAgeDays: 30,
+  largeAppBytes: 1_073_741_824,
   uiScalePercent: 100,
   defaultDisposal: 'Trash',
 };
@@ -23,6 +25,8 @@ const form = {
   ignoreHiddenFiles: true,
   quickCleanAgeDays: 30,
   clutterMinimumMb: 500,
+  clutterMinimumAgeDays: 30,
+  largeAppGb: 1,
   uiScalePercent: 100,
   defaultDisposal: 'Trash',
 };
@@ -45,9 +49,10 @@ test('değişen alanlar etiketiyle gelir, anında uygulananlar işaretlenir', ()
 test('tema, hareketi azalt ve yazı boyutu hemen uygulanır; eşikler ve kayıt tercihleri uygulanmaz', () => {
   const all = changedFields({
     appearance: 'Koyu', reduceMotion: true, keepLocalStatistics: false, ignoreHiddenFiles: false,
-    quickCleanAgeDays: 7, clutterMinimumMb: 100, uiScalePercent: 125, defaultDisposal: 'Delete',
+    quickCleanAgeDays: 7, clutterMinimumMb: 100, clutterMinimumAgeDays: 90, largeAppGb: 2,
+    uiScalePercent: 125, defaultDisposal: 'Delete',
   }, saved);
-  assert.equal(all.length, 8);
+  assert.equal(all.length, 10);
   const instant = all.filter((change) => change.instant).map((change) => change.key).sort();
   assert.deepEqual(instant, ['appearance', 'reduceMotion', 'uiScalePercent']);
 });
@@ -57,7 +62,8 @@ test('İngilizce kayıtlı ad, snake_case anahtarlar ve sayı/metin farkı yanl�
   assert.deepEqual(changedFields({ ...form, appearance: 'Sistem' }, { ...saved, appearance: 'System' }), []);
   const snake = {
     appearance: 'Açık', reduce_motion: false, keep_local_statistics: true, ignore_hidden_files: true,
-    quick_clean_age_days: 30, clutter_minimum_bytes: 524_288_000, ui_scale_percent: 100, default_disposal: 'Trash',
+    quick_clean_age_days: 30, clutter_minimum_bytes: 524_288_000, clutter_minimum_age_days: 30,
+    large_app_bytes: 1_073_741_824, ui_scale_percent: 100, default_disposal: 'Trash',
   };
   assert.deepEqual(changedFields(form, snake), []);
   assert.deepEqual(changedFields({ ...form, quickCleanAgeDays: '30', uiScalePercent: '100' }, saved), []);
@@ -99,4 +105,14 @@ test('not: karışık değişiklikte iki cümle de gelir', () => {
   const note = unsavedNote(changedFields({ ...form, appearance: 'Koyu', clutterMinimumMb: 1000 }, saved));
   assert.match(note, /Tema hemen uygulanır/);
   assert.match(note, /Diğer değişiklikler Ayarları Kaydet'e basılana kadar uygulanmaz/);
+});
+
+test('eski indirilenler günü ve büyük uygulama GB alanı kayıtlı değerle karşılaştırılır', () => {
+  assert.deepEqual(keys(changedFields({ ...form, clutterMinimumAgeDays: 45 }, saved)), ['clutterMinimumAgeDays']);
+  assert.deepEqual(keys(changedFields({ ...form, largeAppGb: 2 }, saved)), ['largeAppGb']);
+  // GB alanı bayttan yuvarlanır: 1,2 GiB kayıt "1 GB" görünür, değişmiş sayılmaz.
+  assert.deepEqual(changedFields(form, { ...saved, largeAppBytes: Math.round(1.2 * 1_073_741_824) }), []);
+  // Kayıtlı dosyada alan yoksa form varsayılanı (30 gün, 1 GB) değişiklik sayılmaz.
+  const { clutterMinimumAgeDays, largeAppBytes, ...old } = saved;
+  assert.deepEqual(changedFields(form, old), []);
 });

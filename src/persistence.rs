@@ -46,7 +46,7 @@ impl Default for Preferences {
         Self {
             quick_clean_age_days: 7,
             clutter_minimum_bytes: 500 * 1024 * 1024,
-            clutter_minimum_age_days: 90,
+            clutter_minimum_age_days: 30,
             keep_local_statistics: true,
             reduce_motion: false,
             appearance: Appearance::Light,

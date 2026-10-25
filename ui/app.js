@@ -42,6 +42,7 @@
    */
   const DEFAULT_DISK_WARNING_PERCENT = 85;
   let cachedDiskWarningPercent = DEFAULT_DISK_WARNING_PERCENT;
+  const LARGE_APP_DEFAULT_BYTES = 1024 * 1024 * 1024; // backend varsayılanı (1 GiB)
 
   /**
    * Appearance preference storage key for the web preview (no IPC). The Tauri
@@ -1599,6 +1600,7 @@
       cachedDiskWarningPercent = prefs.diskWarningPercent ?? prefs.disk_warning_percent ?? DEFAULT_DISK_WARNING_PERCENT;
       applyUiScale(prefs.uiScalePercent ?? prefs.ui_scale_percent);
       setLargeFileThreshold(prefs.clutterMinimumBytes ?? prefs.clutter_minimum_bytes);
+      setDownloadsAge(prefs.clutterMinimumAgeDays ?? prefs.clutter_minimum_age_days);
       renderLocalStatsKpi(prefs);
       setDefaultDisposal(prefs.defaultDisposal);
       // Temayı boot'ta uygula (Ayarlar ekranındaki radyo işaretlemesinden bağımsız). Geçişsiz:
@@ -1844,6 +1846,13 @@
     const label = document.getElementById('deepLargeThresholdMb');
     if (label) label.textContent = String(mb);
     CATEGORY_INFO.LargeFiles.hint = `${mb} MB üstü belge ve videolar. Kişisel olabilir, listeye göz atın.`;
+  }
+  // Derin Analiz "eski indirilenler" günü de Ayarlar'daki kayıtlı değerdir (varsayılan 30).
+  function setDownloadsAge(days) {
+    const value = Math.max(1, Math.round(Number(days) || 30));
+    const label = document.getElementById('deepDownloadsAgeDays');
+    if (label) label.textContent = String(value);
+    CATEGORY_INFO.Downloads.hint = `${value} günden eski indirilen dosyalar. Kişisel olabilir, listeye göz atın.`;
   }
   // Kategori → gözden geçirme dosyaları; liste <details> ilk açıldığında kurulur.
   let overviewItemsByCategory = new Map();
@@ -3950,8 +3959,8 @@
         const shared = appSource(app) === 'Shared';
         const size = formatBytes(app.sizeBytes ?? app.size_bytes ?? 0);
         return `
-          <div data-app-row class="flex items-center justify-between p-3.5 rounded-xl bg-[#FFF8EC] border-2 border-[#2C3442] shadow-[1px_1px_0px_#2C3442]">
-            <div class="flex items-center gap-3 min-w-0 pr-2">
+          <div data-app-row class="flex flex-wrap items-center justify-between gap-y-2 p-3.5 rounded-xl bg-[#FFF8EC] border-2 border-[#2C3442] shadow-[1px_1px_0px_#2C3442]">
+            <div class="flex items-center gap-3 min-w-[12rem] flex-1 pr-2">
               <span class="material-symbols-outlined text-secondary text-[28px] shrink-0" aria-hidden="true">apps</span>
               <div class="truncate">
                 <span class="font-label-lg text-label-lg text-on-surface font-bold block truncate" title="${escapeAttr(app.name)}">${escapeHtml(app.name)}</span>
@@ -3959,6 +3968,7 @@
               </div>
             </div>
             <div class="flex items-center gap-2 shrink-0">
+              ${app.large ? '<span class="px-2.5 py-1 rounded-lg bg-surface-container-high text-on-surface font-label-sm text-label-sm uppercase font-bold border border-[#2C3442]/30 whitespace-nowrap" title="Ayarlar\'daki büyük uygulama eşiğine ulaşıyor">Büyük</span>' : ''}
               <span class="px-2.5 py-1 rounded-lg ${shared ? 'bg-surface-container-high text-on-surface' : 'bg-secondary-fixed text-on-surface'} font-label-sm text-label-sm uppercase font-bold border border-[#2C3442]/30">${shared ? 'Uygulamalar klasörü' : 'Kişisel'}</span>
               <button type="button" class="app-uninstall-btn flex items-center gap-1 px-4 py-1.5 rounded-lg bg-surface-container-lowest text-primary border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-md text-label-md uppercase font-bold hover:bg-error-container cursor-pointer" data-path="${escapeAttr(app.path)}" aria-label="${escapeAttr(app.name)} uygulamasını kaldır">
                 <span class="material-symbols-outlined text-[16px]" aria-hidden="true">delete</span>
@@ -4710,6 +4720,7 @@
     // L9: eşik MB cinsinden girilir; tercih alanı (clutterMinimumBytes) bayt kalır.
     const clutterMinMbInput = document.getElementById('prefClutterMinimumMb');
     const clutterAgeDaysInput = document.getElementById('prefClutterAgeDays');
+    const largeAppGbInput = document.getElementById('prefLargeAppGb');
     const unsavedEl = document.getElementById('settingsUnsavedNote');
 
     // Form kayıtlı tercihten ayrıldıkça not görünür: tema, yazı boyutu ve hareketi azalt hemen
@@ -4724,6 +4735,8 @@
           ignoreHiddenFiles: ignoreHiddenCb?.checked,
           quickCleanAgeDays: quickCleanAgeInput?.value,
           clutterMinimumMb: clutterMinMbInput?.value,
+          clutterMinimumAgeDays: clutterAgeDaysInput?.value,
+          largeAppGb: largeAppGbInput?.value,
           uiScalePercent: document.getElementById('prefUiScale')?.value,
           defaultDisposal: document.getElementById('prefDefaultDisposal')?.value,
         }, currentPrefs))
@@ -4772,14 +4785,20 @@
       if (clutterAgeDaysInput) {
         clutterAgeDaysInput.value = String(currentPrefs.clutterMinimumAgeDays ?? currentPrefs.clutter_minimum_age_days ?? 30);
       }
+      if (largeAppGbInput) {
+        const appBytes = currentPrefs.largeAppBytes ?? currentPrefs.large_app_bytes ?? LARGE_APP_DEFAULT_BYTES;
+        largeAppGbInput.value = String(Math.max(1, Math.round(appBytes / (1024 * 1024 * 1024))));
+      }
       if (clutterMinMbInput) {
         const clutterBytes = currentPrefs.clutterMinimumBytes ?? currentPrefs.clutter_minimum_bytes ?? 524288000;
         clutterMinMbInput.value = String(Math.max(1, Math.round(clutterBytes / (1024 * 1024))));
       }
       refreshUnsavedNote();
-      // Kayıtlı dosya bozuk ya da aralık dışıysa ekran bunu söyler (Kaydet bozuk dosyayı yedekler).
-      if (currentPrefs.issue && saveBtn) {
-        MacCareMotion.showInlineAlert(saveBtn, currentPrefs.issue, 'warning', 0);
+      // Kayıtlı dosya bozuk ya da aralık dışıysa Ayarlar bunu söyler (Kaydet bozuk dosyayı yedekler).
+      const fileIssue = document.getElementById('settingsFileIssue');
+      if (fileIssue && currentPrefs.issue) {
+        fileIssue.textContent = currentPrefs.issue;
+        fileIssue.hidden = false;
       }
     } else {
       // Tercihler YÜKLENEMEDİ (backend hatası ya da önizleme): Kaydet devre
@@ -4828,7 +4847,7 @@
 
     // Öteki denetimler de aynı notu günceller (sayı alanları yazarken, öbürleri değişince).
     [reduceMotionCb, keepStatsCb, ignoreHiddenCb, quickCleanAgeInput, clutterMinMbInput,
-      document.getElementById('prefUiScale'), document.getElementById('prefDefaultDisposal')]
+      clutterAgeDaysInput, largeAppGbInput, document.getElementById('prefUiScale'), document.getElementById('prefDefaultDisposal')]
       .forEach((control) => {
         if (!control) return;
         control.addEventListener('change', () => refreshUnsavedNote());
@@ -4870,6 +4889,10 @@
         // clutterMinimumAgeDays: yeni gün girdisi (prefClutterAgeDays)
         const clutterMinimumAgeDays = parseBoundedInt(clutterAgeDaysInput?.value, 1, 3650,
           currentPrefs.clutterMinimumAgeDays ?? currentPrefs.clutter_minimum_age_days ?? 30);
+        // largeAppBytes: GB girdisi * 1024³; geçersiz girişte kayıtlı değer.
+        const largeAppFallback = currentPrefs.largeAppBytes ?? currentPrefs.large_app_bytes ?? LARGE_APP_DEFAULT_BYTES;
+        const largeAppBytes = parseBoundedInt(largeAppGbInput?.value, 1, 512,
+          Math.max(1, Math.round(largeAppFallback / (1024 * 1024 * 1024)))) * 1024 * 1024 * 1024;
 
         const updatedPrefs = {
           ...(currentPrefs || {}),
@@ -4885,7 +4908,7 @@
           clutterMinimumBytes,
           clutterMinimumAgeDays,
           duplicateMinimumBytes: currentPrefs?.duplicateMinimumBytes ?? currentPrefs?.duplicate_minimum_bytes ?? 1048576,
-          largeAppBytes: currentPrefs?.largeAppBytes ?? currentPrefs?.large_app_bytes ?? 104857600,
+          largeAppBytes,
           diskWarningPercent: currentPrefs?.diskWarningPercent ?? currentPrefs?.disk_warning_percent ?? 85,
           protectedCookieDomains: currentPrefs?.protectedCookieDomains ?? currentPrefs?.protected_cookie_domains ?? [],
           uiScalePercent: Number(document.getElementById('prefUiScale')?.value) || (currentPrefs?.uiScalePercent ?? currentPrefs?.ui_scale_percent ?? 100),
@@ -4897,9 +4920,12 @@
         MacCareMotion.setButtonBusy(saveBtn, false);
 
         if (saveRes.ok && saveRes.data?.ok) {
-          currentPrefs = updatedPrefs;
+          currentPrefs = { ...updatedPrefs, issue: undefined };
+          const fileIssue = document.getElementById('settingsFileIssue');
+          if (fileIssue) fileIssue.hidden = true;
           setDefaultDisposal(updatedPrefs.defaultDisposal);
           setLargeFileThreshold(updatedPrefs.clutterMinimumBytes);
+          setDownloadsAge(updatedPrefs.clutterMinimumAgeDays);
           applyUiScale(updatedPrefs.uiScalePercent);
           renderLocalStatsKpi(updatedPrefs);
           setCachedReduceMotion(updatedPrefs.reduceMotion);

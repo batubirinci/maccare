@@ -1000,7 +1000,7 @@
               </div>
               <fieldset class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1.5 p-3 rounded-xl bg-[#FFF8EC] border border-[#2C3442]/20">
                 <legend class="font-label-sm text-label-sm uppercase text-on-surface-variant font-bold tracking-wider px-1">Derin Analiz'e ekle (isteğe bağlı)</legend>
-                <label class="flex items-center gap-2 font-body-md text-body-md text-on-surface cursor-pointer"><input id="deepIncludeDownloads" type="checkbox" class="w-5 h-5 accent-[#4ECDC4] cursor-pointer"> 30 günden eski İndirilenler'i de incele</label>
+                <label class="flex items-center gap-2 font-body-md text-body-md text-on-surface cursor-pointer"><input id="deepIncludeDownloads" type="checkbox" class="w-5 h-5 accent-[#4ECDC4] cursor-pointer"> <span><span id="deepDownloadsAgeDays">30</span> günden eski İndirilenler'i de incele</span></label>
                 <label class="flex items-center gap-2 font-body-md text-body-md text-on-surface cursor-pointer"><input id="deepIncludeLarge" type="checkbox" class="w-5 h-5 accent-[#4ECDC4] cursor-pointer"> <span><span id="deepLargeThresholdMb">500</span> MB üstü büyük dosyaları da incele</span></label>
               </fieldset>
             </div>
@@ -2490,7 +2490,7 @@
         <section class="w-full bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-6 lg:p-8 shadow-[4px_4px_0px_#2C3442] relative overflow-hidden flex flex-col sm:flex-row flex-wrap items-center justify-between gap-6">
           <!-- Hero sürükleme zemini: kartın boş alanları pencereyi taşır; içerik z-10 ile üstte kalır -->
           <div class="absolute inset-0 z-0" data-tauri-drag-region aria-hidden="true"></div>
-          <div class="flex items-center gap-5 min-w-0 relative z-10 flex-1">
+          <div class="flex items-center gap-5 min-w-[18rem] relative z-10 flex-1">
             <div class="w-20 h-20 rounded-2xl bg-[#FFF8EC] border-2 border-[#2C3442] p-2 flex items-center justify-center shadow-[3px_3px_0px_#2C3442] shrink-0">
               <img alt="İstatistikler Maskotu" class="w-full h-full object-contain" src="assets/icons/statistics.svg">
             </div>
@@ -2639,7 +2639,7 @@
         <section class="w-full bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-6 lg:p-8 shadow-[4px_4px_0px_#2C3442] relative overflow-hidden flex flex-col sm:flex-row flex-wrap items-center justify-between gap-6">
           <!-- Hero sürükleme zemini: kartın boş alanları pencereyi taşır; içerik z-10 ile üstte kalır -->
           <div class="absolute inset-0 z-0" data-tauri-drag-region aria-hidden="true"></div>
-          <div class="flex items-center gap-5 min-w-0 relative z-10 flex-1">
+          <div class="flex items-center gap-5 min-w-[18rem] relative z-10 flex-1">
             <div class="w-20 h-20 rounded-2xl bg-[#FFF8EC] border-2 border-[#2C3442] p-2 flex items-center justify-center shadow-[3px_3px_0px_#2C3442] shrink-0">
               <img alt="Ayarlar Maskotu" class="w-full h-full object-contain" src="assets/icons/settings.svg">
             </div>
@@ -2657,6 +2657,8 @@
           </button>
         </section>
 
+        <!-- Kayıtlı ayar dosyası bozuk ya da aralık dışıysa nedeni (bu ekranda kalır; Kaydet dosyayı yedekleyip onarır) -->
+        <p id="settingsFileIssue" hidden role="alert" class="p-3 rounded-xl bg-surface-container-lowest border-2 border-error font-body-sm text-body-sm text-on-surface"></p>
         <!-- Kaydedilmemiş değişiklik: tema, yazı boyutu ve hareketi azalt hemen uygulanır ama kalıcı kayıt
              Kaydet ile olur; form kayıtlıdan ayrıldıkça bu not ne kaybolacağını söyler (app.js). -->
         <p id="settingsUnsavedNote" hidden role="status" class="p-3 rounded-xl bg-[#FFF8EC] border-2 border-[#2C3442] font-body-sm text-body-sm text-on-surface"></p>
@@ -2724,6 +2726,14 @@
               <label for="prefClutterMinimumMb" class="flex items-center justify-between p-3 rounded-xl bg-[#FFF8EC] border border-[#2C3442]/20 cursor-pointer gap-3">
                 <span>Büyük dosya eşiği (MB)</span>
                 <input id="prefClutterMinimumMb" class="w-24 px-2.5 py-1.5 rounded-lg bg-surface-container-lowest border-2 border-[#2C3442] font-label-sm text-label-sm text-on-surface text-right outline-none cursor-pointer" type="number" min="1" max="10240" step="1" value="500">
+              </label>
+              <label for="prefClutterAgeDays" class="flex items-center justify-between p-3 rounded-xl bg-[#FFF8EC] border border-[#2C3442]/20 cursor-pointer gap-3">
+                <span>Eski indirilenler eşiği (gün)</span>
+                <input id="prefClutterAgeDays" class="w-24 px-2.5 py-1.5 rounded-lg bg-surface-container-lowest border-2 border-[#2C3442] font-label-sm text-label-sm text-on-surface text-right outline-none cursor-pointer" type="number" min="1" max="3650" step="1" value="30">
+              </label>
+              <label for="prefLargeAppGb" class="flex items-center justify-between p-3 rounded-xl bg-[#FFF8EC] border border-[#2C3442]/20 cursor-pointer gap-3">
+                <span>Büyük uygulama eşiği (GB)</span>
+                <input id="prefLargeAppGb" class="w-24 px-2.5 py-1.5 rounded-lg bg-surface-container-lowest border-2 border-[#2C3442] font-label-sm text-label-sm text-on-surface text-right outline-none cursor-pointer" type="number" min="1" max="512" step="1" value="1">
               </label>
             </div>
           </div>

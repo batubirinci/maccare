@@ -17,7 +17,7 @@ use crate::{
     scanner::{self, FileCandidate, ScanConfig, ScanEvent, roots::RootKind},
 };
 
-const DOWNLOADS_MIN_AGE: Duration = Duration::from_secs(30 * 24 * 60 * 60);
+const DEFAULT_DOWNLOADS_MIN_AGE_DAYS: u32 = 30;
 const DEFAULT_LARGE_FILE_BYTES: u64 = 500 * 1024 * 1024;
 
 /// Başka bir ekran (Genel Bakış / Hızlı Temizlik) yeniden taradığında temizlik bununla
@@ -200,6 +200,14 @@ fn quick_clean_age(home: &Path) -> Duration {
     Duration::from_secs(u64::from(days) * 24 * 60 * 60)
 }
 
+/// Derin Analiz "eski indirilenler" yaşı: Ayarlar'daki kayıtlı gün; tercih okunamazsa 30 gün.
+fn old_download_age(home: &Path) -> Duration {
+    let days = crate::persistence::LocalStore::for_home(home)
+        .map(|store| store.load_preferences().value.clutter_minimum_age_days)
+        .unwrap_or(DEFAULT_DOWNLOADS_MIN_AGE_DAYS);
+    Duration::from_secs(u64::from(days) * 24 * 60 * 60)
+}
+
 /// Derin Analiz "büyük dosya" eşiği: Ayarlar'daki kayıtlı değer; tercih
 /// okunamazsa 500 MiB varsayılanı.
 fn large_file_threshold(home: &Path) -> u64 {
@@ -261,7 +269,7 @@ pub(crate) fn start_deep_scan_with(
         return Err(super::scan_control::cancelled_error());
     }
     if options.downloads {
-        let config = ScanConfig::for_home(home.to_path_buf(), DOWNLOADS_MIN_AGE, now);
+        let config = ScanConfig::for_home(home.to_path_buf(), old_download_age(home), now);
         let extra = scanner::scan_roots(
             &config,
             &[RootKind::Downloads],
