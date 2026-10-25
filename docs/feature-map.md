@@ -10,6 +10,13 @@ Durum işaretleri: **var** (kullanıcı akışı tamam), **bilgi** (salt bilgile
 Ortak kurallar (her ekranda):
 
 - Tarama yalnız kullanıcı düğmeye bastığında başlar; açılış ve gezinme tarama başlatmaz.
+- Yerleşim içerik genişliğine göre kurulur, pencereye göre değil: kart ızgaraları `.maccare-cards`
+  (`auto-fit` + `minmax(min(100%, var(--card-min)), 1fr)`; `-dense` 18rem, `-wide` 22rem,
+  `-compact` 8rem) kullanır, `md:`/`lg:` sütun sınıfı kullanmaz. 800 px pencerede (içerik 520 px)
+  kartlar 1–2 sütuna iner ve 143-160 px'e ezilmez; kart başlık satırları, satırlar ve yapışkan
+  çubuk özetleri sığmayınca sarar; kırpılan ad tam hâlini `title` olarak taşır
+  (`card_grids_follow_the_content_width_not_the_window` ve komşu testler). Ölçüm:
+  `tools/ui-layout-audit.js` (IPC taslağından sonra yüklenir; `__MC_AUDIT.scanScreens()`).
 - Tarama ilerlemesi uydurulmaz: panel geçen süreyi yazar; Hızlı Temizlik, Genel Bakış,
   Çift Dosyalar, Fotoğraflar ve Uygulamalar'da arka ucun saydığı öğe sayısı da görünür ve
   "İptal" taramayı gerçekten durdurur (iptal edilen tarama sonuç döndürmez, durum saklamaz,

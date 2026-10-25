@@ -2782,6 +2782,190 @@ fn run_scan_flow_polls_real_progress_cancels_and_allows_one_scan() {
     );
 }
 
+/// Bir kimliğin içinde bulunduğu en yakın `<tag ...>` açılış etiketi (üst öge).
+fn enclosing_tag<'a>(html: &'a str, id: &str, tag: &str) -> &'a str {
+    let id_position = html
+        .find(&format!("id=\"{id}\""))
+        .unwrap_or_else(|| panic!("kimlik eksik: {id}"));
+    let start = html[..id_position]
+        .rfind(&format!("<{tag}"))
+        .unwrap_or_else(|| panic!("{id}: üstte <{tag}> yok"));
+    let end = html[start..].find('>').unwrap() + start;
+    &html[start..=end]
+}
+
+/// P11-E5/P15-E2: kart ızgaraları pencerenin genişliğine (`md:`/`lg:`) değil, 240 px'lik kenar
+/// çubuğu çıkarılmış içerik genişliğine bakar. `md:grid-cols-3` 800 px pencerede (içerik 520 px)
+/// üç sütun açıp kartı 143-160 px'e eziyordu: başlık hapı eziyor, "KİLİTLİ" kart dışına taşıyordu.
+#[test]
+fn card_grids_follow_the_content_width_not_the_window() {
+    for banned in ["md:grid-cols-", "lg:grid-cols-"] {
+        assert!(
+            !INDEX_HTML.contains(banned),
+            "{banned} içerik kartlarını pencereye bağlar: .maccare-cards kullan"
+        );
+    }
+    let rule_start = INDEX_HTML
+        .find(".maccare-cards {")
+        .expect(".maccare-cards kuralı olmalı");
+    let rule = &INDEX_HTML[rule_start..rule_start + INDEX_HTML[rule_start..].find('}').unwrap()];
+    for needed in ["display: grid", "auto-fit", "minmax(min(100%", "--card-min"] {
+        assert!(
+            rule.contains(needed),
+            ".maccare-cards {needed} içermeli: {rule}"
+        );
+    }
+    for modifier in [
+        ".maccare-cards-dense",
+        ".maccare-cards-wide",
+        ".maccare-cards-compact",
+    ] {
+        assert!(
+            INDEX_HTML.contains(&format!("{modifier} {{")),
+            "{modifier} tanımlı olmalı"
+        );
+    }
+    assert!(
+        INDEX_HTML.matches("grid maccare-cards").count() >= 17,
+        "on yedi kart ızgarasının hepsi .maccare-cards olmalı"
+    );
+    let browser = pane_body(INDEX_HTML, "view-tarayici-temizligi");
+    assert!(
+        browser.contains("maccare-cards-dense"),
+        "tarayıcı kartları (başlık + hap + satırlar) en az 18rem ister"
+    );
+}
+
+/// Kart başlık satırları dar kartta sarar; hap tek satır kalır; onay kutusu ezilmez; satırda ad
+/// ile boyut/hap yan yana sığmazsa boyut alt satıra iner (üst üste binmez).
+#[test]
+fn card_headers_and_rows_wrap_instead_of_colliding() {
+    let old_header = "flex items-center justify-between border-b-2 border-[#2C3442]/10 pb-3";
+    assert_eq!(
+        INDEX_HTML.matches(old_header).count(),
+        0,
+        "kart başlık satırları sarmalı (flex-wrap)"
+    );
+    assert_eq!(
+        INDEX_HTML
+            .matches("flex flex-wrap items-center justify-between gap-2 border-b-2 border-[#2C3442]/10 pb-3")
+            .count(),
+        8
+    );
+    for id in [
+        "safariTotalBadge",
+        "chromeTotalBadge",
+        "firefoxTotalBadge",
+        "batteryStatusBadge",
+    ] {
+        assert!(
+            opening_tag(INDEX_HTML, id).contains("whitespace-nowrap"),
+            "{id} tek satır kalmalı"
+        );
+    }
+    let browser = pane_body(INDEX_HTML, "view-tarayici-temizligi");
+    let mut labels = 0;
+    for tag in browser.split('<').filter(|tag| tag.starts_with("label ")) {
+        if tag.contains("justify-between") {
+            labels += 1;
+            assert!(tag.contains("flex-wrap"), "satır sarmalı: {tag}");
+        }
+    }
+    assert!(labels >= 9, "tarayıcı satırları bulundu: {labels}");
+    for tag in browser
+        .split('<')
+        .filter(|tag| tag.starts_with("input type=\"checkbox\""))
+    {
+        assert!(
+            tag.contains("shrink-0"),
+            "onay kutusu 13 px'e ezilmemeli: {tag}"
+        );
+    }
+    assert!(
+        browser.matches("ml-auto").count() >= 9,
+        "boyut/hap grubu alt satıra inince sağa yaslanır"
+    );
+}
+
+/// P15-E3: yapışkan çubuğun özeti sarar; uzun özet düğmeyi pencere dışına itmez.
+#[test]
+fn sticky_bar_summaries_wrap_instead_of_pushing_the_button_out() {
+    for id in ["dupStickySummary", "photosStickySummary"] {
+        assert!(
+            !opening_tag(INDEX_HTML, id).contains("whitespace-nowrap"),
+            "{id} sarmalı"
+        );
+    }
+    let group = enclosing_tag(INDEX_HTML, "dupStickySummary", "div");
+    assert!(
+        group.contains("min-w-0") && group.contains("max-w-full") && !group.contains("shrink-0"),
+        "özet + düğme grubu çubuğa sığacak biçimde küçülür: {group}"
+    );
+}
+
+/// P15-E8: Ayarlar'daki seçici kartın dışına taşmaz.
+#[test]
+fn settings_select_stays_inside_its_card() {
+    let select = opening_tag(INDEX_HTML, "prefDefaultDisposal");
+    assert!(
+        select.contains("min-w-0") && select.contains("max-w-full"),
+        "seçici küçülebilmeli: {select}"
+    );
+    let row = enclosing_tag(INDEX_HTML, "prefDefaultDisposal", "label");
+    assert!(
+        row.contains("flex-wrap"),
+        "etiket + seçici sığmazsa sarmalı: {row}"
+    );
+}
+
+/// P15-E11: `…` ile kısaltılan ad, tam hâlini ipucu olarak taşır. Aynı adlı dosyaları (farklı
+/// klasör) ayırt etmek silme akışında önemlidir; kırpılan ad tek ipucu olmamalı.
+#[test]
+fn truncated_names_carry_their_full_text_as_a_tooltip() {
+    let modal = js_function_body(APP_JS, "function showConfirmModal(");
+    let detail = modal
+        .find("<div class=\"truncate text-on-surface-variant\"")
+        .expect("onay penceresi ayrıntı satırı");
+    let detail_tag = &modal[detail..detail + modal[detail..].find('>').unwrap()];
+    assert!(
+        detail_tag.contains("title="),
+        "onay penceresi ayrıntı satırı: {detail_tag}"
+    );
+    for (signature, label) in [
+        ("function renderDupResults(", "Çift Dosyalar"),
+        ("function renderAppsList(", "Uygulamalar"),
+    ] {
+        let body = js_function_body(APP_JS, signature);
+        let mut checked = 0;
+        for piece in body.split("<span ").skip(1) {
+            let tag = &piece[..piece.find('>').unwrap()];
+            if tag.contains("truncate") {
+                checked += 1;
+                assert!(
+                    tag.contains("title="),
+                    "{label}: kırpılan ad ipucusuz: {tag}"
+                );
+            }
+        }
+        assert!(checked >= 2, "{label}: kırpılan ad bulundu: {checked}");
+    }
+}
+
+/// P15-E7: pil kartının 2x2 ölçüm kutuları dar kartta tek sütuna iner; "Desteklenmiyor" kırpılmaz.
+#[test]
+fn battery_measure_boxes_do_not_clip_their_values() {
+    let card_start = INDEX_HTML.find("id=\"batteryCard\"").expect("pil kartı");
+    let card = &INDEX_HTML[card_start..card_start + 4000];
+    assert!(
+        card.contains("grid maccare-cards maccare-cards-compact"),
+        "ölçüm kutuları sabit iki sütun değil, içeriğe göre dizilir"
+    );
+    assert!(
+        !card.contains("grid grid-cols-2 gap-3"),
+        "sabit iki sütun 91 px'lik kutu üretiyordu"
+    );
+}
+
 #[test]
 fn inline_bands_never_mount_inside_hidden_sections() {
     let logic = INDEX_HTML.find(r#"src="band-logic.js""#);

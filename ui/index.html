@@ -634,6 +634,12 @@
     .maccare-switch.is-on .maccare-switch-knob { transform: translateX(24px); }
     .maccare-switch:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
     .maccare-switch:disabled { opacity: 0.6; cursor: progress; }
+    /* (15) KART IZGARALARI: sütun sayısı pencereye değil içerik genişliğine bağlıdır (240 px'lik
+       kenar çubuğu çıkarılmış hâli). Kart `--card-min`'den dar olmaz, sığmazsa alt satıra iner. */
+    .maccare-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--card-min, 15rem)), 1fr)); }
+    .maccare-cards-dense { --card-min: 18rem; }
+    .maccare-cards-wide { --card-min: 22rem; }
+    .maccare-cards-compact { --card-min: 8rem; }
     /* L2: ekran geçişinde programatik başlık odağı görsel halka çizmesin */
     .view-pane h1[tabindex="-1"]:focus { outline: none; }
     /* İzin penceresi: boş canlı bölge flex `gap-4` boşluğu bırakmasın. display:none değil:
@@ -991,7 +997,7 @@
         </section>
 
         <!-- 3 METRIC KPI TILES (tek yatay KPI bileşeni: ikon sağ, değer sol, alt satır açıklama) -->
-        <section class="grid grid-cols-1 md:grid-cols-3 gap-5">
+        <section class="grid maccare-cards gap-5">
           <!-- KPI 1: Temizlenen Alan -->
           <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-4 shadow-[3px_3px_0px_#2C3442] flex items-center justify-between gap-3">
             <div class="min-w-0">
@@ -1037,7 +1043,7 @@
         <section>
           <!-- RIGHT: CANLI SİSTEM KAYNAKLARI (5 Cols) -->
           <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-6 shadow-[3px_3px_0px_#2C3442] flex flex-col gap-5">
-            <div class="flex items-center justify-between border-b-2 border-[#2C3442]/10 pb-3">
+            <div class="flex flex-wrap items-center justify-between gap-2 border-b-2 border-[#2C3442]/10 pb-3">
               <div class="flex items-center gap-2.5">
                 <span class="material-symbols-outlined text-secondary text-[22px]" aria-hidden="true">developer_board</span>
                 <div>
@@ -1049,7 +1055,7 @@
             </div>
 
             <!-- Hardware Meters List -->
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div class="grid maccare-cards gap-4">
               <!-- RAM Gauge -->
               <div id="ramMeter" class="p-3.5 rounded-xl bg-[#FFF8EC] border-2 border-[#2C3442] flex flex-col gap-2">
                 <div class="flex items-center justify-between">
@@ -1144,7 +1150,7 @@
               <span>Taramayı Başlat</span>
             </button>
           </section>
-          <section aria-label="Ne taranır" class="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <section aria-label="Ne taranır" class="grid maccare-cards gap-4">
             <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-4 shadow-[2px_2px_0px_#2C3442] flex flex-col gap-2">
               <span class="material-symbols-outlined text-primary text-[24px]" aria-hidden="true">folder_zip</span>
               <span class="font-label-lg text-label-lg uppercase text-on-surface font-bold">Önbellekler</span>
@@ -1194,7 +1200,7 @@
           </div>
 
           <!-- 3 Quick Clean Category Cards -->
-          <section class="grid grid-cols-1 md:grid-cols-3 gap-5">
+          <section class="grid maccare-cards gap-5">
             <div id="qcCardCaches" class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-5 shadow-[3px_3px_0px_#2C3442] flex flex-col justify-between gap-4 cursor-pointer">
               <div class="flex items-center justify-between">
                 <span class="font-label-md text-label-md text-on-surface uppercase font-bold flex items-center gap-2">
@@ -1280,7 +1286,7 @@
 
         <!-- Çöp Sepeti Kartı: tarama sonuçlarının DIŞINDA (sonuçlar gizlense de erişilebilir) -->
           <section id="trashCard" class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-6 shadow-[3px_3px_0px_#2C3442] flex flex-col gap-4">
-            <div class="flex items-center justify-between border-b-2 border-[#2C3442]/10 pb-3">
+            <div class="flex flex-wrap items-center justify-between gap-2 border-b-2 border-[#2C3442]/10 pb-3">
               <div class="flex items-center gap-3">
                 <div class="w-11 h-11 rounded-xl bg-error-container/40 border-2 border-[#2C3442] flex items-center justify-center text-error shrink-0 shadow-[2px_2px_0px_#2C3442]">
                   <span class="material-symbols-outlined text-[24px]" aria-hidden="true">delete</span>
@@ -1359,7 +1365,7 @@
               </div>
             </div>
           </section>
-          <section aria-label="Disk durumu ve kapsam notları" class="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <section aria-label="Disk durumu ve kapsam notları" class="grid maccare-cards gap-4">
             <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-4 shadow-[2px_2px_0px_#2C3442] flex items-center gap-4">
               <svg id="dmDiskRing" viewBox="0 0 80 80" width="72" height="72" role="img" aria-label="Macintosh HD doluluk oranı" class="shrink-0">
                 <circle cx="40" cy="40" r="32" fill="none" stroke="#FFE9C7" stroke-width="12"></circle>
@@ -1487,7 +1493,7 @@
               <span>Tarayıcıları Tara</span>
             </button>
           </section>
-          <section aria-label="Ne taranır" class="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <section aria-label="Ne taranır" class="grid maccare-cards gap-4">
             <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-4 shadow-[2px_2px_0px_#2C3442] flex flex-col gap-2">
               <span class="material-symbols-outlined text-primary text-[24px]" aria-hidden="true">explore</span>
               <span class="font-label-lg text-label-lg uppercase text-on-surface font-bold">Safari</span>
@@ -1579,43 +1585,43 @@
           </p>
 
           <!-- 3 Browser Cards -->
-          <section class="grid grid-cols-1 md:grid-cols-3 gap-5">
+          <section class="grid maccare-cards maccare-cards-dense gap-5">
             <!-- Safari Card -->
             <div id="browserSafariCard" class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-5 shadow-[3px_3px_0px_#2C3442] flex flex-col gap-4">
-              <div class="flex items-center justify-between border-b-2 border-[#2C3442]/10 pb-3">
+              <div class="flex flex-wrap items-center justify-between gap-2 border-b-2 border-[#2C3442]/10 pb-3">
                 <div class="flex items-center gap-2.5">
                   <span class="material-symbols-outlined text-secondary text-[24px]" aria-hidden="true">explore</span>
                   <span class="font-headline-sm text-headline-sm text-on-surface">Safari</span>
                 </div>
-                <span id="safariTotalBadge" class="px-2 py-0.5 rounded-full bg-secondary-fixed text-on-surface font-label-sm text-label-sm uppercase border border-[#2C3442]">0 B</span>
+                <span id="safariTotalBadge" class="whitespace-nowrap px-2 py-0.5 rounded-full bg-secondary-fixed text-on-surface font-label-sm text-label-sm uppercase border border-[#2C3442]">0 B</span>
               </div>
               <div class="flex flex-col gap-2.5 font-body-sm text-body-sm">
-                <label for="safariCheckCache" class="flex items-center justify-between p-2.5 rounded-lg bg-[#FFF8EC] border border-[#2C3442]/20 cursor-pointer hover:bg-[#FFF4DC] transition-colors">
+                <label for="safariCheckCache" class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 p-2.5 rounded-lg bg-[#FFF8EC] border border-[#2C3442]/20 cursor-pointer hover:bg-[#FFF4DC] transition-colors">
                   <div class="flex items-center gap-2.5">
-                    <input type="checkbox" id="safariCheckCache" data-browser="Safari" data-category="Cache" checked class="w-4 h-4 accent-[#4ECDC4] border border-[#2C3442] cursor-pointer">
+                    <input type="checkbox" id="safariCheckCache" data-browser="Safari" data-category="Cache" checked class="shrink-0 w-4 h-4 accent-[#4ECDC4] border border-[#2C3442] cursor-pointer">
                     <span>Önbellek &amp; Çevrimdışı Veri</span>
                   </div>
-                  <div class="flex items-center gap-2">
+                  <div class="flex items-center gap-2 ml-auto">
                     <span class="browser-size-label font-bold text-primary" data-browser="Safari" data-category="Cache">0 B</span>
                     <span class="browser-locked-badge hidden px-1.5 py-0.5 rounded bg-error-container text-error text-[10px] font-bold border border-error uppercase" data-browser="Safari" data-category="Cache">KİLİTLİ</span>
                   </div>
                 </label>
-                <label for="protectSafariCookies" class="flex items-center justify-between p-2.5 rounded-lg bg-[#FFF8EC] border border-[#2C3442]/20 cursor-pointer hover:bg-[#FFF4DC] transition-colors">
+                <label for="protectSafariCookies" class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 p-2.5 rounded-lg bg-[#FFF8EC] border border-[#2C3442]/20 cursor-pointer hover:bg-[#FFF4DC] transition-colors">
                   <div class="flex items-center gap-2.5">
-                    <input type="checkbox" id="protectSafariCookies" data-browser="Safari" data-category="Cookies" class="w-4 h-4 accent-[#4ECDC4] border border-[#2C3442] cursor-pointer">
+                    <input type="checkbox" id="protectSafariCookies" data-browser="Safari" data-category="Cookies" class="shrink-0 w-4 h-4 accent-[#4ECDC4] border border-[#2C3442] cursor-pointer">
                     <span>Tüm Çerezler (giriş oturumları dahil)</span>
                   </div>
-                  <div class="flex items-center gap-2">
+                  <div class="flex items-center gap-2 ml-auto">
                     <span class="browser-size-label font-bold text-on-surface" data-browser="Safari" data-category="Cookies">0 B</span>
                     <span class="browser-locked-badge hidden px-1.5 py-0.5 rounded bg-error-container text-error text-[10px] font-bold border border-error uppercase" data-browser="Safari" data-category="Cookies">KİLİTLİ</span>
                   </div>
                 </label>
-                <label for="safariCheckHistory" class="flex items-center justify-between p-2.5 rounded-lg bg-[#FFF8EC] border border-[#2C3442]/20 cursor-pointer hover:bg-[#FFF4DC] transition-colors">
+                <label for="safariCheckHistory" class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 p-2.5 rounded-lg bg-[#FFF8EC] border border-[#2C3442]/20 cursor-pointer hover:bg-[#FFF4DC] transition-colors">
                   <div class="flex items-center gap-2.5">
-                    <input type="checkbox" id="safariCheckHistory" data-browser="Safari" data-category="History" checked class="w-4 h-4 accent-[#4ECDC4] border border-[#2C3442] cursor-pointer">
+                    <input type="checkbox" id="safariCheckHistory" data-browser="Safari" data-category="History" checked class="shrink-0 w-4 h-4 accent-[#4ECDC4] border border-[#2C3442] cursor-pointer">
                     <span>Tarama Geçmişi</span>
                   </div>
-                  <div class="flex items-center gap-2">
+                  <div class="flex items-center gap-2 ml-auto">
                     <span class="browser-size-label font-bold text-on-surface" data-browser="Safari" data-category="History">0 B</span>
                     <span class="browser-locked-badge hidden px-1.5 py-0.5 rounded bg-error-container text-error text-[10px] font-bold border border-error uppercase" data-browser="Safari" data-category="History">KİLİTLİ</span>
                   </div>
@@ -1625,40 +1631,40 @@
 
             <!-- Google Chrome Card -->
             <div id="browserChromeCard" class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-5 shadow-[3px_3px_0px_#2C3442] flex flex-col gap-4">
-              <div class="flex items-center justify-between border-b-2 border-[#2C3442]/10 pb-3">
+              <div class="flex flex-wrap items-center justify-between gap-2 border-b-2 border-[#2C3442]/10 pb-3">
                 <div class="flex items-center gap-2.5">
                   <span class="material-symbols-outlined text-primary text-[24px]" aria-hidden="true">language</span>
                   <span class="font-headline-sm text-headline-sm text-on-surface">Google Chrome</span>
                 </div>
-                <span id="chromeTotalBadge" class="px-2 py-0.5 rounded-full bg-secondary-fixed text-on-surface font-label-sm text-label-sm uppercase border border-[#2C3442]">0 B</span>
+                <span id="chromeTotalBadge" class="whitespace-nowrap px-2 py-0.5 rounded-full bg-secondary-fixed text-on-surface font-label-sm text-label-sm uppercase border border-[#2C3442]">0 B</span>
               </div>
               <div class="flex flex-col gap-2.5 font-body-sm text-body-sm">
-                <label for="chromeCheckCache" class="flex items-center justify-between p-2.5 rounded-lg bg-[#FFF8EC] border border-[#2C3442]/20 cursor-pointer hover:bg-[#FFF4DC] transition-colors">
+                <label for="chromeCheckCache" class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 p-2.5 rounded-lg bg-[#FFF8EC] border border-[#2C3442]/20 cursor-pointer hover:bg-[#FFF4DC] transition-colors">
                   <div class="flex items-center gap-2.5">
-                    <input type="checkbox" id="chromeCheckCache" data-browser="Chrome" data-category="Cache" checked class="w-4 h-4 accent-[#4ECDC4] border border-[#2C3442] cursor-pointer">
+                    <input type="checkbox" id="chromeCheckCache" data-browser="Chrome" data-category="Cache" checked class="shrink-0 w-4 h-4 accent-[#4ECDC4] border border-[#2C3442] cursor-pointer">
                     <span>Medya &amp; Sayfa Önbelleği</span>
                   </div>
-                  <div class="flex items-center gap-2">
+                  <div class="flex items-center gap-2 ml-auto">
                     <span class="browser-size-label font-bold text-primary" data-browser="Chrome" data-category="Cache">0 B</span>
                     <span class="browser-locked-badge hidden px-1.5 py-0.5 rounded bg-error-container text-error text-[10px] font-bold border border-error uppercase" data-browser="Chrome" data-category="Cache">KİLİTLİ</span>
                   </div>
                 </label>
-                <label for="protectChromeCookies" class="flex items-center justify-between p-2.5 rounded-lg bg-[#FFF8EC] border border-[#2C3442]/20 cursor-pointer hover:bg-[#FFF4DC] transition-colors">
+                <label for="protectChromeCookies" class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 p-2.5 rounded-lg bg-[#FFF8EC] border border-[#2C3442]/20 cursor-pointer hover:bg-[#FFF4DC] transition-colors">
                   <div class="flex items-center gap-2.5">
-                    <input type="checkbox" id="protectChromeCookies" data-browser="Chrome" data-category="Cookies" class="w-4 h-4 accent-[#4ECDC4] border border-[#2C3442] cursor-pointer">
+                    <input type="checkbox" id="protectChromeCookies" data-browser="Chrome" data-category="Cookies" class="shrink-0 w-4 h-4 accent-[#4ECDC4] border border-[#2C3442] cursor-pointer">
                     <span>Çerezler (giriş oturumları dahil)</span>
                   </div>
-                  <div class="flex items-center gap-2">
+                  <div class="flex items-center gap-2 ml-auto">
                     <span class="browser-size-label font-bold text-on-surface" data-browser="Chrome" data-category="Cookies">0 B</span>
                     <span class="browser-locked-badge hidden px-1.5 py-0.5 rounded bg-error-container text-error text-[10px] font-bold border border-error uppercase" data-browser="Chrome" data-category="Cookies">KİLİTLİ</span>
                   </div>
                 </label>
-                <label for="chromeCheckHistory" class="flex items-center justify-between p-2.5 rounded-lg bg-[#FFF8EC] border border-[#2C3442]/20 cursor-pointer hover:bg-[#FFF4DC] transition-colors">
+                <label for="chromeCheckHistory" class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 p-2.5 rounded-lg bg-[#FFF8EC] border border-[#2C3442]/20 cursor-pointer hover:bg-[#FFF4DC] transition-colors">
                   <div class="flex items-center gap-2.5">
-                    <input type="checkbox" id="chromeCheckHistory" data-browser="Chrome" data-category="History" checked class="w-4 h-4 accent-[#4ECDC4] border border-[#2C3442] cursor-pointer">
+                    <input type="checkbox" id="chromeCheckHistory" data-browser="Chrome" data-category="History" checked class="shrink-0 w-4 h-4 accent-[#4ECDC4] border border-[#2C3442] cursor-pointer">
                     <span>Gezinti ve İndirme Geçmişi</span>
                   </div>
-                  <div class="flex items-center gap-2">
+                  <div class="flex items-center gap-2 ml-auto">
                     <span class="browser-size-label font-bold text-on-surface" data-browser="Chrome" data-category="History">0 B</span>
                     <span class="browser-locked-badge hidden px-1.5 py-0.5 rounded bg-error-container text-error text-[10px] font-bold border border-error uppercase" data-browser="Chrome" data-category="History">KİLİTLİ</span>
                   </div>
@@ -1668,40 +1674,40 @@
 
             <!-- Mozilla Firefox Card -->
             <div id="browserFirefoxCard" class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-5 shadow-[3px_3px_0px_#2C3442] flex flex-col gap-4">
-              <div class="flex items-center justify-between border-b-2 border-[#2C3442]/10 pb-3">
+              <div class="flex flex-wrap items-center justify-between gap-2 border-b-2 border-[#2C3442]/10 pb-3">
                 <div class="flex items-center gap-2.5">
                   <span class="material-symbols-outlined text-tertiary-container text-[24px]" aria-hidden="true">travel_explore</span>
                   <span class="font-headline-sm text-headline-sm text-on-surface">Mozilla Firefox</span>
                 </div>
-                <span id="firefoxTotalBadge" class="px-2 py-0.5 rounded-full bg-secondary-fixed text-on-surface font-label-sm text-label-sm uppercase border border-[#2C3442]">0 B</span>
+                <span id="firefoxTotalBadge" class="whitespace-nowrap px-2 py-0.5 rounded-full bg-secondary-fixed text-on-surface font-label-sm text-label-sm uppercase border border-[#2C3442]">0 B</span>
               </div>
               <div class="flex flex-col gap-2.5 font-body-sm text-body-sm">
-                <label for="firefoxCheckCache" class="flex items-center justify-between p-2.5 rounded-lg bg-[#FFF8EC] border border-[#2C3442]/20 cursor-pointer hover:bg-[#FFF4DC] transition-colors">
+                <label for="firefoxCheckCache" class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 p-2.5 rounded-lg bg-[#FFF8EC] border border-[#2C3442]/20 cursor-pointer hover:bg-[#FFF4DC] transition-colors">
                   <div class="flex items-center gap-2.5">
-                    <input type="checkbox" id="firefoxCheckCache" data-browser="Firefox" data-category="Cache" checked class="w-4 h-4 accent-[#4ECDC4] border border-[#2C3442] cursor-pointer">
+                    <input type="checkbox" id="firefoxCheckCache" data-browser="Firefox" data-category="Cache" checked class="shrink-0 w-4 h-4 accent-[#4ECDC4] border border-[#2C3442] cursor-pointer">
                     <span>Sayfa Önbelleği</span>
                   </div>
-                  <div class="flex items-center gap-2">
+                  <div class="flex items-center gap-2 ml-auto">
                     <span class="browser-size-label font-bold text-primary" data-browser="Firefox" data-category="Cache">0 B</span>
                     <span class="browser-locked-badge hidden px-1.5 py-0.5 rounded bg-error-container text-error text-[10px] font-bold border border-error uppercase" data-browser="Firefox" data-category="Cache">KİLİTLİ</span>
                   </div>
                 </label>
-                <label for="protectFirefoxCookies" class="flex items-center justify-between p-2.5 rounded-lg bg-[#FFF8EC] border border-[#2C3442]/20 cursor-pointer hover:bg-[#FFF4DC] transition-colors">
+                <label for="protectFirefoxCookies" class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 p-2.5 rounded-lg bg-[#FFF8EC] border border-[#2C3442]/20 cursor-pointer hover:bg-[#FFF4DC] transition-colors">
                   <div class="flex items-center gap-2.5">
-                    <input type="checkbox" id="protectFirefoxCookies" data-browser="Firefox" data-category="Cookies" class="w-4 h-4 accent-[#4ECDC4] border border-[#2C3442] cursor-pointer">
+                    <input type="checkbox" id="protectFirefoxCookies" data-browser="Firefox" data-category="Cookies" class="shrink-0 w-4 h-4 accent-[#4ECDC4] border border-[#2C3442] cursor-pointer">
                     <span>Çerezler (giriş oturumları dahil)</span>
                   </div>
-                  <div class="flex items-center gap-2">
+                  <div class="flex items-center gap-2 ml-auto">
                     <span class="browser-size-label font-bold text-on-surface" data-browser="Firefox" data-category="Cookies">0 B</span>
                     <span class="browser-locked-badge hidden px-1.5 py-0.5 rounded bg-error-container text-error text-[10px] font-bold border border-error uppercase" data-browser="Firefox" data-category="Cookies">KİLİTLİ</span>
                   </div>
                 </label>
-                <label for="firefoxCheckHistory" class="flex items-center justify-between p-2.5 rounded-lg bg-[#FFF8EC] border border-[#2C3442]/20 cursor-pointer hover:bg-[#FFF4DC] transition-colors">
+                <label for="firefoxCheckHistory" class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 p-2.5 rounded-lg bg-[#FFF8EC] border border-[#2C3442]/20 cursor-pointer hover:bg-[#FFF4DC] transition-colors">
                   <div class="flex items-center gap-2.5">
-                    <input type="checkbox" id="firefoxCheckHistory" data-browser="Firefox" data-category="History" class="w-4 h-4 accent-[#4ECDC4] border border-[#2C3442] cursor-pointer">
+                    <input type="checkbox" id="firefoxCheckHistory" data-browser="Firefox" data-category="History" class="shrink-0 w-4 h-4 accent-[#4ECDC4] border border-[#2C3442] cursor-pointer">
                     <span>Geçmiş ve Yer İmleri (aynı dosya)</span>
                   </div>
-                  <div class="flex items-center gap-2">
+                  <div class="flex items-center gap-2 ml-auto">
                     <span class="browser-size-label font-bold text-on-surface" data-browser="Firefox" data-category="History">0 B</span>
                     <span class="browser-locked-badge hidden px-1.5 py-0.5 rounded bg-error-container text-error text-[10px] font-bold border border-error uppercase" data-browser="Firefox" data-category="History">KİLİTLİ</span>
                   </div>
@@ -1771,7 +1777,7 @@
               </button>
             </div>
           </section>
-          <section aria-label="Ne taranır" class="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <section aria-label="Ne taranır" class="grid maccare-cards gap-4">
             <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-4 shadow-[2px_2px_0px_#2C3442] flex flex-col gap-2">
               <span class="material-symbols-outlined text-primary text-[24px]" aria-hidden="true">difference</span>
               <span class="font-label-lg text-label-lg uppercase text-on-surface font-bold">İçerik karşılaştırması</span>
@@ -1807,7 +1813,7 @@
           </div>
 
           <!-- 3'lü özet -->
-          <section data-dup-when-found aria-label="Kopya özeti" class="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <section data-dup-when-found aria-label="Kopya özeti" class="grid maccare-cards gap-4">
             <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-4 shadow-[3px_3px_0px_#2C3442] flex items-center justify-between gap-3">
               <div class="min-w-0">
                 <span class="font-label-sm text-label-sm uppercase text-on-surface-variant font-bold block">Kopya grubu</span>
@@ -1888,8 +1894,8 @@
                 <strong class="text-on-surface font-bold">SİLME BİÇİMİ:</strong> Onay penceresinde seçilir; "Saklanacak" dosyaya hiçbir biçimde dokunulmaz. Çöp Sepeti'ne taşınanlar geri alınabilir.
               </p>
             </div>
-            <div class="flex items-center gap-3 flex-wrap shrink-0">
-              <span id="dupStickySummary" aria-live="polite" class="font-label-sm text-label-sm uppercase text-secondary font-bold whitespace-nowrap">Seçili kopya yok</span>
+            <div class="flex items-center gap-3 flex-wrap justify-end min-w-0 max-w-full">
+              <span id="dupStickySummary" aria-live="polite" class="font-label-sm text-label-sm uppercase text-secondary font-bold">Seçili kopya yok</span>
               <button id="dupCleanBtn" type="button" disabled aria-label="Seçili kopyaları onaydan sonra temizle; biçim onay penceresinde seçilir" class="maccare-disableable flex items-center gap-2 px-5 py-2.5 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase font-bold border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] hover:translate-x-[1px] hover:translate-y-[1px] transition-all cursor-pointer whitespace-nowrap shrink-0">
                 <span class="material-symbols-outlined text-[18px]" aria-hidden="true">delete_sweep</span>
                 <span>Seçilenleri Temizle</span>
@@ -1964,7 +1970,7 @@
               </button>
             </div>
           </section>
-          <section aria-label="Ne taranır" class="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <section aria-label="Ne taranır" class="grid maccare-cards gap-4">
             <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-4 shadow-[2px_2px_0px_#2C3442] flex flex-col gap-2">
               <span class="material-symbols-outlined text-primary text-[24px]" aria-hidden="true">burst_mode</span>
               <span class="font-label-lg text-label-lg uppercase text-on-surface font-bold">Benzer seri</span>
@@ -2006,7 +2012,7 @@
           <div id="photosNotice" hidden role="status" class="flex flex-col gap-1 p-3 rounded-xl bg-[#FFF8EC] border border-[#2C3442]/20 font-body-sm text-body-sm text-on-surface-variant"></div>
 
           <!-- Bulgu özeti kartları (sayılar tarama sonrası id'lerle yazılır) -->
-          <section aria-label="Bulgu özeti" class="grid grid-cols-1 md:grid-cols-3 gap-5">
+          <section aria-label="Bulgu özeti" class="grid maccare-cards gap-5">
             <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-5 shadow-[3px_3px_0px_#2C3442] flex flex-col gap-3">
               <span class="material-symbols-outlined text-primary text-[28px]" aria-hidden="true">burst_mode</span>
               <div>
@@ -2061,8 +2067,8 @@
                 <strong class="text-on-surface font-bold">SİLME BİÇİMİ:</strong> Onay penceresinde seçilir. Çöp Sepeti'ne taşınan fotoğraflar dilediğiniz an geri alınabilir.
               </p>
             </div>
-            <div class="flex items-center gap-3 flex-wrap shrink-0">
-              <span id="photosStickySummary" aria-live="polite" class="font-label-sm text-label-sm uppercase text-secondary font-bold whitespace-nowrap">0 Fotoğraf Seçildi</span>
+            <div class="flex items-center gap-3 flex-wrap justify-end min-w-0 max-w-full">
+              <span id="photosStickySummary" aria-live="polite" class="font-label-sm text-label-sm uppercase text-secondary font-bold">0 Fotoğraf Seçildi</span>
               <button id="photosCleanBtn" disabled type="button" aria-label="Seçili fotoğrafları onaydan sonra temizle; biçim onay penceresinde seçilir" class="maccare-disableable flex items-center gap-2 px-5 py-2.5 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase font-bold border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] cursor-pointer whitespace-nowrap">
                 <span class="material-symbols-outlined text-[18px]" aria-hidden="true">delete_sweep</span>
                 <span>Seçilenleri Temizle</span>
@@ -2106,7 +2112,7 @@
               <span>Uygulamaları Tara</span>
             </button>
           </section>
-          <section aria-label="Ne taranır" class="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <section aria-label="Ne taranır" class="grid maccare-cards gap-4">
             <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-4 shadow-[2px_2px_0px_#2C3442] flex flex-col gap-2">
               <span class="material-symbols-outlined text-primary text-[24px]" aria-hidden="true">apps</span>
               <span class="font-label-lg text-label-lg uppercase text-on-surface font-bold">Konumlar</span>
@@ -2200,7 +2206,7 @@
               <span>Öğeleri Tara</span>
             </button>
           </section>
-          <section aria-label="Ne taranır" class="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <section aria-label="Ne taranır" class="grid maccare-cards gap-4">
             <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-4 shadow-[2px_2px_0px_#2C3442] flex flex-col gap-2">
               <span class="material-symbols-outlined text-primary text-[24px]" aria-hidden="true">rocket_launch</span>
               <span class="font-label-lg text-label-lg uppercase text-on-surface font-bold">LaunchAgent'lar</span>
@@ -2284,7 +2290,7 @@
         </section>
 
         <!-- 4-Card Hardware Telemetry Grid -->
-        <section class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
+        <section class="grid maccare-cards gap-5">
           <!-- CPU Status -->
           <div id="sysCpuCard" class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-5 shadow-[3px_3px_0px_#2C3442] flex flex-col justify-between gap-4">
             <span class="font-label-md text-label-md uppercase text-on-surface font-bold flex items-center gap-1.5">
@@ -2347,15 +2353,15 @@
         </section>
 
         <!-- Ek Donanım Kartları: Pil ve Sistem Bilgisi -->
-        <section class="grid grid-cols-1 md:grid-cols-2 gap-5">
+        <section class="grid maccare-cards maccare-cards-wide gap-5">
           <!-- Pil Kartı -->
           <div id="batteryCard" class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-6 shadow-[3px_3px_0px_#2C3442] flex flex-col gap-4">
-            <div class="flex items-center justify-between border-b-2 border-[#2C3442]/10 pb-3">
+            <div class="flex flex-wrap items-center justify-between gap-2 border-b-2 border-[#2C3442]/10 pb-3">
               <div class="flex items-center gap-2.5">
                 <span class="material-symbols-outlined text-secondary text-[24px]" aria-hidden="true">battery_charging_full</span>
                 <span class="font-headline-sm text-headline-sm text-on-surface">Pil Durumu &amp; Sağlığı</span>
               </div>
-              <span id="batteryStatusBadge" class="px-2 py-0.5 rounded-full bg-secondary-fixed text-on-surface font-label-sm text-label-sm uppercase border border-[#2C3442]">Canlı</span>
+              <span id="batteryStatusBadge" class="whitespace-nowrap px-2 py-0.5 rounded-full bg-secondary-fixed text-on-surface font-label-sm text-label-sm uppercase border border-[#2C3442]">Canlı</span>
             </div>
             <!-- Seviye Göstergesi (canlı veri gelene dek nötr segmentler) -->
             <div id="batteryGauge" role="progressbar" aria-label="Pil doluluğu" aria-valuemin="0" aria-valuemax="100" class="p-3.5 rounded-xl bg-[#FFF8EC] border-2 border-[#2C3442] flex flex-col gap-2.5">
@@ -2377,7 +2383,7 @@
                 <span class="w-1.5 h-4 rounded-r-sm border-2 border-l-0 border-[#2C3442]"></span>
               </div>
             </div>
-            <div class="grid grid-cols-2 gap-3 font-body-sm text-body-sm">
+            <div class="grid maccare-cards maccare-cards-compact gap-3 font-body-sm text-body-sm">
               <div class="p-3 rounded-xl bg-[#FFF8EC] border border-[#2C3442]/20">
                 <span class="font-label-sm text-label-sm uppercase text-on-surface-variant block font-bold">Pil Seviyesi</span>
                 <span id="batteryLevel" class="font-headline-sm font-extrabold text-on-surface mt-1 block">--</span>
@@ -2403,7 +2409,7 @@
 
           <!-- Sistem Bilgisi Kartı -->
           <div id="sysInfoCard" class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-6 shadow-[3px_3px_0px_#2C3442] flex flex-col gap-4">
-            <div class="flex items-center justify-between border-b-2 border-[#2C3442]/10 pb-3">
+            <div class="flex flex-wrap items-center justify-between gap-2 border-b-2 border-[#2C3442]/10 pb-3">
               <div class="flex items-center gap-2.5">
                 <span class="material-symbols-outlined text-primary text-[24px]" aria-hidden="true">laptop_mac</span>
                 <span class="font-headline-sm text-headline-sm text-on-surface">Sistem Bilgisi</span>
@@ -2483,7 +2489,7 @@
         </div>
 
         <!-- KPI Summary Cards (Genel Bakış ile aynı yatay KPI bileşeni) -->
-        <section class="grid grid-cols-1 md:grid-cols-3 gap-5">
+        <section class="grid maccare-cards gap-5">
           <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-4 shadow-[3px_3px_0px_#2C3442] flex items-center justify-between gap-3">
             <div class="min-w-0">
               <span class="font-label-sm text-label-sm uppercase text-on-surface-variant font-bold tracking-wider block">Temizlenen Alan</span>
@@ -2531,14 +2537,14 @@
 
         <!-- Kategori Kırılım Kartı -->
         <section class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-6 shadow-[3px_3px_0px_#2C3442] flex flex-col gap-4">
-          <div class="flex items-center justify-between border-b-2 border-[#2C3442]/10 pb-3">
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b-2 border-[#2C3442]/10 pb-3">
             <div class="flex items-center gap-2">
               <span class="material-symbols-outlined text-secondary text-[22px]" aria-hidden="true">pie_chart</span>
               <span class="font-headline-sm text-headline-sm text-on-surface">Kategori Kırılımı</span>
             </div>
             <span id="statsBreakdownTotal" class="font-label-sm text-label-sm uppercase text-primary font-bold">0 B</span>
           </div>
-          <div id="statsBreakdown" aria-live="polite" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div id="statsBreakdown" aria-live="polite" class="grid maccare-cards maccare-cards-compact gap-4">
             <div class="col-span-full p-4 rounded-xl bg-[#FFF8EC] border border-[#2C3442]/20 text-center font-body-sm text-on-surface-variant">
               Kayıtlı veri aranıyor...
             </div>
@@ -2594,7 +2600,7 @@
         </section>
 
         <!-- 2x2 Settings Grid -->
-        <section class="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <section class="grid maccare-cards maccare-cards-wide gap-6">
           <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-6 shadow-[3px_3px_0px_#2C3442] flex flex-col gap-4">
             <span class="font-headline-sm text-headline-sm text-on-surface flex items-center gap-2">
               <span class="material-symbols-outlined text-primary text-[22px]" aria-hidden="true">palette</span>
@@ -2674,9 +2680,9 @@
                 <span>Ağ erişimi / telemetri</span>
                 <span class="px-2 py-0.5 rounded-full bg-secondary-fixed text-on-surface font-label-sm text-label-sm uppercase border border-[#2C3442]">Yok</span>
               </div>
-              <label for="prefDefaultDisposal" class="flex items-center justify-between p-3 rounded-xl bg-[#FFF8EC] border border-[#2C3442]/20 cursor-pointer gap-3">
+              <label for="prefDefaultDisposal" class="flex flex-wrap items-center justify-between p-3 rounded-xl bg-[#FFF8EC] border border-[#2C3442]/20 cursor-pointer gap-3">
                 <span>Varsayılan silme biçimi</span>
-                <select id="prefDefaultDisposal" class="bg-[#FFF8EC] border-2 border-[#2C3442] rounded-lg py-1.5 pl-2.5 pr-7 font-label-sm text-label-sm uppercase text-on-surface focus:outline-none cursor-pointer">
+                <select id="prefDefaultDisposal" class="min-w-0 max-w-full bg-[#FFF8EC] border-2 border-[#2C3442] rounded-lg py-1.5 pl-2.5 pr-7 font-label-sm text-label-sm uppercase text-on-surface focus:outline-none cursor-pointer">
                   <option value="Trash">Çöp Sepeti'ne taşı</option>
                   <option value="Delete">Kalıcı sil</option>
                   <option value="SecureDelete">Güvenli sil</option>

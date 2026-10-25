@@ -1309,7 +1309,7 @@
 
     if (detailsEl) {
       if (details && details.length > 0) {
-        detailsEl.innerHTML = details.map((d) => `<div class="truncate text-on-surface-variant">• ${escapeHtml(d)}</div>`).join('');
+        detailsEl.innerHTML = details.map((d) => `<div class="truncate text-on-surface-variant" title="${escapeAttr(d)}">• ${escapeHtml(d)}</div>`).join('');
         detailsEl.classList.remove('hidden');
       } else {
         detailsEl.classList.add('hidden');
@@ -2875,7 +2875,7 @@
           const badge = `${role} · ${keep ? 'Saklanacak' : (removing ? 'Çöpe gidecek' : 'Dokunulmayacak')}`;
           const where = escapeAttr(f.displayFolder || f.path);
           const fileName = dupBaseName(f.path);
-          const nameLine = fileName !== name ? `<span class="block truncate font-label-md text-label-md text-on-surface">${escapeHtml(fileName)}</span>` : '';
+          const nameLine = fileName !== name ? `<span class="block truncate font-label-md text-label-md text-on-surface" title="${escapeAttr(f.path)}">${escapeHtml(fileName)}</span>` : '';
           return `<li class="flex flex-wrap items-center gap-3 p-3 rounded-xl border-2 ${keep ? 'border-[#2C3442] bg-[#FFF8EC]' : 'border-[#2C3442]/20'}">
             <label class="flex items-center gap-2 cursor-pointer"><input type="radio" name="dupKeep${g.index}" data-group="${g.index}" data-keep="${i}" aria-label="${where} konumundaki kopyayı sakla" ${keep ? 'checked' : ''}${dis} class="w-5 h-5 accent-[#4ECDC4] cursor-pointer"> <span class="font-label-md text-label-md uppercase text-on-surface" aria-hidden="true">Bunu sakla</span></label>
             <span class="flex-1 min-w-0" style="min-width:12rem">${nameLine}<span class="block break-words font-body-md text-body-md text-on-surface" title="${escapeAttr(f.path)}">${escapeHtml(f.displayFolder || f.path)}</span><span class="font-body-sm text-body-sm text-on-surface-variant">${escapeHtml(dupDate(f.modifiedUnixSeconds))} · ${formatBytes(f.sizeBytes)}</span></span>
@@ -2889,7 +2889,7 @@
             <input type="checkbox" aria-label="${escapeAttr(name)} grubunu temizliğe dahil et" data-include="${g.index}" ${g.included ? 'checked' : ''}${dis} class="w-5 h-5 shrink-0 accent-[#4ECDC4] cursor-pointer">
             ${dupThumb(g.files[0])}
             <button type="button" data-toggle="${g.index}" aria-expanded="${open}"${open ? ` aria-controls="dupRows${g.index}"` : ''}${dis} class="flex-1 min-w-0 text-left cursor-pointer">
-              <span class="block truncate font-headline-sm text-headline-sm text-on-surface">${escapeHtml(name)}</span>
+              <span class="block truncate font-headline-sm text-headline-sm text-on-surface" title="${escapeAttr(name)}">${escapeHtml(name)}</span>
               <span class="font-body-sm text-body-sm text-on-surface-variant">${g.files.length} yerde aynı dosya · ${formatBytes(g.included ? dupWasted(g) : 0)} kazanırsın</span>
             </button>
             <span class="material-symbols-outlined text-on-surface" aria-hidden="true">${open ? 'expand_less' : 'expand_more'}</span>
@@ -3945,7 +3945,7 @@
               <span class="material-symbols-outlined text-secondary text-[28px] shrink-0" aria-hidden="true">apps</span>
               <div class="truncate">
                 <span class="font-label-lg text-label-lg text-on-surface font-bold block truncate" title="${escapeAttr(app.name)}">${escapeHtml(app.name)}</span>
-                <span class="font-body-sm text-body-sm text-on-surface-variant truncate block">${escapeHtml(app.path)} • Paket: ${size}</span>
+                <span class="font-body-sm text-body-sm text-on-surface-variant truncate block" title="${escapeAttr(app.path)}">${escapeHtml(app.path)} • Paket: ${size}</span>
               </div>
             </div>
             <div class="flex items-center gap-2 shrink-0">
