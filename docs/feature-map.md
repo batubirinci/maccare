@@ -21,6 +21,12 @@ Ortak kurallar (her ekranda):
   `small_controls_reach_the_24_px_minimum_target`). 700 px'ten kısa pencerede yapışkan alt
   çubuklar sıkılaşır ve açıklama görsel olarak gizlenir, ekran okuyucuya açık kalır:
   800x600'de 126 px yerine 62 px (`sticky_bars_shrink_on_short_windows`).
+  Renk: odak halkası zeminde en az 3:1 (açıkta #D93F45, koyuda #FF8A8A), yer tutucu metni en az
+  4,5:1 (`--placeholder`), SVG metni/izi sabit hex değil temayı izler (Disk Haritası halkası);
+  koyu temada `!important`lı kart zeminini yenen durum kuralları (`.dm-row` üzerine gelme ve
+  seçim) aynı önemde, daha özgüldür (`focus_ring_meets_non_text_contrast_in_both_themes`,
+  `search_placeholders_are_readable_in_both_themes`, `disk_map_ring_follows_the_theme`,
+  `disk_map_rows_show_hover_and_selection_in_the_dark_theme`).
   Görünüm paneli en çok 72rem (1152 px) olur ve ortalanır (`.view-pane`): 1456 px'ten geniş
   pencerede içerik 1616 px'e uzamaz; uzun açıklama notları `.maccare-measure` (50ch, ~84 karakter)
   ile okunaklı satır uzunluğunda kalır (`view_panes_have_a_maximum_content_width_and_stay_centred`,
