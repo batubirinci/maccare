@@ -198,6 +198,15 @@ pub enum DisposalMode {
 }
 
 impl DisposalMode {
+    /// Stable IPC key (matches the saved preference and the ledger value).
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Trash => "Trash",
+            Self::Delete => "Delete",
+            Self::SecureDelete => "SecureDelete",
+        }
+    }
+
     /// Bilinmeyen metin `Trash` olur: bozuk bir tercih ya da IPC değeri
     /// yalnız geri alınabilir biçime düşebilir.
     pub fn parse(text: &str) -> Self {

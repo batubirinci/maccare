@@ -100,6 +100,10 @@ pub struct HistoryItemDto {
     pub category: String,
     pub bytes: u64,
     pub timestamp: u64,
+    /// `Trash` | `Delete` | `SecureDelete`: how the items left the folder.
+    pub disposal: String,
+    /// `OperationKind` key; `TrashEmptied` rows free the space of earlier Trash moves.
+    pub kind: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -108,6 +112,10 @@ pub struct StatsDto {
     pub cleaned_gigabytes: f64,
     pub task_count: u64,
     pub history: Vec<HistoryItemDto>,
+    /// Space that really came back: permanent and secure deletes plus emptied Trash.
+    pub freed_bytes: u64,
+    /// Space moved to the Trash; it comes back only when the Trash is emptied.
+    pub trashed_bytes: u64,
 }
 
 fn stats_category(category: CleanCategory) -> StatsCategory {
@@ -536,6 +544,18 @@ pub(crate) fn get_statistics_at(home: &Path) -> std::io::Result<StatsDto> {
 
     let gigabytes = (stats.logical_bytes as f64) / (1024.0 * 1024.0 * 1024.0);
 
+    // Çöp'e taşınan bayt yer açmaz; geri açılan alan kalıcı/güvenli silme ve boşaltılan Çöp'tür.
+    let (mut freed_bytes, mut trashed_bytes) = (0_u64, 0_u64);
+    for entry in &stats.history {
+        let total =
+            if entry.kind == OperationKind::TrashEmptied || entry.disposal != DisposalMode::Trash {
+                &mut freed_bytes
+            } else {
+                &mut trashed_bytes
+            };
+        *total = total.saturating_add(entry.logical_bytes);
+    }
+
     // Defter eskiden yeniye tutulur; arayüz ilk satırları gösterir: en yeni başta.
     let history = stats
         .history
@@ -546,6 +566,8 @@ pub(crate) fn get_statistics_at(home: &Path) -> std::io::Result<StatsDto> {
             category: entry.category.title().to_string(),
             bytes: entry.logical_bytes,
             timestamp: entry.at_unix_seconds,
+            disposal: entry.disposal.key().to_owned(),
+            kind: entry.kind.key().to_owned(),
         })
         .collect();
 
@@ -553,6 +575,8 @@ pub(crate) fn get_statistics_at(home: &Path) -> std::io::Result<StatsDto> {
         cleaned_gigabytes: gigabytes,
         task_count: stats.operations,
         history,
+        freed_bytes,
+        trashed_bytes,
     })
 }
 

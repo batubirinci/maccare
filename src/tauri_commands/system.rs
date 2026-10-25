@@ -129,6 +129,23 @@ pub(crate) fn empty_trash_at(home: &Path, secure: bool) -> std::io::Result<Empty
             )),
         }
     }
+    // Çöp'ün boşaltılması yer açar: geri açılan alan olarak kaydedilir. Çöp'e taşınan bayt
+    // taşınırken ayrıca sayıldığından toplamlar ayrı tutulur (çift sayım yok).
+    if dto.freed_bytes > 0 {
+        let mode = if secure {
+            crate::model::DisposalMode::SecureDelete
+        } else {
+            crate::model::DisposalMode::Delete
+        };
+        super::record_stats_or_issue(
+            home,
+            crate::persistence::OperationKind::TrashEmptied,
+            crate::persistence::StatsCategory::Other,
+            mode,
+            &[dto.freed_bytes],
+            &mut dto.issues,
+        );
+    }
     Ok(dto)
 }
 

@@ -92,6 +92,7 @@ pub enum OperationKind {
     QuickClean,
     SelectedFolder,
     Application,
+    TrashEmptied,
 }
 
 impl OperationKind {
@@ -101,6 +102,17 @@ impl OperationKind {
             Self::QuickClean => "Hızlı Temizlik",
             Self::SelectedFolder => "Seçilen Klasör",
             Self::Application => "Uygulama Kaldırma",
+            Self::TrashEmptied => "Çöp Sepeti Boşaltma",
+        }
+    }
+
+    /// Stable key for the IPC layer (the display title is Turkish prose).
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::QuickClean => "QuickClean",
+            Self::SelectedFolder => "SelectedFolder",
+            Self::Application => "Application",
+            Self::TrashEmptied => "TrashEmptied",
         }
     }
 }
@@ -318,7 +330,10 @@ impl LocalStore {
                 .iter()
                 .fold(0_u64, |sum, &size| sum.saturating_add(size));
             statistics.operations = statistics.operations.saturating_add(1);
-            statistics.logical_bytes = statistics.logical_bytes.saturating_add(logical_bytes);
+            // Boşaltılan Çöp, taşınırken zaten sayılan baytlardır: temizlenen toplamına girmez.
+            if kind != OperationKind::TrashEmptied {
+                statistics.logical_bytes = statistics.logical_bytes.saturating_add(logical_bytes);
+            }
             statistics.history.push(HistoryEntry {
                 kind,
                 logical_bytes,

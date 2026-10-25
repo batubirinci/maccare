@@ -1850,8 +1850,10 @@ fn t6_empty_trash_never_follows_symlinks_and_keeps_the_folder() {
     assert!(trash.is_dir(), ".Trash klasörü kalır");
     assert!(outside.path().join("dir/precious.bin").exists());
     assert!(outside.path().join("file.bin").exists());
-    // İstatistiğe yazılmaz.
-    assert_eq!(quick::get_statistics_at(&home).unwrap().task_count, 0);
+    // Boşaltma geri açılan alan olarak kaydedilir (yalnız dosya boyutları: bağlantılar sayılmaz).
+    let stats = quick::get_statistics_at(&home).unwrap();
+    assert_eq!(stats.task_count, 1);
+    assert_eq!((stats.freed_bytes, stats.trashed_bytes), (6000, 0));
 }
 
 #[test]

@@ -298,7 +298,24 @@
       if (!fullDiskAccess) throw new Error(FDA_ERROR);
       return { bytes: 3 * GB };
     },
-    get_statistics: () => null,
+    // Arka uç gibi: satırlar en yeni başta ve silme biçimi/işlem türü taşır; iki ayrı toplam
+    // (geri açılan alan ve Çöp'e taşınan alan). `kind: 'TrashEmptied'` boşaltılan Çöp'tür.
+    get_statistics: () => {
+      const now = Math.floor(Date.now() / 1000);
+      const row = (operation, category, gb, daysAgo, disposal, kind) => ({
+        operation, category, bytes: Math.round(gb * GB), timestamp: now - Math.round(daysAgo * 86400), disposal, kind,
+      });
+      const history = [
+        row('Çöp Sepeti Boşaltma', 'Diğer', 2.1, 0.1, 'Delete', 'TrashEmptied'),
+        row('Hızlı Temizlik', 'Önbellek', 3.9, 1, 'Trash', 'QuickClean'),
+        row('Seçilen Klasör', 'Yinelenen', 1.2, 2, 'SecureDelete', 'SelectedFolder'),
+        row('Uygulama Kaldırma', 'Uygulama', 4.2, 40, 'Trash', 'Application'),
+      ];
+      return {
+        cleanedGigabytes: (3.9 + 1.2 + 4.2), taskCount: history.length, history,
+        freedBytes: Math.round((2.1 + 1.2) * GB), trashedBytes: Math.round((3.9 + 4.2) * GB),
+      };
+    },
     get_system_metrics: () => ({ diskUsedGb: 412, diskTotalGb: 494 }),
     pick_folder: () => null,
     open_in_finder: () => ({ ok: true }),
