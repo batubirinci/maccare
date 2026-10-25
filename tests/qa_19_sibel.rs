@@ -1912,7 +1912,6 @@ fn s07_chrome_network_cookies_are_cleaned_and_history_stays() {
 }
 
 #[test]
-#[ignore = "BUG P19-B7: okunamayan tarayıcı kökü sorun satırı üretmiyor"]
 fn s07_unreadable_browser_roots_say_nothing() {
     let _s = serial();
     let (_g, home) = fake_home();
@@ -1935,6 +1934,35 @@ fn s07_unreadable_browser_roots_say_nothing() {
     assert!(
         !scan.issues.is_empty(),
         "izin reddi hiçbir sorun satırı üretmedi; arayüzde '0 B' görünür"
+    );
+}
+
+/// Kurulu olmayan tarayıcı bir sorun değildir: boş bir evde sorun satırı çıkmaz.
+#[test]
+fn s07_missing_browsers_are_silent_but_a_missing_permission_is_named() {
+    let _s = serial();
+    let (_g, home) = fake_home();
+    let scan = browser_cmd::scan_browser_at(&home).unwrap();
+    assert!(scan.issues.is_empty(), "{:?}", scan.issues);
+
+    // Okunamayan Firefox önbellek profili adıyla anılır ve Türkçe nedeni söylenir.
+    filled(
+        &home.join(format!(
+            "{FIREFOX_CACHE}/abc.default-release/cache2/entries/e1"
+        )),
+        10,
+    );
+    let profile = home.join(format!("{FIREFOX_CACHE}/abc.default-release"));
+    std::fs::set_permissions(&profile, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let result = browser_cmd::scan_browser_at(&home);
+    std::fs::set_permissions(&profile, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let scan = result.unwrap();
+    assert!(
+        scan.issues.iter().any(|issue| issue.contains("Firefox")
+            && issue.contains("abc.default-release")
+            && issue.contains("izin")),
+        "{:?}",
+        scan.issues
     );
 }
 
@@ -2445,7 +2473,6 @@ fn s01_dot_app_and_odd_names_are_not_listed() {
 }
 
 #[test]
-#[ignore = "BUG P19-B8: plist'teki Disabled=true anahtarı yok sayılıyor; öğe 'AÇIK' görünüyor"]
 fn s06_disabled_key_in_the_plist_is_reflected_in_enabled() {
     let (_g, home) = fake_home();
     let dir = home.join("Library/LaunchAgents");
@@ -2470,6 +2497,58 @@ fn s06_disabled_key_in_the_plist_is_reflected_in_enabled() {
     assert!(
         !item.enabled,
         "plist'te Disabled=true; arayüz 'Açık' gösteriyor"
+    );
+}
+
+/// Apple'ın launchd.plist kılavuzu: `Disabled` "varsayılan olarak yüklensin mi"yi söyler ve
+/// `launchctl enable/disable` ile geçersiz kılınır (durum artık plist'te değil, dışarıda tutulur).
+/// Etkin durum: geçersiz kılma varsa o, yoksa plist'in `Disabled` anahtarı.
+#[test]
+fn s06_launchctl_override_beats_the_plist_disabled_key() {
+    let (_g, home) = fake_home();
+    let dir = home.join("Library/LaunchAgents");
+    for (file, label, extra) in [
+        ("a.plist", "com.acme.a", "<key>Disabled</key><true/>"),
+        ("b.plist", "com.acme.b", "<key>Disabled</key><true/>"),
+        ("c.plist", "com.acme.c", "<key>Disabled</key><false/>"),
+        ("d.plist", "com.acme.d", ""),
+    ] {
+        write(&dir.join(file), agent_plist(label, extra).as_bytes());
+    }
+    let disabled: HashSet<String> = ["com.acme.c".to_owned()].into();
+    let enabled: HashSet<String> = ["com.acme.a".to_owned()].into();
+    let scan = system_cmd::scan_startup_with(&home, &disabled, &enabled);
+    let state = |label: &str| {
+        scan.items
+            .iter()
+            .find(|i| i.label == label && i.path.starts_with(&home.display().to_string()))
+            .unwrap()
+            .enabled
+    };
+    assert!(
+        state("com.acme.a"),
+        "plist kapalı ama launchctl enable ile açık"
+    );
+    assert!(
+        !state("com.acme.b"),
+        "plist Disabled=true, geçersiz kılma yok"
+    );
+    assert!(!state("com.acme.c"), "launchctl disable plist'i geçer");
+    assert!(state("com.acme.d"), "anahtar yok: açık");
+}
+
+#[test]
+fn s06_print_disabled_output_gives_both_override_sets() {
+    let output = "\tdisabled services = {\n\t\t\"com.a\" => enabled\n\t\t\"com.b\" => disabled\n\t\t\"com.c\" => true\n\t\t\"com.d\" => false\n\t}\n";
+    let disabled = startup::parse_disabled(output);
+    let enabled = startup::parse_enabled_overrides(output);
+    assert_eq!(
+        disabled,
+        HashSet::from(["com.b".to_owned(), "com.c".to_owned()])
+    );
+    assert_eq!(
+        enabled,
+        HashSet::from(["com.a".to_owned(), "com.d".to_owned()])
     );
 }
 

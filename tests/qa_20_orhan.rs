@@ -166,7 +166,6 @@ fn t1_tree_sizes_hardlink_symlink_sparse_and_package() {
 }
 
 #[test]
-#[ignore = "BUG P20-B1: '… diğer N öğe' etiketi, katlanmış düğümü 1 sayıp gerçek kalan öğe sayısından az gösteriyor"]
 fn t1_folded_label_counts_every_remaining_item() {
     let _serial = serial();
     let (_guard, home) = home();
@@ -192,6 +191,38 @@ fn t1_folded_label_counts_every_remaining_item() {
         "etiket {:?} ama katlanan gerçek dosya sayısı {}",
         last.name, last.files
     );
+}
+
+/// Etiket sayısı kalan ÖĞE sayısıdır: klasörler birer öğe, tarayıcının katladığı dosya düğümü
+/// içerdiği dosya sayısı kadar.
+#[test]
+fn t1_folded_label_counts_folders_and_the_scanner_fold_correctly() {
+    let _serial = serial();
+    let (_guard, home) = home();
+    // 70 klasör (her birinde bir dosya) + 205 dosya: kök 275 çocuk (200 dosya + 5'lik katlanmış
+    // düğüm + 70 klasör = 271 satır); DTO 60 satır gösterir, kalanı bir kez daha katlar.
+    for index in 0..70usize {
+        write(
+            &home.join(format!("Many/d{index:02}/x.bin")),
+            512 * (index + 1),
+        );
+    }
+    for index in 0..205usize {
+        write(
+            &home.join(format!("Many/f{index:03}.bin")),
+            1024 * (index + 1),
+        );
+    }
+    let dto = scan(&home, "Many");
+    let last = dto.root.children.last().unwrap();
+    assert_eq!(last.kind, NodeKind::Folded);
+    let shown: u64 = last
+        .name
+        .split_whitespace()
+        .find_map(|word| word.parse().ok())
+        .expect("etikette sayı var");
+    // 70 klasör + 205 dosya = 275 öğe; 60'ı gösterilir.
+    assert_eq!(shown, 275 - 60, "etiket {:?}", last.name);
 }
 
 #[test]

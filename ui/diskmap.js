@@ -701,14 +701,15 @@
       if (Array.isArray(report.kinds)) state.kinds = report.kinds;
       const movedCount = report.movedCount || 0;
       const issues = Array.isArray(report.issues) ? report.issues : [];
+      const notes = Array.isArray(report.notes) ? report.notes : [];
       // Diğer ekranlarla aynı kalıp: kısmi ya da boş sonuç TEK hata bandıyla bildirilir. Ayrı bir
       // hata bandı + başarı bandı aynı karta kenetlenip birbirini siliyordu (ret nedeni kayboluyordu).
       if (issues.length || movedCount === 0) {
         const parts = [`${movedCount} öğe ${ui().doneText(mode)}`];
         if (issues.length) parts.push(`${issues.length} öğe ${ui().failText(mode)}`);
-        ui().showResultMotion(button, false, `${parts.join(', ')}. İlk sorun: ${issues[0] || 'bilinmiyor'}`);
+        ui().showResultMotion(button, false, ui().withNotes(`${parts.join(', ')}. İlk sorun: ${issues[0] || 'bilinmiyor'}`, notes));
       } else {
-        ui().showResultMotion(button, true, `${movedCount} öğe ${ui().doneText(mode)} · ${bytes(report.freedBytes)}.${ui().trashSpaceNote(mode)}`, { metrics: { items: report.movedCount || 0, bytes: report.freedBytes || 0 } });
+        ui().showResultMotion(button, true, ui().withNotes(`${movedCount} öğe ${ui().doneText(mode)} · ${bytes(report.freedBytes)}.${ui().trashSpaceNote(mode)}`, notes), { metrics: { items: report.movedCount || 0, bytes: report.freedBytes || 0 } });
       }
       // Geçerli klasör ağaçta hâlâ var (yalnız çocuklar seçilebilir); yerinde yenile.
       const ok = await loadNode(state.path, state.showAll ? 0 : CHILD_LIMIT);

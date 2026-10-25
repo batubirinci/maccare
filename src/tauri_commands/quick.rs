@@ -91,6 +91,10 @@ pub struct CleanReportDto {
     pub cancelled_count: usize,
     pub freed_bytes: u64,
     pub issues: Vec<String>,
+    /// Dosya hatası olmayan bildirimler (ör. istatistik kaydedilemedi). `issues` yalnız dosya
+    /// hatalarıdır: arayüz bunları "N öğe taşınamadı" diye sayar.
+    #[serde(default)]
+    pub notes: Vec<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -500,6 +504,7 @@ pub(crate) fn perform_quick_clean_for(
     let mut failed_count = 0usize;
     let mut freed_bytes = 0u64;
     let mut issues = Vec::new();
+    let mut notes = Vec::new();
 
     let mut recorded_categories = std::collections::BTreeMap::<StatsCategory, Vec<u64>>::new();
 
@@ -544,7 +549,7 @@ pub(crate) fn perform_quick_clean_for(
         mode,
         &parts,
         None,
-        &mut issues,
+        &mut notes,
     );
     Ok(CleanReportDto {
         moved_count,
@@ -552,6 +557,7 @@ pub(crate) fn perform_quick_clean_for(
         cancelled_count: 0,
         freed_bytes,
         issues,
+        notes,
     })
 }
 

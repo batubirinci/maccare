@@ -147,36 +147,66 @@ struct RootCtx {
     inode: u64,
 }
 
-fn open_root_ctx(home: &Dir, kind: RootKind) -> Option<RootCtx> {
-    let home_device = home.metadata(".").ok()?.dev();
-    let mut current = home.try_clone().ok()?;
+/// `Ok(None)`: the root is absent (browser not installed) or not a plain same-device folder.
+/// `Err`: it exists but cannot be read (macOS permission, I/O): the caller reports it so an
+/// unreadable browser is not mistaken for "nothing to clean".
+fn open_root_ctx(home: &Dir, kind: RootKind) -> io::Result<Option<RootCtx>> {
+    let home_device = home.metadata(".")?.dev();
+    let mut current = home.try_clone()?;
     for component in kind.components() {
         let before = match current.symlink_metadata(component) {
             Ok(metadata) => metadata,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return None,
-            Err(_) => return None,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(error),
         };
         if before.file_type().is_symlink() || !before.is_dir() || before.dev() != home_device {
-            return None;
+            return Ok(None);
         }
-        let opened = current.open_dir(component).ok()?;
-        let after = opened.metadata(".").ok()?;
+        let opened = current.open_dir(component)?;
+        let after = opened.metadata(".")?;
         if before.dev() != after.dev() || before.ino() != after.ino() || after.dev() != home_device
         {
-            return None;
+            return Ok(None);
         }
         current = opened;
     }
-    let meta = current.metadata(".").ok()?;
-    Some(RootCtx {
+    let meta = current.metadata(".")?;
+    Ok(Some(RootCtx {
         kind,
         device: meta.dev(),
         inode: meta.ino(),
-    })
+    }))
+}
+
+/// `open_root_ctx` that records an unreadable root as a scan issue.
+fn root_ctx(home: &Dir, kind: RootKind, result: &mut BrowserScanResult) -> Option<RootCtx> {
+    match open_root_ctx(home, kind) {
+        Ok(ctx) => ctx,
+        Err(error) => {
+            result
+                .issues
+                .push(format!("{} okunamadı: {error}", kind.label()));
+            None
+        }
+    }
+}
+
+/// A profile folder that is listed but cannot be opened is reported by name; its files would
+/// otherwise just be missing from the totals.
+fn profile_opens(home: &Dir, ctx: &RootCtx, profile: &str, result: &mut BrowserScanResult) -> bool {
+    match open_root_dir(home, ctx.kind).and_then(|root| root.open_dir(profile)) {
+        Ok(_) => true,
+        Err(error) => {
+            result
+                .issues
+                .push(format!("{}/{profile} okunamadı: {error}", ctx.kind.label()));
+            false
+        }
+    }
 }
 
 fn scan_safari(home: &Dir, result: &mut BrowserScanResult) {
-    if let Some(ctx) = open_root_ctx(home, RootKind::SafariData) {
+    if let Some(ctx) = root_ctx(home, RootKind::SafariData, result) {
         for (leaf, category) in [
             ("History.db", BrowserCategory::History),
             ("Cookies.binarycookies", BrowserCategory::Cookies),
@@ -193,7 +223,7 @@ fn scan_safari(home: &Dir, result: &mut BrowserScanResult) {
             );
         }
     }
-    if let Some(ctx) = open_root_ctx(home, RootKind::SafariCache) {
+    if let Some(ctx) = root_ctx(home, RootKind::SafariCache, result) {
         walk_cache(
             home,
             &ctx,
@@ -210,8 +240,11 @@ fn scan_safari(home: &Dir, result: &mut BrowserScanResult) {
 /// user cache dir `~/Library/Caches/Google/Chrome/<profile>/Cache`; since Chrome 96 the cookie
 /// database is `<profile>/Network/Cookies` (older versions: `<profile>/Cookies`, still listed).
 fn scan_chrome(home: &Dir, result: &mut BrowserScanResult) {
-    if let Some(ctx) = open_root_ctx(home, RootKind::ChromeCacheProfiles) {
+    if let Some(ctx) = root_ctx(home, RootKind::ChromeCacheProfiles, result) {
         for profile in profile_dirs(home, &ctx, is_chrome_profile) {
+            if !profile_opens(home, &ctx, &profile, result) {
+                continue;
+            }
             for cache_dir in ["Cache", "Code Cache"] {
                 walk_cache(
                     home,
@@ -224,10 +257,13 @@ fn scan_chrome(home: &Dir, result: &mut BrowserScanResult) {
             }
         }
     }
-    let Some(ctx) = open_root_ctx(home, RootKind::ChromeProfiles) else {
+    let Some(ctx) = root_ctx(home, RootKind::ChromeProfiles, result) else {
         return;
     };
     for profile in profile_dirs(home, &ctx, is_chrome_profile) {
+        if !profile_opens(home, &ctx, &profile, result) {
+            continue;
+        }
         for (leaf, category) in [
             ("History", BrowserCategory::History),
             ("Cookies", BrowserCategory::Cookies),
@@ -259,8 +295,11 @@ fn scan_chrome(home: &Dir, result: &mut BrowserScanResult) {
 }
 
 fn scan_firefox(home: &Dir, result: &mut BrowserScanResult) {
-    if let Some(ctx) = open_root_ctx(home, RootKind::FirefoxProfiles) {
+    if let Some(ctx) = root_ctx(home, RootKind::FirefoxProfiles, result) {
         for profile in profile_dirs(home, &ctx, |_| true) {
+            if !profile_opens(home, &ctx, &profile, result) {
+                continue;
+            }
             for (leaf, category) in [
                 ("places.sqlite", BrowserCategory::History),
                 ("cookies.sqlite", BrowserCategory::Cookies),
@@ -279,8 +318,11 @@ fn scan_firefox(home: &Dir, result: &mut BrowserScanResult) {
             }
         }
     }
-    if let Some(ctx) = open_root_ctx(home, RootKind::FirefoxCacheProfiles) {
+    if let Some(ctx) = root_ctx(home, RootKind::FirefoxCacheProfiles, result) {
         for profile in profile_dirs(home, &ctx, |_| true) {
+            if !profile_opens(home, &ctx, &profile, result) {
+                continue;
+            }
             walk_cache(
                 home,
                 &ctx,

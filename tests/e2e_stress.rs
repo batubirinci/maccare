@@ -487,10 +487,19 @@ fn failed_statistics_recording_leaves_file_untouched_and_clean_succeeds() {
     // Kayıt hatası artık yutulmuyor: issues içinde görünür kalmalı.
     assert!(
         report
+            .notes
+            .iter()
+            .any(|note| note.contains("İstatistik kaydı yapılamadı")),
+        "kayıt hatası notes içinde görünmeli (dosya hatası değildir): {:?} / {:?}",
+        report.notes,
+        report.issues
+    );
+    assert!(
+        report
             .issues
             .iter()
-            .any(|issue| issue.contains("İstatistik kaydı yapılamadı")),
-        "kayıt hatası issues içinde görünmeli: {:?}",
+            .all(|issue| !issue.contains("İstatistik kaydı yapılamadı")),
+        "kayıt hatası dosya sorunu olarak sayılmamalı: {:?}",
         report.issues
     );
 

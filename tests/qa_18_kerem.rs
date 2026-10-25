@@ -1133,6 +1133,33 @@ fn op_opt_out_records_nothing_and_returns_no_number() {
     assert!(!store_dir(&home).join("statistics.toml").exists());
 }
 
+/// P17-B7: kaydedilemeyen istatistik temizlik raporunda `notes`ta durur; `issues` yalnız dosya
+/// hatalarıdır (arayüz bunları "N öğe taşınamadı" diye sayar).
+#[test]
+fn p17_b7_a_quick_clean_with_a_corrupt_ledger_reports_a_note_and_no_file_issue() {
+    let _serial = quick_serial();
+    let (_guard, home) = fake_home();
+    fs::create_dir(home.join(".Trash")).unwrap();
+    prefs::save_preferences_at(&home, &recording_dto()).unwrap();
+    write_state(&home, "statistics.toml", b"operations = ");
+    let path = home.join("Library/Caches/com.vendor.tool/a.bin");
+    write(&path, &[1u8; 64]);
+    age_days(&path, 30);
+
+    quick::start_quick_scan_at(&home).unwrap();
+    let report =
+        quick::perform_quick_clean_at(&["Caches".into()], Some(DisposalMode::Trash)).unwrap();
+
+    assert_eq!((report.moved_count, report.failed_count), (1, 0));
+    assert!(report.issues.is_empty(), "{:?}", report.issues);
+    assert_eq!(report.notes.len(), 1, "{:?}", report.notes);
+    assert!(
+        report.notes[0].contains("statistics.toml"),
+        "{:?}",
+        report.notes
+    );
+}
+
 // ------------------------------------------------------------- S04 · istatistik
 
 #[test]

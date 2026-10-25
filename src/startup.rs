@@ -17,6 +17,27 @@ pub struct StartupEntry {
     pub program: Option<String>,
     pub run_at_load: bool,
     pub keep_alive: bool,
+    /// The plist's `Disabled` key: "should the job be loaded by default" (launchd.plist(5)).
+    /// A `launchctl enable|disable` override beats it, see `StartupEntry::effective_enabled`.
+    pub plist_disabled: bool,
+}
+
+impl StartupEntry {
+    /// Enabled as launchd sees it: an explicit override wins (`launchctl disable` → off,
+    /// `launchctl enable` → on), otherwise the plist's `Disabled` key decides.
+    pub fn effective_enabled(
+        &self,
+        disabled: &std::collections::HashSet<String>,
+        enabled_overrides: &std::collections::HashSet<String>,
+    ) -> bool {
+        if disabled.contains(&self.label) {
+            false
+        } else if enabled_overrides.contains(&self.label) {
+            true
+        } else {
+            !self.plist_disabled
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -152,6 +173,10 @@ fn parse_entry(value: Value, source: PathBuf, category: &str) -> io::Result<Star
     let keep_alive = dictionary
         .get("KeepAlive")
         .is_some_and(|value| value.as_boolean().unwrap_or(true));
+    let plist_disabled = dictionary
+        .get("Disabled")
+        .and_then(Value::as_boolean)
+        .unwrap_or(false);
     Ok(StartupEntry {
         source,
         category: category.to_owned(),
@@ -159,6 +184,7 @@ fn parse_entry(value: Value, source: PathBuf, category: &str) -> io::Result<Star
         program,
         run_at_load,
         keep_alive,
+        plist_disabled,
     })
 }
 
@@ -192,6 +218,19 @@ pub fn parse_disabled(output: &str) -> std::collections::HashSet<String> {
         .filter_map(|line| {
             let (label, state) = line.trim().split_once("=>")?;
             matches!(state.trim(), "disabled" | "true")
+                .then(|| label.trim().trim_matches('"').to_owned())
+        })
+        .collect()
+}
+
+/// Labels that `launchctl print-disabled` lists as `=> enabled`: an explicit override that wins
+/// over the plist's own `Disabled` key (`=> false` on older releases).
+pub fn parse_enabled_overrides(output: &str) -> std::collections::HashSet<String> {
+    output
+        .lines()
+        .filter_map(|line| {
+            let (label, state) = line.trim().split_once("=>")?;
+            matches!(state.trim(), "enabled" | "false")
                 .then(|| label.trim().trim_matches('"').to_owned())
         })
         .collect()

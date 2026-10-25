@@ -877,6 +877,8 @@ pub struct SystemCleanDto {
     pub skipped_count: usize,
     pub freed_bytes: u64,
     pub issues: Vec<String>,
+    /// Dosya hatası olmayan bildirimler (ör. istatistik kaydedilemedi); `issues` yalnız dosya hatalarıdır.
+    pub notes: Vec<String>,
     /// Yardımcıya gönderilip sonuç alan öğeler (taşınan + başarısız); son
     /// taramadan yalnız bunlar düşer. Arayüz de satırdan yalnız bunları çıkarır.
     pub attempted: Vec<SystemItemDto>,
@@ -1036,7 +1038,7 @@ pub(crate) fn clean_system_root_with<A: Authorizer>(
         category,
         disposal,
         &sizes,
-        &mut dto.issues,
+        &mut dto.notes,
     );
     Ok(dto)
 }

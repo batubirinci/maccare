@@ -96,6 +96,10 @@ pub struct DiskTrashReportDto {
     pub moved_count: usize,
     pub freed_bytes: u64,
     pub issues: Vec<String>,
+    /// Dosya hatası olmayan bildirimler (ör. istatistik kaydedilemedi). `issues` yalnız dosya
+    /// hatalarıdır: arayüz bunları "N öğe taşınamadı" diye sayar.
+    #[serde(default)]
+    pub notes: Vec<String>,
     pub root: Option<DiskNodeDto>,
     pub kinds: Vec<KindTotalDto>,
 }
@@ -291,7 +295,12 @@ fn to_dto(node: &DiskNode, scope: &Scope, path: &[String], depth: u8, limit: usi
                 rest.allocated += child.allocated;
                 rest.files += child.files;
                 rest.dirs += child.dirs;
-                rest.folded_count += 1;
+                // Etiket kalan ÖĞE sayısıdır: tarayıcının katladığı düğüm içerdiği dosyalar kadardır.
+                rest.folded_count += if child.kind == NodeKind::Folded {
+                    child.folded_count.max(1)
+                } else {
+                    1
+                };
             }
         }
         if rest.folded_count > 0 {
@@ -498,7 +507,7 @@ pub(crate) fn trash_disk_map_items_with_mode(
         StatsCategory::Other,
         mode,
         &moved_sizes,
-        &mut report.issues,
+        &mut report.notes,
     );
     report.root = Some(to_dto(&state.tree.root, &state.scope, &[], 1, MAX_CHILDREN));
     report.kinds = kind_totals(&state.tree.root);
