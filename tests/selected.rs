@@ -420,7 +420,11 @@ fn photo_decoder_rejects_oversized_dimensions_before_decoding() {
     let root = selected::SelectedRoot::open(&folder.path().canonicalize().unwrap()).unwrap();
     let result = photos::scan(root, &AtomicBool::new(false), |_| {});
     assert_eq!(result.images.len(), 1);
-    assert!(result.images[0].error.as_deref().unwrap().contains("pixel"));
+    let error = result.images[0].error.as_deref().unwrap();
+    assert!(
+        error.contains("20000 × 20000") && error.contains("bellek"),
+        "unexpected image error: {error}"
+    );
 }
 
 #[test]
@@ -435,7 +439,10 @@ fn photo_dimension_pass_enforces_width_limit_before_decode() {
     let result = photos::scan(root, &AtomicBool::new(false), |_| {});
     assert_eq!(result.images.len(), 1);
     let error = result.images[0].error.as_deref().unwrap();
-    assert!(error.contains("limit"), "unexpected image error: {error}");
+    assert!(
+        error.contains("20001 × 1") && error.contains("20000 × 20000"),
+        "unexpected image error: {error}"
+    );
 }
 
 fn crc32_for_png_chunk(bytes: &[u8]) -> u32 {

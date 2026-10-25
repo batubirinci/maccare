@@ -81,7 +81,7 @@
       ]),
       file('yedek-2024.zip', 4 * GB),
       file('rapor.pdf', 200 * MB),
-      file('IMG_4021.heic', 30 * MB),
+      file('IMG_4021.jpg', 30 * MB),
       file('main.o', 5 * MB),
     ]),
     single: () => dir('~', [file('Tek-Dosya.mov', 12 * GB)]),
@@ -218,20 +218,25 @@
   // 10 fotoğraf, 8 aday (bulanık/karanlık/ekran görüntüsü/benzer kopya); 0 ve 5 temiz (benzer grupların ilki saklanır).
   const photo = (name, sizeBytes, flags = {}) => ({
     path: `/Users/demo/Pictures/${name}`, width: 4032, height: 3024, sizeBytes,
-    blurry: !!flags.blurry, dark: !!flags.dark, error: null,
+    blurry: !!flags.blurry, dark: !!flags.dark, error: flags.error || null,
   });
   const PHOTOS = [
-    photo('IMG_1001.heic', 3.1 * MB),
-    photo('IMG_1002.heic', 2.8 * MB, { blurry: true }),
-    photo('IMG_1003.heic', 2.2 * MB, { dark: true }),
+    photo('IMG_1001.jpg', 3.1 * MB),
+    photo('IMG_1002.jpg', 2.8 * MB, { blurry: true }),
+    photo('IMG_1003.jpg', 2.2 * MB, { dark: true }),
     photo('Screenshot 2025-03-01.png', 900 * 1024),
     photo('Ekran Resmi 2025-04-11.png', 1.1 * MB),
-    photo('IMG_1006.heic', 3.0 * MB),
-    photo('IMG_1007.heic', 3.0 * MB),
-    photo('IMG_1008.heic', 2.5 * MB, { blurry: true, dark: true }),
-    photo('IMG_1009.heic', 2.9 * MB, { blurry: true }),
-    photo('IMG_1010.heic', 3.3 * MB),
+    photo('IMG_1006.jpg', 3.0 * MB),
+    photo('IMG_1007.jpg', 3.0 * MB),
+    photo('IMG_1008.jpg', 2.5 * MB, { blurry: true, dark: true }),
+    photo('IMG_1009.jpg', 2.9 * MB, { blurry: true }),
+    photo('IMG_1010.jpg', 3.3 * MB),
+    // Gerçek arka uç gibi: okunamayan görüntü satır olarak gelir, nedeniyle birlikte.
+    { ...photo('eski-tarama.png', 0), width: 0, height: 0, error: 'görüntü bozuk ya da biçimi tanınmıyor' },
+    { ...photo('panorama.tiff', 140 * MB), width: 0, height: 0, error: 'görüntü dosyası 128 MiB sınırını aşıyor, taranmadı' },
   ];
+  // Taranmayan HEIC/HEIF dosyaları satır olmaz; `issues` içinde sayıyla bildirilir.
+  const PHOTO_ISSUES = ['3 HEIC/HEIF dosyası bu sürümde desteklenmediği için taranmadı; benzerlik, bulanıklık ve karanlık denetimi bu dosyalara uygulanmadı.'];
   const PHOTO_SIMILAR = [[5, 6], [0, 9]];
   let folderStateId = 100;
 
@@ -300,7 +305,7 @@
       await delay(400);
       return { movedCount: (groups || []).reduce((n, g) => n + g.removeIndexes.length, 0), freedBytes: 0, issues: [] };
     },
-    async scan_photos() { await delay(400); folderStateId += 1; return { stateId: folderStateId, photos: PHOTOS, similarGroups: PHOTO_SIMILAR, issues: [] }; },
+    async scan_photos() { await delay(400); folderStateId += 1; return { stateId: folderStateId, photos: PHOTOS, similarGroups: PHOTO_SIMILAR, issues: PHOTO_ISSUES }; },
     async clean_photos({ selection }) { await delay(400); return { movedCount: (selection || []).length, freedBytes: 0, issues: [] }; },
 
     // Güvenlik modeli: biçim (`mode`/`secure`) taklitte yalnız `calls`'a kaydedilir; gerçek silme yok.

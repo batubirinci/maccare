@@ -1412,7 +1412,6 @@ fn t5_similar_exact_resized_chain_and_dimension_precondition() {
 }
 
 #[test]
-#[ignore = "BUG P20-B9: benzer fotoğraf grubunda saklanan kopya klasör okuma sırasına bağlı; düşük çözünürlüklü kopya saklanıp yüksek çözünürlüklü işaretlenebiliyor"]
 fn t5_similar_group_keeps_the_highest_resolution_copy() {
     let _serial = serial();
     let (_guard, home) = home();
@@ -1450,7 +1449,6 @@ fn t5_similar_group_keeps_the_highest_resolution_copy() {
 }
 
 #[test]
-#[ignore = "BUG P20-B10: HEIC/HEIF dosyaları Fotoğraflar taramasında sessizce yok sayılıyor; ne satır ne uyarı var"]
 fn t5_unsupported_heic_files_are_reported_to_the_user() {
     let _serial = serial();
     let (_guard, home) = home();
@@ -1586,10 +1584,10 @@ fn t5_broken_and_oversized_images_do_not_panic_and_are_listed_with_errors() {
             eprintln!("[t5_broken] {name}: {error}");
         }
     }
-    // HEIC desteklenmez ve kullanıcıya söylenmez: ne satır ne de uyarı.
+    // HEIC desteklenmez: satır olmaz, ama kullanıcıya sayıyla söylenir (P20-B10).
     assert!(!by_name.contains_key("IMG_0001.HEIC"));
     assert!(
-        dto.issues.iter().all(|i| !i.contains("HEIC")),
+        dto.issues.iter().any(|i| i.starts_with("1 HEIC/HEIF")),
         "{:?}",
         dto.issues
     );
@@ -1597,7 +1595,6 @@ fn t5_broken_and_oversized_images_do_not_panic_and_are_listed_with_errors() {
 }
 
 #[test]
-#[ignore = "BUG P20-B4: bozuk/büyük görüntü hataları kütüphanenin ham İngilizce metniyle DTO'ya yazılıyor ve arayüz bunları hiç göstermiyor"]
 fn t5_error_messages_are_turkish_for_the_user() {
     let _serial = serial();
     let (_guard, home) = home();
@@ -1667,7 +1664,6 @@ fn t5_clean_photos_maps_indexes_to_the_right_files() {
 }
 
 #[test]
-#[ignore = "BUG P20-B5: 4000+ görselde benzerlik sessizce birebir eşleşmeye düşüyor, kullanıcıya uyarı yok"]
 fn t5_similarity_falls_back_to_exact_match_above_4000_images_silently() {
     let _serial = serial();
     // Küçük kümede yakın çift benzer sayılır.

@@ -348,6 +348,7 @@ fn photo_filter_chip_contract() {
         ("photosFilterBlurry", "blurry"),
         ("photosFilterDark", "dark"),
         ("photosFilterScreenshot", "screenshot"),
+        ("photosFilterUnreadable", "unreadable"),
     ] {
         let tag = opening_tag(pane, chip);
         assert!(
@@ -377,6 +378,62 @@ fn photo_filter_chip_contract() {
         pane.matches("id=\"photosCleanBtn\"").count(),
         1,
         "photosCleanBtn tek tanımlı olmalı (id sözleşmesi)"
+    );
+}
+
+/// P20-B4/B10: okunamayan görüntü ve taranmayan HEIC/HEIF dosyaları sessizce kaybolmaz. Tarama
+/// sonuç sayfası `issues` satırlarını gösterir (ilk üçü ve geri kalanın sayısı), sonuç listesi
+/// boş olsa da.
+#[test]
+fn photo_scan_notice_shows_what_was_skipped() {
+    let pane = pane_body(INDEX_HTML, "view-fotograflar");
+    let tag = opening_tag(pane, "photosNotice");
+    for needed in ["hidden", "role=\"status\""] {
+        assert!(
+            tag.contains(needed),
+            "photosNotice {needed} taşımalı: {tag}"
+        );
+    }
+    let results = pane.find("data-scan-results").expect("sonuç kapsayıcısı");
+    let notice = pane.find("id=\"photosNotice\"").unwrap();
+    let panel = pane.find("id=\"photosReviewPanel\"").unwrap();
+    assert!(
+        results < notice && notice < panel,
+        "photosNotice sonuç alanında, inceleme listesinden önce durmalı"
+    );
+    let body = js_function_body(APP_JS, "async function runPhotosScan");
+    assert!(
+        body.contains("photosNotice") && body.contains("data.issues"),
+        "runPhotosScan taramanın issues satırlarını photosNotice'a yazmalı"
+    );
+    assert!(body.contains(".hidden ="), "uyarı yoksa gizlenmeli");
+}
+
+/// P20-B4: okunamayan görüntü listede nedeniyle görünür, ama toplu seçime (Tümünü seç) girmez:
+/// "128 MiB sınırını aşıyor" gibi geçerli bir fotoğraf tek tıkla çöpe gitmemeli.
+#[test]
+fn unreadable_photos_are_listed_with_their_reason_but_never_bulk_selected() {
+    let reasons = js_function_body(APP_JS, "function photoCandidateReasons");
+    assert!(
+        reasons.contains("p.error") && reasons.contains("Okunamadı"),
+        "okunamayan görüntü 'Okunamadı' nedeniyle aday olmalı: {reasons}"
+    );
+    assert!(
+        APP_JS.contains("unreadable: 'Okunamadı'"),
+        "bulgu filtresi 'unreadable' nedeni eşlemeli"
+    );
+    let render = js_function_body(APP_JS, "function renderPhotosReviewPanel");
+    assert!(
+        render.contains("photo.error"),
+        "satır, hata metnini (neden) göstermeli"
+    );
+    let visible = render
+        .lines()
+        .find(|line| line.contains("photosVisibleIndexes = "))
+        .expect("photosVisibleIndexes ataması");
+    assert!(
+        visible.contains("Okunamadı") || visible.contains("PHOTO_UNREADABLE"),
+        "Tümünü seç okunamayan satırları dışlamalı: {visible}"
     );
 }
 

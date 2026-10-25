@@ -13,6 +13,8 @@ const MAX_INPUT_BYTES: u64 = 128 * 1024 * 1024;
 const MAX_IMAGE_WIDTH: u32 = 20_000;
 const MAX_IMAGE_HEIGHT: u32 = 20_000;
 const MAX_ALLOC_BYTES: u64 = 256 * 1024 * 1024;
+const MIB: u64 = 1024 * 1024;
+const CORRUPT: &str = "görüntü bozuk ya da biçimi tanınmıyor";
 
 /// Quality hints computed locally from a downscaled grayscale copy.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -39,6 +41,10 @@ pub struct PhotoResult {
     /// Indices of visually similar photos (Hamming distance over dHash).
     pub similar_groups: Vec<Vec<usize>>,
     pub issues: Vec<String>,
+    /// HEIC/HEIF files: listed instead of silently skipped, never decoded here.
+    // Only `tauri_commands::folders` reads it; test crates that include the scanner alone do not.
+    #[allow(dead_code)]
+    pub unsupported: Vec<SelectedFile>,
     pub inspected: usize,
     pub cancelled: bool,
 }
@@ -99,7 +105,6 @@ pub fn quality_flags(image: &image::DynamicImage) -> QualityFlags {
 }
 
 /// Group images whose dHash values are within `SIMILAR_HAMMING` bits.
-/// Falls back to exact-hash buckets for very large libraries.
 pub const SIMILAR_HAMMING: u32 = 8;
 
 /// A dHash needs at least this many set bits to tell images apart. Hamming
@@ -114,6 +119,9 @@ pub fn is_comparable(hash: u64) -> bool {
     hash.count_ones() >= MIN_INFORMATIVE_BITS
 }
 
+/// Groups chained by `SIMILAR_HAMMING`; inside a group the copy to keep comes first: the
+/// highest resolution, then the larger file, then the earlier index. The UI keeps `group[0]`
+/// and offers the rest, so the order must not depend on the folder listing.
 fn similar_groups(images: &[ImageResult]) -> Vec<Vec<usize>> {
     let hashed: Vec<(usize, u64)> = images
         .iter()
@@ -136,31 +144,16 @@ fn similar_groups(images: &[ImageResult]) -> Vec<Vec<usize>> {
         }
         node
     }
-    if hashed.len() <= 4000 {
-        for a in 0..hashed.len() {
-            for b in (a + 1)..hashed.len() {
-                if hamming(hashed[a].1, hashed[b].1) <= SIMILAR_HAMMING {
-                    let root_a = find(&mut parent, a);
-                    let root_b = find(&mut parent, b);
-                    if root_a != root_b {
-                        parent[root_b] = root_a;
-                    }
-                }
-            }
-        }
-    } else {
-        let mut by_hash = std::collections::HashMap::new();
-        for (position, (_, hash)) in hashed.iter().enumerate() {
-            by_hash.entry(*hash).or_insert_with(Vec::new).push(position);
-        }
-        for positions in by_hash.values() {
-            if positions.len() > 1 {
-                for window in positions.windows(2) {
-                    let root_a = find(&mut parent, window[0]);
-                    let root_b = find(&mut parent, window[1]);
-                    if root_a != root_b {
-                        parent[root_b] = root_a;
-                    }
+    // ponytail: all pairs, no size cap. Decoding each image costs milliseconds, a pair
+    // comparison nanoseconds, so this stays below the decode time up to ~100k photos; a
+    // 9-chunk pigeonhole index is the upgrade if that ever changes.
+    for a in 0..hashed.len() {
+        for b in (a + 1)..hashed.len() {
+            if hamming(hashed[a].1, hashed[b].1) <= SIMILAR_HAMMING {
+                let root_a = find(&mut parent, a);
+                let root_b = find(&mut parent, b);
+                if root_a != root_b {
+                    parent[root_b] = root_a;
                 }
             }
         }
@@ -169,7 +162,20 @@ fn similar_groups(images: &[ImageResult]) -> Vec<Vec<usize>> {
     for (position, (index, _)) in hashed.iter().enumerate() {
         groups[find(&mut parent, position)].push(*index);
     }
-    groups.into_iter().filter(|group| group.len() > 1).collect()
+    let mut groups: Vec<Vec<usize>> = groups.into_iter().filter(|group| group.len() > 1).collect();
+    for group in &mut groups {
+        group.sort_by_key(|&index| {
+            let pixels = images[index]
+                .dimensions
+                .map_or(0, |(width, height)| u64::from(width) * u64::from(height));
+            (
+                std::cmp::Reverse(pixels),
+                std::cmp::Reverse(images[index].file.identity.size),
+                index,
+            )
+        });
+    }
+    groups
 }
 
 /// Decode supported images individually with input, dimension and allocation limits.
@@ -181,11 +187,12 @@ pub fn scan(
     let walked = walk(&root, cancelled, &mut progress);
     let mut images = Vec::new();
     let mut inspected = walked.inspected;
-    for file in walked
+    let (mut unsupported, files): (Vec<_>, Vec<_>) = walked
         .files
         .into_iter()
-        .filter(|file| supported(&file.relative_path))
-    {
+        .filter(|file| supported(&file.relative_path) || heif(&file.relative_path))
+        .partition(|file| heif(&file.relative_path));
+    for file in files {
         if cancelled.load(Ordering::Relaxed) {
             break;
         }
@@ -222,6 +229,7 @@ pub fn scan(
     };
     if was_cancelled {
         images.clear();
+        unsupported.clear();
     }
     let selected = vec![false; images.len()];
     PhotoResult {
@@ -230,59 +238,90 @@ pub fn scan(
         selected,
         similar_groups: similar,
         issues: walked.issues,
+        unsupported,
         inspected,
         cancelled: was_cancelled,
     }
 }
 
-fn supported(path: &Path) -> bool {
+fn extension_is(path: &Path, names: &[&str]) -> bool {
     path.extension().is_some_and(|extension| {
-        matches!(
-            extension
+        names.contains(
+            &extension
                 .to_str()
                 .unwrap_or_default()
                 .to_ascii_lowercase()
                 .as_str(),
-            "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "tif" | "tiff"
         )
     })
+}
+
+fn supported(path: &Path) -> bool {
+    extension_is(
+        path,
+        &["png", "jpg", "jpeg", "gif", "webp", "bmp", "tif", "tiff"],
+    )
+}
+
+/// Apple's HEIC/HEIF (and Sony's `.hif`): the `image` crate has no decoder for them, so they
+/// are reported to the user instead of being dropped without a word.
+fn heif(path: &Path) -> bool {
+    extension_is(path, &["heic", "heif", "hif"])
+}
+
+/// A decoder failure as a Turkish sentence. OS errors keep their errno so the command layer
+/// can translate them; everything else the decoder says is a damaged or unknown file.
+fn unreadable(error: image::ImageError) -> io::Error {
+    match error {
+        image::ImageError::IoError(inner) if inner.raw_os_error().is_some() => inner,
+        image::ImageError::Limits(_) => io::Error::new(
+            io::ErrorKind::InvalidData,
+            "görüntü bellek ya da boyut sınırını aşıyor, taranmadı",
+        ),
+        _ => io::Error::new(io::ErrorKind::InvalidData, CORRUPT),
+    }
 }
 
 fn decode_image(root: &SelectedRoot, file: &SelectedFile) -> io::Result<image::DynamicImage> {
     if file.identity.size > MAX_INPUT_BYTES {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
-            "image input exceeds 128 MiB",
+            format!(
+                "görüntü dosyası {} MiB sınırını aşıyor, taranmadı",
+                MAX_INPUT_BYTES / MIB
+            ),
         ));
     }
     let header = root.open_file(file)?;
-    let mut header_reader = ImageReader::new(BufReader::new(header))
-        .with_guessed_format()
-        .map_err(io::Error::other)?;
-    header_reader.limits(image_limits());
-    let dimensions = header_reader.into_dimensions().map_err(io::Error::other)?;
-    if dimensions.0 > MAX_IMAGE_WIDTH || dimensions.1 > MAX_IMAGE_HEIGHT {
+    // Header only: no limits here, so an oversized file reports its real dimensions below.
+    let header_reader = ImageReader::new(BufReader::new(header)).with_guessed_format()?;
+    let dimensions = header_reader.into_dimensions().map_err(unreadable)?;
+    let (width, height) = dimensions;
+    if width > MAX_IMAGE_WIDTH || height > MAX_IMAGE_HEIGHT {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
-            "image width or height exceeds limit",
+            format!(
+                "görüntü boyutları ({width} × {height} piksel) en fazla {MAX_IMAGE_WIDTH} × {MAX_IMAGE_HEIGHT} pikseli aşıyor, taranmadı"
+            ),
         ));
     }
-    if u64::from(dimensions.0) * u64::from(dimensions.1) * 4 > MAX_ALLOC_BYTES {
+    if u64::from(width) * u64::from(height) * 4 > MAX_ALLOC_BYTES {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
-            "image pixel count exceeds 256 MiB decoded limit",
+            format!(
+                "görüntü çözülünce {} MiB bellek sınırını aşardı ({width} × {height} piksel), taranmadı",
+                MAX_ALLOC_BYTES / MIB
+            ),
         ));
     }
     let opened = root.open_file(file)?;
-    let mut reader = ImageReader::new(BufReader::new(opened))
-        .with_guessed_format()
-        .map_err(io::Error::other)?;
+    let mut reader = ImageReader::new(BufReader::new(opened)).with_guessed_format()?;
     reader.limits(image_limits());
-    let decoded = reader.decode().map_err(io::Error::other)?;
+    let decoded = reader.decode().map_err(unreadable)?;
     if (decoded.width(), decoded.height()) != dimensions {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
-            "image dimensions changed during decode",
+            "görüntü okunurken değişti, taranmadı",
         ));
     }
     Ok(decoded)
