@@ -43,6 +43,7 @@
     },
     "windows": [
       {
+        "create": false,
         "title": "MacCare",
         "width": 1080,
         "height": 800,

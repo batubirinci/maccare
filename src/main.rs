@@ -29,6 +29,35 @@ mod views;
 
 fn main() {
     tauri::Builder::default()
+        // Pencere `tauri.conf.json`'da `create: false` ile tanımlıdır ve burada kurulur: kayıtlı görünüm
+        // seçimi web görünümü ilk boyanmadan önce sayfaya veri olarak verilir ve pencere zemini sayfa
+        // renginde boyanır; pencere gizli kurulur, zemin boyandıktan sonra gösterilir (P15-E5: koyu
+        // kullanıcı açılışta krem kareler görüyordu).
+        .setup(|app| {
+            let appearance = tauri_commands::get_verified_home()
+                .map(|home| tauri_commands::boot::appearance_for(&home))
+                .unwrap_or_default();
+            let config = app
+                .config()
+                .app
+                .windows
+                .first()
+                .cloned()
+                .ok_or("tauri.conf.json'da pencere tanımı yok")?;
+            let window = tauri::WebviewWindowBuilder::from_config(app.handle(), &config)?
+                .initialization_script(tauri_commands::boot::data_script(appearance))
+                .visible(false)
+                .build()?;
+            let system_is_dark = window
+                .theme()
+                .is_ok_and(|theme| theme == tauri::Theme::Dark);
+            let (red, green, blue, alpha) = tauri_commands::boot::window_color(
+                tauri_commands::boot::is_dark(appearance, system_is_dark),
+            );
+            window.set_background_color(Some(tauri::window::Color(red, green, blue, alpha)))?;
+            window.show()?;
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             tauri_commands::quick::get_system_metrics,
             tauri_commands::quick::start_quick_scan,

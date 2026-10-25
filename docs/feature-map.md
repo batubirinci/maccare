@@ -21,6 +21,13 @@ Ortak kurallar (her ekranda):
   `small_controls_reach_the_24_px_minimum_target`). 700 px'ten kısa pencerede yapışkan alt
   çubuklar sıkılaşır ve açıklama görsel olarak gizlenir, ekran okuyucuya açık kalır:
   800x600'de 126 px yerine 62 px (`sticky_bars_shrink_on_short_windows`).
+  Açılış teması: ana pencere `tauri.conf.json`'da `create: false` ile tanımlıdır ve `main.rs` içinde
+  kurulur; kayıtlı görünüm seçimi (`Application Support/MacCare/preferences.toml`) web görünümü
+  boyanmadan önce `window.__MACCARE_BOOT__` verisi olarak enjekte edilir, `ui/theme-boot.js`
+  (`<head>`'in başında, eşzamanlı) `html.dark`ı ilk boyamadan önce ekler, pencere zemini sayfa rengiyle
+  boyanır ve pencere ondan sonra gösterilir; açılıştaki tema uygulaması geçişsizdir ve `localStorage`
+  yalnız web önizlemesinde kullanılır (`tests/boot_theme.rs`, `tests/js/theme_boot.test.mjs`,
+  `the_window_is_built_in_code_with_the_theme_known_before_first_paint`).
   Kaydırma çubukları görünür, ince ve temalıdır (`scrollbar-width: thin`, `--scroll-thumb` zeminde
   en az 3:1): gizli çubuk içeriğin devam ettiğini söylemiyordu (`scrollbars_are_visible_thin_and_themed`).
   Ayarlar'da tema, yazı boyutu ve "hareketi azalt" hemen uygulanır ama kalıcı kayıt "Ayarları
