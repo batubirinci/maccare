@@ -166,6 +166,7 @@
    * ======================================================================== */
   const { progressText, busyMessage, isCancelledResult, createScanSlot } = window.MacCareScanLogic;
   const { splitByDisposal, disposalLabel, freesSpace, trashedNoteText } = window.MacCareStatsLogic;
+  const { changedFields, unsavedNote } = window.MacCareSettingsLogic;
   // Tek seferde tek tarama: yuvayı alan ekran bitene kadar başka ekranın taraması reddedilir.
   const scanSlot = createScanSlot();
   const SCAN_TICK_MS = 500;
@@ -4673,6 +4674,27 @@
     // L9: eşik MB cinsinden girilir; tercih alanı (clutterMinimumBytes) bayt kalır.
     const clutterMinMbInput = document.getElementById('prefClutterMinimumMb');
     const clutterAgeDaysInput = document.getElementById('prefClutterAgeDays');
+    const unsavedEl = document.getElementById('settingsUnsavedNote');
+
+    // Form kayıtlı tercihten ayrıldıkça not görünür: tema, yazı boyutu ve hareketi azalt hemen
+    // uygulanır ama kalıcı kayıt "Ayarları Kaydet"tedir (kaydetmeden çıkınca eski ayar döner).
+    function refreshUnsavedNote() {
+      if (!unsavedEl) return;
+      const text = currentPrefs
+        ? unsavedNote(changedFields({
+          appearance: themeDarkRadio?.checked ? 'Koyu' : (themeSystemRadio?.checked ? 'Sistem' : 'Açık'),
+          reduceMotion: reduceMotionCb?.checked,
+          keepLocalStatistics: keepStatsCb?.checked,
+          ignoreHiddenFiles: ignoreHiddenCb?.checked,
+          quickCleanAgeDays: quickCleanAgeInput?.value,
+          clutterMinimumMb: clutterMinMbInput?.value,
+          uiScalePercent: document.getElementById('prefUiScale')?.value,
+          defaultDisposal: document.getElementById('prefDefaultDisposal')?.value,
+        }, currentPrefs))
+        : '';
+      unsavedEl.textContent = text;
+      unsavedEl.hidden = !text;
+    }
 
     const res = await invokeTauriDetailed('get_preferences');
     if (res.ok && res.data) {
@@ -4718,6 +4740,7 @@
         const clutterBytes = currentPrefs.clutterMinimumBytes ?? currentPrefs.clutter_minimum_bytes ?? 524288000;
         clutterMinMbInput.value = String(Math.max(1, Math.round(clutterBytes / (1024 * 1024))));
       }
+      refreshUnsavedNote();
     } else {
       // Tercihler YÜKLENEMEDİ (backend hatası ya da önizleme): Kaydet devre
       // dışı ve başlığında uyarı bandı. Aksi halde ?? varsayılanları
@@ -4755,8 +4778,18 @@
         } catch (storageErr) {
           console.warn('[MacCare] Görünüm tercihi saklanamadı:', storageErr);
         }
+        refreshUnsavedNote();
       });
     });
+
+    // Öteki denetimler de aynı notu günceller (sayı alanları yazarken, öbürleri değişince).
+    [reduceMotionCb, keepStatsCb, ignoreHiddenCb, quickCleanAgeInput, clutterMinMbInput,
+      document.getElementById('prefUiScale'), document.getElementById('prefDefaultDisposal')]
+      .forEach((control) => {
+        if (!control) return;
+        control.addEventListener('change', () => refreshUnsavedNote());
+        control.addEventListener('input', () => refreshUnsavedNote());
+      });
 
     if (reduceMotionCb) {
       reduceMotionCb.addEventListener('change', () => {
@@ -4827,6 +4860,7 @@
           renderLocalStatsKpi(updatedPrefs);
           setCachedReduceMotion(updatedPrefs.reduceMotion);
           cachedDiskWarningPercent = updatedPrefs.diskWarningPercent ?? cachedDiskWarningPercent;
+          refreshUnsavedNote();
           showResultMotion(saveBtn, true, 'Ayarlar başarıyla kaydedildi.');
         } else if (saveRes.ok) {
           showResultMotion(saveBtn, false, 'Ayarlar kaydedilemedi.');

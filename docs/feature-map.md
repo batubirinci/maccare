@@ -21,6 +21,11 @@ Ortak kurallar (her ekranda):
   `small_controls_reach_the_24_px_minimum_target`). 700 px'ten kısa pencerede yapışkan alt
   çubuklar sıkılaşır ve açıklama görsel olarak gizlenir, ekran okuyucuya açık kalır:
   800x600'de 126 px yerine 62 px (`sticky_bars_shrink_on_short_windows`).
+  Kaydırma çubukları görünür, ince ve temalıdır (`scrollbar-width: thin`, `--scroll-thumb` zeminde
+  en az 3:1): gizli çubuk içeriğin devam ettiğini söylemiyordu (`scrollbars_are_visible_thin_and_themed`).
+  Ayarlar'da tema, yazı boyutu ve "hareketi azalt" hemen uygulanır ama kalıcı kayıt "Ayarları
+  Kaydet"tedir; form kayıtlı tercihten ayrıldıkça `#settingsUnsavedNote` neyin kaybolacağını söyler
+  (`ui/settings-logic.js`, `tests/js/settings_logic.test.mjs`, `settings_say_when_a_change_is_not_saved`).
   Renk: odak halkası zeminde en az 3:1 (açıkta #D93F45, koyuda #FF8A8A), yer tutucu metni en az
   4,5:1 (`--placeholder`), SVG metni/izi sabit hex değil temayı izler (Disk Haritası halkası);
   koyu temada `!important`lı kart zeminini yenen durum kuralları (`.dm-row` üzerine gelme ve

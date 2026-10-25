@@ -38,9 +38,15 @@
         margin-bottom: 0 !important;
       }
     }
-    ::-webkit-scrollbar {
-      display: none;
-    }
+    /* Kaydırma çubukları görünür, ince ve temalı: gizli çubuk içeriğin devam ettiğini (silinecekler
+       listesi, Disk Haritası listesi, onay penceresi) söylemiyordu. Çubuk zeminde en az 3:1:
+       açıkta #6B7280 (krem üzerinde 4,58:1), koyuda #9CA3AF (koyu zeminde 6,36:1). */
+    :root { --scroll-thumb: #6B7280; }
+    html.dark { --scroll-thumb: #9CA3AF; }
+    * { scrollbar-width: thin; scrollbar-color: var(--scroll-thumb) transparent; }
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: var(--scroll-thumb); border-radius: 9999px; }
     /* Ekran okuyucuya duyuru için görsel olarak gizli canlı bölge (Tailwind derlemesinde sr-only yok). */
     .maccare-sr-only {
       position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
@@ -617,6 +623,8 @@
     /* (17) HEDEF BOYUTU: etkileşimli öğe en az 24x24 px (WCAG 2.5.8). Satır içi bağlantı
        düğmeleri, özetler ve etiketler bu sınıfla 12-18 px'lik yüksekliği 24 px'e çıkarır. */
     .maccare-target { min-height: 1.5rem; min-width: 1.5rem; }
+    /* Ayarlar'daki kaydedilmedi notu, form aşağı kayarken de görünür kalır (başlık çubuğu 3rem). */
+    #settingsUnsavedNote { position: sticky; top: 3.5rem; z-index: 30; }
 
     /* (12) CTA NABZI: seçim yokken çöpe taşı butonu hafifçe "bana dokun" der.
             Glow --motion-coral/--motion-ink değişkenlerinden gelir; html.dark altında
@@ -2636,6 +2644,10 @@
           </button>
         </section>
 
+        <!-- Kaydedilmemiş değişiklik: tema, yazı boyutu ve hareketi azalt hemen uygulanır ama kalıcı kayıt
+             Kaydet ile olur; form kayıtlıdan ayrıldıkça bu not ne kaybolacağını söyler (app.js). -->
+        <p id="settingsUnsavedNote" hidden role="status" class="p-3 rounded-xl bg-[#FFF8EC] border-2 border-[#2C3442] font-body-sm text-body-sm text-on-surface"></p>
+
         <!-- 2x2 Settings Grid -->
         <section class="grid maccare-cards maccare-cards-wide gap-6">
           <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-6 shadow-[3px_3px_0px_#2C3442] flex flex-col gap-4">
@@ -2858,6 +2870,7 @@
   <script src="band-logic.js"></script>
   <script src="scan-logic.js"></script>
   <script src="stats-logic.js"></script>
+  <script src="settings-logic.js"></script>
   <script src="app.js"></script>
   <script src="diskmap-logic.js"></script>
   <script src="diskmap.js"></script>
