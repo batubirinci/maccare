@@ -333,14 +333,21 @@ fn summarize_and_store(
 ) -> QuickScanResultDto {
     let mut category_map = std::collections::BTreeMap::<String, (usize, u64)>::new();
     let mut total_bytes = 0u64;
+    // Sabit bağlantılı iki yol iki aday ama tek veridir: boyut ilk görüldüğü yerde bir kez sayılır.
+    let mut counted = std::collections::HashSet::<(u64, u64)>::new();
 
     for candidate in &candidates {
+        let size = if counted.insert((candidate.identity.device, candidate.identity.inode)) {
+            candidate.identity.size
+        } else {
+            0
+        };
         let entry = category_map
             .entry(category_key(candidate.category).to_string())
             .or_insert((0, 0));
         entry.0 += 1;
-        entry.1 = entry.1.saturating_add(candidate.identity.size);
-        total_bytes = total_bytes.saturating_add(candidate.identity.size);
+        entry.1 = entry.1.saturating_add(size);
+        total_bytes = total_bytes.saturating_add(size);
     }
 
     let categories = category_map

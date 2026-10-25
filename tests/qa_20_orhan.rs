@@ -806,9 +806,8 @@ fn t3_duplicate_matrix_threshold_zero_hidden_package_symlink_hardlink() {
         vec![
             vec![".hid1".to_owned(), ".hid2".to_owned()],
             vec!["empty1".to_owned(), "empty2".to_owned()],
-            vec!["h1.bin".to_owned(), "h2.bin".to_owned()],
         ],
-        "paket içi ve sembolik bağlantı dışarıda"
+        "paket içi ve sembolik bağlantı dışarıda; aynı inode'un iki adı (h1/h2) tek veridir, kopya değil"
     );
     // Gizli dosyaları yok say.
     set_prefs(&home, 0, true);
@@ -1099,7 +1098,7 @@ fn t3_changed_copy_or_changed_keeper_after_scan_is_refused() {
 }
 
 #[test]
-fn t3_hardlinked_duplicates_are_listed_and_reported_as_freed() {
+fn t3_two_names_of_one_inode_are_not_listed_as_duplicates() {
     let _serial = serial();
     let (_guard, home) = home();
     set_prefs(&home, 1, false);
@@ -1107,34 +1106,8 @@ fn t3_hardlinked_duplicates_are_listed_and_reported_as_freed() {
     write_bytes(&dl.join("h1.bin"), &vec![5u8; 4096]);
     fs::hard_link(dl.join("h1.bin"), dl.join("h2.bin")).unwrap();
     let dto = folders::scan_duplicates_at(&home, Path::new("Downloads")).unwrap();
-    assert_eq!(dto.groups.len(), 1, "aynı inode'un iki adı kopya sayılır");
-    let group = &dto.groups[0];
-    let keep = group.keep.unwrap();
-    let selection = [DuplicateCleanSelection {
-        group_index: 0,
-        keep_index: keep,
-        remove_indexes: (0..2).filter(|i| *i != keep).collect(),
-    }];
-    let report =
-        folders::clean_duplicates_at(&home, Path::new("Downloads"), dto.state_id, &selection)
-            .unwrap();
-    assert_eq!(report.moved_count, 1);
-    // Sabit bağlantıyı Çöp'e taşımak alan açmaz; rapor yine de boyutu "kazanıldı" sayar.
-    assert_eq!(
-        report.freed_bytes, 0,
-        "öteki ad yaşıyor: alan açılmadı ama rapor {} B diyor",
-        report.freed_bytes
-    );
-    let survivor = if dl.join("h1.bin").exists() {
-        dl.join("h1.bin")
-    } else {
-        dl.join("h2.bin")
-    };
-    assert_eq!(
-        fs::metadata(survivor).unwrap().nlink(),
-        2,
-        "Çöp'teki bağlantı aynı inode"
-    );
+    // Birini silmek alan açmaz: aynı inode'un iki adı kopya grubu olmaz (P17-B2).
+    assert!(dto.groups.is_empty(), "{:?}", dto.groups);
 }
 
 #[test]
@@ -1725,7 +1698,7 @@ fn t5_similarity_falls_back_to_exact_match_above_4000_images_silently() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn t6_trash_size_counts_files_skips_symlinks_and_counts_hardlinks_twice() {
+fn t6_trash_size_counts_files_skips_symlinks_and_counts_hard_links_once() {
     let _serial = serial();
     let (_guard, home) = home();
     let outside = tempfile::tempdir().unwrap();
@@ -1740,13 +1713,12 @@ fn t6_trash_size_counts_files_skips_symlinks_and_counts_hardlinks_twice() {
     let size = system::trash_size_at(&home).unwrap();
     assert_eq!(
         size.bytes,
-        1000 + 2000 + 3000 + 1000,
-        "sembolik bağlantı yok, sabit bağlantı iki kez"
+        1000 + 2000 + 3000,
+        "sembolik bağlantı yok, iki adı da Çöp'te olan sabit bağlantı bir kez"
     );
 }
 
 #[test]
-#[ignore = "BUG P20-B8: Çöp boyutu seyrek dosyayı mantıksal boyutla sayıyor"]
 fn t6_trash_size_of_sparse_file_is_logical() {
     let _serial = serial();
     let (_guard, home) = home();
@@ -1759,6 +1731,43 @@ fn t6_trash_size_of_sparse_file_is_logical() {
         size.bytes <= allocated.max(1) * 4,
         "Çöp boyutu {} B gösteriyor ama disk üzerinde {} B yer tutuyor",
         size.bytes,
+        allocated
+    );
+}
+
+/// Çöp boyutu, boşaltınca geri açılacak alandır: sabit bağlantılı veri yalnız tüm bağlantılar
+/// Çöp'teyse sayılır ve bir kez sayılır.
+#[test]
+fn t6_trash_size_counts_hard_linked_data_once_and_only_when_all_links_are_in_the_trash() {
+    let _serial = serial();
+    let (_guard, home) = home();
+    write(&home.join(".Trash/a.bin"), 8192);
+    fs::hard_link(home.join(".Trash/a.bin"), home.join(".Trash/b.bin")).unwrap();
+    assert_eq!(system::trash_size_at(&home).unwrap().bytes, 8192);
+
+    write(&home.join("Documents/keep.bin"), 4096);
+    fs::hard_link(home.join("Documents/keep.bin"), home.join(".Trash/c.bin")).unwrap();
+    assert_eq!(
+        system::trash_size_at(&home).unwrap().bytes,
+        8192,
+        "veriyi Çöp dışındaki bağlantı tutuyor: boşaltınca yer açılmaz"
+    );
+}
+
+#[test]
+fn t6_emptying_a_sparse_file_reports_the_blocks_it_held() {
+    let _serial = serial();
+    let (_guard, home) = home();
+    let sparse = fs::File::create(home.join(".Trash/vm.img")).unwrap();
+    sparse.set_len(100 * 1024 * 1024).unwrap();
+    drop(sparse);
+    let allocated = fs::metadata(home.join(".Trash/vm.img")).unwrap().blocks() * 512;
+    let dto = system::empty_trash_at(&home, false).unwrap();
+    assert_eq!(dto.removed_count, 1);
+    assert!(
+        dto.freed_bytes <= allocated.max(1) * 4,
+        "boşaltma {} B geri açıldı diyor ama dosya {} B tutuyordu",
+        dto.freed_bytes,
         allocated
     );
 }

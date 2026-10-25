@@ -30,7 +30,8 @@ const ZERO_CHUNK: usize = 1024 * 1024;
 /// `verify` incelenen kimliği yeniden doğruladıktan sonra `parent` içindeki
 /// `name` öğesini siler. `verify` doğruladığı `lstat` sonucunu döner; silmeden
 /// hemen önceki `lstat` aynı dev/ino'yu göstermezse öğe "değişmiş" sayılır.
-/// Dönen değer silinen normal dosyaların mantıksal boyutudur.
+/// Dönen değer geri açılan alandır (`reclaimed_by`): seyrek dosyada ayrılan bloklar, sabit
+/// bağlantıda son bağlantı gidince verinin boyu.
 pub fn erase(
     parent: &Dir,
     name: &OsStr,
@@ -386,7 +387,19 @@ fn remove_known(
     } else {
         parent.remove_file(name)?;
     }
-    Ok(meta.len())
+    Ok(reclaimed_by(meta))
+}
+
+/// Space the removal of this regular file gives back: nothing while another hard link keeps the
+/// data (the last link reports it all), and never more than the allocated blocks (sparse and
+/// compressed files hold less than their length). Same rule as `scanner::reclaimable_bytes`,
+/// repeated here because the privileged helper compiles this file without the scanner.
+fn reclaimed_by(meta: &Metadata) -> u64 {
+    if meta.nlink() > 1 {
+        0
+    } else {
+        meta.len().min(meta.blocks().saturating_mul(512))
+    }
 }
 
 /// Aynı dizin tutamacından `openat(O_WRONLY|O_NOFOLLOW)` ile açar, açılan

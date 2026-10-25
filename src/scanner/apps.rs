@@ -10,7 +10,9 @@ use cap_std::fs::{Dir, MetadataExt};
 use super::selected::SelectedRoot;
 
 const MAX_DEPTH: usize = 64;
-const MAX_ENTRIES: usize = 200_000;
+// Bir paketin boyu bu kadar girdiye kadar eksiksiz sayılır (yardımcının boyut yürüyüşüyle aynı sınır);
+// yürüyüş iptal edilebilir ve ilerleme bildirir, sınır yalnız kaçak bir döngüye karşıdır.
+const MAX_ENTRIES: usize = 2_000_000;
 
 /// Identity and approximate logical size of one complete application bundle.
 #[derive(Clone, Debug)]

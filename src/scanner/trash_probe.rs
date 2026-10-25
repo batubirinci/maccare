@@ -101,10 +101,21 @@ pub fn trash_bytes(home: &Path) -> io::Result<u64> {
         _ => error,
     })?;
     let device = trash.metadata(".")?.dev();
-    sum_dir(&trash, device)
+    let mut linked = std::collections::HashMap::new();
+    let mut total = sum_dir(&trash, device, &mut linked)?;
+    // Sabit bağlantılı veri, yalnız TÜM bağlantıları Çöp'teyse boşaltınca geri gelir ve bir kez sayılır.
+    total += linked
+        .values()
+        .filter(|(links, seen, _)| seen >= links)
+        .map(|(_, _, bytes)| *bytes)
+        .sum::<u64>();
+    Ok(total)
 }
 
-fn sum_dir(directory: &Dir, device: u64) -> io::Result<u64> {
+/// `(dev, ino)` → (links on disk, links seen in the Trash, bytes the data holds).
+type LinkedFiles = std::collections::HashMap<(u64, u64), (u64, u64, u64)>;
+
+fn sum_dir(directory: &Dir, device: u64, linked: &mut LinkedFiles) -> io::Result<u64> {
     let mut total = 0;
     for entry in directory.read_dir(".")? {
         let entry = entry?;
@@ -114,9 +125,19 @@ fn sum_dir(directory: &Dir, device: u64) -> io::Result<u64> {
             continue;
         }
         if metadata.is_dir() {
-            total += sum_dir(&directory.open_dir(&name)?, device)?;
+            total += sum_dir(&directory.open_dir(&name)?, device, linked)?;
         } else if metadata.is_file() {
-            total += metadata.len();
+            let held = super::held_bytes(&metadata);
+            if metadata.nlink() > 1 {
+                let seen = linked.entry((metadata.dev(), metadata.ino())).or_insert((
+                    metadata.nlink(),
+                    0,
+                    held,
+                ));
+                seen.1 += 1;
+            } else {
+                total += held;
+            }
         }
     }
     Ok(total)

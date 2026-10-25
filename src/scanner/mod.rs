@@ -356,8 +356,14 @@ pub fn reclaimable_bytes(metadata: &cap_std::fs::Metadata) -> u64 {
     if metadata.nlink() > 1 {
         0
     } else {
-        metadata.len().min(metadata.blocks().saturating_mul(512))
+        held_bytes(metadata)
     }
+}
+
+/// What a regular file holds on disk: its length, but never more than its allocated blocks
+/// (sparse and compressed files hold less). Hard links are not considered here.
+pub fn held_bytes(metadata: &cap_std::fs::Metadata) -> u64 {
+    metadata.len().min(metadata.blocks().saturating_mul(512))
 }
 
 /// `reclaimable_bytes` of a scanned candidate as it is on disk now (call before the move);
