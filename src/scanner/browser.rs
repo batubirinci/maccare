@@ -4,6 +4,7 @@
 //! `FileCandidate` values that reuse the verified move machinery.
 #![allow(dead_code)]
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::{
     io,
     path::{Path, PathBuf},
@@ -105,11 +106,44 @@ pub struct BrowserScanResult {
     pub entries: Vec<BrowserEntry>,
     pub issues: Vec<String>,
     pub inspected: usize,
+    /// İptal bayrağı görüldü: girdiler eksiktir, sonuç saklanmamalı.
+    pub cancelled: bool,
+}
+
+/// Taramanın iptal bayrağı ve ilerleme bildirimi (gerçek sayaç: her 64 incelenen girdide ve sonda).
+struct Ctl<'a> {
+    cancelled: &'a AtomicBool,
+    progress: &'a mut dyn FnMut(usize),
+    stopped: bool,
+}
+
+impl Ctl<'_> {
+    /// Bir girdi incelendi: sayaç bildirilir; iptal görüldüyse `true` döner (çağıran durur).
+    fn tick(&mut self, inspected: usize) -> bool {
+        if inspected.is_multiple_of(64) {
+            (self.progress)(inspected);
+        }
+        if self.cancelled.load(Ordering::Relaxed) {
+            self.stopped = true;
+        }
+        self.stopped
+    }
 }
 
 /// Inventory browser data files. Purely read-only: nothing is opened for
 /// writing, moved, or deleted.
-pub fn scan(home: &Path, _now: SystemTime) -> BrowserScanResult {
+pub fn scan(home: &Path, now: SystemTime) -> BrowserScanResult {
+    scan_cancellable(home, now, &AtomicBool::new(false), |_| {})
+}
+
+/// `scan` with a cancel flag and a real progress counter (entries inspected). A cancelled scan
+/// returns what it had with `cancelled` set; the caller must drop it.
+pub fn scan_cancellable(
+    home: &Path,
+    _now: SystemTime,
+    cancelled: &AtomicBool,
+    mut progress: impl FnMut(usize),
+) -> BrowserScanResult {
     let mut result = BrowserScanResult::default();
     let opened = match open_verified_home(home) {
         Ok(dir) => dir,
@@ -120,9 +154,18 @@ pub fn scan(home: &Path, _now: SystemTime) -> BrowserScanResult {
             return result;
         }
     };
-    scan_safari(&opened, &mut result);
-    scan_chrome(&opened, &mut result);
-    scan_firefox(&opened, &mut result);
+    let mut ctl = Ctl {
+        cancelled,
+        progress: &mut progress,
+        stopped: cancelled.load(Ordering::Relaxed),
+    };
+    if !ctl.stopped {
+        scan_safari(&opened, &mut result, &mut ctl);
+        scan_chrome(&opened, &mut result, &mut ctl);
+        scan_firefox(&opened, &mut result, &mut ctl);
+    }
+    (ctl.progress)(result.inspected);
+    result.cancelled = ctl.stopped || cancelled.load(Ordering::Relaxed);
     result
 }
 
@@ -205,7 +248,7 @@ fn profile_opens(home: &Dir, ctx: &RootCtx, profile: &str, result: &mut BrowserS
     }
 }
 
-fn scan_safari(home: &Dir, result: &mut BrowserScanResult) {
+fn scan_safari(home: &Dir, result: &mut BrowserScanResult, ctl: &mut Ctl) {
     if let Some(ctx) = root_ctx(home, RootKind::SafariData, result) {
         for (leaf, category) in [
             ("History.db", BrowserCategory::History),
@@ -220,6 +263,7 @@ fn scan_safari(home: &Dir, result: &mut BrowserScanResult) {
                 category,
                 Path::new(leaf),
                 result,
+                ctl,
             );
         }
     }
@@ -231,6 +275,7 @@ fn scan_safari(home: &Dir, result: &mut BrowserScanResult) {
             "Safari",
             Path::new(""),
             result,
+            ctl,
         );
     }
 }
@@ -239,7 +284,7 @@ fn scan_safari(home: &Dir, result: &mut BrowserScanResult) {
 /// live in `~/Library/Application Support/Google/Chrome/<profile>`; the HTTP cache lives in the
 /// user cache dir `~/Library/Caches/Google/Chrome/<profile>/Cache`; since Chrome 96 the cookie
 /// database is `<profile>/Network/Cookies` (older versions: `<profile>/Cookies`, still listed).
-fn scan_chrome(home: &Dir, result: &mut BrowserScanResult) {
+fn scan_chrome(home: &Dir, result: &mut BrowserScanResult, ctl: &mut Ctl) {
     if let Some(ctx) = root_ctx(home, RootKind::ChromeCacheProfiles, result) {
         for profile in profile_dirs(home, &ctx, is_chrome_profile) {
             if !profile_opens(home, &ctx, &profile, result) {
@@ -253,6 +298,7 @@ fn scan_chrome(home: &Dir, result: &mut BrowserScanResult) {
                     &profile,
                     &Path::new(&profile).join(cache_dir),
                     result,
+                    ctl,
                 );
             }
         }
@@ -279,6 +325,7 @@ fn scan_chrome(home: &Dir, result: &mut BrowserScanResult) {
                 category,
                 &Path::new(&profile).join(leaf),
                 result,
+                ctl,
             );
         }
         for cache_dir in ["Cache/Cache_Data", "Code Cache"] {
@@ -289,12 +336,13 @@ fn scan_chrome(home: &Dir, result: &mut BrowserScanResult) {
                 &profile,
                 &Path::new(&profile).join(cache_dir),
                 result,
+                ctl,
             );
         }
     }
 }
 
-fn scan_firefox(home: &Dir, result: &mut BrowserScanResult) {
+fn scan_firefox(home: &Dir, result: &mut BrowserScanResult, ctl: &mut Ctl) {
     if let Some(ctx) = root_ctx(home, RootKind::FirefoxProfiles, result) {
         for profile in profile_dirs(home, &ctx, |_| true) {
             if !profile_opens(home, &ctx, &profile, result) {
@@ -314,6 +362,7 @@ fn scan_firefox(home: &Dir, result: &mut BrowserScanResult) {
                     category,
                     &Path::new(&profile).join(leaf),
                     result,
+                    ctl,
                 );
             }
         }
@@ -330,6 +379,7 @@ fn scan_firefox(home: &Dir, result: &mut BrowserScanResult) {
                 &profile,
                 &Path::new(&profile).join("cache2"),
                 result,
+                ctl,
             );
         }
     }
@@ -375,6 +425,8 @@ fn open_root_dir(home: &Dir, kind: RootKind) -> io::Result<Dir> {
     Ok(current)
 }
 
+// Tarama bağlamı (`ctl`) ve sonuç ayrı durur: ikisi de her çağrıda değişir.
+#[allow(clippy::too_many_arguments)]
 fn add_leaf(
     home: &Dir,
     ctx: &RootCtx,
@@ -383,11 +435,15 @@ fn add_leaf(
     category: BrowserCategory,
     relative: &Path,
     result: &mut BrowserScanResult,
+    ctl: &mut Ctl,
 ) {
     let Some((directory, name)) = open_parent(home, ctx.kind, relative) else {
         return;
     };
     result.inspected += 1;
+    if ctl.tick(result.inspected) {
+        return;
+    }
     let Ok(metadata) = directory.symlink_metadata(name.as_os_str()) else {
         return;
     };
@@ -418,7 +474,11 @@ fn walk_cache(
     profile: &str,
     relative_root: &Path,
     result: &mut BrowserScanResult,
+    ctl: &mut Ctl,
 ) {
+    if ctl.stopped {
+        return;
+    }
     let Some(start) = open_rel_from_root(home, ctx, relative_root) else {
         return;
     };
@@ -432,6 +492,9 @@ fn walk_cache(
         };
         for entry in entries.flatten() {
             result.inspected += 1;
+            if ctl.tick(result.inspected) {
+                return;
+            }
             let name = entry.file_name();
             let Some(name) = name.to_str() else { continue };
             let Ok(metadata) = directory.symlink_metadata(name) else {

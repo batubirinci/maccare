@@ -2742,7 +2742,7 @@ fn scan_panels_show_elapsed_time_and_cancellable_ones_have_a_cancel_button() {
     for (pane, cancellable) in [
         ("view-genel-bakis", true),
         ("view-hizli-temizlik", true),
-        ("view-tarayici-temizligi", false),
+        ("view-tarayici-temizligi", true),
         ("view-cift-dosyalar", true),
         ("view-fotograflar", true),
         ("view-uygulamalar", true),
