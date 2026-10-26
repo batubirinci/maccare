@@ -63,7 +63,7 @@ fn stats_categories_have_turkish_titles() {
     assert_eq!(StatsCategory::Cache.title(), "Önbellek");
     assert_eq!(StatsCategory::Log.title(), "Günlük");
     assert_eq!(StatsCategory::Browser.title(), "Tarayıcı");
-    assert_eq!(StatsCategory::Duplicate.title(), "Yinelenen");
+    assert_eq!(StatsCategory::Duplicate.title(), "Çift dosya");
     assert_eq!(StatsCategory::Photo.title(), "Fotoğraf");
     assert_eq!(StatsCategory::Application.title(), "Uygulama");
     assert_eq!(StatsCategory::Development.title(), "Geliştirme");
@@ -75,7 +75,9 @@ fn new_preferences_have_safe_defaults_and_validate() {
     let prefs = Preferences::default();
     assert!(!prefs.ignore_hidden_files);
     assert_eq!(prefs.duplicate_minimum_bytes, 1024 * 1024);
-    assert_eq!(prefs.large_app_bytes, 1024 * 1024 * 1024);
+    // Ayarlar'daki MB/GB Finder birimidir (P14-E8): varsayılanlar tam 500 MB ve 1 GB.
+    assert_eq!(prefs.clutter_minimum_bytes, 500_000_000);
+    assert_eq!(prefs.large_app_bytes, 1_000_000_000);
     assert_eq!(prefs.disk_warning_percent, 85);
     assert!(prefs.protected_cookie_domains.is_empty());
     assert!(prefs.validate().is_ok());

@@ -525,17 +525,18 @@ pub(crate) fn scan_app_leftovers_at(
     };
     *LEFTOVERS
         .lock()
-        .map_err(|_| std::io::Error::other("kalıntı kilidi bozuk"))? = Some(LeftoverState {
-        state_id,
-        home: home.to_path_buf(),
-        app_root: root_path,
-        app_relative: relative,
-        app_device: meta.dev(),
-        app_inode: meta.ino(),
-        roots: roots.to_vec(),
-        bundle_id: identity.bundle_id,
-        items,
-    });
+        .map_err(|_| std::io::Error::other("tarama durumu okunamadı; yeniden tarayın"))? =
+        Some(LeftoverState {
+            state_id,
+            home: home.to_path_buf(),
+            app_root: root_path,
+            app_relative: relative,
+            app_device: meta.dev(),
+            app_inode: meta.ino(),
+            roots: roots.to_vec(),
+            bundle_id: identity.bundle_id,
+            items,
+        });
     Ok(dto)
 }
 
@@ -562,7 +563,7 @@ pub(crate) fn clean_app_leftovers_with_mode(
 ) -> std::io::Result<AppCleanReportDto> {
     let mut guard = LEFTOVERS
         .lock()
-        .map_err(|_| std::io::Error::other("kalıntı kilidi bozuk"))?;
+        .map_err(|_| std::io::Error::other("tarama durumu okunamadı; yeniden tarayın"))?;
     let state = match guard.as_ref() {
         Some(state) if state.state_id == state_id => state,
         _ => {

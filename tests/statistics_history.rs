@@ -72,6 +72,6 @@ fn statistics_dto_lists_the_newest_cleanup_first() {
 
     // Arayüz ilk 15 satırı gösterir: en yeni başta olmalı.
     let categories: Vec<&str> = dto.history.iter().map(|h| h.category.as_str()).collect();
-    assert_eq!(categories, vec!["Yinelenen", "Önbellek"]);
+    assert_eq!(categories, vec!["Çift dosya", "Önbellek"]);
     assert_eq!(dto.task_count, 2);
 }

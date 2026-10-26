@@ -423,7 +423,7 @@ pub(crate) fn get_disk_map_children_at(
 ) -> io::Result<DiskNodeDto> {
     let states = STATES
         .lock()
-        .map_err(|_| io::Error::other("durum kilidi"))?;
+        .map_err(|_| io::Error::other("tarama durumu okunamadı; yeniden tarayın"))?;
     let state = states
         .as_ref()
         .and_then(|m| m.get(&scan_id))
@@ -463,7 +463,7 @@ pub(crate) fn trash_disk_map_items_with_mode(
     // bekler. Durumu çıkarıp sonra geri koymak gerekirse kilit daraltılır.
     let mut states = STATES
         .lock()
-        .map_err(|_| io::Error::other("durum kilidi"))?;
+        .map_err(|_| io::Error::other("tarama durumu okunamadı; yeniden tarayın"))?;
     let state = states
         .as_mut()
         .and_then(|m| m.get_mut(&scan_id))
@@ -538,7 +538,7 @@ pub(crate) fn trash_disk_map_items_with_mode(
     }
     super::record_stats_or_issue(
         home,
-        OperationKind::SelectedFolder,
+        OperationKind::DiskMap,
         StatsCategory::Other,
         mode,
         &moved_sizes,

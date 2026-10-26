@@ -11,8 +11,9 @@
 })(typeof window !== 'undefined' ? window : null, function () {
   'use strict';
 
-  const MIB = 1024 * 1024;
-  const GIB = 1024 * MIB;
+  // MB/GB Finder gibi 1000 tabanlı (ui/format-logic.js ile aynı karar).
+  const MB = 1_000_000;
+  const GB = 1_000_000_000;
   const APPEARANCE = { Light: 'Açık', Dark: 'Koyu', System: 'Sistem', 'Açık': 'Açık', Koyu: 'Koyu', Sistem: 'Sistem' };
   const DEFAULTS = {
     appearance: 'Açık', reduceMotion: false, keepLocalStatistics: true, ignoreHiddenFiles: true,
@@ -28,13 +29,13 @@
     { key: 'appearance', label: 'Tema', short: 'tema', instant: true },
     { key: 'reduceMotion', label: 'Hareketi azalt', short: 'hareketi azalt', instant: true },
     { key: 'uiScalePercent', label: 'Yazı boyutu', short: 'yazı boyutu', instant: true },
-    { key: 'ignoreHiddenFiles', label: 'Gizli dosyaları yok say', instant: false },
+    { key: 'ignoreHiddenFiles', label: 'Gizli dosyaları atla', instant: false },
     { key: 'quickCleanAgeDays', label: 'Hızlı Temizlik yaşı', instant: false },
     { key: 'clutterMinimumMb', label: 'Büyük dosya eşiği', instant: false },
     { key: 'clutterMinimumAgeDays', label: 'Eski indirilenler eşiği', instant: false },
     { key: 'largeAppGb', label: 'Büyük uygulama eşiği', instant: false },
     { key: 'keepLocalStatistics', label: 'Yerel istatistik', instant: false },
-    { key: 'defaultDisposal', label: 'Varsayılan silme biçimi', instant: false },
+    { key: 'defaultDisposal', label: 'Varsayılan temizleme biçimi', instant: false },
   ];
 
   const pick = (source, camel, snake) => (source ? source[camel] ?? source[snake] : undefined);
@@ -51,10 +52,10 @@
       ignoreHiddenFiles: !!(pick(prefs, 'ignoreHiddenFiles', 'ignore_hidden_files') ?? DEFAULTS.ignoreHiddenFiles),
       quickCleanAgeDays: number(pick(prefs, 'quickCleanAgeDays', 'quick_clean_age_days'), DEFAULTS.quickCleanAgeDays),
       // Alan MB olarak gösterilir: tam MB olmayan kayıt değişmiş görünmesin.
-      clutterMinimumMb: bytes === undefined || bytes === null ? DEFAULTS.clutterMinimumMb : Math.max(1, Math.round(Number(bytes) / MIB)),
+      clutterMinimumMb: bytes === undefined || bytes === null ? DEFAULTS.clutterMinimumMb : Math.max(1, Math.round(Number(bytes) / MB)),
       clutterMinimumAgeDays: number(pick(prefs, 'clutterMinimumAgeDays', 'clutter_minimum_age_days'), DEFAULTS.clutterMinimumAgeDays),
       // Alan GB olarak gösterilir: tam GB olmayan kayıt değişmiş görünmesin.
-      largeAppGb: appBytes === undefined || appBytes === null ? DEFAULTS.largeAppGb : Math.round(Number(appBytes) / GIB),
+      largeAppGb: appBytes === undefined || appBytes === null ? DEFAULTS.largeAppGb : Math.round(Number(appBytes) / GB),
       uiScalePercent: number(pick(prefs, 'uiScalePercent', 'ui_scale_percent'), DEFAULTS.uiScalePercent),
       defaultDisposal: pick(prefs, 'defaultDisposal', 'default_disposal') || DEFAULTS.defaultDisposal,
     };
@@ -92,7 +93,7 @@
     const others = changes.length - instant.length;
     let text = `Kaydedilmemiş değişiklik: ${changes.map((change) => change.label).join(', ')}.`;
     if (instant.length) {
-      text += ` ${capitalize(joinAnd(instant.map((change) => change.short)))} hemen uygulanır; Ayarları Kaydet'e basmazsan uygulama yeniden açılınca eski ayarlarına döner.`;
+      text += ` ${capitalize(joinAnd(instant.map((change) => change.short)))} hemen uygulanır; Ayarları Kaydet'e basmazsanız uygulama yeniden açılınca eski ayarlarına döner.`;
     }
     if (others) {
       text += instant.length
@@ -109,7 +110,7 @@
    */
   const RANGES = [
     { key: 'quickCleanAgeDays', min: 1, max: 3650, message: 'Hızlı temizlik yaşı 1 ile 3650 gün arasında olmalı.' },
-    { key: 'clutterMinimumMb', min: 1, max: 10240, message: 'Büyük dosya eşiği 1 ile 10240 MB arasında olmalı.' },
+    { key: 'clutterMinimumMb', min: 1, max: 10000, message: 'Büyük dosya eşiği 1 ile 10000 MB arasında olmalı.' },
     { key: 'clutterMinimumAgeDays', min: 1, max: 3650, message: 'Eski indirilenler eşiği 1 ile 3650 gün arasında olmalı.' },
     { key: 'largeAppGb', min: 1, max: 512, message: 'Büyük uygulama eşiği 1 ile 512 GB arasında olmalı.' },
   ];

@@ -88,6 +88,7 @@
   const ui = () => window.MacCareUI;
   const esc = (value) => ui().escapeHtml(value);
   const bytes = (value) => ui().formatBytes(value || 0);
+  const percentText = (value) => window.MacCareFormat.formatPercent(value);
 
   function kindOf(node) {
     if (node.kind === 'dir') return 'dir';
@@ -242,11 +243,11 @@
     const svg = $('dmTreemap');
     if (!tip || !svg) return;
     if (!child) { tip.setAttribute('hidden', ''); return; }
-    const percent = state.node && state.node.allocated ? ((child.allocated / state.node.allocated) * 100).toFixed(1) : '0';
+    const percent = state.node && state.node.allocated ? (child.allocated / state.node.allocated) * 100 : 0;
     const detail = child.kind === 'dir'
       ? `${child.files} dosya · ${child.dirs} klasör`
       : (child.kind === 'package' ? `paket · ${child.files} dosya` : (child.kind === 'folded' ? 'özet satırı' : 'dosya'));
-    tip.textContent = `${child.name} — ${bytes(child.allocated)} (%${percent}) · ${detail}`;
+    tip.textContent = `${child.name} — ${bytes(child.allocated)} (${percentText(percent)}) · ${detail}`;
     tip.removeAttribute('hidden');
     const box = svg.getBoundingClientRect();
     const wrapBox = svg.parentElement.getBoundingClientRect();
@@ -298,7 +299,7 @@
       `<span class="w-7 h-7 rounded-lg border border-[#2C3442] flex items-center justify-center shrink-0" style="background:${KIND_COLORS[kind] || KIND_COLORS.other};color:#2C3442"><svg class="dm-ico" width="16" height="16" aria-hidden="true" focusable="false"><use href="#dm-i-${kind}"></use></svg></span>`,
       '<div class="flex-1 min-w-0">',
       `<div class="flex items-center justify-between gap-2 min-w-0"><span class="flex items-center gap-1.5 min-w-0"><span class="font-body-sm text-body-sm text-on-surface font-bold truncate">${esc(node.name)}</span>${lockBadge}</span><span class="font-label-md text-label-md text-on-surface font-bold whitespace-nowrap shrink-0">${esc(bytes(node.allocated))}</span></div>`,
-      `<div class="flex items-center gap-2 mt-0.5 min-w-0 overflow-hidden"><span class="dm-bar shrink-0" style="width:${percent.toFixed(1)}%"></span><span class="font-label-sm text-label-sm text-on-surface-variant uppercase whitespace-nowrap truncate">%${percent.toFixed(percent < 10 ? 1 : 0)} · ${esc(meta)}</span></div>`,
+      `<div class="flex items-center gap-2 mt-0.5 min-w-0 overflow-hidden"><span class="dm-bar shrink-0" style="width:${percent.toFixed(1)}%"></span><span class="font-label-sm text-label-sm text-on-surface-variant uppercase whitespace-nowrap truncate">${percentText(percent)} · ${esc(meta)}</span></div>`,
       '</div>',
       drill,
       reveal,
@@ -351,7 +352,7 @@
           '<div class="p-2.5 rounded-xl border border-[#2C3442]/15 bg-surface-container-lowest flex flex-col gap-1.5">',
           `<div class="flex items-center justify-between gap-2"><span class="flex items-center gap-2 font-body-sm text-body-sm text-on-surface font-bold"><span class="w-6 h-6 rounded-md border border-[#2C3442] flex items-center justify-center shrink-0" style="background:${KIND_COLORS[entry.kind] || KIND_COLORS.other};color:#2C3442"><svg class="dm-ico" width="14" height="14" aria-hidden="true" focusable="false"><use href="#dm-i-${entry.kind}"></use></svg></span>${esc(entry.title)}</span><span class="font-label-md text-label-md font-bold">${esc(bytes(entry.allocated))}</span></div>`,
           `<div class="w-full h-2.5 rounded-full bg-[#FFF8EC] border border-[#2C3442] overflow-hidden"><div class="h-full" style="width:${percent.toFixed(1)}%;background:${KIND_COLORS[entry.kind] || KIND_COLORS.other}"></div></div>`,
-          `<span class="font-label-sm text-label-sm text-on-surface-variant uppercase">%${percent.toFixed(1)} · ${entry.count} öğe</span>`,
+          `<span class="font-label-sm text-label-sm text-on-surface-variant uppercase">${percentText(percent)} · ${entry.count} öğe</span>`,
           '</div>',
         ].join('');
       }).join('');
@@ -479,7 +480,7 @@
     state.selection = result.selection;
     syncSelectionView();
     if (!state.writable) {
-      notify(READONLY_MESSAGE); // salt-okunur kökte hiçbir öğe seçilemez; "korunan" demek yanıltır
+      notify(READONLY_MESSAGE); // salt okunur kökte hiçbir öğe seçilemez; "korunan" demek yanıltır
     } else if (result.absorbed || (result.blocked && result.blocked.length) || result.skippedProtected) {
       notify(`${describeSelection(result)}.`);
     }
@@ -682,11 +683,12 @@
     const details = entries.slice(0, 20).map((entry) => `${state.displayRoot}/${entry.segments.join('/')}`);
     if (entries.length > 20) details.push(`… ve ${entries.length - 20} öğe daha`);
     const confirmed = await ui().showConfirmModal({
-      title: 'Seçilenleri temizle',
+      title: 'Seçilen öğeler temizlensin mi?',
+      irreversibleText: 'Bu işlem geri alınamaz. Seçilen öğeler Çöp Sepeti\'ne gitmeden silinir. Klasör seçiliyse taramadan sonra klasöre eklenen dosyalar da silinir.',
       description: `${entries.length} öğe (${bytes(total)}) temizlenecek.`,
       warningText: warnings.length ? warnings.join(' ') : null,
       details,
-      confirmText: 'Onayla ve Çöpe Taşı',
+      confirmText: 'Onayla ve Çöp Sepeti\'ne Taşı',
       disposal: true,
     });
     if (!confirmed) return;

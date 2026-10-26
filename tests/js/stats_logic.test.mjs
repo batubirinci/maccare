@@ -49,8 +49,8 @@ test('günlük satırı çıkarılan öğenin ne olduğunu söyler', () => {
   assert.equal(disposalLabel(row(1, 'Trash')), "Çöp Sepeti'ne taşındı");
   assert.equal(disposalLabel(row(1, 'Delete')), 'Kalıcı silindi');
   assert.equal(disposalLabel(row(1, 'SecureDelete')), 'Güvenli silindi');
-  assert.equal(disposalLabel(row(1, 'Delete', 'TrashEmptied')), 'Çöp boşaltıldı');
-  assert.equal(disposalLabel(row(1, 'SecureDelete', 'TrashEmptied')), 'Çöp güvenle boşaltıldı');
+  assert.equal(disposalLabel(row(1, 'Delete', 'TrashEmptied')), 'Çöp Sepeti boşaltıldı');
+  assert.equal(disposalLabel(row(1, 'SecureDelete', 'TrashEmptied')), 'Çöp Sepeti güvenli silmeyle boşaltıldı');
   assert.equal(disposalLabel({ bytes: 1 }), "Çöp Sepeti'ne taşındı");
 });
 

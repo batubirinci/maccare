@@ -45,14 +45,14 @@ impl Default for Preferences {
     fn default() -> Self {
         Self {
             quick_clean_age_days: 7,
-            clutter_minimum_bytes: 500 * 1024 * 1024,
+            clutter_minimum_bytes: 500_000_000,
             clutter_minimum_age_days: 30,
             keep_local_statistics: true,
             reduce_motion: false,
             appearance: Appearance::Light,
             ignore_hidden_files: false,
             duplicate_minimum_bytes: 1024 * 1024,
-            large_app_bytes: 1024 * 1024 * 1024,
+            large_app_bytes: 1_000_000_000,
             disk_warning_percent: 85,
             ui_scale_percent: 100,
             protected_cookie_domains: Vec::new(),
@@ -202,9 +202,15 @@ pub struct Loaded<T> {
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub enum OperationKind {
     QuickClean,
+    /// Eski kayıtlar: Çift Dosyalar, Fotoğraflar ve Disk Haritası bu adla yazılırdı.
     SelectedFolder,
     Application,
     TrashEmptied,
+    Browser,
+    SystemLocations,
+    Duplicates,
+    Photos,
+    DiskMap,
 }
 
 impl OperationKind {
@@ -215,6 +221,21 @@ impl OperationKind {
             Self::SelectedFolder => "Seçilen Klasör",
             Self::Application => "Uygulama Kaldırma",
             Self::TrashEmptied => "Çöp Sepeti Boşaltma",
+            Self::Browser => "Tarayıcı Temizliği",
+            Self::SystemLocations => "Sistem Konumları",
+            Self::Duplicates => "Çift Dosyalar",
+            Self::Photos => "Fotoğraflar",
+            Self::DiskMap => "Disk Haritası",
+        }
+    }
+
+    /// Ekranda görünen ad: eski `SelectedFolder` satırları kategoriden hangi ekranın temizlediğine çevrilir.
+    pub fn title_for(self, category: StatsCategory) -> &'static str {
+        match (self, category) {
+            (Self::SelectedFolder, StatsCategory::Duplicate) => Self::Duplicates.title(),
+            (Self::SelectedFolder, StatsCategory::Photo) => Self::Photos.title(),
+            (Self::SelectedFolder, _) => Self::DiskMap.title(),
+            _ => self.title(),
         }
     }
 
@@ -225,6 +246,11 @@ impl OperationKind {
             Self::SelectedFolder => "SelectedFolder",
             Self::Application => "Application",
             Self::TrashEmptied => "TrashEmptied",
+            Self::Browser => "Browser",
+            Self::SystemLocations => "SystemLocations",
+            Self::Duplicates => "Duplicates",
+            Self::Photos => "Photos",
+            Self::DiskMap => "DiskMap",
         }
     }
 }
@@ -252,7 +278,7 @@ impl StatsCategory {
             Self::Cache => "Önbellek",
             Self::Log => "Günlük",
             Self::Browser => "Tarayıcı",
-            Self::Duplicate => "Yinelenen",
+            Self::Duplicate => "Çift dosya",
             Self::Photo => "Fotoğraf",
             Self::Application => "Uygulama",
             Self::Development => "Geliştirme",
@@ -565,7 +591,9 @@ impl LocalStore {
         let _process_guard = STATISTICS_LOCK
             .get_or_init(|| Mutex::new(()))
             .lock()
-            .map_err(|_| io::Error::other("state lock poisoned"))?;
+            .map_err(|_| {
+                io::Error::other("kayıt şu anda kullanılamıyor; MacCare'i yeniden açıp deneyin")
+            })?;
         let lock = self.open_lock()?;
         if !lock.metadata()?.is_file() {
             return Err(io::Error::new(

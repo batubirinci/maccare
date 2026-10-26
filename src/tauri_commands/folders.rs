@@ -562,7 +562,11 @@ fn finish_folder_report(
     }
     super::record_stats_or_issue(
         home,
-        OperationKind::SelectedFolder,
+        if category == StatsCategory::Photo {
+            OperationKind::Photos
+        } else {
+            OperationKind::Duplicates
+        },
         category,
         mode,
         &moved_sizes,

@@ -246,7 +246,7 @@ pub fn parse_request(line: &str) -> Result<Request, String> {
 pub fn parse_envelope(line: &str, nonce: &str) -> Result<Request, String> {
     let envelope: Envelope = parse_json(line)?;
     if envelope.nonce != nonce {
-        return Err("el sıkışma geçersiz".to_owned());
+        return Err("yardımcıyla doğrulama başarısız".to_owned());
     }
     validate_request(envelope.request)
 }
