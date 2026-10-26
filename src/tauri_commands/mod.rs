@@ -302,23 +302,35 @@ pub(crate) fn record_operation_or_issue(
     }
 }
 
-/// Komut biçim göndermezse Ayarlar'daki varsayılan; okunamazsa `Trash`.
-/// `LocalStore::for_home` tercih klasörünü (`~/Library/Application
-/// Support/MacCare`) yoksa oluşturabilir; biçim açıkça gelirse diske bakılmaz.
+/// Komut biçim göndermezse Ayarlar'daki varsayılan; okunamazsa `Trash`. Tercih klasörü yoksa
+/// oluşturulmaz (`LocalStore::read_preferences`); biçim açıkça gelirse diske bakılmaz.
 pub(crate) fn resolve_mode(home: &Path, mode: Option<DisposalMode>) -> DisposalMode {
     mode.unwrap_or_else(|| {
-        crate::persistence::LocalStore::for_home(home)
-            .map(|store| {
-                let loaded = store.load_preferences();
-                // Bozuk dosyada kurtarılan biçim bile kullanılmaz: güvenli varsayılan Çöp.
-                if loaded.issue.is_some() {
-                    DisposalMode::Trash
-                } else {
-                    loaded.value.default_disposal
-                }
-            })
-            .unwrap_or_default()
+        let loaded = crate::persistence::LocalStore::read_preferences(home);
+        // Bozuk dosyada kurtarılan biçim bile kullanılmaz: güvenli varsayılan Çöp.
+        if loaded.issue.is_some() {
+            DisposalMode::Trash
+        } else {
+            loaded.value.default_disposal
+        }
     })
+}
+
+/// `"<yol>: <ileti>"` sorun satırı. Silme motorunun ret iletisi öğenin kendi adıyla
+/// (`linked.bin: neden; …`) ya da altındaki yolla (`proj/sub/x.bin: neden; …`) başlar; öğe yolunun
+/// önüne olduğu gibi konunca ad iki kez yazılıyordu. Öğe adı bir kez yazılır, alttaki yol korunur.
+pub(crate) fn issue_line(path: &Path, message: &str) -> String {
+    if let Some(leaf) = path.file_name().and_then(|leaf| leaf.to_str()) {
+        if let Some(reason) = message.strip_prefix(&format!("{leaf}: ")) {
+            return format!("{}: {reason}", path.display());
+        }
+        if message.starts_with(&format!("{leaf}/"))
+            && let (Some((below, reason)), Some(parent)) = (message.split_once(": "), path.parent())
+        {
+            return format!("{}: {reason}", parent.join(below).display());
+        }
+    }
+    format!("{}: {message}", path.display())
 }
 
 /// Fresh state handle for scan → review → clean flows.

@@ -313,6 +313,40 @@ impl LocalStore {
         })
     }
 
+    /// Open the state directory only if it already exists; creates nothing (`Ok(None)` when a
+    /// component is missing). Read-only callers (scans, the boot theme) use this so that looking
+    /// at the preferences never writes into the user's Library.
+    pub fn open_existing(home: &Path) -> io::Result<Option<Self>> {
+        let mut directory = open_verified_home(home)?;
+        let home_device = directory.metadata(".")?.dev();
+        for component in ["Library", "Application Support", "MacCare"] {
+            match open_child(&directory, component, home_device) {
+                Ok(child) => directory = child,
+                Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(Some(Self {
+            directory: Arc::new(directory),
+        }))
+    }
+
+    /// `load_preferences` without ever creating the state folder: defaults when it (or the file)
+    /// is missing, the same readable-fields recovery when the file is damaged.
+    pub fn read_preferences(home: &Path) -> Loaded<Preferences> {
+        match Self::open_existing(home) {
+            Ok(Some(store)) => store.load_preferences(),
+            Ok(None) => Loaded {
+                value: Preferences::default(),
+                issue: None,
+            },
+            Err(error) => Loaded {
+                value: Preferences::default(),
+                issue: Some(format!("Ayar klasörü açılamadı: {error}")),
+            },
+        }
+    }
+
     /// Defaults when the file is missing; the readable fields (the rest default, `issue` names
     /// them) when it is corrupt or out of range. Never rewrites the source.
     pub fn load_preferences(&self) -> Loaded<Preferences> {
@@ -532,7 +566,7 @@ impl LocalStore {
             .get_or_init(|| Mutex::new(()))
             .lock()
             .map_err(|_| io::Error::other("state lock poisoned"))?;
-        let lock = open_nofollow(&self.directory, ".state.lock", libc::O_RDWR | libc::O_CREAT)?;
+        let lock = self.open_lock()?;
         if !lock.metadata()?.is_file() {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
@@ -546,6 +580,22 @@ impl LocalStore {
         operation()
     }
 
+    /// Open (creating) the advisory lock file. When two processes create it for the first time at
+    /// once, one `openat(O_CREAT)` can fail with ENOENT on APFS although the file exists a moment
+    /// later, so a not-found is retried briefly.
+    fn open_lock(&self) -> io::Result<File> {
+        let mut attempt = 0_u64;
+        loop {
+            match open_nofollow(&self.directory, ".state.lock", libc::O_RDWR | libc::O_CREAT) {
+                Err(error) if error.kind() == io::ErrorKind::NotFound && attempt < 20 => {
+                    attempt += 1;
+                    std::thread::sleep(std::time::Duration::from_millis(attempt));
+                }
+                other => return other,
+            }
+        }
+    }
+
     fn read_text(&self, name: &str) -> io::Result<String> {
         String::from_utf8(self.read_bytes(name)?).map_err(|_| {
             io::Error::new(io::ErrorKind::InvalidData, "state file is not valid UTF-8")
@@ -553,24 +603,35 @@ impl LocalStore {
     }
 
     fn read_bytes(&self, name: &str) -> io::Result<Vec<u8>> {
-        let before = self.directory.symlink_metadata(name)?;
-        if before.file_type().is_symlink() || !before.is_file() {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "state file is not regular",
-            ));
+        // A save replaces the file by an atomic rename, possibly between the `lstat` and the
+        // `open`. Both versions are complete, so look again instead of failing (the reader
+        // would otherwise fall back to the defaults for a moment).
+        const ATTEMPTS: usize = 16;
+        let mut attempt = 0;
+        loop {
+            attempt += 1;
+            let before = self.directory.symlink_metadata(name)?;
+            if before.file_type().is_symlink() || !before.is_file() {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "state file is not regular",
+                ));
+            }
+            let mut file = open_nofollow(&self.directory, name, libc::O_RDONLY)?;
+            let after = file.metadata()?;
+            if after.dev() != before.dev() || after.ino() != before.ino() {
+                if attempt < ATTEMPTS {
+                    continue;
+                }
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "state file changed while opening",
+                ));
+            }
+            let mut bytes = Vec::new();
+            file.read_to_end(&mut bytes)?;
+            return Ok(bytes);
         }
-        let mut file = open_nofollow(&self.directory, name, libc::O_RDONLY)?;
-        let after = file.metadata()?;
-        if after.dev() != before.dev() || after.ino() != before.ino() {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "state file changed while opening",
-            ));
-        }
-        let mut bytes = Vec::new();
-        file.read_to_end(&mut bytes)?;
-        Ok(bytes)
     }
 
     fn atomic_write(&self, name: &str, bytes: &[u8]) -> io::Result<()> {
@@ -634,6 +695,11 @@ fn open_or_create_child(parent: &Dir, name: &str, device: u64) -> io::Result<Dir
         Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
         Err(error) => return Err(error),
     }
+    open_child(parent, name, device)
+}
+
+/// Open an existing same-device directory child without following a symlink.
+fn open_child(parent: &Dir, name: &str, device: u64) -> io::Result<Dir> {
     let before = parent.symlink_metadata(name)?;
     if before.file_type().is_symlink() || !before.is_dir() || before.dev() != device {
         return Err(io::Error::new(

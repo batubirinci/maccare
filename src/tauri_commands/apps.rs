@@ -296,11 +296,8 @@ pub(crate) fn uninstall_apps_with_mode(
                 }
                 Err(error) => {
                     dto.failed_count += 1;
-                    dto.issues.push(format!(
-                        "{}: {}",
-                        _path.display(),
-                        super::describe_text(error)
-                    ));
+                    dto.issues
+                        .push(super::issue_line(_path, &super::describe_text(error)));
                 }
             }
         }
@@ -334,9 +331,9 @@ pub(crate) fn scan_apps_at(
     progress: impl FnMut(usize),
 ) -> std::io::Result<AppScanDto> {
     let mut scan = scan_apps_roots_with(roots, cancelled, progress)?;
-    let threshold = crate::persistence::LocalStore::for_home(home)
-        .map(|store| store.load_preferences().value.large_app_bytes)
-        .unwrap_or(crate::persistence::Preferences::default().large_app_bytes);
+    let threshold = crate::persistence::LocalStore::read_preferences(home)
+        .value
+        .large_app_bytes;
     if threshold > 0 {
         for app in &mut scan.apps {
             app.large = app.size_bytes >= threshold;
@@ -616,10 +613,9 @@ pub(crate) fn clean_app_leftovers_with_mode(
             }
             Err(error) => {
                 dto.failed_count += 1;
-                dto.issues.push(format!(
-                    "{}: {}",
-                    item.display_path(),
-                    super::describe_error(&error)
+                dto.issues.push(super::issue_line(
+                    Path::new(&item.display_path()),
+                    &super::describe_error(&error),
                 ));
             }
         }

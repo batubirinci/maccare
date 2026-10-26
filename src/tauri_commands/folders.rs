@@ -173,9 +173,7 @@ fn resolve_folder(home: &Path, folder: &Path) -> PathBuf {
 }
 
 fn read_preferences(home: &Path) -> crate::persistence::Preferences {
-    crate::persistence::LocalStore::for_home(home)
-        .map(|store| store.load_preferences().value)
-        .unwrap_or_default()
+    crate::persistence::LocalStore::read_preferences(home).value
 }
 
 /// Disk Haritası ile aynı korunan ağaç politikası (kimlik tabanlı, AGENTS.md): ev klasörü
@@ -557,11 +555,9 @@ fn finish_folder_report(
                     moved_sizes.push(*size);
                 }
             }
-            Err(error) => dto.issues.push(format!(
-                "{}: {}",
-                _path.display(),
-                super::describe_text(error)
-            )),
+            Err(error) => dto
+                .issues
+                .push(super::issue_line(_path, &super::describe_text(error))),
         }
     }
     super::record_stats_or_issue(

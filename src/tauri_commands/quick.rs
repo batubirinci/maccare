@@ -17,9 +17,6 @@ use crate::{
     scanner::{self, FileCandidate, ScanConfig, ScanEvent, roots::RootKind},
 };
 
-const DEFAULT_DOWNLOADS_MIN_AGE_DAYS: u32 = 30;
-const DEFAULT_LARGE_FILE_BYTES: u64 = 500 * 1024 * 1024;
-
 /// Başka bir ekran (Genel Bakış / Hızlı Temizlik) yeniden taradığında temizlik bununla
 /// reddedilir; `ui/app.js` aynı önekle tanır (`tests/ui_contract.rs` karşılaştırır).
 pub const STALE_SCAN: &str =
@@ -198,28 +195,28 @@ pub async fn get_system_metrics() -> Result<SystemMetricsDto, String> {
 }
 
 /// Kayıtlı tercihten hızlı temizlik yaş eşiğini oku; tercih yoksa veya depo
-/// açılamıyorsa güvenli 7 gün varsayılanı (egui `views::quick_clean` deseni).
+/// açılamıyorsa güvenli varsayılan (7 gün). Taramalar salt okunurdur: tercih klasörü
+/// yoksa oluşturulmaz (`LocalStore::read_preferences`).
 fn quick_clean_age(home: &Path) -> Duration {
-    let days = crate::persistence::LocalStore::for_home(home)
-        .map(|store| store.load_preferences().value.quick_clean_age_days)
-        .unwrap_or(7);
+    let days = crate::persistence::LocalStore::read_preferences(home)
+        .value
+        .quick_clean_age_days;
     Duration::from_secs(u64::from(days) * 24 * 60 * 60)
 }
 
-/// Derin Analiz "eski indirilenler" yaşı: Ayarlar'daki kayıtlı gün; tercih okunamazsa 30 gün.
+/// Derin Analiz "eski indirilenler" yaşı: Ayarlar'daki kayıtlı gün; tercih yoksa 30 gün.
 fn old_download_age(home: &Path) -> Duration {
-    let days = crate::persistence::LocalStore::for_home(home)
-        .map(|store| store.load_preferences().value.clutter_minimum_age_days)
-        .unwrap_or(DEFAULT_DOWNLOADS_MIN_AGE_DAYS);
+    let days = crate::persistence::LocalStore::read_preferences(home)
+        .value
+        .clutter_minimum_age_days;
     Duration::from_secs(u64::from(days) * 24 * 60 * 60)
 }
 
-/// Derin Analiz "büyük dosya" eşiği: Ayarlar'daki kayıtlı değer; tercih
-/// okunamazsa 500 MiB varsayılanı.
+/// Derin Analiz "büyük dosya" eşiği: Ayarlar'daki kayıtlı değer; tercih yoksa 500 MiB.
 fn large_file_threshold(home: &Path) -> u64 {
-    crate::persistence::LocalStore::for_home(home)
-        .map(|store| store.load_preferences().value.clutter_minimum_bytes)
-        .unwrap_or(DEFAULT_LARGE_FILE_BYTES)
+    crate::persistence::LocalStore::read_preferences(home)
+        .value
+        .clutter_minimum_bytes
 }
 
 /// Scans caches & logs using existing `scanner::scan` safely, returns category totals and item counts.
@@ -529,10 +526,9 @@ pub(crate) fn perform_quick_clean_for(
             }
             Err(err) => {
                 failed_count += 1;
-                issues.push(format!(
-                    "{}: {}",
-                    candidate.relative_path.display(),
-                    super::describe_error(&err)
+                issues.push(super::issue_line(
+                    &candidate.relative_path,
+                    &super::describe_error(&err),
                 ));
             }
         }

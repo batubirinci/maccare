@@ -44,7 +44,7 @@ use std::{
 
 use model::DisposalMode;
 use persistence::{LocalStore, Preferences, StatsCategory};
-use tauri_commands::quick;
+use tauri_commands::{apps, boot, folders, quick};
 
 // ---------------------------------------------------------------- yardımcılar
 
@@ -215,7 +215,6 @@ fn s01_deep_scan_of_empty_home_with_both_options_is_also_zero() {
 }
 
 #[test]
-#[ignore = "BUG P16-B8: salt okunur tarama ev klasöründe Library/Application Support/MacCare oluşturuyor"]
 fn s01_scan_only_reads_the_home_it_creates_nothing() {
     let _s = serial();
     let (_g, home) = fresh_home();
@@ -226,6 +225,65 @@ fn s01_scan_only_reads_the_home_it_creates_nothing() {
         snapshot(&home),
         before,
         "salt okunur taramanın ev klasörüne yeni girdi eklememesi beklenir"
+    );
+}
+
+/// Hiçbir tarama (Hızlı, Derin, Çift Dosyalar, Uygulamalar) ve açılış teması okuması ev klasörüne
+/// girdi eklemez: tercihler yalnız zaten varsa okunur, yoksa varsayılan kullanılır.
+#[test]
+fn s01_no_scan_and_no_boot_read_creates_the_state_folder() {
+    let _s = serial();
+    let (_g, home) = fresh_home();
+    fs::create_dir_all(home.join("Library/Caches")).unwrap();
+    fs::create_dir_all(home.join("Downloads")).unwrap();
+    fs::create_dir_all(home.join("Applications")).unwrap();
+    let before = snapshot(&home);
+
+    quick::start_deep_scan_at(
+        &home,
+        &quick::DeepScanOptions {
+            downloads: true,
+            large_files: true,
+        },
+    )
+    .unwrap();
+    folders::scan_duplicates_at(&home, &home.join("Downloads")).unwrap();
+    let roots = [apps::AppScanRoot {
+        path: home.join("Applications"),
+        source: "User",
+    }];
+    let _ = apps::scan_apps_at(
+        &home,
+        &roots,
+        &std::sync::atomic::AtomicBool::new(false),
+        |_| {},
+    );
+    assert_eq!(boot::appearance_for(&home), theme::Appearance::Light);
+    assert_eq!(
+        snapshot(&home),
+        before,
+        "tarama ya da açılış okuması klasör oluşturdu"
+    );
+}
+
+/// Kayıtlı tercihler yine okunur: salt okunur yol yalnız oluşturmaz.
+#[test]
+fn s01_scans_still_honour_saved_preferences_after_the_read_only_change() {
+    let _s = serial();
+    let (_g, home) = fresh_home();
+    let preferences = Preferences {
+        quick_clean_age_days: 3,
+        ..Preferences::default()
+    };
+    save_prefs(&home, &preferences);
+    let path = home.join("Library/Caches/app/a.bin");
+    put(&path, &[1u8; 10]);
+    set_age(&path, 5 * 86_400);
+    let scan = quick::start_quick_scan_at(&home).unwrap();
+    assert_eq!(
+        count(&scan, "Caches"),
+        1,
+        "3 gün eşiği: 5 günlük dosya aday"
     );
 }
 
@@ -389,7 +447,6 @@ fn s02_missing_trash_folder_keeps_scan_state_and_a_retry_can_still_clean() {
 }
 
 #[test]
-#[ignore = "BUG P16-B2: .Trash yoksa Çöp modu ham işletim sistemi hatası gösteriyor (Türkçe, yönlendirici değil)"]
 fn s02_missing_trash_folder_error_is_a_turkish_actionable_message() {
     let _s = serial();
     let (_g, home) = standard_home();
@@ -399,6 +456,11 @@ fn s02_missing_trash_folder_error_is_a_turkish_actionable_message() {
     assert!(
         !error.contains("os error"),
         "ham işletim sistemi hatası kullanıcıya gidiyor: {error}"
+    );
+    // Yönlendirici: ne olduğunu ve ne yapılacağını söyler.
+    assert!(
+        error.contains(".Trash") && error.contains("Finder"),
+        "{error}"
     );
 }
 
@@ -946,7 +1008,6 @@ fn s06_secure_delete_preflight_refusals_leave_files_and_trash_untouched() {
 }
 
 #[test]
-#[ignore = "BUG P16-B5: kalıcı/güvenli silme ret mesajında dosya adı iki kez yazılıyor (yol: ad: neden)"]
 fn s06_refusal_message_names_the_file_once() {
     let _s = serial();
     let (_g, home) = fresh_home();
@@ -961,6 +1022,39 @@ fn s06_refusal_message_names_the_file_once() {
         issue.matches("linked.bin").count(),
         1,
         "dosya adı tekrarlanıyor: {issue}"
+    );
+}
+
+/// Silme motorunun ret iletisi öğenin kendi adıyla (ya da altındaki yolla) başlar; öğe yolunun
+/// önüne konunca ad bir kez yazılır, iç içe yol bozulmaz.
+#[test]
+fn s06_issue_line_never_repeats_the_item_name() {
+    use std::path::Path;
+    let line = tauri_commands::issue_line;
+    assert_eq!(
+        line(
+            Path::new("Library/Caches/app/linked.bin"),
+            "linked.bin: sebep; hiçbir şey silinmedi"
+        ),
+        "Library/Caches/app/linked.bin: sebep; hiçbir şey silinmedi"
+    );
+    assert_eq!(
+        line(
+            Path::new("Library/Caches/proj"),
+            "proj/sub/x.bin: sebep; hiçbir şey silinmedi"
+        ),
+        "Library/Caches/proj/sub/x.bin: sebep; hiçbir şey silinmedi",
+        "alttaki yol korunur, öğe adı tekrarlanmaz"
+    );
+    assert_eq!(
+        line(Path::new("a/b.bin"), "disk dolu"),
+        "a/b.bin: disk dolu",
+        "ad içermeyen ileti olduğu gibi kalır"
+    );
+    assert_eq!(
+        line(Path::new("x.bin"), "x.bin.old: sebep"),
+        "x.bin: x.bin.old: sebep",
+        "yalnız tam ad ve ': ' ya da '/' ile eşleşme sayılır"
     );
 }
 
@@ -1244,7 +1338,6 @@ fn s04_file_that_vanished_by_itself_is_not_counted_as_a_failure() {
 /// `RootKind::excluded_dirs`/`is_package` yalnız `.app` paketlerini atlamalı;
 /// paket kimliği biçiminde adlanmış önbellek klasörü (`com.vendor.app`) paket değildir.
 #[test]
-#[ignore = "BUG P16-B7: adı '.app' ile biten önbellek klasörü paket sanılıp taranmıyor (sessiz eksik sayım)"]
 fn s05_cache_folder_whose_name_ends_in_dot_app_is_scanned() {
     let _s = serial();
     let (_g, home) = fresh_home();

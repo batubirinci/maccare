@@ -496,9 +496,10 @@ pub(crate) fn trash_disk_map_items_with_mode(
                 report.freed_bytes += bytes;
                 moved_sizes.push(bytes);
             }
-            Err(error) => report
-                .issues
-                .push(format!("{display}: {}", super::describe_error(&error))),
+            Err(error) => report.issues.push(super::issue_line(
+                Path::new(&display),
+                &super::describe_error(&error),
+            )),
         }
     }
     super::record_stats_or_issue(

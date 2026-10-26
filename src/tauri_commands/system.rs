@@ -139,10 +139,9 @@ pub(crate) fn empty_trash_at(home: &Path, secure: bool) -> std::io::Result<Empty
                 dto.removed_count += 1;
                 dto.freed_bytes = dto.freed_bytes.saturating_add(bytes);
             }
-            Err(error) => dto.issues.push(format!(
-                "{}: {}",
-                name.to_string_lossy(),
-                super::describe_error(&error)
+            Err(error) => dto.issues.push(super::issue_line(
+                Path::new(&name),
+                &super::describe_error(&error),
             )),
         }
     }
