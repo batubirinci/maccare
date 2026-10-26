@@ -168,7 +168,7 @@
    * ======================================================================== */
   const { progressText, busyMessage, isCancelledResult, createScanSlot } = window.MacCareScanLogic;
   const { splitByDisposal, disposalLabel, freesSpace, trashedNoteText, countOperations } = window.MacCareStatsLogic;
-  const { changedFields, unsavedNote } = window.MacCareSettingsLogic;
+  const { changedFields, unsavedNote, validateForm } = window.MacCareSettingsLogic;
   // Tek seferde tek tarama: yuvayı alan ekran bitene kadar başka ekranın taraması reddedilir.
   const scanSlot = createScanSlot();
   const SCAN_TICK_MS = 500;
@@ -1876,9 +1876,27 @@
     return `<ul class="mt-1.5 flex flex-col gap-1">${items.map((item) => `<li class="flex justify-between gap-3 font-body-sm text-body-sm text-on-surface"><span class="truncate" title="${escapeAttr(item.path)}">${escapeHtml(item.path)}</span><span class="shrink-0">${formatBytes(item.sizeBytes)}</span></li>`).join('')}</ul>`;
   }
 
+  // Kategori → { count, bytes }: onay penceresi neyin ne kadar gideceğini buradan söyler.
+  let overviewCategoryTotals = new Map();
+  let qcCategoryTotals = new Map();
+  /** `"<kategori>: N öğe (X)"` satırları ve toplam: onay pencerelerinin ortak metni. */
+  function confirmDetails(selected, totals, titleOf) {
+    let items = 0;
+    let bytes = 0;
+    const lines = selected.map((category) => {
+      const total = totals.get(category) || { count: 0, bytes: 0 };
+      items += total.count;
+      bytes += total.bytes;
+      return `${titleOf(category)}: ${total.count.toLocaleString('tr-TR')} öğe (${formatBytes(total.bytes)})`;
+    });
+    return { lines, items, bytes };
+  }
+
   function renderOverviewResults(scan) {
+    renderScanNotice('overviewNotice', scan.issues);
     const list = document.getElementById('overviewResultList');
     if (!list) return;
+    overviewCategoryTotals = new Map((scan.categories || []).map((c) => [c.category, { count: c.itemCount ?? 0, bytes: Number(c.totalBytes) || 0 }]));
     overviewItemsByCategory = new Map();
     (scan.items || []).forEach((item) => {
       if (!overviewItemsByCategory.has(item.category)) overviewItemsByCategory.set(item.category, []);
@@ -2002,11 +2020,12 @@
     if (categories.length === 0) return;
 
     const personal = categories.some((c) => PERSONAL_CATEGORIES.includes(c));
+    const summary = confirmDetails(categories, overviewCategoryTotals, (c) => (CATEGORY_INFO[c] ? CATEGORY_INFO[c].title : c));
     const confirmed = await showConfirmModal({
       title: 'Temizliği Onaylayın',
-      description: `Seçili ${categories.length} grup temizlenecek.`,
+      description: `Seçili ${categories.length} grup (${summary.items.toLocaleString('tr-TR')} öğe, ${formatBytes(summary.bytes)}) temizlenecek.`,
       warningText: personal ? 'Seçimin kişisel dosyalar içeriyor.' : null,
-      details: categories.map((c) => (CATEGORY_INFO[c] ? CATEGORY_INFO[c].title : c)),
+      details: summary.lines,
       confirmText: 'Onayla ve Çöpe Taşı',
       cancelText: 'Vazgeç',
       disposal: true
@@ -2120,6 +2139,20 @@
     return { moved, freed, failed, issues, notes };
   }
 
+  /**
+   * Tarama sorunları ("locked: izin yok…", okunamayan kök) sessizce "0 B" olmaz: ilk üç
+   * satır yazılır, kalanı sayılır (Fotoğraflar'daki `#photosNotice` kalıbı).
+   */
+  function renderScanNotice(id, issues) {
+    const notice = document.getElementById(id);
+    if (!notice) return;
+    const list = Array.isArray(issues) ? issues : [];
+    const lines = list.slice(0, 3);
+    if (list.length > 3) lines.push(`… ve ${list.length - 3} ayrıntı daha.`);
+    notice.replaceChildren(...lines.map((line) => Object.assign(document.createElement('span'), { textContent: line })));
+    notice.hidden = lines.length === 0;
+  }
+
   /** Dosya hatası olmayan bildirimleri sonuç cümlesinin yanına ekler. */
   function withNotes(message, notes) {
     return Array.isArray(notes) && notes.length ? `${message} ${notes.join(' ')}` : message;
@@ -2175,6 +2208,8 @@
   }
 
   function renderQcResults(scan) {
+    renderScanNotice('qcNotice', scan.issues);
+    qcCategoryTotals = new Map((scan.categories || []).map((c) => [c.category, { count: c.itemCount ?? 0, bytes: Number(c.totalBytes) || 0 }]));
     const byCategory = {};
     (scan.categories || []).forEach((c) => { byCategory[c.category] = c; });
     QC_CARDS.forEach((c) => {
@@ -2213,6 +2248,8 @@
     const trashMeasureBtn = document.getElementById('trashMeasureBtn');
     const trashOpenBtn = document.getElementById('trashOpenBtn');
     const trashDisplay = document.getElementById('trashSizeDisplay');
+    // Son ölçülen Çöp boyutu (bilinmiyorsa null): "Boşalt" onayı neyin gideceğini söyler.
+    let trashKnownBytes = null;
 
     if (trashMeasureBtn) {
       trashMeasureBtn.addEventListener('click', async () => {
@@ -2230,6 +2267,7 @@
         }
 
         const bytes = res.data?.bytes ?? 0;
+        trashKnownBytes = bytes;
         if (trashDisplay) {
           trashDisplay.innerHTML = `${formatBytes(bytes)}`;
         }
@@ -2265,7 +2303,9 @@
     trashEmptyBtn?.addEventListener('click', async () => {
       const confirmed = await showConfirmModal({
         title: 'Çöp Sepeti\'ni Boşalt',
-        description: 'Çöp Sepeti\'ndeki tüm öğeler silinecek; Çöp Sepeti klasörünün kendisi kalır.',
+        description: trashKnownBytes === null
+          ? 'Çöp Sepeti\'ndeki tüm öğeler silinecek (boyut ölçülmedi); Çöp Sepeti klasörünün kendisi kalır.'
+          : `Çöp Sepeti\'ndeki tüm öğeler (${formatBytes(trashKnownBytes)}) silinecek; Çöp Sepeti klasörünün kendisi kalır.`,
         disposal: true,
         allowTrash: false,
         irreversibleText: 'Bu işlem geri alınamaz. Öğeler kalıcı olarak silinir.',
@@ -2275,6 +2315,7 @@
       trashEmptyBtn.disabled = true;
       MacCareMotion.setButtonBusy(trashEmptyBtn, true, busyText(mode));
       const res = await invokeWithPermission('empty_trash', { secure: mode === 'SecureDelete' });
+      trashKnownBytes = null;
       trashEmptyBtn.disabled = false;
       MacCareMotion.setButtonBusy(trashEmptyBtn, false);
       if (res === null) return;
@@ -2454,11 +2495,12 @@
       if (qcBusy) return;
       const selected = qcSelectedCategories();
       if (selected.length === 0) return;
-      const titles = QC_CARDS.filter((c) => selected.includes(c.category)).map((c) => c.title);
+      const titleOf = (category) => QC_CARDS.find((c) => c.category === category)?.title ?? category;
+      const summary = confirmDetails(selected, qcCategoryTotals, titleOf);
       const confirmed = await showConfirmModal({
         title: 'Hızlı Temizliği Onaylayın',
-        description: `Seçili ${selected.length} kategori temizlenecek.`,
-        details: titles,
+        description: `Seçili ${selected.length} kategori (${summary.items.toLocaleString('tr-TR')} öğe, ${formatBytes(summary.bytes)}) temizlenecek.`,
+        details: summary.lines,
         confirmText: 'Onayla ve Çöpe Taşı',
         cancelText: 'Vazgeç',
         disposal: true
@@ -2616,17 +2658,6 @@
       updateBrowserSelection();
     }
 
-    /** Okunamayan tarayıcı klasörü/profili sessizce "0 B" olmaz: ilk üç satır yazılır, kalanı sayılır. */
-    function renderBrowserNotice(issues) {
-      const notice = document.getElementById('browserNotice');
-      if (!notice) return;
-      const list = Array.isArray(issues) ? issues : [];
-      const lines = list.slice(0, 3);
-      if (list.length > 3) lines.push(`… ve ${list.length - 3} ayrıntı daha.`);
-      notice.replaceChildren(...lines.map((line) => Object.assign(document.createElement('span'), { textContent: line })));
-      notice.hidden = lines.length === 0;
-    }
-
     /** Tarama sonucunu kartlara yazar (tarama ve temizlik sonrası tazeleme ortak). */
     function renderBrowserResults(entries) {
       lastScannedBrowserEntries = entries;
@@ -2684,7 +2715,7 @@
           return;
         }
         renderBrowserResults(Array.isArray(res.data?.entries) ? res.data.entries : []);
-        renderBrowserNotice(res.data?.issues);
+        renderScanNotice('browserNotice', res.data?.issues);
         const browserHeroTitle = document.querySelector('#view-tarayici-temizligi h1');
         if (browserHeroTitle) MacCareMotion.applyStampEffect(browserHeroTitle, 'İNCELENDİ');
       } finally {
@@ -2777,7 +2808,7 @@
       const postScanRes = await invokeTauriDetailed('scan_browser');
       if (postScanRes.ok && Array.isArray(postScanRes.data?.entries)) {
         renderBrowserResults(postScanRes.data.entries);
-        renderBrowserNotice(postScanRes.data.issues);
+        renderScanNotice('browserNotice', postScanRes.data.issues);
       }
       if (moved > 0) {
         initStatistics();
@@ -3804,13 +3835,22 @@
     toggle.checked = true;
     const disposalSelect = document.getElementById('appLeftoverDisposal');
     const irreversible = document.getElementById('appLeftoverIrreversible');
+    const secureNote = document.getElementById('appLeftoverSecureNote');
     const card = document.getElementById('appLeftoverCard');
+    // Ana onay penceresindeki aynı not: güvenli silmede SSD/APFS'te tam yok etme garanti edilmez.
+    if (secureNote) secureNote.textContent = SECURE_DELETE_NOTE;
     // Onay penceresiyle aynı kural: kalıcı biçimde kırmızı + "geri alınamaz"; Çöp Sepeti'nde eski görünüm.
     const applyTone = () => {
       const mode = disposalSelect ? disposalSelect.value : 'Trash';
       const danger = mode !== 'Trash';
       document.getElementById('appLeftoverSummary').textContent = [summary, MODE_TAIL[mode]].filter(Boolean).join(' ');
       if (irreversible) irreversible.hidden = !danger;
+      if (secureNote) secureNote.hidden = mode !== 'SecureDelete';
+      // Görünen uyarılar pencerenin tanımına dahil: ekran okuyucu açılışta hepsini okur.
+      const described = ['appLeftoverSummary'];
+      if (irreversible && !irreversible.hidden) described.push('appLeftoverIrreversible');
+      if (secureNote && !secureNote.hidden) described.push('appLeftoverSecureNote');
+      modal.setAttribute('aria-describedby', described.join(' '));
       confirmBtn.textContent = danger ? 'Kalıcı Olarak Kaldır' : 'Kaldır';
       confirmBtn.classList.toggle('bg-error', danger);
       confirmBtn.classList.toggle('text-on-primary', danger);
@@ -4023,6 +4063,7 @@
           return;
         }
         installedApps = Array.isArray(res.data?.apps) ? res.data.apps : [];
+        renderScanNotice('appsNotice', res.data?.issues);
         activeAppsFilter = 'all';
         syncAppsFilterChips();
         renderAppsList();
@@ -4604,6 +4645,26 @@
     }
   }
 
+  /**
+   * Arka uç hatasında ekran "yükleniyor…" yer tutucularında takılı kalmaz: toplamlar "—", kırılım ve
+   * günlük "okunamadı" der. Neden `#statsLoadError` bandındadır; tekrar deneme "Yenile" düğmesidir.
+   */
+  function showStatisticsUnavailable() {
+    const dash = '<span class="font-headline-sm text-headline-sm text-on-surface-variant">—</span>';
+    const cleaned = document.getElementById('statsCleanedDisplay');
+    if (cleaned) cleaned.innerHTML = dash;
+    const tasks = document.getElementById('statsTasksDisplay');
+    if (tasks) tasks.innerHTML = dash;
+    const breakdown = document.getElementById('statsBreakdown');
+    if (breakdown) {
+      breakdown.innerHTML = '<div class="col-span-full p-4 rounded-xl bg-[#FFF8EC] border border-[#2C3442]/20 text-center font-body-sm text-on-surface-variant">Kayıtlar okunamadı. Yenile ile yeniden deneyin.</div>';
+    }
+    const body = document.getElementById('statsHistoryTableBody');
+    if (body) {
+      body.innerHTML = '<tr><td colspan="5" class="py-4 text-center text-on-surface-variant font-body-sm">Geçmiş kayıtlar okunamadı.</td></tr>';
+    }
+  }
+
   async function fetchStatisticsDetailed(triggerBtn = null) {
     const refreshBtn = triggerBtn || document.getElementById('statsRefreshBtn');
     if (refreshBtn) {
@@ -4639,6 +4700,7 @@
       return;
     }
 
+    showStatisticsUnavailable();
     if (triggerBtn) {
       showResultMotion(triggerBtn, false, ipcErrorMessage(res.error));
     }
@@ -4895,6 +4957,24 @@
           return;
         }
 
+        // Geçersiz sayı sessizce kelepçelenmez: alan adı ve aralıkla reddedilir, kutu işaretlenir.
+        const numberInputs = {
+          quickCleanAgeDays: quickCleanAgeInput,
+          clutterMinimumMb: clutterMinMbInput,
+          clutterMinimumAgeDays: clutterAgeDaysInput,
+          largeAppGb: largeAppGbInput,
+        };
+        const problems = validateForm(Object.fromEntries(
+          Object.entries(numberInputs).map(([key, input]) => [key, input ? input.value : undefined]),
+        ));
+        Object.values(numberInputs).forEach((input) => input?.removeAttribute('aria-invalid'));
+        if (problems.length) {
+          problems.forEach((problem) => numberInputs[problem.key]?.setAttribute('aria-invalid', 'true'));
+          numberInputs[problems[0].key]?.focus();
+          showResultMotion(saveBtn, false, problems.map((problem) => problem.message).join(' '));
+          return;
+        }
+
         saveBtn.disabled = true;
         MacCareMotion.setButtonBusy(saveBtn, true, 'Kaydediliyor…');
 
@@ -4903,20 +4983,20 @@
           ? 'Koyu'
           : (themeSystemRadio?.checked ? 'Sistem' : 'Açık');
 
-        // Formdaki sayısal eşikler önceliklidir; geçersiz girişte prefs
-        // önbelleği, o da yoksa bilinen sabit varsayılanlar kullanılır.
-        const quickCleanAgeDays = parseBoundedInt(quickCleanAgeInput?.value, 1, 3650,
+        // Sayısal eşikler yukarıda doğrulandı (tam sayı, aralık içinde); kutu sayfada yoksa kayıtlı değer kalır.
+        const numberOf = (input, fallback) => (input ? Number(String(input.value).trim()) : fallback);
+        const quickCleanAgeDays = numberOf(quickCleanAgeInput,
           currentPrefs.quickCleanAgeDays ?? currentPrefs.quick_clean_age_days ?? 30);
-        // clutterMinimumBytes: MB girdisi * 1024 * 1024; geçersiz girişte kayıtlı değer.
+        // clutterMinimumBytes: MB girdisi * 1024 * 1024.
         const clutterBytesFallback = currentPrefs.clutterMinimumBytes ?? currentPrefs.clutter_minimum_bytes ?? 524288000;
-        const clutterMinimumBytes = parseBoundedInt(clutterMinMbInput?.value, 1, 10240,
+        const clutterMinimumBytes = numberOf(clutterMinMbInput,
           Math.max(1, Math.round(clutterBytesFallback / (1024 * 1024)))) * 1024 * 1024;
-        // clutterMinimumAgeDays: yeni gün girdisi (prefClutterAgeDays)
-        const clutterMinimumAgeDays = parseBoundedInt(clutterAgeDaysInput?.value, 1, 3650,
+        // clutterMinimumAgeDays: gün girdisi (prefClutterAgeDays)
+        const clutterMinimumAgeDays = numberOf(clutterAgeDaysInput,
           currentPrefs.clutterMinimumAgeDays ?? currentPrefs.clutter_minimum_age_days ?? 30);
-        // largeAppBytes: GB girdisi * 1024³; geçersiz girişte kayıtlı değer.
+        // largeAppBytes: GB girdisi * 1024³.
         const largeAppFallback = currentPrefs.largeAppBytes ?? currentPrefs.large_app_bytes ?? LARGE_APP_DEFAULT_BYTES;
-        const largeAppBytes = parseBoundedInt(largeAppGbInput?.value, 1, 512,
+        const largeAppBytes = numberOf(largeAppGbInput,
           Math.max(1, Math.round(largeAppFallback / (1024 * 1024 * 1024)))) * 1024 * 1024 * 1024;
 
         const updatedPrefs = {
@@ -4964,16 +5044,6 @@
         }
       });
     }
-  }
-
-  /**
-   * Sayısal eşik girişini güvenle oku: aralık dışı/geçersiz değerde
-   * fallback değerine düşer (prefs.rs validate'in reddedeceği payload üretmez).
-   */
-  function parseBoundedInt(raw, min, max, fallback) {
-    const parsed = Number.parseInt(String(raw ?? '').trim(), 10);
-    if (Number.isNaN(parsed)) return fallback;
-    return Math.min(max, Math.max(min, parsed));
   }
 
   // Global API for external or test callers

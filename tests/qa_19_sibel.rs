@@ -219,6 +219,34 @@ fn s01_app_inventory_names_sizes_and_flags() {
     assert!(scan.issues.iter().any(|i| i.starts_with("Link.app")));
 }
 
+/// P19-B12: Uygulamalar ekranı tarama sorunlarını gösterir; metin Türkçe olmalı (ham İngilizce
+/// sabit kullanıcıya gitmez).
+#[test]
+fn s01_app_scan_issues_reach_the_screen_in_turkish() {
+    let _s = serial();
+    let (_g, home) = fake_home();
+    let apps = home.join("Applications");
+    write(&apps.join("Broken.app"), b"i am a file");
+    let scan = apps_cmd::scan_apps_at(
+        &home,
+        &roots(&home),
+        &std::sync::atomic::AtomicBool::new(false),
+        |_| {},
+    )
+    .unwrap();
+    assert_eq!(scan.issues.len(), 1, "{:?}", scan.issues);
+    assert!(
+        scan.issues[0].starts_with("Broken.app"),
+        "{:?}",
+        scan.issues
+    );
+    assert!(
+        !scan.issues[0].contains("same-device"),
+        "ham İngilizce sabit: {:?}",
+        scan.issues
+    );
+}
+
 #[test]
 fn s01_missing_roots() {
     let _s = serial();

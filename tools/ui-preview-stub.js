@@ -110,10 +110,12 @@
   const scenarioBuilder = () => SCENARIOS[state.scenario === 'readonly' ? 'full' : state.scenario];
 
   // Arka uç `to_dto` gibi: `limit` aşan çocuklar tek "… diğer N öğe" düğümünde (kind 'folded') toplanır.
-  function toDto(node, depth, limit) {
+  // Arka uç `Scope::is_personal` gibi: ev klasörünün doğrudan çocuğu olan kişisel klasörler `personal`.
+  const PERSONAL = ['Desktop', 'Documents', 'Downloads', 'Movies', 'Music', 'Pictures'];
+  function toDto(node, depth, limit, parentName = null) {
     const all = depth > 0 ? node.children : [];
     const kept = limit > 0 ? all.slice(0, limit) : all;
-    const children = kept.map((child) => toDto(child, depth - 1, 60));
+    const children = kept.map((child) => toDto(child, depth - 1, 60, node.name));
     const rest = all.slice(kept.length);
     if (rest.length) {
       const sum = (key) => rest.reduce((total, child) => total + child[key], 0);
@@ -125,7 +127,8 @@
     return {
       name: node.name, kind: node.kind, logical: node.logical, allocated: node.allocated,
       files: node.files, dirs: node.dirs, modifiedUnixSeconds: node.modifiedUnixSeconds,
-      protected: node.protected, childCount: node.children.length, children,
+      protected: node.protected, personal: parentName === '~' && PERSONAL.includes(node.name),
+      childCount: node.children.length, children,
     };
   }
 

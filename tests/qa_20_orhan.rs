@@ -193,6 +193,61 @@ fn t1_folded_label_counts_every_remaining_item() {
     );
 }
 
+/// P12-E7: ev klasöründeki kişisel klasörler (İndirilenler, Belgeler, …) `personal` işaretlenir; arayüz
+/// "tümünü seç" ve ⌘A'da bunları atlar (tek tek tıklanınca seçilir). Yalnız ev klasörünün DOĞRUDAN
+/// çocukları kişiseldir; ad büyük/küçük harfe bakmaz; başka kökte hiçbir şey kişisel değildir.
+#[test]
+fn t1_personal_home_folders_are_flagged_for_the_select_all_policy() {
+    let _serial = serial();
+    let (_guard, home) = home();
+    for dir in [
+        "Downloads",
+        "Documents",
+        "Desktop",
+        "Movies",
+        "Music",
+        "Pictures",
+        "Projeler",
+        "Library/Caches",
+        "Projeler/Documents",
+    ] {
+        write(&home.join(dir).join("f.bin"), 4096);
+    }
+    let dto = scan(&home, "");
+    let mut personal: Vec<&str> = dto
+        .root
+        .children
+        .iter()
+        .filter(|child| child.personal)
+        .map(|child| child.name.as_str())
+        .collect();
+    personal.sort_unstable();
+    assert_eq!(
+        personal,
+        [
+            "Desktop",
+            "Documents",
+            "Downloads",
+            "Movies",
+            "Music",
+            "Pictures"
+        ]
+    );
+    // Bir alt klasördeki aynı adlı klasör kişisel sayılmaz.
+    let projeler = dto
+        .root
+        .children
+        .iter()
+        .find(|c| c.name == "Projeler")
+        .unwrap();
+    let sub = cmd::get_disk_map_children_at(dto.scan_id, &seg(&["Projeler"]), 1, 0).unwrap();
+    assert!(!projeler.personal);
+    assert!(sub.children.iter().all(|child| !child.personal), "{sub:?}");
+    // Kök olarak İndirilenler seçilince çocukları kişisel değildir.
+    let downloads = scan(&home, "Downloads");
+    assert!(downloads.root.children.iter().all(|child| !child.personal));
+}
+
 /// Etiket sayısı kalan ÖĞE sayısıdır: klasörler birer öğe, tarayıcının katladığı dosya düğümü
 /// içerdiği dosya sayısı kadar.
 #[test]

@@ -102,5 +102,31 @@
     return text;
   }
 
-  return { changedFields, unsavedNote };
+  /**
+   * Sayısal eşikler: aralık ve cümleler arka uçtaki `BOUNDS` ile aynıdır (`persistence.rs`). Geçersiz
+   * değer kelepçelenmez; kaydetme reddedilir ve alan adı + aralık söylenir. `undefined` (kutu yok)
+   * denetlenmez.
+   */
+  const RANGES = [
+    { key: 'quickCleanAgeDays', min: 1, max: 3650, message: 'Hızlı temizlik yaşı 1 ile 3650 gün arasında olmalı.' },
+    { key: 'clutterMinimumMb', min: 1, max: 10240, message: 'Büyük dosya eşiği 1 ile 10240 MB arasında olmalı.' },
+    { key: 'clutterMinimumAgeDays', min: 1, max: 3650, message: 'Eski indirilenler eşiği 1 ile 3650 gün arasında olmalı.' },
+    { key: 'largeAppGb', min: 1, max: 512, message: 'Büyük uygulama eşiği 1 ile 512 GB arasında olmalı.' },
+  ];
+
+  function validateForm(form) {
+    const problems = [];
+    RANGES.forEach((range) => {
+      const raw = form && form[range.key];
+      if (raw === undefined) return;
+      const text = String(raw === null ? '' : raw).trim();
+      const value = text === '' ? NaN : Number(text);
+      if (!Number.isInteger(value) || value < range.min || value > range.max) {
+        problems.push({ key: range.key, message: range.message });
+      }
+    });
+    return problems;
+  }
+
+  return { changedFields, unsavedNote, validateForm };
 });

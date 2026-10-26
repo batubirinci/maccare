@@ -284,3 +284,18 @@ test('fitLabel: sığan ad aynen döner, sığmayan … ile kısalır', () => {
   assert.equal(fitLabel('çğışöü-uzun-ad', 49, 7), 'çğışöü…');
   assert.equal(fitLabel('😀😀😀😀', 21, 7), '😀😀…', 'vekil çift bölünmez');
 });
+
+test('selectAll: kişisel ev klasörleri toplu seçime girmez ama tek tek seçilebilir (P12-E7)', () => {
+  const mk = (name, extra = {}) => ({ node: { name, kind: 'dir', allocated: 10, protected: false, ...extra }, segments: [name] });
+  const entries = [mk('Downloads', { personal: true }), mk('Documents', { personal: true }), mk('Projeler'), mk('Library', { protected: true })];
+  const all = selectAll(entries, true, new Map());
+  assert.deepEqual([...all.selection.keys()], ['Projeler']);
+  assert.equal(all.skippedPersonal, 2);
+  assert.equal(all.skippedProtected, 3, 'korunan + kişisel: toplam atlanan');
+  // Aralık seçimi (Shift) aynı politikayı izler.
+  const range = rangeSelect(entries, 0, 2, true, new Map());
+  assert.deepEqual([...range.selection.keys()], ['Projeler']);
+  // Tek tek (normalizeSelection) kişisel klasörü seçer: kullanıcı bilerek tıklıyor.
+  const one = normalizeSelection(new Map(), [entries[0]], true);
+  assert.deepEqual([...one.selection.keys()], ['Downloads']);
+});

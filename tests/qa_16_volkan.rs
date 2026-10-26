@@ -1442,6 +1442,13 @@ fn s05_unreadable_cache_folder_is_reported_in_scan_issues() {
     assert_eq!(count(&result, "Caches"), 1);
     assert_eq!(result.issues.len(), 1, "{:?}", result.issues);
     assert!(result.issues[0].contains("locked"), "{:?}", result.issues);
+    // Kullanıcıya giden satır Türkçe ve eyleme yönelik: ham `os error` yok (P16-B13).
+    assert!(
+        !result.issues[0].contains("os error"),
+        "{:?}",
+        result.issues
+    );
+    assert!(result.issues[0].contains("izin"), "{:?}", result.issues);
 }
 
 /// Kök bir sembolik bağlantıysa hiç taranmaz; neden `issues` içinde, İngilizce.

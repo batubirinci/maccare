@@ -382,7 +382,9 @@
     const entries = state.node ? currentChildren() : [];
     header.hidden = state.tab === 'kinds' || entries.length === 0;
     if (header.hidden) return;
-    const selectableEntries = entries.filter((entry) => selectable(entry.node));
+    // Toplu seçim kişisel ev klasörlerini (İndirilenler, Belgeler, …) içermez; tek tek seçilir.
+    const selectableEntries = entries.filter((entry) => selectable(entry.node) && !entry.node.personal);
+    const hasPersonal = entries.some((entry) => selectable(entry.node) && entry.node.personal);
     const selected = selectableEntries.filter((entry) => state.selection.has(keyOf(entry.segments))).length;
     box.disabled = state.busy || selectableEntries.length === 0;
     box.checked = selectableEntries.length > 0 && selected === selectableEntries.length;
@@ -395,9 +397,10 @@
     if (hint) {
       const loaded = ((state.node && state.node.children) || []).filter((child) => child.kind !== 'folded').length;
       const truncated = state.tab === 'folders' && (state.node.childCount || 0) > loaded && !state.showAll;
-      hint.textContent = truncated
+      const base = truncated
         ? `Tek tık seçer · çift tık klasöre girer · yalnız yüklü ${selectableEntries.length} öğe seçilir ("Tüm öğeleri göster" ile gerisini yükle).`
         : 'Tek tık seçer · çift tık klasöre girer';
+      hint.textContent = hasPersonal ? `${base} · Kişisel klasörler toplu seçime dahil değildir.` : base;
     }
   }
 
@@ -465,7 +468,9 @@
     if (result.added) parts.push(`${result.added} öğe seçildi`);
     if (result.absorbed) parts.push(`${result.absorbed} alt öğe üst klasöre katıldı`);
     if (result.blocked && result.blocked.length) parts.push(`${result.blocked.length} öğe, seçili üst klasörün içinde olduğu için eklenmedi`);
-    if (result.skippedProtected) parts.push(`${result.skippedProtected} korunan veya özet satırı atlandı`);
+    const skippedOther = (result.skippedProtected || 0) - (result.skippedPersonal || 0);
+    if (skippedOther > 0) parts.push(`${skippedOther} korunan veya özet satırı atlandı`);
+    if (result.skippedPersonal) parts.push(`${result.skippedPersonal} kişisel klasör toplu seçime dahil değil; tek tek seçebilirsiniz`);
     return parts.join(' · ');
   }
 
