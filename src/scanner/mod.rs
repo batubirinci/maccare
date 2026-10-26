@@ -250,7 +250,13 @@ pub fn scan_kinds_with_opener(
                     let is_package = if kind.is_personal() {
                         extension.is_some()
                     } else {
-                        extension.is_some_and(|extension| extension == "app")
+                        // Bir `.app` yalnız `Contents` klasörü varsa pakettir: kimliği `.app` ile
+                        // biten önbellek klasörü (`com.vendor.app`) paket değildir. APFS'te büyük/küçük
+                        // harf ayrımı yoktur (`Foo.APP` da paket).
+                        extension.is_some_and(|extension| extension.eq_ignore_ascii_case("app"))
+                            && directory
+                                .symlink_metadata(Path::new(&name).join("Contents"))
+                                .is_ok_and(|contents| contents.is_dir())
                     };
                     if !is_package {
                         match directory.open_dir(&name) {

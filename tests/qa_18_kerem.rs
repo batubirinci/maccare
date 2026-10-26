@@ -1160,6 +1160,34 @@ fn p17_b7_a_quick_clean_with_a_corrupt_ledger_reports_a_note_and_no_file_issue()
     );
 }
 
+// ----------------------------------------- salt okunur okuma (P16-B8) ve kilit yarışları
+
+#[test]
+fn read_preferences_never_creates_the_state_folder_and_reads_what_is_there() {
+    let (_guard, home) = fake_home();
+    let loaded = LocalStore::read_preferences(&home);
+    assert_eq!(loaded.value, Preferences::default());
+    assert!(loaded.issue.is_none());
+    assert!(
+        !home.join("Library").exists(),
+        "salt okunur okuma hiçbir klasör oluşturmaz"
+    );
+
+    prefs::save_preferences_at(&home, &custom_dto()).unwrap();
+    let loaded = LocalStore::read_preferences(&home);
+    assert_eq!(loaded.value.quick_clean_age_days, 12);
+    assert!(loaded.issue.is_none());
+
+    // Bozuk dosya: kurtarılan alanlar ve sorun yine gelir.
+    write_state(
+        &home,
+        "preferences.toml",
+        b"quick_clean_age_days = 0\nreduce_motion = true\n",
+    );
+    let loaded = LocalStore::read_preferences(&home);
+    assert!(loaded.value.reduce_motion && loaded.issue.is_some());
+}
+
 // ------------------------------------------------------------- S04 · istatistik
 
 #[test]
@@ -2004,7 +2032,6 @@ fn s09_eight_threads_with_separate_handles_lose_no_update() {
 }
 
 #[test]
-#[ignore = "BUG P18-B11: kilitsiz okuma, atomik rename ile yarışınca 'state file changed while opening' diye varsayılana düşer"]
 fn bug_p18_b11_lock_free_reads_never_fail_while_a_save_renames_the_file() {
     let (_guard, home) = fake_home();
     prefs::save_preferences_at(&home, &recording_dto()).unwrap();
@@ -2127,7 +2154,6 @@ fn s09_three_processes_share_the_ledger_through_the_flock() {
 }
 
 #[test]
-#[ignore = "BUG P18-B12: iki süreç ilk kez .state.lock'u aynı anda oluşturursa biri ENOENT ile düşer (APFS openat(O_CREAT) yarışı; yeniden deneme yok)"]
 fn bug_p18_b12_first_ever_concurrent_lock_creation_does_not_fail() {
     let mut failures = Vec::new();
     for round in 0..8 {

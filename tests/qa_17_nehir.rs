@@ -2681,7 +2681,6 @@ fn n27b_statistics_write_failure_still_completes_the_clean_and_names_the_cause()
 }
 
 #[test]
-#[ignore = "BUG P17-B9: Hızlı Tarama paket tanımı `extension == \"app\"` ile büyük/küçük harfe duyarlı; APFS'te `Foo.APP` paket sayılmaz ve içindeki dosyalar aday olur"]
 fn n28_quick_scan_treats_an_upper_case_app_bundle_as_a_package() {
     let _s = serial();
     let sb = sandbox();

@@ -16,9 +16,7 @@ const LIGHT_PAGE: Rgba = (0xFF, 0xF8, 0xEC, 0xFF);
 
 /// Kayıtlı görünüm seçimi; tercih yoksa ya da okunamıyorsa varsayılan (Açık).
 pub(crate) fn appearance_for(home: &Path) -> Appearance {
-    LocalStore::for_home(home)
-        .map(|store| store.load_preferences().value.appearance)
-        .unwrap_or_default()
+    LocalStore::read_preferences(home).value.appearance
 }
 
 /// `ui/theme-boot.js` bu veriyi okur. Yalnız bilinen üç değerden birinin Türkçe adı geçer

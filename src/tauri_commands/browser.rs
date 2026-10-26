@@ -183,9 +183,10 @@ pub(crate) fn clean_browser_with_mode(
             }
             Err(error) => {
                 report.failed_count += 1;
-                report
-                    .issues
-                    .push(format!("{display}: {}", super::describe_error(&error)));
+                report.issues.push(super::issue_line(
+                    Path::new(&display),
+                    &super::describe_error(&error),
+                ));
             }
         }
     }
