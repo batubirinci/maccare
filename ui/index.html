@@ -63,9 +63,31 @@
 
   <!-- KARANLIK MOD — Warm Retro-Tech koyu palet (html.dark altında) -->
   <style id="maccare-dark">
+    /* Renk belirteçleri (tailwind.config: `rgb(var(--c-x) / <alpha-value>)`): açık değerler ui/tw.config.js'deki
+       eski sabitlerle aynıdır; koyu değerler aşağıdaki eski yama kurallarından taşındı. */
+    :root {
+      --c-surface-lowest: 255 255 255;
+      --c-surface-high: 224 232 251;
+      --c-surface-low: 240 243 255;
+      --c-surface: 231 238 255;
+      --c-on-surface: 20 28 41;
+      --c-on-surface-variant: 88 65 64;
+      --c-secondary: 0 106 101;
+      --c-primary: 174 47 52;
+      --c-tertiary-container: 190 150 49;
+    }
     html.dark {
       color-scheme: dark;
       background-color: #171C26;
+      --c-surface-lowest: 36 44 58;
+      --c-surface-high: 51 61 80;
+      --c-surface-low: 43 52 68;
+      --c-surface: 43 52 68;
+      --c-on-surface: 242 237 227;
+      --c-on-surface-variant: 185 192 204;
+      --c-secondary: 78 205 196;
+      --c-primary: 255 138 138;
+      --c-tertiary-container: 232 199 102;
     }
     html.dark body {
       background-color: #1B212C !important;
@@ -78,9 +100,6 @@
     html.dark .bg-\[\#FFF8EC\]\/90 {
       background-color: rgba(23, 28, 38, 0.92) !important;
     }
-    html.dark .hover\:bg-\[\#FFF8EC\]\/60:hover {
-      background-color: rgba(38, 46, 60, 0.6) !important;
-    }
     html.dark .hover\:bg-\[\#FFF8EC\]:hover {
       background-color: #232B39 !important;
     }
@@ -92,34 +111,8 @@
     }
 
     /* ---- Kart yüzeyleri ---- */
-    html.dark .bg-surface-container-lowest {
-      background-color: #242C3A !important;
-    }
-    html.dark .bg-surface-container-low,
-    html.dark .bg-surface-container {
-      background-color: #2B3444 !important;
-    }
-    html.dark .bg-surface-container-high {
-      background-color: #333D50 !important;
-    }
-    html.dark .hover\:bg-surface-container-low:hover {
-      background-color: #2B3444 !important;
-    }
-    html.dark .hover\:bg-surface-container-high:hover {
-      background-color: #333D50 !important;
-    }
-    html.dark .hover\:bg-surface:hover {
-      background-color: #1B212C !important;
-    }
 
     /* ---- Ink: metin ve konturlar ---- */
-    html.dark .text-on-surface,
-    html.dark .hover\:text-on-surface:hover {
-      color: #F2EDE3 !important;
-    }
-    html.dark .text-on-surface-variant {
-      color: #B9C0CC !important;
-    }
     html.dark .border-\[\#2C3442\],
     html.dark .hover\:border-\[\#2C3442\]:hover {
       border-color: #F2EDE3 !important;
@@ -158,9 +151,6 @@
     }
 
     /* ---- Primary: coral vurgu ve container koyuda da coral kalır ---- */
-    html.dark .bg-primary {
-      background-color: #FF6B6B !important;
-    }
     html.dark .text-on-primary {
       color: #141C29 !important;
     }
@@ -177,18 +167,6 @@
     }
     html.dark .bg-primary-container\/30 {
       background-color: rgba(255, 107, 107, 0.26) !important;
-    }
-    html.dark .bg-primary-container\/20 {
-      background-color: rgba(255, 107, 107, 0.18) !important;
-    }
-    html.dark .text-primary {
-      color: #FF8A8A !important;
-    }
-    html.dark .border-primary {
-      border-color: #FF8A8A !important;
-    }
-    html.dark .border-secondary {
-      border-color: #4ECDC4 !important;
     }
 
     /* ---- Secondary: teal rozetler parlak kalır, üzerindeki ink koyulaşır ---- */
@@ -207,9 +185,6 @@
     html.dark .bg-secondary-container\/40 {
       background-color: rgba(78, 205, 196, 0.24) !important;
     }
-    html.dark .text-secondary {
-      color: #4ECDC4 !important;
-    }
 
     /* ---- Tertiary: sıcak sarı dolgular ---- */
     html.dark .bg-tertiary-fixed {
@@ -221,19 +196,10 @@
     html.dark .bg-tertiary-fixed\/60 {
       background-color: rgba(255, 223, 155, 0.16) !important;
     }
-    html.dark .text-tertiary-container {
-      color: #E8C766 !important;
-    }
 
     /* ---- Hata durumu ---- */
-    html.dark .bg-error-container {
-      background-color: #5C2A2A !important;
-    }
     html.dark .bg-error-container\/40 {
       background-color: rgba(185, 26, 26, 0.38) !important;
-    }
-    html.dark .bg-error-container\/30 {
-      background-color: rgba(92, 42, 42, 0.3) !important;
     }
     html.dark .hover\:bg-error-container:hover {
       background-color: #5C2A2A !important;

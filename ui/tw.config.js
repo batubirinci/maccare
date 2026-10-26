@@ -1,5 +1,7 @@
 /** MacCare Tailwind config — index.html'deki eski #tailwind-config bloğunun birebir kopyası.
  *  Statik derleme: npx tailwindcss@3.4.17 -c ui/tw.config.js -i ui/tw-input.css -o ui/assets/vendor/tailwind.css --minify */
+// Yüzey ve metin renkleri belirteçtir: değerler ui/index.html'de `:root` (açık) ve `html.dark` (koyu) altındaki `--c-*`
+// değişkenleridir; koyu tema bu renkler için bir değişken takasıdır, ayrı `!important` yaması yoktur.
 module.exports = {
   darkMode: "class",
   content: ["ui/index.html", "ui/app.js", "ui/diskmap.js"],
@@ -8,13 +10,13 @@ module.exports = {
       colors: {
         "on-secondary": "#ffffff",
         "tertiary": "#785a00",
-        "surface-container-low": "#f0f3ff",
+        "surface-container-low": "rgb(var(--c-surface-low) / <alpha-value>)",
         "on-tertiary": "#ffffff",
-        "primary": "#ae2f34",
+        "primary": "rgb(var(--c-primary) / <alpha-value>)",
         "on-error-container": "#93000a",
         "background": "#f9f9ff",
         "on-tertiary-fixed": "#251a00",
-        "on-surface": "#141c29",
+        "on-surface": "rgb(var(--c-on-surface) / <alpha-value>)",
         "on-secondary-fixed": "#00201e",
         "secondary-container": "#79f3ea",
         "on-background": "#141c29",
@@ -24,9 +26,9 @@ module.exports = {
         "surface-tint": "#ae2f34",
         "error": "#ba1a1a",
         "surface-variant": "#dbe3f5",
-        "surface-container-high": "#e0e8fb",
+        "surface-container-high": "rgb(var(--c-surface-high) / <alpha-value>)",
         "on-primary": "#ffffff",
-        "surface-container-lowest": "#ffffff",
+        "surface-container-lowest": "rgb(var(--c-surface-lowest) / <alpha-value>)",
         "primary-fixed-dim": "#ffb3b0",
         "tertiary-fixed": "#ffdf9b",
         "on-primary-fixed": "#410006",
@@ -35,12 +37,12 @@ module.exports = {
         "surface": "#f9f9ff",
         "inverse-on-surface": "#ebf1ff",
         "on-tertiary-container": "#433000",
-        "on-surface-variant": "#584140",
+        "on-surface-variant": "rgb(var(--c-on-surface-variant) / <alpha-value>)",
         "secondary-fixed-dim": "#5dd9d0",
         "surface-bright": "#f9f9ff",
         "on-primary-container": "#6d0010",
         "outline": "#8c706f",
-        "surface-container": "#e7eeff",
+        "surface-container": "rgb(var(--c-surface) / <alpha-value>)",
         "inverse-surface": "#29313f",
         "on-secondary-container": "#006f69",
         "outline-variant": "#e0bfbd",
@@ -50,8 +52,8 @@ module.exports = {
         "on-secondary-fixed-variant": "#00504c",
         "on-error": "#ffffff",
         "on-tertiary-fixed-variant": "#5b4300",
-        "secondary": "#006a65",
-        "tertiary-container": "#be9631",
+        "secondary": "rgb(var(--c-secondary) / <alpha-value>)",
+        "tertiary-container": "rgb(var(--c-tertiary-container) / <alpha-value>)",
         "primary-container": "#ff6b6b",
       },
       borderRadius: {
