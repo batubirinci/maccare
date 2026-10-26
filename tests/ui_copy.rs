@@ -775,3 +775,26 @@ fn states_notes_and_hints_say_plainly_what_they_do() {
     assert!(APP_JS.contains("yalnız Çöp Sepeti için kullanır"));
     assert!(APP_JS.contains("yeniden açmanız gerekebilir"));
 }
+
+/// P14-E5: "Güvenli sil" garanti ima eder ama SSD/APFS'de yok etme garanti edilmez (notun kendisi söyler): biçim ne
+/// yaptığıyla adlandırılır, "Üzerine yazarak sil".
+#[test]
+fn the_overwrite_mode_is_named_for_what_it_does() {
+    let found = offenders(&[
+        "Güvenli sil",
+        "Güvenli Sil",
+        "Güvenli silindi",
+        "güvenli silindi",
+        "Güvenli siliniyor…",
+        "güvenli silinemedi",
+        "güvenli silmeyle",
+    ]);
+    assert!(
+        found.is_empty(),
+        "{} yer:\n{}",
+        found.len(),
+        found.join("\n")
+    );
+    assert!(APP_JS.contains("SecureDelete: 'Üzerine yazarak sil'"));
+    assert!(INDEX_HTML.contains("<option value=\"SecureDelete\">Üzerine yazarak sil</option>"));
+}

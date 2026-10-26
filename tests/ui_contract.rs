@@ -2189,7 +2189,11 @@ fn disposal_menu_lives_in_confirm_modal_with_default_first() {
         "ilk seçenek varsayılan olmalı"
     );
     assert!(fill.contains("allowTrash || mode !== 'Trash'"));
-    for label in ["'Çöp Sepeti\\'ne taşı'", "'Kalıcı sil'", "'Güvenli sil'"] {
+    for label in [
+        "'Çöp Sepeti\\'ne taşı'",
+        "'Kalıcı sil'",
+        "'Üzerine yazarak sil'",
+    ] {
         assert!(APP_JS.contains(label), "app.js {label} içermeli");
     }
     let modal = js_function_body(APP_JS, "function showConfirmModal(");
@@ -2356,7 +2360,11 @@ fn texts_are_mode_neutral_with_mode_specific_tails() {
         .lines()
         .find(|line| line.contains("const DISPOSAL_FAIL"))
         .expect("DISPOSAL_FAIL tanımlı olmalı");
-    for text in ["'taşınamadı'", "'silinemedi'", "'güvenli silinemedi'"] {
+    for text in [
+        "'taşınamadı'",
+        "'silinemedi'",
+        "'üzerine yazılarak silinemedi'",
+    ] {
         assert!(fail.contains(text), "DISPOSAL_FAIL {text} içermeli");
     }
     for forbidden in [
@@ -4396,7 +4404,7 @@ fn every_button_accessible_name_contains_its_visible_text() {
 }
 
 /// P14-E3: AGENTS.md "güvenli silmede SSD/APFS notu ve FileVault önerisi zorunludur": uygulama
-/// kaldırma penceresi de ana onay penceresi gibi notu yalnız "Güvenli sil" seçiliyken gösterir ve
+/// kaldırma penceresi de ana onay penceresi gibi notu yalnız "Üzerine yazarak sil" seçiliyken gösterir ve
 /// ekran okuyucuya tanımının parçası olarak bildirir.
 #[test]
 fn uninstall_dialog_shows_the_secure_delete_note_only_for_secure_delete() {
@@ -4409,7 +4417,7 @@ fn uninstall_dialog_shows_the_secure_delete_note_only_for_secure_delete() {
     );
     assert!(
         modal.contains("secureNote.hidden = mode !== 'SecureDelete'"),
-        "yalnız Güvenli sil seçiliyken görünmeli"
+        "yalnız Üzerine yazarak sil seçiliyken görünmeli"
     );
     assert!(
         modal.contains("aria-describedby"),
@@ -5010,5 +5018,30 @@ fn no_element_carries_two_token_text_colours() {
         "{} çakışma:\n{}",
         clashes.len(),
         clashes.join("\n")
+    );
+}
+
+/// AGENTS.md / WCAG 2.5.8: her onay kutusu ve radyo düğmesi en az 24×24 px (`w-6 h-6`).
+#[test]
+fn every_checkbox_and_radio_is_at_least_24_px() {
+    let mut small = Vec::new();
+    for (name, source) in [
+        ("index.html", INDEX_HTML),
+        ("app.js", APP_JS),
+        ("diskmap.js", DISKMAP_JS),
+    ] {
+        for piece in source.split("<input").skip(1) {
+            let tag = &piece[..piece.find('>').unwrap_or(0)];
+            let is_toggle = tag.contains("type=\"checkbox\"") || tag.contains("type=\"radio\"");
+            if is_toggle && !tag.contains("w-6 h-6") {
+                small.push(format!("{name}: <input{tag}"));
+            }
+        }
+    }
+    assert!(
+        small.is_empty(),
+        "{} küçük hedef:\n{}",
+        small.len(),
+        small.join("\n")
     );
 }

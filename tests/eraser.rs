@@ -216,7 +216,7 @@ fn secure_delete_refuses_sparse_file_but_plain_delete_removes_it() {
     assert!(
         error
             .to_string()
-            .contains("seyrek ya da sıkıştırılmış dosya; güvenli silinemez"),
+            .contains("seyrek ya da sıkıştırılmış dosya; üzerine yazılarak silinemez"),
         "{error}"
     );
     assert_eq!(fs::metadata(path.join("sparse.bin")).unwrap().len(), size);

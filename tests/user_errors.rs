@@ -335,3 +335,39 @@ fn user_facing_messages_carry_no_developer_vocabulary() {
         found.join("\n")
     );
 }
+
+/// P14-E5: silme biçimi kullanıcı iletilerinde de "Üzerine yazarak sil" adıyla geçer (garanti ima eden "güvenli" yok).
+#[test]
+fn secure_delete_messages_use_the_overwrite_name() {
+    let files: &[(&str, &str)] = &[
+        ("eraser.rs", include_str!("../src/eraser.rs")),
+        (
+            "tauri_commands/helper.rs",
+            include_str!("../src/tauri_commands/helper.rs"),
+        ),
+    ];
+    let mut found = Vec::new();
+    for (name, source) in files {
+        for (index, line) in source.lines().enumerate() {
+            if line.trim_start().starts_with("//") {
+                continue;
+            }
+            for word in [
+                "güvenli silinemez",
+                "güvenli silinmedi",
+                "güvenli silme yarıda",
+                "Güvenli sil seçin",
+            ] {
+                if line.contains(word) {
+                    found.push(format!("{name}:{}: {word}", index + 1));
+                }
+            }
+        }
+    }
+    assert!(
+        found.is_empty(),
+        "{} yer:\n{}",
+        found.len(),
+        found.join("\n")
+    );
+}
