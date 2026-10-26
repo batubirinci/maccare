@@ -143,6 +143,7 @@ fn fake_browser_result() -> views::browser::BrowserView {
         ],
         issues: Vec::new(),
         inspected: 2,
+        cancelled: false,
     };
     views::browser::BrowserView {
         selected: vec![true, true],

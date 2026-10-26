@@ -38,7 +38,7 @@ use std::{
 };
 
 use model::DisposalMode;
-use tauri_commands::{apps, folders, quick, scan_control};
+use tauri_commands::{apps, browser as browser_cmd, folders, quick, scan_control};
 
 static SERIAL: Mutex<()> = Mutex::new(());
 
@@ -422,4 +422,67 @@ fn every_scan_command_runs_off_the_main_thread() {
         let is_async = attribute.contains("(async)") || before.trim_end().ends_with("pub async");
         assert!(is_async, "{name}: ana iş parçacığında koşuyor: {attribute}");
     }
+}
+
+/// P13-E2: Tarayıcı taraması da tek etkin tarama yuvasından geçer (AGENTS.md), iptal edilebilir ve iptal edilen
+/// tarama önceki sonucu bozmaz.
+#[test]
+fn a_cancelled_browser_scan_keeps_the_previous_results_usable() {
+    let _serial = serial();
+    let (_guard, home) = home();
+    let history = home.join("Library/Application Support/Google/Chrome/Default/History");
+    aged(&history, 512, 3);
+    let first = browser_cmd::scan_browser_with(&home, &AtomicBool::new(false), |_| {}).unwrap();
+    assert_eq!(first.entries.len(), 1, "{:?}", first.issues);
+    // Yeni bir dosya göründü ama tarama iptal edildi: önceki durum yerinde kalmalı.
+    aged(
+        &home.join("Library/Application Support/Google/Chrome/Default/Network/Cookies"),
+        256,
+        3,
+    );
+    assert_cancelled(browser_cmd::scan_browser_with(
+        &home,
+        &AtomicBool::new(true),
+        |_| {},
+    ));
+    let selection: Vec<_> = first
+        .entries
+        .iter()
+        .map(|entry| browser_cmd::BrowserSelectionDto {
+            browser: entry.browser.clone(),
+            profile: entry.profile.clone(),
+            category: entry.category.clone(),
+            path: entry.path.clone(),
+        })
+        .collect();
+    let report =
+        browser_cmd::clean_browser_with_mode(&home, &selection, DisposalMode::Delete).unwrap();
+    assert_eq!(report.moved_count, 1, "{:?}", report.issues);
+    assert!(!history.exists());
+}
+
+#[test]
+fn browser_scan_reports_how_many_entries_it_inspected() {
+    let _serial = serial();
+    let (_guard, home) = home();
+    for index in 0..40 {
+        aged(
+            &home.join(format!(
+                "Library/Caches/Google/Chrome/Default/Cache/f{index:02}.bin"
+            )),
+            64,
+            30,
+        );
+    }
+    let (seen, progress) = counted();
+    browser_cmd::scan_browser_with(&home, &AtomicBool::new(false), progress).unwrap();
+    assert_real_counter(&seen, 40);
+}
+
+#[test]
+fn the_browser_scan_command_takes_the_one_scan_slot() {
+    let source = include_str!("../src/tauri_commands/browser.rs");
+    let at = source.find("fn scan_browser(").expect("scan_browser");
+    let body = &source[at..at + source[at..].find("\n}\n").unwrap()];
+    assert!(body.contains("scan_control::run"), "{body}");
 }

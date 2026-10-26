@@ -87,8 +87,23 @@ fn relative_display(entry: &BrowserEntry) -> String {
 }
 
 /// Inventory browser data files (read-only) and cache them for the clean step.
+// Mevcut testlerin çağırdığı iptalsiz yol; uygulama `scan_browser_with` kullanır.
+#[allow(dead_code)]
 pub(crate) fn scan_browser_at(home: &Path) -> std::io::Result<BrowserScanDto> {
-    let mut result = browser::scan(home, SystemTime::now());
+    scan_browser_with(home, &std::sync::atomic::AtomicBool::new(false), |_| {})
+}
+
+/// `scan_browser_at` with the cancel flag and the real progress counter. A cancelled scan returns
+/// before storing any state, so the earlier results stay usable.
+pub(crate) fn scan_browser_with(
+    home: &Path,
+    cancelled: &std::sync::atomic::AtomicBool,
+    progress: impl FnMut(usize),
+) -> std::io::Result<BrowserScanDto> {
+    let mut result = browser::scan_cancellable(home, SystemTime::now(), cancelled, progress);
+    if result.cancelled {
+        return Err(super::scan_control::cancelled_error());
+    }
     // Parola ve otomatik doldurma dosyaları (Login Data, key4.db, logins.json, Form Values …)
     // ne listelenir, ne toplama katılır, ne de seçilebilir: MacCare bunları silmez.
     result
@@ -223,7 +238,7 @@ fn cached_entries() -> Option<Vec<BrowserEntry>> {
 #[tauri::command(async)]
 pub fn scan_browser() -> Result<BrowserScanDto, String> {
     let home = super::get_verified_home()?;
-    scan_browser_at(&home).map_err(|error| super::describe_error(&error))
+    super::scan_control::run(|cancelled, progress| scan_browser_with(&home, cancelled, progress))
 }
 
 /// FE entry point: move the confirmed browser selection to Trash.
