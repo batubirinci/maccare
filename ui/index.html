@@ -328,7 +328,7 @@
       gap: 0.25rem;
       padding: 0.2rem 0.65rem;
       border: 2px solid var(--motion-ink);
-      background-color: var(--motion-coral);
+      background-color: #7CF6EC;
       color: #141C29;
       font-family: 'Space Grotesk', ui-sans-serif, system-ui;
       font-weight: 800;
@@ -691,17 +691,24 @@
     html.modal-open { overflow: hidden; scrollbar-gutter: stable; }
     /* Onay pencereleri dar/kısa pencerede taşmaz: kart ekrana sığar, içerik kart içinde kayar. */
     #modalCard, #appLeftoverCard { max-height: 100%; overflow-y: auto; }
+    /* Düğme satırı kısa pencerede de görünür: kart kayarken altta yapışır (kartın 1.5rem iç boşluğu korunur) */
+    #modalCard > .maccare-modal-actions, #appLeftoverCard > .maccare-modal-actions {
+      position: sticky; bottom: 0; margin-bottom: -1.5rem; padding-bottom: 1.5rem; background: var(--motion-cream);
+    }
     /* Disk Haritası (diskmap.js) */
     .dm-canvas-wrap { position: relative; min-height: 320px; }
     #dmTreemap { display: block; border-radius: 12px; user-select: none; -webkit-user-select: none; }
     .dm-tile { cursor: pointer; touch-action: manipulation; outline: none; color: #2C3442; transform-box: fill-box; transform-origin: center; transition: transform 160ms var(--ease-spring); }
     .dm-tile-bg { stroke: #2C3442; stroke-width: 1.5; }
     .dm-tile:hover, .dm-tile.is-hover { transform: translate(-1px, -2px); }
-    .dm-tile:hover .dm-tile-bg, .dm-tile.is-hover .dm-tile-bg { fill: #FFD8A8; }
+    /* Hover türün rengini silmez: karo yalnız hafifçe parlar */
+    .dm-tile:hover .dm-tile-bg, .dm-tile.is-hover .dm-tile-bg { filter: brightness(1.06); }
+    /* Korunan konum seçilemez: kesikli çerçeve bunu renksiz de söyler */
+    .dm-tile.is-protected .dm-tile-bg { stroke-dasharray: 4 3; }
     .dm-tile:focus-visible { outline: none; }
     .dm-tile:focus-visible .dm-tile-bg { stroke: #2C3442; stroke-width: 3.5; stroke-dasharray: 8 4; }
-    .dm-nm { font: 600 12px Inter, "Helvetica Neue", Arial, sans-serif; fill: #2C3442; }
-    .dm-sz { font: 500 11px Inter, "Helvetica Neue", Arial, sans-serif; fill: #2C3442; opacity: 0.75; }
+    .dm-nm { font: 600 12px "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif; fill: #2C3442; }
+    .dm-sz { font: 600 11px "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif; fill: #2C3442; }
     .dm-ico { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
     .dm-ring { fill: none; stroke: #2C3442; stroke-width: 3; opacity: 0; transition: opacity 150ms var(--ease-smooth); }
     .dm-tile.is-selected .dm-ring { opacity: 1; }
@@ -879,27 +886,27 @@
             <span>Genel Bakış</span>
           </a>
           <!-- 2. Hızlı Temizlik -->
-          <a class="nav-item flex items-center gap-2.5 px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all font-body-sm text-body-sm border border-transparent" data-view="hizli-temizlik" href="#hizli-temizlik">
+          <a class="nav-item flex items-center gap-2.5 px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all font-body-sm text-body-sm border-2 border-transparent" data-view="hizli-temizlik" href="#hizli-temizlik">
             <span class="material-symbols-outlined text-[18px]" aria-hidden="true">mop</span>
             <span>Hızlı Temizlik</span>
           </a>
           <!-- 2b. Disk Haritası -->
-          <a class="nav-item flex items-center gap-2.5 px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all font-body-sm text-body-sm border border-transparent" data-view="disk-haritasi" href="#disk-haritasi">
+          <a class="nav-item flex items-center gap-2.5 px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all font-body-sm text-body-sm border-2 border-transparent" data-view="disk-haritasi" href="#disk-haritasi">
             <span class="material-symbols-outlined text-[18px]" aria-hidden="true">pie_chart</span>
             <span>Disk Haritası</span>
           </a>
           <!-- 3. Tarayıcı Temizliği -->
-          <a class="nav-item flex items-center gap-2.5 px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all font-body-sm text-body-sm border border-transparent" data-view="tarayici-temizligi" href="#tarayici-temizligi">
+          <a class="nav-item flex items-center gap-2.5 px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all font-body-sm text-body-sm border-2 border-transparent" data-view="tarayici-temizligi" href="#tarayici-temizligi">
             <span class="material-symbols-outlined text-[18px]" aria-hidden="true">travel_explore</span>
             <span>Tarayıcı Temizliği</span>
           </a>
           <!-- 4. Çift Dosyalar -->
-          <a class="nav-item flex items-center gap-2.5 px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all font-body-sm text-body-sm border border-transparent" data-view="cift-dosyalar" href="#cift-dosyalar">
+          <a class="nav-item flex items-center gap-2.5 px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all font-body-sm text-body-sm border-2 border-transparent" data-view="cift-dosyalar" href="#cift-dosyalar">
             <span class="material-symbols-outlined text-[18px]" aria-hidden="true">content_copy</span>
             <span>Çift Dosyalar</span>
           </a>
           <!-- 5. Fotoğraflar -->
-          <a class="nav-item flex items-center gap-2.5 px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all font-body-sm text-body-sm border border-transparent" data-view="fotograflar" href="#fotograflar">
+          <a class="nav-item flex items-center gap-2.5 px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all font-body-sm text-body-sm border-2 border-transparent" data-view="fotograflar" href="#fotograflar">
             <span class="material-symbols-outlined text-[18px]" aria-hidden="true">photo_library</span>
             <span>Fotoğraflar</span>
           </a>
@@ -908,12 +915,12 @@
         <div class="font-label-sm text-label-sm uppercase text-on-surface-variant px-3 pb-1.5 pt-4 tracking-wider">Yönetim</div>
         <nav aria-label="Yönetim" class="flex flex-col gap-1">
           <!-- 6. Uygulamalar -->
-          <a class="nav-item flex items-center gap-2.5 px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all font-body-sm text-body-sm border border-transparent" data-view="uygulamalar" href="#uygulamalar">
+          <a class="nav-item flex items-center gap-2.5 px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all font-body-sm text-body-sm border-2 border-transparent" data-view="uygulamalar" href="#uygulamalar">
             <span class="material-symbols-outlined text-[18px]" aria-hidden="true">apps</span>
             <span>Uygulamalar</span>
           </a>
           <!-- 7. Başlangıç -->
-          <a class="nav-item flex items-center gap-2.5 px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all font-body-sm text-body-sm border border-transparent" data-view="baslangic" href="#baslangic">
+          <a class="nav-item flex items-center gap-2.5 px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all font-body-sm text-body-sm border-2 border-transparent" data-view="baslangic" href="#baslangic">
             <span class="material-symbols-outlined text-[18px]" aria-hidden="true">rocket_launch</span>
             <span>Başlangıç</span>
           </a>
@@ -922,17 +929,17 @@
         <div class="font-label-sm text-label-sm uppercase text-on-surface-variant px-3 pb-1.5 pt-4 tracking-wider">Sistem</div>
         <nav aria-label="Sistem" class="flex flex-col gap-1">
           <!-- 8. Sistem İzleme -->
-          <a class="nav-item flex items-center gap-2.5 px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all font-body-sm text-body-sm border border-transparent" data-view="sistem-izleme" href="#sistem-izleme">
+          <a class="nav-item flex items-center gap-2.5 px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all font-body-sm text-body-sm border-2 border-transparent" data-view="sistem-izleme" href="#sistem-izleme">
             <span class="material-symbols-outlined text-[18px]" aria-hidden="true">monitoring</span>
             <span>Sistem İzleme</span>
           </a>
           <!-- 9. İstatistikler -->
-          <a class="nav-item flex items-center gap-2.5 px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all font-body-sm text-body-sm border border-transparent" data-view="istatistikler" href="#istatistikler">
+          <a class="nav-item flex items-center gap-2.5 px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all font-body-sm text-body-sm border-2 border-transparent" data-view="istatistikler" href="#istatistikler">
             <span class="material-symbols-outlined text-[18px]" aria-hidden="true">insights</span>
             <span>İstatistikler</span>
           </a>
           <!-- 10. Ayarlar -->
-          <a class="nav-item flex items-center gap-2.5 px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all font-body-sm text-body-sm border border-transparent" data-view="ayarlar" href="#ayarlar">
+          <a class="nav-item flex items-center gap-2.5 px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all font-body-sm text-body-sm border-2 border-transparent" data-view="ayarlar" href="#ayarlar">
             <span class="material-symbols-outlined text-[18px]" aria-hidden="true">settings</span>
             <span>Ayarlar</span>
           </a>
@@ -1050,7 +1057,7 @@
             </button>
           </div>
           <div class="flex flex-wrap items-center justify-between gap-3">
-            <p class="font-label-lg text-label-lg uppercase text-on-surface">Seçilen: <span id="overviewCleanableTotal" class="text-primary font-bold">0 B</span></p>
+            <p class="font-label-lg text-label-lg uppercase text-on-surface">Seçilen: <span id="overviewCleanableTotal" class="text-on-surface font-bold">0 B</span></p>
             <div class="flex flex-wrap gap-3">
               <p id="overviewSelectAllHint" class="basis-full font-body-sm text-body-sm text-on-surface-variant">Kişisel dosyalar (eski indirilenler, büyük dosyalar) yalnız tek tek seçilir.</p>
               <button id="overviewSelectAllBtn" type="button" disabled aria-describedby="overviewSelectAllHint" class="maccare-disableable px-4 py-3 rounded-xl bg-surface-container-lowest text-on-surface border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-lg text-label-lg uppercase cursor-pointer">Tümünü seç (0)</button>
@@ -1073,7 +1080,7 @@
                 Çöp Sepeti'ni göster
               </button>
             </div>
-            <div class="w-11 h-11 rounded-xl bg-primary-container/30 text-primary border-2 border-[#2C3442] flex items-center justify-center shrink-0">
+            <div class="w-11 h-11 rounded-xl bg-primary-container/30 text-on-surface border-2 border-[#2C3442] flex items-center justify-center shrink-0">
               <span class="material-symbols-outlined text-[24px]" aria-hidden="true">save</span>
             </div>
           </div>
@@ -1167,7 +1174,7 @@
                 </div>
                 <!-- Inset Storage Bar (tek dolgu: gerçek disk doluluk oranı) -->
                 <div class="w-full h-3 rounded-full bg-surface-container-lowest border-2 border-[#2C3442] p-0.5 overflow-hidden">
-                  <div id="ssdBarFill" class="h-full bg-primary-container rounded-full border-r border-[#2C3442] transition-all duration-300" style="width: 0%;"></div>
+                  <div id="ssdBarFill" class="h-full bg-secondary-fixed-dim rounded-full border-r border-[#2C3442] transition-all duration-300" style="width: 0%;"></div>
                 </div>
                 <div class="flex justify-between font-label-sm text-label-sm text-on-surface-variant uppercase">
                   <span>— Kullanılan</span>
@@ -1216,17 +1223,17 @@
           </section>
           <section aria-label="Ne taranır" class="grid maccare-cards gap-4">
             <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-4 shadow-[2px_2px_0px_#2C3442] flex flex-col gap-2">
-              <span class="material-symbols-outlined text-primary text-[24px]" aria-hidden="true">folder_zip</span>
+              <span class="material-symbols-outlined text-secondary text-[24px]" aria-hidden="true">folder_zip</span>
               <span class="font-label-lg text-label-lg uppercase text-on-surface font-bold">Önbellekler</span>
               <p class="font-body-sm text-body-sm text-on-surface-variant">~/Library/Caches — uygulamalar gerektiğinde yeniden üretir.</p>
             </div>
             <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-4 shadow-[2px_2px_0px_#2C3442] flex flex-col gap-2">
-              <span class="material-symbols-outlined text-primary text-[24px]" aria-hidden="true">description</span>
+              <span class="material-symbols-outlined text-secondary text-[24px]" aria-hidden="true">description</span>
               <span class="font-label-lg text-label-lg uppercase text-on-surface font-bold">Günlükler</span>
               <p class="font-body-sm text-body-sm text-on-surface-variant">~/Library/Logs — eski tanı ve kilitlenme kayıtları.</p>
             </div>
             <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-4 shadow-[2px_2px_0px_#2C3442] flex flex-col gap-2">
-              <span class="material-symbols-outlined text-primary text-[24px]" aria-hidden="true">code</span>
+              <span class="material-symbols-outlined text-secondary text-[24px]" aria-hidden="true">code</span>
               <span class="font-label-lg text-label-lg uppercase text-on-surface font-bold">Geliştirme artıkları</span>
               <p class="font-body-sm text-body-sm text-on-surface-variant">Xcode DerivedData, simülatör ve derleme önbellekleri.</p>
             </div>
@@ -1271,7 +1278,7 @@
             <div id="qcCardCaches" class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-5 shadow-[3px_3px_0px_#2C3442] flex flex-col justify-between gap-4 cursor-pointer">
               <div class="flex items-center justify-between">
                 <span class="font-label-md text-label-md text-on-surface uppercase font-bold flex items-center gap-2">
-                  <span class="material-symbols-outlined text-primary text-[20px]" aria-hidden="true">folder_zip</span>
+                  <span class="material-symbols-outlined text-secondary text-[20px]" aria-hidden="true">folder_zip</span>
                   Uygulama önbellekleri
                 </span>
                 <input id="qcCheckCaches" aria-label="Uygulama önbelleklerini seç" checked data-category="Caches" class="w-6 h-6 rounded accent-[#4ECDC4] border-2 border-[#2C3442] cursor-pointer" type="checkbox">
@@ -1374,7 +1381,7 @@
                   <span class="material-symbols-outlined text-[18px]" aria-hidden="true">straighten</span>
                   <span>Boyutu Ölç</span>
                 </button>
-                <button id="trashOpenBtn" type="button" class="flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-primary-container text-on-surface font-label-md uppercase font-bold border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] hover:translate-x-[1px] hover:translate-y-[1px] cursor-pointer">
+                <button id="trashOpenBtn" type="button" class="flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-surface-container-lowest text-on-surface font-label-md uppercase font-bold border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] hover:translate-x-[1px] hover:translate-y-[1px] cursor-pointer">
                   <span class="material-symbols-outlined text-[18px]" aria-hidden="true">folder_open</span>
                   <span><span lang="en">Finder</span>'da Aç</span>
                 </button>
@@ -1445,7 +1452,7 @@
               </div>
             </div>
             <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-4 shadow-[2px_2px_0px_#2C3442] flex flex-col gap-2">
-              <span class="material-symbols-outlined text-primary text-[24px]" aria-hidden="true">account_tree</span>
+              <span class="material-symbols-outlined text-secondary text-[24px]" aria-hidden="true">account_tree</span>
               <span class="font-label-lg text-label-lg uppercase text-on-surface font-bold">Ne yapar</span>
               <p class="font-body-sm text-body-sm text-on-surface-variant">Her klasörün gerçek ağırlığını ölçer; sabit bağlantılar bir kez sayılır, uygulama paketleri tek parça görünür.</p>
             </div>
@@ -1562,17 +1569,17 @@
           </section>
           <section aria-label="Ne taranır" class="grid maccare-cards gap-4">
             <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-4 shadow-[2px_2px_0px_#2C3442] flex flex-col gap-2">
-              <span class="material-symbols-outlined text-primary text-[24px]" aria-hidden="true">explore</span>
+              <span class="material-symbols-outlined text-secondary text-[24px]" aria-hidden="true">explore</span>
               <span class="font-label-lg text-label-lg uppercase text-on-surface font-bold" lang="en">Safari</span>
               <p class="font-body-sm text-body-sm text-on-surface-variant">Önbellek, geçmiş ve çerez dosyaları yalnız listelenir (salt okunur); temizlik ayrı onayla yapılır.</p>
             </div>
             <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-4 shadow-[2px_2px_0px_#2C3442] flex flex-col gap-2">
-              <span class="material-symbols-outlined text-primary text-[24px]" aria-hidden="true">language</span>
+              <span class="material-symbols-outlined text-secondary text-[24px]" aria-hidden="true">language</span>
               <span class="font-label-lg text-label-lg uppercase text-on-surface font-bold">Chrome</span>
               <p class="font-body-sm text-body-sm text-on-surface-variant">Profil başına önbellek ve veri dosyaları.</p>
             </div>
             <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-4 shadow-[2px_2px_0px_#2C3442] flex flex-col gap-2">
-              <span class="material-symbols-outlined text-primary text-[24px]" aria-hidden="true">travel_explore</span>
+              <span class="material-symbols-outlined text-secondary text-[24px]" aria-hidden="true">travel_explore</span>
               <span class="font-label-lg text-label-lg uppercase text-on-surface font-bold" lang="en">Firefox</span>
               <p class="font-body-sm text-body-sm text-on-surface-variant">Profil önbelleği ve veritabanları.</p>
             </div>
@@ -1672,8 +1679,8 @@
                     <span>Önbellek ve Çevrimdışı Veri</span>
                   </div>
                   <div class="flex items-center gap-2 ml-auto">
-                    <span class="browser-size-label font-bold text-primary" data-browser="Safari" data-category="Cache">0 B</span>
-                    <span class="browser-locked-badge hidden px-1.5 py-0.5 rounded bg-error-container text-error text-[11px] font-bold border border-error uppercase" data-browser="Safari" data-category="Cache" title="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez." aria-label="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez.">Açılamadı</span>
+                    <span class="browser-size-label font-bold text-on-surface" data-browser="Safari" data-category="Cache">0 B</span>
+                    <span class="browser-locked-badge hidden px-1.5 py-0.5 rounded bg-tertiary-fixed text-on-surface text-[11px] font-bold border border-[#2C3442] uppercase" data-browser="Safari" data-category="Cache" title="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez." aria-label="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez.">Açılamadı</span>
                   </div>
                 </label>
                 <label for="protectSafariCookies" class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 p-2.5 rounded-lg bg-[#FFF8EC] border border-[#2C3442]/20 cursor-pointer hover:bg-[#FFF4DC] transition-colors">
@@ -1683,7 +1690,7 @@
                   </div>
                   <div class="flex items-center gap-2 ml-auto">
                     <span class="browser-size-label font-bold text-on-surface" data-browser="Safari" data-category="Cookies">0 B</span>
-                    <span class="browser-locked-badge hidden px-1.5 py-0.5 rounded bg-error-container text-error text-[11px] font-bold border border-error uppercase" data-browser="Safari" data-category="Cookies" title="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez." aria-label="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez.">Açılamadı</span>
+                    <span class="browser-locked-badge hidden px-1.5 py-0.5 rounded bg-tertiary-fixed text-on-surface text-[11px] font-bold border border-[#2C3442] uppercase" data-browser="Safari" data-category="Cookies" title="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez." aria-label="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez.">Açılamadı</span>
                   </div>
                 </label>
                 <label for="safariCheckHistory" class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 p-2.5 rounded-lg bg-[#FFF8EC] border border-[#2C3442]/20 cursor-pointer hover:bg-[#FFF4DC] transition-colors">
@@ -1693,7 +1700,7 @@
                   </div>
                   <div class="flex items-center gap-2 ml-auto">
                     <span class="browser-size-label font-bold text-on-surface" data-browser="Safari" data-category="History">0 B</span>
-                    <span class="browser-locked-badge hidden px-1.5 py-0.5 rounded bg-error-container text-error text-[11px] font-bold border border-error uppercase" data-browser="Safari" data-category="History" title="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez." aria-label="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez.">Açılamadı</span>
+                    <span class="browser-locked-badge hidden px-1.5 py-0.5 rounded bg-tertiary-fixed text-on-surface text-[11px] font-bold border border-[#2C3442] uppercase" data-browser="Safari" data-category="History" title="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez." aria-label="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez.">Açılamadı</span>
                   </div>
                 </label>
               </div>
@@ -1703,7 +1710,7 @@
             <div id="browserChromeCard" class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-5 shadow-[3px_3px_0px_#2C3442] flex flex-col gap-4">
               <div class="flex flex-wrap items-center justify-between gap-2 border-b-2 border-[#2C3442]/10 pb-3">
                 <div class="flex items-center gap-2.5">
-                  <span class="material-symbols-outlined text-primary text-[24px]" aria-hidden="true">language</span>
+                  <span class="material-symbols-outlined text-secondary text-[24px]" aria-hidden="true">language</span>
                   <span class="font-headline-sm text-headline-sm text-on-surface">Google Chrome</span>
                 </div>
                 <span id="chromeTotalBadge" class="whitespace-nowrap px-2 py-0.5 rounded-full bg-secondary-fixed text-on-surface font-label-sm text-label-sm uppercase border border-[#2C3442]">0 B</span>
@@ -1715,8 +1722,8 @@
                     <span>Medya ve Sayfa Önbelleği</span>
                   </div>
                   <div class="flex items-center gap-2 ml-auto">
-                    <span class="browser-size-label font-bold text-primary" data-browser="Chrome" data-category="Cache">0 B</span>
-                    <span class="browser-locked-badge hidden px-1.5 py-0.5 rounded bg-error-container text-error text-[11px] font-bold border border-error uppercase" data-browser="Chrome" data-category="Cache" title="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez." aria-label="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez.">Açılamadı</span>
+                    <span class="browser-size-label font-bold text-on-surface" data-browser="Chrome" data-category="Cache">0 B</span>
+                    <span class="browser-locked-badge hidden px-1.5 py-0.5 rounded bg-tertiary-fixed text-on-surface text-[11px] font-bold border border-[#2C3442] uppercase" data-browser="Chrome" data-category="Cache" title="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez." aria-label="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez.">Açılamadı</span>
                   </div>
                 </label>
                 <label for="protectChromeCookies" class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 p-2.5 rounded-lg bg-[#FFF8EC] border border-[#2C3442]/20 cursor-pointer hover:bg-[#FFF4DC] transition-colors">
@@ -1726,7 +1733,7 @@
                   </div>
                   <div class="flex items-center gap-2 ml-auto">
                     <span class="browser-size-label font-bold text-on-surface" data-browser="Chrome" data-category="Cookies">0 B</span>
-                    <span class="browser-locked-badge hidden px-1.5 py-0.5 rounded bg-error-container text-error text-[11px] font-bold border border-error uppercase" data-browser="Chrome" data-category="Cookies" title="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez." aria-label="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez.">Açılamadı</span>
+                    <span class="browser-locked-badge hidden px-1.5 py-0.5 rounded bg-tertiary-fixed text-on-surface text-[11px] font-bold border border-[#2C3442] uppercase" data-browser="Chrome" data-category="Cookies" title="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez." aria-label="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez.">Açılamadı</span>
                   </div>
                 </label>
                 <label for="chromeCheckHistory" class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 p-2.5 rounded-lg bg-[#FFF8EC] border border-[#2C3442]/20 cursor-pointer hover:bg-[#FFF4DC] transition-colors">
@@ -1736,7 +1743,7 @@
                   </div>
                   <div class="flex items-center gap-2 ml-auto">
                     <span class="browser-size-label font-bold text-on-surface" data-browser="Chrome" data-category="History">0 B</span>
-                    <span class="browser-locked-badge hidden px-1.5 py-0.5 rounded bg-error-container text-error text-[11px] font-bold border border-error uppercase" data-browser="Chrome" data-category="History" title="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez." aria-label="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez.">Açılamadı</span>
+                    <span class="browser-locked-badge hidden px-1.5 py-0.5 rounded bg-tertiary-fixed text-on-surface text-[11px] font-bold border border-[#2C3442] uppercase" data-browser="Chrome" data-category="History" title="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez." aria-label="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez.">Açılamadı</span>
                   </div>
                 </label>
               </div>
@@ -1758,8 +1765,8 @@
                     <span>Sayfa Önbelleği</span>
                   </div>
                   <div class="flex items-center gap-2 ml-auto">
-                    <span class="browser-size-label font-bold text-primary" data-browser="Firefox" data-category="Cache">0 B</span>
-                    <span class="browser-locked-badge hidden px-1.5 py-0.5 rounded bg-error-container text-error text-[11px] font-bold border border-error uppercase" data-browser="Firefox" data-category="Cache" title="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez." aria-label="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez.">Açılamadı</span>
+                    <span class="browser-size-label font-bold text-on-surface" data-browser="Firefox" data-category="Cache">0 B</span>
+                    <span class="browser-locked-badge hidden px-1.5 py-0.5 rounded bg-tertiary-fixed text-on-surface text-[11px] font-bold border border-[#2C3442] uppercase" data-browser="Firefox" data-category="Cache" title="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez." aria-label="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez.">Açılamadı</span>
                   </div>
                 </label>
                 <label for="protectFirefoxCookies" class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 p-2.5 rounded-lg bg-[#FFF8EC] border border-[#2C3442]/20 cursor-pointer hover:bg-[#FFF4DC] transition-colors">
@@ -1769,7 +1776,7 @@
                   </div>
                   <div class="flex items-center gap-2 ml-auto">
                     <span class="browser-size-label font-bold text-on-surface" data-browser="Firefox" data-category="Cookies">0 B</span>
-                    <span class="browser-locked-badge hidden px-1.5 py-0.5 rounded bg-error-container text-error text-[11px] font-bold border border-error uppercase" data-browser="Firefox" data-category="Cookies" title="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez." aria-label="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez.">Açılamadı</span>
+                    <span class="browser-locked-badge hidden px-1.5 py-0.5 rounded bg-tertiary-fixed text-on-surface text-[11px] font-bold border border-[#2C3442] uppercase" data-browser="Firefox" data-category="Cookies" title="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez." aria-label="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez.">Açılamadı</span>
                   </div>
                 </label>
                 <label for="firefoxCheckHistory" class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 p-2.5 rounded-lg bg-[#FFF8EC] border border-[#2C3442]/20 cursor-pointer hover:bg-[#FFF4DC] transition-colors">
@@ -1779,7 +1786,7 @@
                   </div>
                   <div class="flex items-center gap-2 ml-auto">
                     <span class="browser-size-label font-bold text-on-surface" data-browser="Firefox" data-category="History">0 B</span>
-                    <span class="browser-locked-badge hidden px-1.5 py-0.5 rounded bg-error-container text-error text-[11px] font-bold border border-error uppercase" data-browser="Firefox" data-category="History" title="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez." aria-label="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez.">Açılamadı</span>
+                    <span class="browser-locked-badge hidden px-1.5 py-0.5 rounded bg-tertiary-fixed text-on-surface text-[11px] font-bold border border-[#2C3442] uppercase" data-browser="Firefox" data-category="History" title="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez." aria-label="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez.">Açılamadı</span>
                   </div>
                 </label>
               </div>
@@ -1849,17 +1856,17 @@
           </section>
           <section aria-label="Ne taranır" class="grid maccare-cards gap-4">
             <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-4 shadow-[2px_2px_0px_#2C3442] flex flex-col gap-2">
-              <span class="material-symbols-outlined text-primary text-[24px]" aria-hidden="true">difference</span>
+              <span class="material-symbols-outlined text-secondary text-[24px]" aria-hidden="true">difference</span>
               <span class="font-label-lg text-label-lg uppercase text-on-surface font-bold">İçerik karşılaştırması</span>
               <p class="font-body-sm text-body-sm text-on-surface-variant">Dosyalar bayt bayt karşılaştırılır; ad benzerliği yetmez.</p>
             </div>
             <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-4 shadow-[2px_2px_0px_#2C3442] flex flex-col gap-2">
-              <span class="material-symbols-outlined text-primary text-[24px]" aria-hidden="true">shield</span>
+              <span class="material-symbols-outlined text-secondary text-[24px]" aria-hidden="true">shield</span>
               <span class="font-label-lg text-label-lg uppercase text-on-surface font-bold">En eski saklanır</span>
               <p class="font-body-sm text-body-sm text-on-surface-variant">Her grupta en eski kopya saklanır; diğerleri temizlenir.</p>
             </div>
             <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-4 shadow-[2px_2px_0px_#2C3442] flex flex-col gap-2">
-              <span class="material-symbols-outlined text-primary text-[24px]" aria-hidden="true">rule</span>
+              <span class="material-symbols-outlined text-secondary text-[24px]" aria-hidden="true">rule</span>
               <span class="font-label-lg text-label-lg uppercase text-on-surface font-bold">Kapsam</span>
               <p class="font-body-sm text-body-sm text-on-surface-variant">Paketler atlanır; gizli dosyalar Ayarlar'dan atlanabilir.</p>
             </div>
@@ -2042,17 +2049,17 @@
           </section>
           <section aria-label="Ne taranır" class="grid maccare-cards gap-4">
             <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-4 shadow-[2px_2px_0px_#2C3442] flex flex-col gap-2">
-              <span class="material-symbols-outlined text-primary text-[24px]" aria-hidden="true">burst_mode</span>
+              <span class="material-symbols-outlined text-secondary text-[24px]" aria-hidden="true">burst_mode</span>
               <span class="font-label-lg text-label-lg uppercase text-on-surface font-bold">Benzer seri</span>
               <p class="font-body-sm text-body-sm text-on-surface-variant">Birbirine çok benzeyen fotoğraflar gruplanır.</p>
             </div>
             <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-4 shadow-[2px_2px_0px_#2C3442] flex flex-col gap-2">
-              <span class="material-symbols-outlined text-primary text-[24px]" aria-hidden="true">blur_on</span>
+              <span class="material-symbols-outlined text-secondary text-[24px]" aria-hidden="true">blur_on</span>
               <span class="font-label-lg text-label-lg uppercase text-on-surface font-bold">Bulanık/karanlık</span>
               <p class="font-body-sm text-body-sm text-on-surface-variant">Netlik ve parlaklık ölçümüyle zayıf kareler işaretlenir.</p>
             </div>
             <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-4 shadow-[2px_2px_0px_#2C3442] flex flex-col gap-2">
-              <span class="material-symbols-outlined text-primary text-[24px]" aria-hidden="true">screenshot</span>
+              <span class="material-symbols-outlined text-secondary text-[24px]" aria-hidden="true">screenshot</span>
               <span class="font-label-lg text-label-lg uppercase text-on-surface font-bold">Ekran görüntüleri</span>
               <p class="font-body-sm text-body-sm text-on-surface-variant">Ekran görüntüsü dosyaları ayrı bir süzgeçte toplanır.</p>
             </div>
@@ -2084,7 +2091,7 @@
           <!-- Bulgu özeti kartları (sayılar tarama sonrası id'lerle yazılır) -->
           <section aria-label="Bulgu özeti" class="grid maccare-cards gap-5">
             <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-5 shadow-[3px_3px_0px_#2C3442] flex flex-col gap-3">
-              <span class="material-symbols-outlined text-primary text-[28px]" aria-hidden="true">burst_mode</span>
+              <span class="material-symbols-outlined text-secondary text-[28px]" aria-hidden="true">burst_mode</span>
               <div>
                 <span class="font-headline-sm text-headline-sm text-on-surface">Benzer Seri Çekimler</span>
                 <p id="photosSimilarCount" class="font-body-sm text-body-sm text-on-surface-variant mt-1">—</p>
@@ -2184,17 +2191,17 @@
           </section>
           <section aria-label="Ne taranır" class="grid maccare-cards gap-4">
             <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-4 shadow-[2px_2px_0px_#2C3442] flex flex-col gap-2">
-              <span class="material-symbols-outlined text-primary text-[24px]" aria-hidden="true">apps</span>
+              <span class="material-symbols-outlined text-secondary text-[24px]" aria-hidden="true">apps</span>
               <span class="font-label-lg text-label-lg uppercase text-on-surface font-bold">Konumlar</span>
               <p class="font-body-sm text-body-sm text-on-surface-variant">/Applications ve ~/Applications paketleri.</p>
             </div>
             <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-4 shadow-[2px_2px_0px_#2C3442] flex flex-col gap-2">
-              <span class="material-symbols-outlined text-primary text-[24px]" aria-hidden="true">inventory_2</span>
+              <span class="material-symbols-outlined text-secondary text-[24px]" aria-hidden="true">inventory_2</span>
               <span class="font-label-lg text-label-lg uppercase text-on-surface font-bold">Kalıntılar</span>
               <p class="font-body-sm text-body-sm text-on-surface-variant">~/Library altında bundle kimliği eşleşen kalıntılar listelenir.</p>
             </div>
             <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-4 shadow-[2px_2px_0px_#2C3442] flex flex-col gap-2">
-              <span class="material-symbols-outlined text-primary text-[24px]" aria-hidden="true">restore_from_trash</span>
+              <span class="material-symbols-outlined text-secondary text-[24px]" aria-hidden="true">restore_from_trash</span>
               <span class="font-label-lg text-label-lg uppercase text-on-surface font-bold">Geri alınabilir</span>
               <p class="font-body-sm text-body-sm text-on-surface-variant">Temizleme biçimi kaldırma penceresinde seçilir; Çöp Sepeti'ne taşınanlar Finder'dan geri alınır.</p>
             </div>
@@ -2281,17 +2288,17 @@
           </section>
           <section aria-label="Ne taranır" class="grid maccare-cards gap-4">
             <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-4 shadow-[2px_2px_0px_#2C3442] flex flex-col gap-2">
-              <span class="material-symbols-outlined text-primary text-[24px]" aria-hidden="true">rocket_launch</span>
+              <span class="material-symbols-outlined text-secondary text-[24px]" aria-hidden="true">rocket_launch</span>
               <span class="font-label-lg text-label-lg uppercase text-on-surface font-bold">LaunchAgent'lar</span>
               <p class="font-body-sm text-body-sm text-on-surface-variant">Kullanıcı ve sistem klasörlerindeki arka plan hizmetleri.</p>
             </div>
             <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-4 shadow-[2px_2px_0px_#2C3442] flex flex-col gap-2">
-              <span class="material-symbols-outlined text-primary text-[24px]" aria-hidden="true">toggle_on</span>
+              <span class="material-symbols-outlined text-secondary text-[24px]" aria-hidden="true">toggle_on</span>
               <span class="font-label-lg text-label-lg uppercase text-on-surface font-bold">Aç/Kapat</span>
               <p class="font-body-sm text-body-sm text-on-surface-variant">launchctl ile; dosya silinmez, düzenlenmez.</p>
             </div>
             <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-4 shadow-[2px_2px_0px_#2C3442] flex flex-col gap-2">
-              <span class="material-symbols-outlined text-primary text-[24px]" aria-hidden="true">lock</span>
+              <span class="material-symbols-outlined text-secondary text-[24px]" aria-hidden="true">lock</span>
               <span class="font-label-lg text-label-lg uppercase text-on-surface font-bold">Apple öğeleri</span>
               <p class="font-body-sm text-body-sm text-on-surface-variant">Apple servisleri yalnız listelenir.</p>
             </div>
@@ -2367,7 +2374,7 @@
           <!-- CPU Status -->
           <div id="sysCpuCard" class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-5 shadow-[3px_3px_0px_#2C3442] flex flex-col justify-between gap-4">
             <span class="font-label-md text-label-md uppercase text-on-surface font-bold flex items-center gap-1.5">
-              <span class="material-symbols-outlined text-primary text-[20px]" aria-hidden="true">speed</span>
+              <span class="material-symbols-outlined text-secondary text-[20px]" aria-hidden="true">speed</span>
               İşlemci (CPU)
             </span>
             <div>
@@ -2405,7 +2412,7 @@
               <p id="sysSsdSub" class="font-body-sm text-body-sm text-on-surface-variant mt-1">Dahili Disk Durumu</p>
             </div>
             <div class="w-full h-2 rounded-full bg-[#FFF8EC] border border-[#2C3442] overflow-hidden">
-              <div id="sysSsdBar" class="h-full bg-primary-container transition-all duration-300" style="width: 0%;"></div>
+              <div id="sysSsdBar" class="h-full bg-secondary-fixed-dim transition-all duration-300" style="width: 0%;"></div>
             </div>
           </div>
 
@@ -2484,7 +2491,7 @@
           <div id="sysInfoCard" class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-6 shadow-[3px_3px_0px_#2C3442] flex flex-col gap-4">
             <div class="flex flex-wrap items-center justify-between gap-2 border-b-2 border-[#2C3442]/10 pb-3">
               <div class="flex items-center gap-2.5">
-                <span class="material-symbols-outlined text-primary text-[24px]" aria-hidden="true">laptop_mac</span>
+                <span class="material-symbols-outlined text-secondary text-[24px]" aria-hidden="true">laptop_mac</span>
                 <span class="font-headline-sm text-headline-sm text-on-surface">Sistem Bilgisi</span>
               </div>
               <span class="px-2 py-0.5 rounded-full bg-secondary-fixed text-on-surface font-label-sm text-label-sm uppercase border border-[#2C3442]">Donanım</span>
@@ -2579,7 +2586,7 @@
               <p class="font-body-sm text-body-sm text-on-surface-variant mt-0.5 leading-snug">Kalıcı silinen ve Çöp Sepeti'nden boşaltılan alan.</p>
               <p id="statsTrashedNote" class="font-body-sm text-body-sm text-on-surface-variant mt-0.5 leading-snug">Çöp Sepeti'ne taşınan alan yer açmaz; Çöp Sepeti boşaltılınca açılır.</p>
             </div>
-            <div class="w-11 h-11 rounded-xl bg-primary-container/30 text-primary border-2 border-[#2C3442] flex items-center justify-center shrink-0">
+            <div class="w-11 h-11 rounded-xl bg-primary-container/30 text-on-surface border-2 border-[#2C3442] flex items-center justify-center shrink-0">
               <span class="material-symbols-outlined text-[24px]" aria-hidden="true">save</span>
             </div>
           </div>
@@ -2626,7 +2633,7 @@
               <span class="material-symbols-outlined text-secondary text-[22px]" aria-hidden="true">pie_chart</span>
               <span class="font-headline-sm text-headline-sm text-on-surface">Kategori Kırılımı</span>
             </div>
-            <span id="statsBreakdownTotal" class="font-label-sm text-label-sm uppercase text-primary font-bold">0 B</span>
+            <span id="statsBreakdownTotal" class="font-label-sm text-label-sm uppercase text-on-surface font-bold">0 B</span>
           </div>
           <div id="statsBreakdown" aria-live="polite" class="grid maccare-cards maccare-cards-compact gap-4">
             <div class="col-span-full p-4 rounded-xl bg-[#FFF8EC] border border-[#2C3442]/20 text-center font-body-sm text-on-surface-variant">
@@ -2693,7 +2700,7 @@
         <section class="grid maccare-cards maccare-cards-wide gap-6">
           <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-6 shadow-[3px_3px_0px_#2C3442] flex flex-col gap-4">
             <span class="font-headline-sm text-headline-sm text-on-surface flex items-center gap-2">
-              <span class="material-symbols-outlined text-primary text-[22px]" aria-hidden="true">palette</span>
+              <span class="material-symbols-outlined text-secondary text-[22px]" aria-hidden="true">palette</span>
               Görünüm ve Tema
             </span>
             <div class="flex flex-col gap-3 font-body-sm text-body-sm">
@@ -2807,7 +2814,7 @@
   </div>
 
   <!-- UYGULAMA KALDIRMA + KALINTI DİYALOĞU (app.js showLeftoverModal) -->
-  <div id="appLeftoverModal" hidden role="dialog" aria-modal="true" aria-labelledby="appLeftoverTitle" aria-describedby="appLeftoverSummary" class="fixed inset-0 z-50 flex items-center justify-center bg-[#141c29]/60 backdrop-blur-sm p-4">
+  <div id="appLeftoverModal" hidden role="dialog" aria-modal="true" aria-labelledby="appLeftoverTitle" aria-describedby="appLeftoverSummary" class="fixed inset-0 z-50 flex items-start justify-center pt-16 bg-[#141c29]/60 backdrop-blur-sm p-4">
     <div id="appLeftoverCard" class="relative w-full max-w-lg bg-[#FFF8EC] border-2 border-[#2C3442] rounded-2xl p-6 shadow-[6px_6px_0px_#2C3442] flex flex-col gap-4">
       <h3 id="appLeftoverTitle" class="font-headline-sm text-headline-sm text-on-surface font-bold border-b-2 border-[#2C3442]/10 pb-3"></h3>
       <p id="appLeftoverSummary" class="font-body-md text-body-md text-on-surface leading-relaxed"></p>
@@ -2819,7 +2826,7 @@
       <p id="appLeftoverIrreversible" hidden role="alert" class="p-3.5 rounded-xl bg-error text-on-primary text-body-sm leading-relaxed font-bold">Bu işlem geri alınamaz. Uygulama ve seçilen kalıntılar Çöp Sepeti'ne gitmeden silinir; taramadan sonra klasöre eklenen dosyalar da silinir.</p>
       <p id="appLeftoverSecureNote" hidden class="p-3 rounded-xl bg-surface-container-lowest border border-[#2C3442]/20 text-body-sm text-on-surface-variant leading-relaxed"></p>
       <ul id="appLeftoverList" class="max-h-40 overflow-y-auto p-3 rounded-xl bg-surface-container-lowest border border-[#2C3442]/20 flex flex-col gap-1 font-body-sm text-body-sm text-on-surface"></ul>
-      <div class="flex items-center justify-end gap-3 pt-2 border-t-2 border-[#2C3442]/10">
+      <div class="maccare-modal-actions flex items-center justify-end gap-3 pt-2 border-t-2 border-[#2C3442]/10">
         <button id="appLeftoverCancel" type="button" class="px-5 py-2.5 rounded-xl bg-surface-container-lowest text-on-surface font-label-md text-label-md uppercase border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] hover:bg-surface-container-high transition-all cursor-pointer">Vazgeç</button>
         <button id="appLeftoverConfirm" type="button" class="px-6 py-2.5 rounded-xl bg-primary-container text-on-surface font-label-md text-label-md uppercase font-bold border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] transition-all cursor-pointer">Kaldır</button>
       </div>
@@ -2827,7 +2834,7 @@
   </div>
 
   <!-- STANDALONE NEO-BRUTALIST ONAY DİYALOĞU -->
-  <div id="confirmModal" role="dialog" aria-modal="true" aria-labelledby="modalTitle" aria-describedby="modalDesc" class="fixed inset-0 z-50 hidden items-center justify-center bg-[#141c29]/60 backdrop-blur-sm p-4 select-none">
+  <div id="confirmModal" role="dialog" aria-modal="true" aria-labelledby="modalTitle" aria-describedby="modalDesc" class="fixed inset-0 z-50 hidden items-start justify-center pt-16 bg-[#141c29]/60 backdrop-blur-sm p-4 select-none">
     <div id="modalCard" class="relative w-full max-w-lg bg-[#FFF8EC] border-2 border-[#2C3442] rounded-2xl p-6 shadow-[6px_6px_0px_#2C3442] flex flex-col gap-4">
       <!-- Modal Başlık Çubuğu -->
       <div class="flex items-center gap-3 border-b-2 border-[#2C3442]/10 pb-3">
@@ -2852,10 +2859,10 @@
         <p id="modalIrreversible" hidden role="alert" class="p-3.5 rounded-xl bg-error text-on-primary text-body-sm leading-relaxed font-bold">Bu işlem geri alınamaz. Seçilen öğeler Çöp Sepeti'ne gitmeden silinir. Klasör seçiliyse taramadan sonra klasöre eklenen dosyalar da silinir.</p>
         <p id="modalSecureNote" hidden class="p-3 rounded-xl bg-surface-container-lowest border border-[#2C3442]/20 text-body-sm text-on-surface-variant leading-relaxed"></p>
         <div id="modalWarningBox" class="hidden p-3.5 rounded-xl bg-error-container/40 border border-error text-error text-body-sm leading-relaxed font-semibold"></div>
-        <div id="modalDetails" class="hidden max-h-40 overflow-y-auto p-3 rounded-xl bg-surface-container-lowest border border-[#2C3442]/20 text-body-sm space-y-1 font-mono"></div>
+        <div id="modalDetails" class="hidden max-h-40 overflow-y-auto p-3 rounded-xl bg-surface-container-lowest border border-[#2C3442]/20 text-body-sm space-y-1"></div>
       </div>
       <!-- Eylem Butonları -->
-      <div class="flex items-center justify-end gap-3 pt-2 border-t-2 border-[#2C3442]/10">
+      <div class="maccare-modal-actions flex items-center justify-end gap-3 pt-2 border-t-2 border-[#2C3442]/10">
         <button id="modalCancelBtn" type="button" class="px-5 py-2.5 rounded-xl bg-surface-container-lowest text-on-surface font-label-md text-label-md uppercase border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] hover:bg-surface-container-high transition-all cursor-pointer">
           Vazgeç
         </button>

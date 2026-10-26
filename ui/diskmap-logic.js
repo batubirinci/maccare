@@ -228,7 +228,14 @@
     const chars = Array.from(String(text));
     const fit = Math.floor(Math.max(0, maxPx) / charPx);
     if (chars.length <= fit) return chars.join('');
-    return fit >= 2 ? `${chars.slice(0, fit - 1).join('')}…` : '';
+    if (fit < 2) return '';
+    // Uzantı kalır (dosya türü adın en bilgilendirici kısmıdır): "yedek-2….zip"; nokta ile başlayan ad uzantı sayılmaz.
+    const dot = chars.lastIndexOf('.');
+    const ext = dot > 0 ? chars.slice(dot) : [];
+    if (ext.length >= 2 && ext.length <= 6 && fit >= ext.length + 3) {
+      return `${chars.slice(0, fit - 1 - ext.length).join('')}…${ext.join('')}`;
+    }
+    return `${chars.slice(0, fit - 1).join('')}…`;
   }
 
   return {
