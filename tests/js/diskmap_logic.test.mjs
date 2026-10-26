@@ -311,3 +311,13 @@ test('selectionOutside: açık klasörün dışındaki seçili öğeleri sayar (
   assert.deepEqual(selectionOutside(selection, ['a', 'y']), { count: 3, bytes: 22 });
   assert.deepEqual(selectionOutside(new Map(), ['a']), { count: 0, bytes: 0 });
 });
+
+test('fitLabel: sığmayan ad uzantısını korur (P11-E8)', () => {
+  const { fitLabel } = logic;
+  assert.equal(fitLabel('yedek-2024.zip', 84, 7), 'yedek-2….zip');
+  assert.equal(fitLabel('rapor-final-v3.pdf', 70, 7), 'rapor….pdf');
+  // Uzantısız ve nokta ile başlayan adlar eskisi gibi kısalır.
+  assert.equal(fitLabel('.gizli-klasor-adi', 70, 7), '.gizli-kl…');
+  // Uzantıya yer kalmıyorsa eski davranış.
+  assert.equal(fitLabel('uzun-ad.markdown', 35, 7), 'uzun…');
+});

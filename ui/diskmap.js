@@ -150,7 +150,7 @@
     if (child.protected && w >= 40) parts.push(`<use class="dm-ico" href="#dm-i-lock" x="${x + w - 19}" y="${y + 4}" width="14" height="14"></use>`);
     parts.push(`<rect class="dm-ring" x="${x + 1.5}" y="${y + 1.5}" width="${Math.max(0, w - 3)}" height="${Math.max(0, h - 3)}" rx="5"></rect>`);
     if (w >= 36 && h >= 36) {
-      parts.push(`<g transform="translate(${x + w - 24} ${y + h - 24})"><g class="dm-check"><circle cx="9" cy="9" r="9" fill="#FF6B6B" stroke="#2C3442" stroke-width="2"></circle><use class="dm-ico" href="#dm-i-check" x="3" y="3" width="12" height="12" style="color:#141C29"></use></g></g>`);
+      parts.push(`<g transform="translate(${x + w - 24} ${y + h - 24})"><g class="dm-check"><circle cx="9" cy="9" r="9" fill="#4ECDC4" stroke="#2C3442" stroke-width="2"></circle><use class="dm-ico" href="#dm-i-check" x="3" y="3" width="12" height="12" style="color:#141C29"></use></g></g>`);
     }
     const classes = `dm-tile${selected ? ' is-selected' : ''}${child.protected ? ' is-protected' : ''}`;
     // Seçilebilir karo aria-selected="true|false", seçilemeyen (korunan/folded/salt-okunur) aria-disabled="true" taşır.
@@ -265,7 +265,8 @@
   function renderBreadcrumb() {
     const nav = $('dmBreadcrumb');
     if (!nav) return;
-    const parts = [{ label: state.displayRoot, depth: 0 }];
+    // Çıplak "~" yerine okunur ad; yol satırlarında (onay penceresi) `~/…` yazımı korunur.
+    const parts = [{ label: state.displayRoot === '~' ? 'Ev klasörü' : state.displayRoot, depth: 0 }];
     state.path.forEach((segment, index) => parts.push({ label: segment, depth: index + 1 }));
     const html = parts.map((part, index) => {
       const last = index === parts.length - 1;
@@ -415,6 +416,9 @@
       tab.classList.toggle('border', active);
       tab.classList.toggle('border-[#2C3442]', active);
       tab.classList.toggle('bg-surface-container-lowest', !active);
+      // Seçili sekmede soluk kenarlık ve hover zemini kalmaz (üzerine gelince seçili görünüm bozulmasın).
+      tab.classList.toggle('border-[#2C3442]/30', !active);
+      tab.classList.toggle('hover:bg-[#FFF8EC]', !active);
     });
   }
 

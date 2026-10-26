@@ -15,7 +15,6 @@
     'text-on-surface',
     'font-bold',
     'shadow-[2px_2px_0px_#2C3442]',
-    'border-2',
     'border-[#2C3442]'
   ];
 
@@ -23,9 +22,9 @@
     'text-on-surface-variant',
     'hover:bg-surface-container-high',
     'hover:text-on-surface',
-    'border',
     'border-transparent'
   ];
+  // Her nav öğesi işaretlemede `border-2` taşır (etkin ve pasif aynı yükseklik: ekran değişince menü kaymaz).
 
   /**
    * Kayıtlı uygulama tercihi "hareketi azalt" (Ayarlar onay kutusu ve kaydetme yolu bunu okur;
@@ -1689,7 +1688,7 @@
     if (!bar) return;
     const warning = diskPct >= cachedDiskWarningPercent;
     bar.classList.toggle('bg-error', warning);
-    bar.classList.toggle('bg-primary-container', !warning);
+    bar.classList.toggle('bg-secondary-fixed-dim', !warning);
   }
 
   /**
@@ -1706,7 +1705,7 @@
     const cpuVal = document.getElementById('sysCpuVal');
     if (cpuVal) cpuVal.innerHTML = `%${Math.round(cpuPercent)} <span class="font-headline-sm text-headline-sm text-on-surface-variant">Yük</span>`;
     const cpuBar = document.getElementById('sysCpuBar');
-    if (cpuBar) cpuBar.style.width = `${Math.min(100, Math.max(5, cpuPercent))}%`;
+    if (cpuBar) cpuBar.style.width = `${Math.min(100, Math.max(0, cpuPercent))}%`;
 
     const ramUsedPct = ramTotal > 0 ? (ramUsed / ramTotal) * 100 : 0;
     const ramVal = document.getElementById('sysRamVal');
@@ -1716,7 +1715,7 @@
       ramSub.textContent = `${formatDecimal(ramUsed)} / ${ramTotal.toFixed(0)} GB Kullanılıyor · ${formatDecimal(Math.max(0, ramTotal - ramUsed))} GB Serbest`;
     }
     const ramBar = document.getElementById('sysRamBar');
-    if (ramBar) ramBar.style.width = `${Math.min(100, Math.max(5, ramUsedPct))}%`;
+    if (ramBar) ramBar.style.width = `${Math.min(100, Math.max(0, ramUsedPct))}%`;
 
     const diskPct = diskTotal > 0 ? (diskUsed / diskTotal) * 100 : 0;
     const ssdVal = document.getElementById('sysSsdVal');
@@ -1725,7 +1724,7 @@
     if (ssdSub) ssdSub.textContent = `${diskUsed.toFixed(0)} GB / ${diskTotal.toFixed(0)} GB`;
     const ssdBar = document.getElementById('sysSsdBar');
     if (ssdBar) {
-      ssdBar.style.width = `${Math.min(100, Math.max(5, diskPct))}%`;
+      ssdBar.style.width = `${Math.min(100, Math.max(0, diskPct))}%`;
       applyDiskFillTone(ssdBar, diskPct);
     }
   }
@@ -1750,7 +1749,7 @@
           if (valEl) valEl.textContent = `${formatDecimal(ramUsed)} / ${ramTotal.toFixed(0)} GB`;
           const bar = ramMeter.querySelector('.bg-secondary-fixed-dim');
           if (bar) {
-            const pct = Math.min(100, Math.max(5, (ramUsed / ramTotal) * 100));
+            const pct = Math.min(100, Math.max(0, (ramUsed / ramTotal) * 100));
             bar.style.width = `${pct}%`;
           }
         }
@@ -1762,7 +1761,7 @@
           if (valEl) valEl.textContent = `%${Math.round(cpuPercent)} Yük`;
           const bar = cpuMeter.querySelector('.bg-tertiary-fixed');
           if (bar) {
-            bar.style.width = `${Math.min(100, Math.max(5, cpuPercent))}%`;
+            bar.style.width = `${Math.min(100, Math.max(0, cpuPercent))}%`;
           }
         }
 
@@ -1770,7 +1769,7 @@
         const ssdMeter = document.getElementById('ssdMeter');
         if (ssdMeter) {
           const valEl = ssdMeter.querySelector('.font-body-sm.font-bold');
-          const pct = Math.min(100, Math.max(5, (diskUsed / diskTotal) * 100));
+          const pct = Math.min(100, Math.max(0, (diskUsed / diskTotal) * 100));
           if (valEl) valEl.textContent = `%${Math.round(pct)} Dolu`;
           const bar = document.getElementById('ssdBarFill') || ssdMeter.querySelector('.bg-primary-container, .bg-error');
           if (bar) {
@@ -4499,7 +4498,7 @@
       const temp = battery ? (battery.temperatureC ?? battery.temperature_c) : null;
       if (temp !== null && temp !== undefined) {
         thermalVal.innerHTML = `${formatDecimal(temp)}<span class="font-headline-sm text-headline-sm text-on-surface-variant">°C</span>`;
-        if (thermalBar) thermalBar.style.width = `${Math.min(100, Math.max(5, temp))}%`;
+        if (thermalBar) thermalBar.style.width = `${Math.min(100, Math.max(0, temp))}%`;
       } else {
         thermalVal.innerHTML = '<span class="font-headline-sm text-headline-sm text-on-surface-variant">Bilgi yok</span>';
         if (thermalBar) thermalBar.style.width = '0%';
@@ -4684,18 +4683,21 @@
         groups[cat].count += 1;
       });
 
-      const groupKeys = Object.keys(groups);
+      // Büyükten küçüğe: 12,8 GB ile 90 MB aynı ağırlıkta görünmesin; her kartta toplamdaki payı yazılır.
+      const groupKeys = Object.keys(groups).sort((a, b) => groups[b].bytes - groups[a].bytes);
       if (groupKeys.length === 0) {
         breakdownEl.innerHTML = '<div class="col-span-full p-4 rounded-xl bg-[#FFF8EC] border border-[#2C3442]/20 text-center font-body-sm text-on-surface-variant">Bu dönem için kayıt bulunmuyor.</div>';
       } else {
+        const breakdownBytes = groupKeys.reduce((sum, k) => sum + groups[k].bytes, 0);
         breakdownEl.innerHTML = groupKeys.map((k) => {
           const g = groups[k];
           const title = statsCategoryName(k);
+          const share = breakdownBytes > 0 ? ` · ${formatPercent((g.bytes / breakdownBytes) * 100)}` : '';
           return `
             <div class="p-4 rounded-xl bg-[#FFF8EC] border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] flex flex-col justify-between gap-2">
               <span class="font-label-sm text-label-sm uppercase font-bold text-on-surface-variant truncate">${escapeHtml(title)}</span>
               <div class="font-headline-sm text-headline-sm font-extrabold text-on-surface">${formatBytes(g.bytes)}</div>
-              <div class="pt-1.5 border-t border-[#2C3442]/10 font-label-sm text-label-sm text-secondary font-bold uppercase">${g.count} işlem</div>
+              <div class="pt-1.5 border-t border-[#2C3442]/10 font-label-sm text-label-sm text-secondary font-bold uppercase">${g.count} işlem${share}</div>
             </div>
           `;
         }).join('');
@@ -4723,7 +4725,7 @@
               <td class="py-3 text-on-surface-variant">${dateStr}</td>
               <td class="py-3 font-bold text-on-surface">${escapeHtml(item.operation || 'Hızlı Temizlik')}</td>
               <td class="py-3 text-on-surface-variant">${escapeHtml(statsCategoryName(item.category))}</td>
-              <td class="py-3 text-primary font-bold">${formatBytes(item.bytes)}</td>
+              <td class="py-3 text-on-surface font-bold">${formatBytes(item.bytes)}</td>
               <td class="py-3 text-right"><span class="px-2 py-0.5 rounded-full ${freesSpace(item) ? 'bg-secondary-fixed' : 'bg-surface-container-high'} text-on-surface font-label-sm text-label-sm uppercase border border-[#2C3442]">${escapeHtml(disposalLabel(item))}</span></td>
             </tr>
           `;

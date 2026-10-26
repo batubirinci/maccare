@@ -4684,3 +4684,137 @@ fn the_stamp_has_its_own_room_and_duplicates_get_one() {
     let scan = js_function_body(APP_JS, "async function runDuplicateScan(");
     assert!(scan.contains("applyStampEffect"), "{scan}");
 }
+
+/// P11-E4: kırmızı yalnız tehlikededir; dekoratif simgelerde, nötr değerlerde ve "Açılamadı" rozetinde kullanılmaz.
+#[test]
+fn red_is_reserved_for_danger_not_decoration_or_neutral_values() {
+    assert!(
+        !INDEX_HTML.contains("material-symbols-outlined text-primary"),
+        "dekoratif simgeler kırmızı olmamalı"
+    );
+    for id in ["overviewCleanableTotal", "statsBreakdownTotal"] {
+        assert!(
+            !opening_tag(INDEX_HTML, id).contains("text-primary"),
+            "{id} nötr değer, kırmızı olmamalı"
+        );
+    }
+    for piece in INDEX_HTML.split("<span class=\"browser-size-label").skip(1) {
+        let tag = &piece[..piece.find('>').unwrap()];
+        assert!(
+            !tag.contains("text-primary"),
+            "boyut etiketi kırmızı: {tag}"
+        );
+    }
+    for piece in INDEX_HTML
+        .split("<span class=\"browser-locked-badge")
+        .skip(1)
+    {
+        let tag = &piece[..piece.find('>').unwrap()];
+        assert!(
+            !tag.contains("text-error") && !tag.contains("bg-error-container"),
+            "açılamayan dosya rozeti hata kırmızısı değil: {tag}"
+        );
+    }
+    let history_row = APP_JS
+        .lines()
+        .find(|line| line.contains("formatBytes(item.bytes)"))
+        .expect("günlük satırı");
+    assert!(!history_row.contains("text-primary"), "{history_row}");
+}
+
+/// P11-E6/E7/E8/E9/E10/E18: Disk Haritası renk dili tek anlamlı, okunur ve seçim her yerde aynı.
+#[test]
+fn disk_map_colours_text_and_tabs_are_consistent() {
+    // Mercan "tamamlandı" damgası ve seçim işareti değil; seçim işareti listedeki gibi teal.
+    assert!(!css_block(INDEX_HTML, ".maccare-stamp-badge {").contains("--motion-coral"));
+    assert!(
+        !DISKMAP_JS.contains("<circle cx=\"9\" cy=\"9\" r=\"9\" fill=\"#FF6B6B\""),
+        "seçim işareti mercan olmamalı"
+    );
+    // Hover tür rengini silmez.
+    assert!(
+        !css_block(
+            INDEX_HTML,
+            ".dm-tile:hover .dm-tile-bg, .dm-tile.is-hover .dm-tile-bg {"
+        )
+        .contains("fill:")
+    );
+    // Paketlenmemiş yazı tipi ve soluk boyut yazısı yok.
+    let name = css_block(INDEX_HTML, ".dm-nm {");
+    let size = css_block(INDEX_HTML, ".dm-sz {");
+    assert!(
+        !name.contains("Inter") && !size.contains("Inter"),
+        "{name} {size}"
+    );
+    assert!(!size.contains("opacity"), "{size}");
+    // Korunan karo kesikli çerçeve alır.
+    assert!(INDEX_HTML.contains(".dm-tile.is-protected .dm-tile-bg"));
+    // Sekme seçilince hover/soluk kenarlık sınıfları da çevrilir.
+    let tabs = js_function_body(DISKMAP_JS, "function renderTabs(");
+    assert!(
+        tabs.contains("hover:bg-[#FFF8EC]") && tabs.contains("border-[#2C3442]/30"),
+        "{tabs}"
+    );
+    // Çıplak "~" yerine okunur kök adı.
+    let crumb = js_function_body(DISKMAP_JS, "function renderBreadcrumb(");
+    assert!(crumb.contains("Ev klasörü"), "{crumb}");
+}
+
+/// P11-E12/E14/E21/E22: ikincil düğme ikincil görünür, çubuklar sahte dolgu taşımaz, menü 2 px kaymaz, pencere
+/// konumu sabit ve ayrıntılar monospace değildir.
+#[test]
+fn small_visual_inconsistencies_are_gone() {
+    assert!(!opening_tag(INDEX_HTML, "trashOpenBtn").contains("bg-primary-container"));
+    assert!(
+        !APP_JS.contains("Math.max(5,"),
+        "çubuklar %5'e yükseltilmemeli"
+    );
+    let tone = js_function_body(APP_JS, "function applyDiskFillTone(");
+    assert!(
+        !tone.contains("bg-primary-container"),
+        "normal doluluk mercan olmamalı: {tone}"
+    );
+    for id in ["ssdBarFill", "sysSsdBar"] {
+        assert!(
+            !opening_tag(INDEX_HTML, id).contains("bg-primary-container"),
+            "{id}"
+        );
+    }
+    let nav = APP_JS
+        .find("const INACTIVE_NAV_CLASSES")
+        .expect("pasif nav sınıfları");
+    let inactive = APP_JS[nav..].split(']').next().unwrap();
+    assert!(
+        !inactive.contains("'border',") && !inactive.contains("'border-2'"),
+        "kenarlık kalınlığı işaretlemede sabittir (etkin/pasif aynı): {inactive}"
+    );
+    assert!(!INDEX_HTML.contains("border border-transparent"));
+    assert!(opening_tag(INDEX_HTML, "confirmModal").contains("items-start"));
+    assert!(opening_tag(INDEX_HTML, "appLeftoverModal").contains("items-start"));
+    assert!(!opening_tag(INDEX_HTML, "modalDetails").contains("font-mono"));
+    // Kırılım kartları büyükten küçüğe ve payıyla.
+    let stats = js_function_body(APP_JS, "function updateStatisticsUI(");
+    assert!(stats.contains(".sort("), "kırılım sıralı olmalı");
+    assert!(
+        stats.contains("formatPercent("),
+        "kırılım payı yüzdeyle yazılmalı"
+    );
+}
+
+/// P15-E10: onay penceresinin düğme satırı kısa pencerede de görünür (yapışkan alt şerit).
+#[test]
+fn dialog_buttons_stay_reachable_in_short_windows() {
+    let block = css_block(INDEX_HTML, "#modalCard > .maccare-modal-actions");
+    assert!(
+        block.contains("position: sticky") && block.contains("bottom: 0"),
+        "{block}"
+    );
+    let cancel_at = INDEX_HTML.find("id=\"modalCancelBtn\"").unwrap();
+    let row = &INDEX_HTML[..cancel_at];
+    let row = &row[row.rfind("<div").unwrap()..];
+    assert!(row.contains("maccare-modal-actions"), "{row}");
+    let leftover_at = INDEX_HTML.find("id=\"appLeftoverCancel\"").unwrap();
+    let row = &INDEX_HTML[..leftover_at];
+    let row = &row[row.rfind("<div").unwrap()..];
+    assert!(row.contains("maccare-modal-actions"), "{row}");
+}
