@@ -51,6 +51,9 @@ pub struct DiskNodeDto {
     pub dirs: u64,
     pub modified_unix_seconds: u64,
     pub protected: bool,
+    /// A personal folder directly under home (Downloads, Documents, …): selectable by a click, but
+    /// "select all" and ⌘A skip it, as the Overview does for its personal categories.
+    pub personal: bool,
     pub child_count: usize,
     pub children: Vec<DiskNodeDto>,
 }
@@ -155,6 +158,36 @@ impl Scope {
                 .collect::<Option<Vec<_>>>()
                 .map_or(Self::Unknown, Self::InsideHome),
             None => Self::Outside,
+        }
+    }
+
+    /// A direct child of home named like one of the personal folders (names compare
+    /// case-insensitively on APFS). Only identity-located scopes can tell; anything else is
+    /// not personal.
+    pub(crate) fn is_personal(&self, segments: &[String]) -> bool {
+        const PERSONAL: [&str; 6] = [
+            "Desktop",
+            "Documents",
+            "Downloads",
+            "Movies",
+            "Music",
+            "Pictures",
+        ];
+        let is_personal_name =
+            |name: &String| PERSONAL.iter().any(|p| p.eq_ignore_ascii_case(name));
+        match self {
+            Self::InsideHome(prefix) => {
+                prefix.is_empty() && segments.len() == 1 && is_personal_name(&segments[0])
+            }
+            Self::AboveHome(offsets) => offsets.iter().any(|offset| {
+                segments.len() == offset.len() + 1
+                    && offset
+                        .iter()
+                        .zip(segments)
+                        .all(|(a, b)| a.eq_ignore_ascii_case(b))
+                    && is_personal_name(&segments[offset.len()])
+            }),
+            Self::Outside | Self::Unknown => false,
         }
     }
 
@@ -317,6 +350,7 @@ fn to_dto(node: &DiskNode, scope: &Scope, path: &[String], depth: u8, limit: usi
         dirs: node.dirs,
         modified_unix_seconds: unix_seconds(node.modified),
         protected: node.kind != NodeKind::Folded && scope.is_protected(path),
+        personal: node.kind != NodeKind::Folded && scope.is_personal(path),
         child_count: node.children.len(),
         children,
     }

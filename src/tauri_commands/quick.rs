@@ -395,7 +395,11 @@ fn summarize_and_store(
         total_items,
         total_bytes,
         categories,
-        issues,
+        // Çekirdek ham işletim sistemi hatası taşır: kullanıcıya Türkçe cümleyle gider.
+        issues: issues
+            .iter()
+            .map(|issue| super::describe_text(issue))
+            .collect(),
         items,
         state_id,
     }

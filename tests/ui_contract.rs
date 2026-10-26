@@ -2377,7 +2377,7 @@ fn texts_are_mode_neutral_with_mode_specific_tails() {
     ] {
         let tag = opening_tag(INDEX_HTML, id);
         assert!(
-            tag.contains("onaydan sonra temizle; biçim onay penceresinde seçilir"),
+            tag.contains("onaydan sonra temizler; biçim onay penceresinde seçilir"),
             "{id} aria-label biçimden bağımsız olmalı"
         );
     }
@@ -4243,20 +4243,230 @@ fn clean_results_show_the_report_notes_without_counting_them_as_failures() {
     assert!(APP_JS.contains("withNotes,"), "köprüye açılmalı");
 }
 
-/// P19-B7: okunamayan tarayıcı kökü ya da profili sonuçta "0 B" diye kaybolmaz; Tarayıcı ekranı
-/// tarama sorunlarını gösterir (Fotoğraflar'daki `#photosNotice` kalıbı).
+/// P16-B13 / P19-B7 / P19-B12: tarama `issues` listesi arayüzde görünür: okunamayan kök, profil ya da
+/// klasör "0 B / tertemiz" diye kaybolmaz. Tek ortak işlev (`renderScanNotice`), Fotoğraflar'daki
+/// `#photosNotice` kalıbı: ilk üç satır yazılır, kalanı sayılır.
 #[test]
-fn browser_scan_shows_why_a_browser_could_not_be_read() {
-    let pane = pane_body(INDEX_HTML, "view-tarayici-temizligi");
-    let band = opening_tag(pane, "browserNotice");
+fn scan_issues_are_shown_on_every_scan_screen() {
+    for (pane, id) in [
+        ("view-genel-bakis", "overviewNotice"),
+        ("view-hizli-temizlik", "qcNotice"),
+        ("view-tarayici-temizligi", "browserNotice"),
+        ("view-uygulamalar", "appsNotice"),
+    ] {
+        let body = pane_body(INDEX_HTML, pane);
+        let band = opening_tag(body, id);
+        assert!(
+            band.contains("role=\"status\"") && band.contains("hidden"),
+            "{id}: {band}"
+        );
+    }
+    let render = js_function_body(APP_JS, "function renderScanNotice(");
     assert!(
-        band.contains("role=\"status\"") && band.contains("hidden"),
-        "{band}"
+        render.contains("hidden") && render.contains("slice(0, 3)"),
+        "{render}"
     );
-    let render = js_function_body(APP_JS, "function renderBrowserNotice(");
-    assert!(render.contains("hidden"), "{render}");
+    for call in [
+        "renderScanNotice('overviewNotice', scan.issues)",
+        "renderScanNotice('qcNotice', scan.issues)",
+        "renderScanNotice('appsNotice',",
+    ] {
+        assert!(APP_JS.contains(call), "{call} yok");
+    }
     assert!(
-        APP_JS.matches("renderBrowserNotice(").count() >= 3,
-        "tanım + tarama + temizlik sonrası yenileme"
+        APP_JS.matches("renderScanNotice('browserNotice'").count() >= 2,
+        "tarama + temizlik sonrası yenileme"
+    );
+}
+
+/// Görünen metin, erişilebilir adın içinde geçer (WCAG 2.5.3 Label in Name; Sesli Denetim
+/// "Seçilenleri Temizle" dediğinde düğme bulunur). `aria-hidden` simge yazıları görünen metin değil.
+fn visible_text_of_buttons(html: &str) -> Vec<(String, String, String)> {
+    let mut found = Vec::new();
+    let mut from = 0;
+    while let Some(start) = html[from..].find("<button") {
+        let start = from + start;
+        let Some(open_end) = html[start..].find('>') else {
+            break;
+        };
+        let open = &html[start..start + open_end + 1];
+        let Some(close) = html[start..].find("</button>") else {
+            break;
+        };
+        let inner = &html[start + open_end + 1..start + close];
+        from = start + close + "</button>".len();
+        let Some(label_at) = open.find("aria-label=\"") else {
+            continue;
+        };
+        let label_rest = &open[label_at + "aria-label=\"".len()..];
+        let label = &label_rest[..label_rest.find('"').unwrap_or(label_rest.len())];
+        // aria-hidden öğeleri ve etiketleri çıkar.
+        let mut text = String::new();
+        let mut rest = inner;
+        while let Some(tag) = rest.find('<') {
+            text.push_str(&rest[..tag]);
+            let tag_end = rest[tag..]
+                .find('>')
+                .map_or(rest.len(), |end| tag + end + 1);
+            let tag_text = &rest[tag..tag_end];
+            if tag_text.contains("aria-hidden=\"true\"") && !tag_text.ends_with("/>") {
+                let name_end = tag_text[1..]
+                    .find(|c: char| c.is_whitespace() || c == '>')
+                    .map_or(tag_text.len(), |n| n + 1);
+                let name = &tag_text[1..name_end];
+                let closing = format!("</{name}>");
+                rest = &rest[rest[tag_end..]
+                    .find(&closing)
+                    .map_or(rest.len(), |at| tag_end + at + closing.len())..];
+            } else {
+                rest = &rest[tag_end..];
+            }
+        }
+        text.push_str(rest);
+        let visible = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        let id = open
+            .find("id=\"")
+            .map(|at| {
+                let r = &open[at + 4..];
+                r[..r.find('"').unwrap_or(r.len())].to_owned()
+            })
+            .unwrap_or_default();
+        if !visible.is_empty() {
+            found.push((id, visible, label.to_owned()));
+        }
+    }
+    found
+}
+
+#[test]
+fn every_button_accessible_name_contains_its_visible_text() {
+    let lower = |text: &str| text.to_lowercase().replace('İ', "i").replace('I', "ı");
+    let offenders: Vec<String> = visible_text_of_buttons(INDEX_HTML)
+        .into_iter()
+        .filter(|(_, visible, label)| !lower(label).contains(&lower(visible)))
+        .map(|(id, visible, label)| format!("#{id}: görünen {visible:?} ↔ ad {label:?}"))
+        .collect();
+    assert!(
+        offenders.is_empty(),
+        "{} düğme:\n{}",
+        offenders.len(),
+        offenders.join("\n")
+    );
+}
+
+/// P14-E3: AGENTS.md "güvenli silmede SSD/APFS notu ve FileVault önerisi zorunludur": uygulama
+/// kaldırma penceresi de ana onay penceresi gibi notu yalnız "Güvenli sil" seçiliyken gösterir ve
+/// ekran okuyucuya tanımının parçası olarak bildirir.
+#[test]
+fn uninstall_dialog_shows_the_secure_delete_note_only_for_secure_delete() {
+    let note = opening_tag(INDEX_HTML, "appLeftoverSecureNote");
+    assert!(note.contains("hidden"), "{note}");
+    let modal = js_function_body(APP_JS, "function showLeftoverModal(");
+    assert!(
+        modal.contains("appLeftoverSecureNote") && modal.contains("SECURE_DELETE_NOTE"),
+        "not metni ana penceredekiyle aynı sabitten gelmeli"
+    );
+    assert!(
+        modal.contains("secureNote.hidden = mode !== 'SecureDelete'"),
+        "yalnız Güvenli sil seçiliyken görünmeli"
+    );
+    assert!(
+        modal.contains("aria-describedby"),
+        "görünen uyarılar pencerenin tanımına eklenmeli"
+    );
+    assert!(
+        SECURE_NOTE_HAS_FILEVAULT
+            .iter()
+            .all(|word| APP_JS.contains(word)),
+        "FileVault önerisi notta geçmeli"
+    );
+}
+
+const SECURE_NOTE_HAS_FILEVAULT: [&str; 2] = ["SSD ve APFS", "FileVault"];
+
+/// P18-B13: Ayarlar geçersiz sayıyı sessizce kelepçeleyip "başarıyla kaydedildi" demez: kaydetmeden
+/// önce `validateForm` denetler, alan adı ve aralıkla söyler, kutuyu `aria-invalid` işaretler.
+#[test]
+fn settings_save_rejects_an_invalid_number_instead_of_clamping_it() {
+    let init = js_function_body(APP_JS, "async function initSettingsControls(");
+    let validate = init
+        .find("validateForm(")
+        .expect("kaydetmeden önce denetlenmeli");
+    let save = init.find("'save_preferences'").expect("kaydetme çağrısı");
+    assert!(validate < save, "denetim kaydetmeden önce olmalı");
+    assert!(init.contains("aria-invalid"), "geçersiz kutu işaretlenmeli");
+    assert!(
+        !APP_JS.contains("parseBoundedInt("),
+        "sessiz kelepçeleme (parseBoundedInt) kalmamalı"
+    );
+}
+
+/// P18-B14: arka uç hatasında İstatistikler ekranı "yükleniyor…" yer tutucularında takılı kalmaz:
+/// toplamlar "—", kırılım ve günlük "okunamadı" der (neden `#statsLoadError` bandında, tekrar
+/// deneme "Yenile" düğmesinde).
+#[test]
+fn statistics_placeholders_do_not_claim_to_be_loading_after_a_backend_error() {
+    let fetch = js_function_body(APP_JS, "async function fetchStatisticsDetailed(");
+    assert!(
+        fetch.contains("showStatisticsUnavailable("),
+        "hata dalı yer tutucuları değiştirmeli"
+    );
+    let unavailable = js_function_body(APP_JS, "function showStatisticsUnavailable(");
+    for needle in [
+        "statsCleanedDisplay",
+        "statsTasksDisplay",
+        "statsBreakdown",
+        "okunamadı",
+    ] {
+        assert!(unavailable.contains(needle), "{needle} yok: {unavailable}");
+    }
+}
+
+/// P12-E6: "ne silinecek" şeffaflığı akışlar arasında eşit: Genel Bakış, Hızlı Temizlik ve Çöp'ü
+/// boşalt onayları da boyut ve adet söyler (Tarayıcı, Çift Dosyalar, Fotoğraflar zaten söylüyordu).
+#[test]
+fn every_clean_confirmation_says_how_much_will_go() {
+    let overview = js_function_body(APP_JS, "async function runOverviewClean(");
+    let confirm = &overview[overview.find("showConfirmModal(").expect("onay")..];
+    let confirm = &confirm[..confirm.find("});").unwrap()];
+    assert!(
+        confirm.contains("formatBytes("),
+        "Genel Bakış onayı boyut söylemeli: {confirm}"
+    );
+    assert!(
+        confirm.contains("öğe"),
+        "Genel Bakış onayı adet söylemeli: {confirm}"
+    );
+
+    let at = APP_JS
+        .find("title: 'Hızlı Temizliği Onaylayın'")
+        .expect("Hızlı Temizlik onayı");
+    let qc = &APP_JS[at..at + 700];
+    assert!(
+        qc.contains("formatBytes("),
+        "Hızlı Temizlik onayı boyut söylemeli: {qc}"
+    );
+
+    let at = APP_JS
+        .find("title: 'Çöp Sepeti\\'ni Boşalt'")
+        .expect("Çöp'ü boşalt onayı");
+    let trash = &APP_JS[at..at + 700];
+    assert!(
+        trash.contains("trashKnownBytes"),
+        "ölçülmüşse Çöp boyutu onayda yazmalı: {trash}"
+    );
+}
+
+/// P12-E7: ⌘A / "Tümünü seç" kişisel ev klasörlerini atlar ve bunu söyler.
+#[test]
+fn select_all_skips_personal_folders_and_says_so() {
+    assert!(
+        DISKMAP_LOGIC_JS.contains("skippedPersonal"),
+        "mantık atlananı saymalı"
+    );
+    let describe = js_function_body(DISKMAP_JS, "function describeSelection(");
+    assert!(
+        describe.contains("skippedPersonal") && describe.contains("tek tek"),
+        "kişisel klasörlerin atlandığı ve tek tek seçilebileceği söylenmeli: {describe}"
     );
 }

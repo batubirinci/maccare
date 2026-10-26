@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const { changedFields, unsavedNote } = require('../../ui/settings-logic.js');
+const { changedFields, unsavedNote, validateForm } = require('../../ui/settings-logic.js');
 
 const saved = {
   appearance: 'Açık',
@@ -115,4 +115,20 @@ test('eski indirilenler günü ve büyük uygulama GB alanı kayıtlı değerle 
   // Kayıtlı dosyada alan yoksa form varsayılanı (30 gün, 1 GB) değişiklik sayılmaz.
   const { clutterMinimumAgeDays, largeAppBytes, ...old } = saved;
   assert.deepEqual(changedFields(form, old), []);
+});
+
+test('geçersiz sayı kelepçelenmez: alan adı ve aralıkla reddedilir (P18-B13)', () => {
+  assert.deepEqual(validateForm(form), []);
+  const bad = validateForm({ ...form, quickCleanAgeDays: '0', clutterMinimumMb: '99999', clutterMinimumAgeDays: '', largeAppGb: '-5' });
+  assert.deepEqual(keys(bad), ['quickCleanAgeDays', 'clutterMinimumMb', 'clutterMinimumAgeDays', 'largeAppGb']);
+  assert.equal(bad[0].message, 'Hızlı temizlik yaşı 1 ile 3650 gün arasında olmalı.');
+  assert.equal(bad[1].message, 'Büyük dosya eşiği 1 ile 10240 MB arasında olmalı.');
+  assert.equal(bad[2].message, 'Eski indirilenler eşiği 1 ile 3650 gün arasında olmalı.');
+  assert.equal(bad[3].message, 'Büyük uygulama eşiği 1 ile 512 GB arasında olmalı.');
+});
+
+test('sınır değerleri kabul edilir, 3651 ve ondalık reddedilir; yazı kutusu yoksa denetlenmez', () => {
+  for (const value of ['1', '3650', ' 30 ', '1e3']) assert.deepEqual(validateForm({ ...form, quickCleanAgeDays: value }), [], value);
+  for (const value of ['3651', '1.5', 'abc', '-1', '1e9']) assert.equal(validateForm({ ...form, quickCleanAgeDays: value }).length, 1, value);
+  assert.deepEqual(validateForm({ quickCleanAgeDays: undefined }), []);
 });

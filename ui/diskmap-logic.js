@@ -178,9 +178,11 @@
 
   /** entries: [{ node, segments }] (görünen liste). Seçilemeyenler atlanır ve sayılır. */
   function selectAll(entries, writable, selection) {
-    const selectable = entries.filter((entry) => isSelectable(entry.node, writable));
+    // Kişisel ev klasörleri (İndirilenler, Belgeler, …) toplu seçime girmez; tek tek tıklanınca seçilir.
+    const selectable = entries.filter((entry) => isSelectable(entry.node, writable) && !entry.node.personal);
     const result = normalizeSelection(selection, selectable, writable);
     result.skippedProtected = entries.length - selectable.length;
+    result.skippedPersonal = entries.filter((entry) => isSelectable(entry.node, writable) && entry.node.personal).length;
     return result;
   }
 

@@ -112,7 +112,12 @@ fn scan_root_at(
     Ok((
         AppScanDto {
             apps,
-            issues: result.issues,
+            // Çekirdek ham işletim sistemi hatası ve İngilizce sabit taşır: kullanıcıya Türkçe gider.
+            issues: result
+                .issues
+                .iter()
+                .map(|issue| super::describe_text(issue))
+                .collect(),
         },
         result.inspected,
     ))

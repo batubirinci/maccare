@@ -1013,7 +1013,7 @@
           <div class="scan-orb" aria-hidden="true"></div>
           <p data-scan-stage class="font-headline-sm text-headline-sm text-on-surface">Taranıyor…</p>
           <p data-scan-detail aria-live="off" class="font-body-sm text-body-sm text-on-surface-variant">0 sn</p>
-          <button data-scan-cancel type="button" aria-label="Taramayı iptal et" class="px-4 py-2 rounded-xl bg-surface-container-lowest text-on-surface border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-md text-label-md uppercase cursor-pointer">İptal</button>
+          <button data-scan-cancel type="button" aria-label="İptal: taramayı iptal et" class="px-4 py-2 rounded-xl bg-surface-container-lowest text-on-surface border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-md text-label-md uppercase cursor-pointer">İptal</button>
         </div>
 
         <!-- Tarama sonuçları: yalnız tarama tamamlanınca görünür -->
@@ -1025,6 +1025,8 @@
               <p class="font-body-sm text-body-sm text-on-surface-variant">Temizlemek istediğin grupları seç; silme biçimini onay penceresinde seçersin.</p>
             </div>
           </div>
+          <!-- Okunamayan klasörler ve atlanan öğeler: renderScanNotice `issues` satırlarını yazar -->
+          <div id="overviewNotice" hidden role="status" class="flex flex-col gap-1 p-3 rounded-xl bg-[#FFF8EC] border border-[#2C3442]/20 font-body-sm text-body-sm text-on-surface-variant"></div>
           <div id="overviewResultList" class="flex flex-col gap-3"></div>
           <div class="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-xl bg-[#FFF8EC] border-2 border-[#2C3442]/20">
             <span class="font-body-sm text-body-sm text-on-surface-variant">Tarayıcı verisi bu taramaya dahil değildir.</span>
@@ -1039,7 +1041,7 @@
               <span id="overviewSelectAllHint" hidden>Kişisel dosyalar (eski indirilenler, büyük dosyalar) yalnız tek tek seçilir.</span>
               <button id="overviewSelectAllBtn" type="button" disabled aria-describedby="overviewSelectAllHint" class="maccare-disableable px-4 py-3 rounded-xl bg-surface-container-lowest text-on-surface border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-lg text-label-lg uppercase cursor-pointer">Tümünü seç (0)</button>
               <button id="overviewRescanBtn" type="button" aria-label="Sonuçları kapat ve yeniden tara" class="px-4 py-3 rounded-xl bg-surface-container-lowest text-on-surface border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-lg text-label-lg uppercase cursor-pointer">Yeniden Tara</button>
-              <button id="cleanBtn" type="button" disabled aria-label="Seçilen grupları onaydan sonra temizle; biçim onay penceresinde seçilir" class="maccare-disableable px-5 py-3 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] hover:shadow-[1px_1px_0px_#2C3442] transition-all cursor-pointer">Seçilenleri Temizle</button>
+              <button id="cleanBtn" type="button" disabled aria-label="Seçilenleri Temizle: seçili grupları onaydan sonra temizler; biçim onay penceresinde seçilir" class="maccare-disableable px-5 py-3 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] hover:shadow-[1px_1px_0px_#2C3442] transition-all cursor-pointer">Seçilenleri Temizle</button>
             </div>
           </div>
         </section>
@@ -1227,7 +1229,7 @@
           <div class="scan-orb" aria-hidden="true"></div>
           <p data-scan-stage class="font-headline-sm text-headline-sm text-on-surface">Taranıyor…</p>
           <p data-scan-detail aria-live="off" class="font-body-sm text-body-sm text-on-surface-variant">0 sn</p>
-          <button data-scan-cancel type="button" aria-label="Taramayı iptal et" class="px-4 py-2 rounded-xl bg-surface-container-lowest text-on-surface border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-md text-label-md uppercase cursor-pointer">İptal</button>
+          <button data-scan-cancel type="button" aria-label="İptal: taramayı iptal et" class="px-4 py-2 rounded-xl bg-surface-container-lowest text-on-surface border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-md text-label-md uppercase cursor-pointer">İptal</button>
         </div>
 
         <!-- Tarama sonuçları: yalnız tarama tamamlanınca görünür -->
@@ -1240,12 +1242,15 @@
             <div class="flex flex-wrap items-center gap-3">
               <button id="qcSelectAllBtn" type="button" disabled class="maccare-disableable px-4 py-2 rounded-xl bg-surface-container-lowest text-on-surface border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-lg text-label-lg uppercase cursor-pointer">Tümünü seç (0)</button>
               <button id="qcRescanBtn" type="button" aria-label="Sonuçları kapat ve yeniden tara" class="px-4 py-2 rounded-xl bg-surface-container-lowest text-on-surface border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-lg text-label-lg uppercase cursor-pointer">Yeniden Tara</button>
-              <button id="qcCleanBtn" type="button" disabled aria-label="Seçili kategorileri onaydan sonra temizle; biçim onay penceresinde seçilir" class="maccare-disableable flex items-center gap-2 px-5 py-2 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] cursor-pointer whitespace-nowrap">
+              <button id="qcCleanBtn" type="button" disabled aria-label="Seçilenleri Temizle: seçili kategorileri onaydan sonra temizler; biçim onay penceresinde seçilir" class="maccare-disableable flex items-center gap-2 px-5 py-2 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] cursor-pointer whitespace-nowrap">
                 <span class="material-symbols-outlined text-[18px]" aria-hidden="true">delete_sweep</span>
                 <span>Seçilenleri Temizle</span>
               </button>
             </div>
           </div>
+
+          <!-- Okunamayan klasörler ve atlanan öğeler: renderScanNotice `issues` satırlarını yazar -->
+          <div id="qcNotice" hidden role="status" class="flex flex-col gap-1 p-3 rounded-xl bg-[#FFF8EC] border border-[#2C3442]/20 font-body-sm text-body-sm text-on-surface-variant"></div>
 
           <!-- 3 Quick Clean Category Cards -->
           <section class="grid maccare-cards gap-5">
@@ -1409,7 +1414,7 @@
               <p class="font-body-md text-body-md text-on-surface">Seçili konum: <strong id="dmScopeLabel">~</strong></p>
               <div class="flex items-center gap-2 flex-wrap">
                 <button id="dmSelectFolderBtn" type="button" class="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-secondary-fixed text-on-surface border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-sm text-label-sm uppercase font-bold cursor-pointer whitespace-nowrap"><span class="material-symbols-outlined text-[16px]" aria-hidden="true">drive_folder_upload</span><span>Klasör Seç... (Finder)</span></button>
-                <button id="dmScanBtn" type="button" aria-label="Seçili konumun disk haritasını çıkar" class="maccare-disableable flex items-center justify-center gap-2.5 px-7 py-3 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] hover:translate-x-[1px] hover:translate-y-[1px] cursor-pointer whitespace-nowrap"><span class="material-symbols-outlined text-[20px]" aria-hidden="true">pie_chart</span><span>Haritayı Çıkar</span></button>
+                <button id="dmScanBtn" type="button" aria-label="Haritayı Çıkar: seçili konumun disk haritasını çıkarır" class="maccare-disableable flex items-center justify-center gap-2.5 px-7 py-3 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] hover:translate-x-[1px] hover:translate-y-[1px] cursor-pointer whitespace-nowrap"><span class="material-symbols-outlined text-[20px]" aria-hidden="true">pie_chart</span><span>Haritayı Çıkar</span></button>
               </div>
             </div>
           </section>
@@ -1504,7 +1509,7 @@
                 Çöp Sepeti'ni göster
               </button>
               <span id="dmSelectionSummary" aria-live="polite" class="font-label-sm text-label-sm uppercase text-secondary font-bold whitespace-nowrap">Seçili öğe yok</span>
-              <button id="dmTrashBtn" type="button" disabled aria-label="Seçili öğeleri onaydan sonra temizle; biçim onay penceresinde seçilir" class="maccare-disableable flex items-center gap-2 px-5 py-2.5 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase font-bold border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] cursor-pointer whitespace-nowrap"><span class="material-symbols-outlined text-[18px]" aria-hidden="true">delete_sweep</span><span>Seçilenleri Temizle</span></button>
+              <button id="dmTrashBtn" type="button" disabled aria-label="Seçilenleri Temizle: seçili öğeleri onaydan sonra temizler; biçim onay penceresinde seçilir" class="maccare-disableable flex items-center gap-2 px-5 py-2.5 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase font-bold border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] cursor-pointer whitespace-nowrap"><span class="material-symbols-outlined text-[18px]" aria-hidden="true">delete_sweep</span><span>Seçilenleri Temizle</span></button>
             </div>
           </footer>
         </div>
@@ -1536,7 +1541,7 @@
         <div data-scan-idle class="flex flex-col gap-4">
           <section aria-label="Tarayıcı taraması" class="w-full bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-6 shadow-[3px_3px_0px_#2C3442] flex flex-col sm:flex-row flex-wrap items-center justify-between gap-4">
             <p class="font-body-md text-body-md text-on-surface flex-1 min-w-0">Safari, Chrome ve Firefox'un önbellek, çerez ve geçmiş dosyalarını bulur. Çerezler varsayılan olarak seçilmez.</p>
-            <button id="browserScanBtn" type="button" aria-label="Tarayıcı verilerini tara" class="maccare-disableable flex items-center gap-2 px-6 py-3 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] cursor-pointer whitespace-nowrap shrink-0">
+            <button id="browserScanBtn" type="button" aria-label="Tarayıcıları Tara: tarayıcı verilerini tarar" class="maccare-disableable flex items-center gap-2 px-6 py-3 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] cursor-pointer whitespace-nowrap shrink-0">
               <span class="material-symbols-outlined text-[20px]" aria-hidden="true">travel_explore</span>
               <span>Tarayıcıları Tara</span>
             </button>
@@ -1583,7 +1588,7 @@
               <button id="browserSelectAllBtn" type="button" disabled aria-describedby="browserSelectAllHint" class="maccare-disableable px-4 py-2 rounded-xl bg-surface-container-lowest text-on-surface border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-lg text-label-lg uppercase cursor-pointer">Tümünü seç (0)</button>
               <span id="browserSelectAllHint" hidden>Yalnız önbellek ve geçmiş seçilir; çerezler seçilmez.</span>
               <button id="browserRescanBtn" type="button" aria-label="Sonuçları kapat ve yeniden tara" class="px-4 py-2 rounded-xl bg-surface-container-lowest text-on-surface border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-lg text-label-lg uppercase cursor-pointer">Yeniden Tara</button>
-              <button id="browserCleanBtn" type="button" aria-label="Seçili tarayıcı verilerini onaydan sonra temizle; biçim onay penceresinde seçilir" class="maccare-disableable flex items-center gap-2 px-5 py-2 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] cursor-pointer whitespace-nowrap">
+              <button id="browserCleanBtn" type="button" aria-label="Seçilenleri Temizle: seçili tarayıcı verilerini onaydan sonra temizler; biçim onay penceresinde seçilir" class="maccare-disableable flex items-center gap-2 px-5 py-2 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] cursor-pointer whitespace-nowrap">
                 <span class="material-symbols-outlined text-[18px]" aria-hidden="true">cleaning_services</span>
                 <span>Seçilenleri Temizle</span>
               </button>
@@ -1822,7 +1827,7 @@
                   <span>Klasör Seç... (Finder)</span>
                   </button>
               </div>
-              <button id="dupScanBtn" type="button" aria-label="Seçili konumda aynı içerikli dosyaları bul" class="maccare-disableable flex items-center justify-center gap-2.5 px-7 py-3.5 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] hover:shadow-[1px_1px_0px_#2C3442] hover:translate-x-[2px] hover:translate-y-[2px] transition-all cursor-pointer whitespace-nowrap">
+              <button id="dupScanBtn" type="button" aria-label="Kopyaları Bul: seçili konumda aynı içerikli dosyaları bulur" class="maccare-disableable flex items-center justify-center gap-2.5 px-7 py-3.5 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] hover:shadow-[1px_1px_0px_#2C3442] hover:translate-x-[2px] hover:translate-y-[2px] transition-all cursor-pointer whitespace-nowrap">
                 <span class="material-symbols-outlined text-[20px]" aria-hidden="true">content_copy</span>
                 <span>Kopyaları Bul</span>
               </button>
@@ -1853,7 +1858,7 @@
           <div class="scan-orb" aria-hidden="true"></div>
           <p data-scan-stage class="font-headline-sm text-headline-sm text-on-surface">Taranıyor…</p>
           <p data-scan-detail aria-live="off" class="font-body-sm text-body-sm text-on-surface-variant">0 sn</p>
-          <button data-scan-cancel type="button" aria-label="Taramayı iptal et" class="px-4 py-2 rounded-xl bg-surface-container-lowest text-on-surface border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-md text-label-md uppercase cursor-pointer">İptal</button>
+          <button data-scan-cancel type="button" aria-label="İptal: taramayı iptal et" class="px-4 py-2 rounded-xl bg-surface-container-lowest text-on-surface border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-md text-label-md uppercase cursor-pointer">İptal</button>
         </div>
 
         <!-- Tarama sonuçları: yalnız tarama tamamlanınca görünür -->
@@ -1947,7 +1952,7 @@
             </div>
             <div class="flex items-center gap-3 flex-wrap justify-end min-w-0 max-w-full">
               <span id="dupStickySummary" aria-live="polite" class="font-label-sm text-label-sm uppercase text-secondary font-bold">Seçili kopya yok</span>
-              <button id="dupCleanBtn" type="button" disabled aria-label="Seçili kopyaları onaydan sonra temizle; biçim onay penceresinde seçilir" class="maccare-disableable flex items-center gap-2 px-5 py-2.5 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase font-bold border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] hover:translate-x-[1px] hover:translate-y-[1px] transition-all cursor-pointer whitespace-nowrap shrink-0">
+              <button id="dupCleanBtn" type="button" disabled aria-label="Seçilenleri Temizle: seçili kopyaları onaydan sonra temizler; biçim onay penceresinde seçilir" class="maccare-disableable flex items-center gap-2 px-5 py-2.5 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase font-bold border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] hover:translate-x-[1px] hover:translate-y-[1px] transition-all cursor-pointer whitespace-nowrap shrink-0">
                 <span class="material-symbols-outlined text-[18px]" aria-hidden="true">delete_sweep</span>
                 <span>Seçilenleri Temizle</span>
               </button>
@@ -2015,7 +2020,7 @@
                   <span>Klasör Seç... (Finder)</span>
                   </button>
               </div>
-              <button id="photosScanBtn" type="button" aria-label="Seçili konumdaki fotoğrafları tara" class="maccare-disableable flex items-center gap-2 px-6 py-3 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] cursor-pointer whitespace-nowrap">
+              <button id="photosScanBtn" type="button" aria-label="Kütüphaneyi Tara: seçili konumdaki fotoğrafları tarar" class="maccare-disableable flex items-center gap-2 px-6 py-3 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] cursor-pointer whitespace-nowrap">
                 <span class="material-symbols-outlined text-[20px]" aria-hidden="true">photo_library</span>
                 <span>Kütüphaneyi Tara</span>
               </button>
@@ -2046,7 +2051,7 @@
           <div class="scan-orb" aria-hidden="true"></div>
           <p data-scan-stage class="font-headline-sm text-headline-sm text-on-surface">Taranıyor…</p>
           <p data-scan-detail aria-live="off" class="font-body-sm text-body-sm text-on-surface-variant">0 sn</p>
-          <button data-scan-cancel type="button" aria-label="Taramayı iptal et" class="px-4 py-2 rounded-xl bg-surface-container-lowest text-on-surface border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-md text-label-md uppercase cursor-pointer">İptal</button>
+          <button data-scan-cancel type="button" aria-label="İptal: taramayı iptal et" class="px-4 py-2 rounded-xl bg-surface-container-lowest text-on-surface border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-md text-label-md uppercase cursor-pointer">İptal</button>
         </div>
 
         <!-- Tarama sonuçları: yalnız tarama tamamlanınca görünür -->
@@ -2120,7 +2125,7 @@
             </div>
             <div class="flex items-center gap-3 flex-wrap justify-end min-w-0 max-w-full">
               <span id="photosStickySummary" aria-live="polite" class="font-label-sm text-label-sm uppercase text-secondary font-bold">0 Fotoğraf Seçildi</span>
-              <button id="photosCleanBtn" disabled type="button" aria-label="Seçili fotoğrafları onaydan sonra temizle; biçim onay penceresinde seçilir" class="maccare-disableable flex items-center gap-2 px-5 py-2.5 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase font-bold border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] cursor-pointer whitespace-nowrap">
+              <button id="photosCleanBtn" disabled type="button" aria-label="Seçilenleri Temizle: seçili fotoğrafları onaydan sonra temizler; biçim onay penceresinde seçilir" class="maccare-disableable flex items-center gap-2 px-5 py-2.5 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase font-bold border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] cursor-pointer whitespace-nowrap">
                 <span class="material-symbols-outlined text-[18px]" aria-hidden="true">delete_sweep</span>
                 <span>Seçilenleri Temizle</span>
               </button>
@@ -2188,7 +2193,7 @@
           <div class="scan-orb" aria-hidden="true"></div>
           <p data-scan-stage class="font-headline-sm text-headline-sm text-on-surface">Taranıyor…</p>
           <p data-scan-detail aria-live="off" class="font-body-sm text-body-sm text-on-surface-variant">0 sn</p>
-          <button data-scan-cancel type="button" aria-label="Taramayı iptal et" class="px-4 py-2 rounded-xl bg-surface-container-lowest text-on-surface border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-md text-label-md uppercase cursor-pointer">İptal</button>
+          <button data-scan-cancel type="button" aria-label="İptal: taramayı iptal et" class="px-4 py-2 rounded-xl bg-surface-container-lowest text-on-surface border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-md text-label-md uppercase cursor-pointer">İptal</button>
         </div>
 
         <!-- Tarama sonuçları: yalnız tarama tamamlanınca görünür -->
@@ -2215,6 +2220,9 @@
               </select>
             </div>
           </div>
+
+          <!-- Okunamayan ya da atlanan paketler: renderScanNotice `issues` satırlarını yazar -->
+          <div id="appsNotice" hidden role="status" class="flex flex-col gap-1 p-3 rounded-xl bg-[#FFF8EC] border border-[#2C3442]/20 font-body-sm text-body-sm text-on-surface-variant"></div>
 
           <!-- Uygulama listesi -->
           <div id="appsListContainer" class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-6 shadow-[3px_3px_0px_#2C3442] flex flex-col gap-3">
@@ -2252,7 +2260,7 @@
         <div data-scan-idle class="flex flex-col gap-4">
           <section aria-label="Başlangıç taraması" class="w-full bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-6 shadow-[3px_3px_0px_#2C3442] flex flex-col sm:flex-row flex-wrap items-center justify-between gap-4">
             <p class="font-body-md text-body-md text-on-surface flex-1 min-w-0">MacCare yalnız LaunchAgent/Daemon alt kümesini gösterir; kapattığın öğe bir sonraki oturum açılışında başlamaz.</p>
-            <button id="startupScanBtn" type="button" aria-label="Başlangıç öğelerini tara" class="maccare-disableable flex items-center gap-2 px-6 py-3 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] hover:translate-x-[1px] hover:translate-y-[1px] cursor-pointer whitespace-nowrap shrink-0">
+            <button id="startupScanBtn" type="button" aria-label="Öğeleri Tara: başlangıç öğelerini tarar" class="maccare-disableable flex items-center gap-2 px-6 py-3 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] hover:translate-x-[1px] hover:translate-y-[1px] cursor-pointer whitespace-nowrap shrink-0">
               <span class="material-symbols-outlined text-[20px]" aria-hidden="true">rocket_launch</span>
               <span>Öğeleri Tara</span>
             </button>
@@ -2309,7 +2317,7 @@
 
           <div class="p-4 rounded-xl bg-[#FFF8EC] border-2 border-[#2C3442] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <p class="maccare-measure font-body-sm text-body-sm text-on-surface">Bu liste LaunchAgent/Daemon alt kümesidir. Oturum açma öğelerinin tamamı Sistem Ayarları › Genel › Oturum Açma Öğeleri'ndedir.</p>
-            <button id="startupOpenLoginItemsBtn" type="button" aria-label="Sistem Ayarları'nda Oturum Açma Öğeleri bölümünü aç" class="px-4 py-2 rounded-xl bg-surface-container-lowest text-on-surface border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-md text-label-md uppercase font-bold cursor-pointer shrink-0">Sistem Ayarları'nı Aç</button>
+            <button id="startupOpenLoginItemsBtn" type="button" aria-label="Sistem Ayarları'nı Aç: Oturum Açma Öğeleri bölümünü açar" class="px-4 py-2 rounded-xl bg-surface-container-lowest text-on-surface border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-md text-label-md uppercase font-bold cursor-pointer shrink-0">Sistem Ayarları'nı Aç</button>
           </div>
         </div>
       </div>
@@ -2768,7 +2776,7 @@
                 <div class="flex items-center gap-2 flex-wrap">
                   <button id="helperRefreshBtn" type="button" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest text-on-surface font-label-sm text-label-sm uppercase border-2 border-[#2C3442] cursor-pointer">Durumu yenile</button>
                   <button id="helperRegisterBtn" type="button" class="px-3 py-1.5 rounded-lg bg-primary-container text-on-surface font-label-sm text-label-sm uppercase font-bold border-2 border-[#2C3442] cursor-pointer">İzin ver</button>
-                  <button id="helperApproveBtn" hidden type="button" aria-label="Sistem Ayarları'nda Giriş Öğeleri bölmesini aç" class="px-3 py-1.5 rounded-lg bg-primary-container text-on-surface font-label-sm text-label-sm uppercase font-bold border-2 border-[#2C3442] cursor-pointer">Sistem Ayarları'nı aç</button>
+                  <button id="helperApproveBtn" hidden type="button" aria-label="Sistem Ayarları'nı aç: Giriş Öğeleri bölümünü açar" class="px-3 py-1.5 rounded-lg bg-primary-container text-on-surface font-label-sm text-label-sm uppercase font-bold border-2 border-[#2C3442] cursor-pointer">Sistem Ayarları'nı aç</button>
                   <button id="helperUnregisterBtn" type="button" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest text-on-surface font-label-sm text-label-sm uppercase border-2 border-[#2C3442] cursor-pointer">İzni kaldır</button>
                 </div>
               </div>
@@ -2791,6 +2799,7 @@
         <select id="appLeftoverDisposal" class="bg-[#FFF8EC] border-2 border-[#2C3442] rounded-lg py-1.5 pl-2.5 pr-7 font-label-sm text-label-sm uppercase text-on-surface focus:outline-none cursor-pointer"></select>
       </label>
       <p id="appLeftoverIrreversible" hidden role="alert" class="p-3.5 rounded-xl bg-error text-on-primary text-body-sm leading-relaxed font-bold">Bu işlem geri alınamaz. Uygulama ve seçilen kalıntılar Çöp Sepeti'ne gitmeden silinir; taramadan sonra klasöre eklenen dosyalar da silinir.</p>
+      <p id="appLeftoverSecureNote" hidden class="p-3 rounded-xl bg-surface-container-lowest border border-[#2C3442]/20 text-body-sm text-on-surface-variant leading-relaxed"></p>
       <ul id="appLeftoverList" class="max-h-40 overflow-y-auto p-3 rounded-xl bg-surface-container-lowest border border-[#2C3442]/20 flex flex-col gap-1 font-body-sm text-body-sm text-on-surface"></ul>
       <div class="flex items-center justify-end gap-3 pt-2 border-t-2 border-[#2C3442]/10">
         <button id="appLeftoverCancel" type="button" class="px-5 py-2.5 rounded-xl bg-surface-container-lowest text-on-surface font-label-md text-label-md uppercase border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] hover:bg-surface-container-high transition-all cursor-pointer">Vazgeç</button>
