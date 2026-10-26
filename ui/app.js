@@ -831,13 +831,13 @@
       if (existing) existing.remove();
 
       const banner = document.createElement('div');
-      const typeClass = type === 'warning' ? 'alert-warning' : (type === 'success' ? 'alert-success' : '');
+      const typeClass = type === 'warning' ? 'alert-warning' : (type === 'success' ? 'alert-success' : (type === 'info' ? 'alert-info' : ''));
       const animClass = _cachedReduceMotion ? '' : 'animate-inline-alert';
-      const iconName = type === 'warning' ? 'warning' : (type === 'success' ? 'check_circle' : 'error');
+      const iconName = type === 'warning' ? 'warning' : (type === 'success' ? 'check_circle' : (type === 'info' ? 'info' : 'error'));
 
       banner.className = `maccare-inline-alert ${typeClass} ${animClass}`.trim();
-      banner.setAttribute('role', type === 'success' ? 'status' : 'alert');
-      banner.setAttribute('aria-live', type === 'success' ? 'polite' : 'assertive');
+      banner.setAttribute('role', type === 'success' || type === 'info' ? 'status' : 'alert');
+      banner.setAttribute('aria-live', type === 'success' || type === 'info' ? 'polite' : 'assertive');
 
       banner.innerHTML = `
         <div class="flex items-center gap-2.5 min-w-0">
@@ -1111,8 +1111,8 @@
   const PERMISSION_KINDS = {
     fda: {
       title: 'Tam Disk Erişimi gerekiyor',
-      reason: 'Çöp Sepeti\'nin içeriğini ölçmek ve boşaltmak için macOS, MacCare\'e Tam Disk Erişimi verilmesini istiyor.',
-      hint: 'Sistem Ayarları → Gizlilik ve Güvenlik → Tam Disk Erişimi\'nde MacCare\'i açın; izin gelince işlem kendiliğinden sürer.',
+      reason: 'Çöp Sepeti\'nin içeriğini ölçmek ve boşaltmak için macOS, MacCare\'e Tam Disk Erişimi verilmesini istiyor. MacCare bu izni yalnız Çöp Sepeti için kullanır.',
+      hint: 'Sistem Ayarları → Gizlilik ve Güvenlik → Tam Disk Erişimi\'nde MacCare\'i açın; izin gelince işlem kendiliğinden sürer. İzin verdikten sonra MacCare\'i yeniden açmanız gerekebilir.',
       open: () => invokeTauriDetailed('open_system_settings', { pane: 'fullDiskAccess' }),
       status: 'check_full_disk_access',
       granted: (data) => !!data?.granted,
@@ -1171,6 +1171,8 @@
         cancelBtn.onclick = null;
         permissionPending = null;
         previousFocus?.focus?.();
+        // Odak gövdeye düştüyse (düğme o sırada devre dışıysa) ekran başlığına kurtarılır.
+        rescueFocus(previousFocus);
         resolve(granted);
       };
       const onKey = (event) => {
@@ -1221,6 +1223,11 @@
     // Yıkıcı değil: birincil eylem "Sistem Ayarları'nı aç"a odaklanmak uygundur.
     grantBtn.focus();
     return promise;
+  }
+
+  /** Vazgeç ile izin verilmedi: hata değil, işlemin yapılmadığı bilgisi (sessiz iptal yok). */
+  function showPermissionDeclined(button, what) {
+    MacCareMotion.showInlineAlert(button, `${what} yapılmadı: izin verilmedi.`, 'info', 4000);
   }
 
   /** Kapıdaki komut (ui/permission-logic.js PERMISSION_GATE) izin eksikse pencereyi açar ve sürer. */
@@ -1796,7 +1803,9 @@
 
   // "Tümünü seç (N)": boxes() yalnız güvenli, etkin kutuları döndürür; hepsi seçiliyse kaldırır.
   // Kutular `change` olayıyla değişir, ekranın kendi özet/düğme mantığı çalışır. Etiket tazeleyiciyi döndürür.
-  function bindSelectAll(btnId, boxes) {
+  // `clearBoxes`: "Seçimi temizle" bu kümeyi temizler (varsayılan `boxes`); kişisel satırlar gibi toplu seçime
+  // girmeyen ama elle seçilmiş kutular da kaldırılsın diye ekran kendi tam kümesini verebilir.
+  function bindSelectAll(btnId, boxes, clearBoxes = boxes) {
     const btn = document.getElementById(btnId);
     if (!btn) return () => {};
     const refresh = () => {
@@ -1809,7 +1818,7 @@
     btn.addEventListener('click', () => {
       const list = boxes();
       const on = !list.every((b) => b.checked);
-      list.forEach((b) => {
+      (on ? list : clearBoxes()).forEach((b) => {
         if (b.checked === on) return;
         b.checked = on;
         b.dispatchEvent(new Event('change', { bubbles: true }));
@@ -1935,6 +1944,9 @@
     return [...document.querySelectorAll('#overviewResultList input[data-category]')]
       .filter((box) => !box.disabled && !PERSONAL_CATEGORIES.includes(box.dataset.category));
   }
+  function overviewAllBoxes() {
+    return [...document.querySelectorAll('#overviewResultList input[data-category]')].filter((box) => !box.disabled);
+  }
   let refreshOverviewSelectAll = () => {};
 
   function updateOverviewSelection() {
@@ -2016,7 +2028,7 @@
     const confirmed = await showConfirmModal({
       title: 'Seçilen gruplar temizlensin mi?',
       description: `Seçili ${categories.length} grup (${summary.items.toLocaleString('tr-TR')} öğe, ${formatBytes(summary.bytes)}) temizlenecek.`,
-      warningText: personal ? 'Seçimin kişisel dosyalar içeriyor.' : null,
+      warningText: personal ? 'Seçiminizde kişisel dosyalar var.' : null,
       details: summary.lines,
       confirmText: 'Onayla ve Çöp Sepeti\'ne Taşı',
       cancelText: 'Vazgeç',
@@ -2107,7 +2119,7 @@
     document.getElementById('quickScanBtn')?.addEventListener('click', guardedScan(false));
     document.getElementById('deepScanBtn')?.addEventListener('click', guardedScan(true));
     document.getElementById('overviewRescanBtn')?.addEventListener('click', guarded(() => resetScanFlow('view-genel-bakis')));
-    refreshOverviewSelectAll = bindSelectAll('overviewSelectAllBtn', overviewSelectableBoxes);
+    refreshOverviewSelectAll = bindSelectAll('overviewSelectAllBtn', overviewSelectableBoxes, overviewAllBoxes);
     bindRowSelect(document.getElementById('overviewResultList'), '[data-overview-row]', 'input[data-category]');
     const cleanBtn = document.getElementById('cleanBtn');
     cleanBtn?.addEventListener('click', guarded(() => runOverviewClean(cleanBtn)));
@@ -2222,6 +2234,29 @@
       const countEl = document.getElementById(c.count);
       if (countEl) countEl.textContent = count ? `${count.toLocaleString('tr-TR')} öğe bulundu` : 'Temizlenecek öğe yok';
     });
+    // Her kartın dosyaları (Genel Bakış'taki gibi): liste ilk açılışta kurulur, tümü gösterilir.
+    const itemsByCategory = new Map();
+    (scan.items || []).forEach((item) => {
+      if (!itemsByCategory.has(item.category)) itemsByCategory.set(item.category, []);
+      itemsByCategory.get(item.category).push(item);
+    });
+    QC_CARDS.forEach((c) => {
+      const card = document.getElementById(c.card);
+      if (!card) return;
+      card.querySelector('details[data-qc-files]')?.remove();
+      const items = itemsByCategory.get(c.category) || [];
+      if (items.length === 0) return;
+      const details = document.createElement('details');
+      details.className = 'mt-1';
+      details.dataset.qcFiles = c.category;
+      details.innerHTML = `<summary class="maccare-target cursor-pointer py-1.5 font-label-md text-label-md uppercase text-secondary">Dosyaları gör (${items.length.toLocaleString('tr-TR')})</summary>`;
+      details.addEventListener('toggle', () => {
+        if (!details.open || details.dataset.built) return;
+        details.dataset.built = '1';
+        details.insertAdjacentHTML('beforeend', overviewItemListHtml(items));
+      });
+      card.appendChild(details);
+    });
     const dev = byCategory.Development;
     const devInfoCard = document.getElementById('qcDevInfoCard');
     if (devInfoCard) {
@@ -2252,7 +2287,10 @@
         trashMeasureBtn.disabled = false;
         MacCareMotion.setButtonBusy(trashMeasureBtn, false);
 
-        if (res === null) return;
+        if (res === null) {
+          showPermissionDeclined(trashMeasureBtn, 'Çöp Sepeti ölçümü');
+          return;
+        }
         if (!res.ok) {
           showInvokeError(trashMeasureBtn, res);
           return;
@@ -2310,7 +2348,10 @@
       trashKnownBytes = null;
       trashEmptyBtn.disabled = false;
       MacCareMotion.setButtonBusy(trashEmptyBtn, false);
-      if (res === null) return;
+      if (res === null) {
+        showPermissionDeclined(trashEmptyBtn, 'Çöp Sepeti boşaltma');
+        return;
+      }
       if (!res.ok) {
         showInvokeError(trashEmptyBtn, res);
         return;
@@ -2424,6 +2465,7 @@
       MacCareMotion.setButtonBusy(button, false);
       if (res === null) {
         setSystemBusy(false);
+        showPermissionDeclined(button, 'Sistem konumu temizliği');
         return;
       }
       if (!res.ok) {
@@ -2691,7 +2733,11 @@
       });
       const totalBytes = entries.reduce((acc, e) => acc + (e.sizeBytes ?? e.size_bytes ?? 0), 0);
       const summary = document.getElementById('browserScanSummary');
-      if (summary) summary.textContent = `${entries.length.toLocaleString('tr-TR')} dosya · ${formatBytes(totalBytes)}`;
+      if (summary) {
+        summary.textContent = entries.length === 0
+          ? 'Temizlenecek tarayıcı verisi bulunamadı: tarayıcı kurulu olmayabilir ya da veri zaten temiz. Başka bir yeri incelemek için Disk Haritası\'nı kullanabilirsiniz.'
+          : `${entries.length.toLocaleString('tr-TR')} dosya · ${formatBytes(totalBytes)}`;
+      }
       updateBrowserSelection();
     }
 
@@ -3368,7 +3414,7 @@
       setText('photosScreenshotCount', `${screenshotCount} dosya`);
       setText('photosBlurryCount', `${blurryCount} bulanık fotoğraf`);
       const unreadableCount = currentPhotos.filter((p) => p.error).length;
-      setText('photosScanSummary', `${currentPhotos.length.toLocaleString('tr-TR')} fotoğraf · ${formatBytes(totalBytes)}${unreadableCount ? ` · ${unreadableCount} okunamadı` : ''}`);
+      setText('photosScanSummary', currentPhotos.length === 0 ? 'Seçili konumda fotoğraf bulunamadı; başka bir klasör seçebilirsiniz.' : `${currentPhotos.length.toLocaleString('tr-TR')} fotoğraf · ${formatBytes(totalBytes)}${unreadableCount ? ` · ${unreadableCount} okunamadı` : ''}`);
 
       renderPhotosReviewPanel();
       // Tarama tamamlandı: hero başlığına onay damgası

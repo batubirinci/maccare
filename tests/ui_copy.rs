@@ -692,3 +692,86 @@ fn confirmation_dialogs_share_one_pattern_and_say_only_what_applies() {
         assert!(!note.contains(jargon), "jargon: {jargon}");
     }
 }
+
+fn element_after<'a>(source: &'a str, marker: &str, width: usize) -> &'a str {
+    let at = source
+        .find(marker)
+        .unwrap_or_else(|| panic!("{marker} olmalı"));
+    let end = (at + width).min(source.len());
+    // Karakter sınırına yasla.
+    let mut end = end;
+    while !source.is_char_boundary(end) {
+        end -= 1;
+    }
+    &source[at..end]
+}
+
+/// P12-E10/E11/E12/E15/E16/E17/E20/E22 + P14-E5: durumlar ve notlar ne yaptığını/yapmayacağını açık söyler.
+#[test]
+fn states_notes_and_hints_say_plainly_what_they_do() {
+    let found = offenders(&[
+        "Seçimin kişisel",
+        "Sistem önbelleklerini seç",
+        "Sistem günlüklerini seç",
+        "İşaretliyse temizlenir",
+        "İsteğe Bağlı Seçim",
+        "Çerezler varsayılan seçilmez; açık oturumlar kapanmaz.",
+    ]);
+    assert!(
+        found.is_empty(),
+        "{} yer:\n{}",
+        found.len(),
+        found.join("\n")
+    );
+
+    // Pil rozeti ilk okumadan önce "Canlı" demez.
+    assert!(
+        element_after(INDEX_HTML, "id=\"batteryStatusBadge\"", 400).contains(">Okunmadı<"),
+        "pil rozeti okunmadan önce \"Okunmadı\" demeli"
+    );
+    // Genel Bakış açılışında üç adım tek satırda.
+    assert!(
+        element_after(INDEX_HTML, "data-scan-idle", 4000).contains("Gözden geçir"),
+        "Genel Bakış açılış alanı üç adımı söylemeli"
+    );
+    // Derin Analiz kutuları hangi düğmeyle çalıştığını söyler.
+    assert!(
+        element_after(INDEX_HTML, "Derin Analiz'e ekle", 200)
+            .contains("yalnız Derin Analiz düğmesiyle"),
+        "kutuların hangi düğmeyle taranacağı yazmalı"
+    );
+    // Toplu seçim açıklamaları görünür (gizli `span` değil).
+    for id in [
+        "overviewSelectAllHint",
+        "browserSelectAllHint",
+        "dupSelectAllHint",
+    ] {
+        let tag = element_after(INDEX_HTML, &format!("id=\"{id}\""), 120);
+        let tag = &tag[..tag.find('>').unwrap()];
+        assert!(!tag.contains("hidden"), "{id} gizli kalmamalı: {tag}");
+    }
+    // Gizlilik: verinin nerede durduğu Ayarlar'da yazılı.
+    let settings = &INDEX_HTML[INDEX_HTML.find("id=\"view-ayarlar\"").expect("Ayarlar")..];
+    assert!(
+        settings.contains("Application Support/MacCare"),
+        "Ayarlar verinin yerini söylemeli"
+    );
+    // Tarayıcı: not geçmişin seçili geldiğini söyler; rozetler erişilebilir ad taşır.
+    assert!(INDEX_HTML.contains("Önbellek ve geçmiş seçili gelir; çerezler seçilmez."));
+    for piece in INDEX_HTML
+        .split("<span class=\"browser-locked-badge")
+        .skip(1)
+    {
+        let tag = &piece[..piece.find('>').unwrap()];
+        assert!(
+            tag.contains("aria-label=\""),
+            "rozet aria-label taşımalı: {tag}"
+        );
+    }
+    // Boş durumlar sonraki adımı söyler.
+    assert!(APP_JS.contains("Temizlenecek tarayıcı verisi bulunamadı"));
+    assert!(APP_JS.contains("Seçili konumda fotoğraf bulunamadı"));
+    // İzin penceresi: kapsam cümlesi ve yeniden başlatma ipucu baştan.
+    assert!(APP_JS.contains("yalnız Çöp Sepeti için kullanır"));
+    assert!(APP_JS.contains("yeniden açmanız gerekebilir"));
+}
