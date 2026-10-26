@@ -559,21 +559,7 @@ fn stats_category_filter_contract() {
     require_id(pane, "statsHistoryTableBody");
 }
 
-#[test]
-fn btn_pulse_rule_and_reduce_motion_suppression() {
-    assert!(INDEX_HTML.contains(".btn-pulse"), ".btn-pulse kuralı eksik");
-    assert!(INDEX_HTML.contains("@keyframes"), "nabız keyframes'i eksik");
-    let suppression = INDEX_HTML
-        .find("body.reduce-motion .btn-pulse")
-        .expect("reduce-motion bastırma kuralı eksik");
-    assert!(
-        INDEX_HTML[suppression..]
-            .split_once('}')
-            .map(|(rule, _)| rule.contains("animation: none"))
-            .unwrap_or(false),
-        "bastırma kuralı animation: none içermeli"
-    );
-}
+// `.btn-pulse` (sürekli CTA nabzı) P13-E4 ile kaldırıldı: bkz. `no_call_to_action_pulses_forever`.
 
 #[test]
 fn app_js_uses_convert_file_src() {
@@ -1633,7 +1619,6 @@ fn button_states_have_one_rule_set_and_one_state_machine() {
         "button:disabled:hover { box-shadow: none; transform: none; }",
         "html.dark button:disabled:hover { box-shadow: none !important; }",
         "html [class*=\"focus:outline-none\"]:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }",
-        "button.btn-pulse:active:not(:disabled) { animation: none; }",
         ":is(.flex-1, .w-full):active",
         "button:is([aria-busy=\"true\"], [data-state=\"success\"]):not(.hidden):has(> .maccare-btn-label) {",
         ".maccare-switch:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }",
@@ -4580,4 +4565,122 @@ fn quick_clean_cards_list_their_files() {
     assert!(render.contains("scan.items"), "{render}");
     assert!(render.contains("overviewItemListHtml("), "{render}");
     assert!(render.contains("data-qc-files"), "{render}");
+}
+
+fn css_block<'a>(source: &'a str, selector: &str) -> &'a str {
+    let start = source
+        .find(selector)
+        .unwrap_or_else(|| panic!("{selector} kuralı olmalı"));
+    let end = source[start..].find('}').expect("kural kapanışı");
+    &source[start..start + end]
+}
+
+/// P13-E4: sürekli nabız yok (yıkıcı CTA'yı sürekli oynatıyordu, Fotoğraflar çağrısı ölüydü).
+#[test]
+fn no_call_to_action_pulses_forever() {
+    assert!(!APP_JS.contains("syncCtaPulse"), "nabız işlevi kalmamalı");
+    assert!(
+        !INDEX_HTML.contains(".btn-pulse"),
+        ".btn-pulse kuralı kalmamalı"
+    );
+    assert!(!INDEX_HTML.contains("btnPulseGlow"));
+}
+
+/// P13-E5: gölgeli düğmenin dönüş geçişi çıkışta da vardır (yalnız :hover içinde olursa geri dönüş anında atlar).
+#[test]
+fn shadowed_buttons_animate_back_on_hover_exit() {
+    let base = css_block(
+        INDEX_HTML,
+        "button[class*=\"shadow-[\"]:not([class*=\"hover:\"]) {",
+    );
+    assert!(base.contains("transition: transform"), "{base}");
+}
+
+/// P13-E6: Başlangıç anahtarı işlem sırasında soluklaşıp odağı yitirmez; knob kayar (yerinde güncellenir, liste
+/// yeniden kurulmaz).
+#[test]
+fn startup_switch_updates_in_place_and_keeps_focus() {
+    let toggle = js_function_body(APP_JS, "async function toggleStartupItem(");
+    assert!(!toggle.contains("button.disabled = true"), "{toggle}");
+    assert!(toggle.contains("paintStartupSwitch("), "{toggle}");
+    assert!(!toggle.contains("renderStartupList()"), "{toggle}");
+    assert!(INDEX_HTML.contains(".maccare-switch[aria-busy=\"true\"]"));
+}
+
+/// P13-E7: Disk Haritası yalnız ilk yüklemede kademeli kurulur; klasöre inişte anında çizilir.
+#[test]
+fn disk_map_staggers_only_on_the_first_load() {
+    assert!(DISKMAP_JS.contains("function renderAll(animate = false)"));
+    assert!(DISKMAP_JS.contains("renderTreemap(animate)"));
+    assert!(DISKMAP_JS.contains("loadNode([], CHILD_LIMIT, true)"));
+}
+
+/// P13-E8: pencere açıkken arka plan kapalıdır (`inert`) ve sayfa kaymaz; kapanışta odak geri verilmeden önce açılır.
+#[test]
+fn open_dialogs_lock_the_page_behind_them() {
+    assert!(APP_JS.contains("function lockBackground("));
+    assert!(INDEX_HTML.contains("html.modal-open"));
+    let close = js_function_body(APP_JS, "function closeModal(");
+    let unlock = close
+        .find("lockBackground(false)")
+        .expect("kapanışta açılmalı");
+    let refocus = close.find(".focus").expect("odak geri verilmeli");
+    assert!(
+        unlock < refocus,
+        "inert, odak geri verilmeden önce kalkmalı"
+    );
+    let show = js_function_body(APP_JS, "function showConfirmModal(");
+    assert!(show.contains("lockBackground(true)"));
+    assert!(js_function_body(APP_JS, "function requestPermission(").contains("lockBackground("));
+}
+
+/// P13-E9/E10: sistem "hareketi azalt" açıkken Ayarlar bunu söyler; uygulama açıkken sistem ayarı değişirse izlenir.
+#[test]
+fn the_os_reduce_motion_setting_is_shown_and_followed() {
+    assert!(APP_JS.contains("Sistem ayarınız hareketi zaten azaltıyor"));
+    assert!(
+        APP_JS.contains("matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change'"),
+        "ortam sorgusu değişimi dinlenmeli"
+    );
+}
+
+/// P13-E12: Disk Haritası seçim özeti, açık klasörün dışında kalan seçili öğeleri de söyler.
+#[test]
+fn disk_map_selection_summary_counts_items_outside_the_open_folder() {
+    let render = js_function_body(DISKMAP_JS, "function renderSelection(");
+    assert!(render.contains("selectionOutside("), "{render}");
+    assert!(render.contains("bu klasörün dışında"), "{render}");
+}
+
+/// P13-E13: sistem ölçümü gizli pencerede yoklanmaz.
+#[test]
+fn live_system_metrics_pause_while_the_window_is_hidden() {
+    let live = js_function_body(APP_JS, "function initLiveSystemMetrics(");
+    assert!(live.contains("visibilityState"), "{live}");
+}
+
+/// P13-E15: tema geçişi tüm öğelere (≈1700) değil yüzeylere uygulanır.
+#[test]
+fn theme_transition_is_scoped_to_surfaces() {
+    assert!(!INDEX_HTML.contains(".theme-transitioning *"));
+    assert!(INDEX_HTML.contains(".theme-transitioning .bg-surface-container-lowest"));
+}
+
+/// P13-E16: treemap ipucu rol taşır ve klavye odağında da görünür.
+#[test]
+fn disk_map_tooltip_has_a_role_and_follows_keyboard_focus() {
+    assert!(opening_tag(INDEX_HTML, "dmTooltip").contains("role=\"tooltip\""));
+    let at = DISKMAP_JS
+        .find("addEventListener('focusin'")
+        .expect("focusin dinleyicisi");
+    let handler = &DISKMAP_JS[at..at + DISKMAP_JS[at..].find("});").unwrap()];
+    assert!(handler.contains("showTooltip("), "{handler}");
+}
+
+/// P13-E11 / P11-E17: onay damgası alt başlığa binmez (kendi dikey boşluğu vardır) ve Çift Dosyalar taraması da damga alır.
+#[test]
+fn the_stamp_has_its_own_room_and_duplicates_get_one() {
+    assert!(css_block(INDEX_HTML, ".maccare-stamp-badge {").contains("margin"));
+    let scan = js_function_body(APP_JS, "async function runDuplicateScan(");
+    assert!(scan.contains("applyStampEffect"), "{scan}");
 }

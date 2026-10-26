@@ -20,7 +20,7 @@
   const LIST_PAGE = 300;
 
   const {
-    layoutCells, keyOf, isSelectable, normalizeSelection, selectAll, rangeSelect, selectionTotals, tileAria, fitLabel,
+    layoutCells, keyOf, isSelectable, normalizeSelection, selectAll, rangeSelect, selectionTotals, selectionOutside, tileAria, fitLabel,
   } = window.MacCareDiskMapLogic;
   const BULK_WARN_COUNT = 100;
   const READONLY_MESSAGE = 'Bu disk yalnız analiz için açık: taşıma ve silme kapalı.';
@@ -366,9 +366,10 @@
     const summary = $('dmSelectionSummary');
     const button = $('dmTrashBtn');
     const totals = selectionTotals(state.selection);
+    const outside = selectionOutside(state.selection, state.path);
     if (summary) {
       summary.textContent = totals.count
-        ? `Seçili: ${totals.count} öğe · ${bytes(totals.bytes)}`
+        ? `Seçili: ${totals.count} öğe · ${bytes(totals.bytes)}${outside.count ? ` · ${outside.count} öğe bu klasörün dışında` : ''}`
         : (state.writable ? 'Seçili öğe yok' : 'Bu disk yalnız analiz: taşıma ve silme kapalı');
     }
     if (button) button.disabled = state.busy || !state.writable || totals.count === 0;
@@ -417,11 +418,12 @@
     });
   }
 
-  function renderAll() {
+  // `animate`: karolar yalnız ilk yüklemede kademeli kurulur; klasöre inişte anında çizilir (her inişte ~1 sn beklemek yok).
+  function renderAll(animate = false) {
     renderBreadcrumb();
     renderTabs();
     renderList();
-    renderTreemap(true);
+    renderTreemap(animate);
     const note = $('dmIssuesNote');
     if (note) {
       if (state.issues && state.issues.length) {
@@ -559,7 +561,7 @@
   /* ----------------------------------------------------------------------
    * IPC: tarama, çocuklar, taşıma, Finder
    * ---------------------------------------------------------------------- */
-  async function loadNode(segments, limit) {
+  async function loadNode(segments, limit, animate = false) {
     const res = await ui().invokeTauriDetailed('get_disk_map_children', { scanId: state.scanId, path: segments, depth: CHILD_DEPTH, limit });
     if (!res.ok) {
       ui().showInvokeError($('dmRescanBtn'), res);
@@ -570,7 +572,7 @@
     if (keyOf(segments) !== keyOf(state.path)) state.listLimit = LIST_PAGE;
     state.path = segments.slice();
     state.hover = -1;
-    renderAll();
+    renderAll(animate);
     return true;
   }
 
@@ -656,7 +658,7 @@
       state.listLimit = LIST_PAGE;
       renderAll();
       // Kök bir seviye derin gelir; iç içe harita dokusu için iki seviye iste.
-      await loadNode([], CHILD_LIMIT);
+      await loadNode([], CHILD_LIMIT, true);
       ui().motion.applyOperationMotion('scan_complete', $('dmTreemap'), { active: true });
       const heading = $('dmBreadcrumb');
       if (heading) heading.setAttribute('tabindex', '-1');
@@ -883,8 +885,14 @@
     });
     svg?.parentElement.addEventListener('focusin', (event) => {
       const tile = event.target.closest('.dm-tile');
-      if (tile) setRoving(Number(tile.dataset.index));
+      if (!tile) return;
+      const index = Number(tile.dataset.index);
+      setRoving(index);
+      // Klavye odağında da ipucu: karonun sol üst köşesine yakın gösterilir.
+      const rect = tile.getBoundingClientRect();
+      showTooltip({ clientX: rect.left + 8, clientY: rect.top + 8 }, state.node && state.node.children ? state.node.children[index] : null);
     });
+    svg?.parentElement.addEventListener('focusout', () => showTooltip(null, null));
     svg?.addEventListener('keydown', (event) => {
       const tile = event.target.closest('.dm-tile');
       if (!tile) return;
