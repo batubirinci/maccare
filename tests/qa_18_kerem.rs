@@ -191,7 +191,8 @@ fn s01_fresh_home_returns_the_documented_defaults() {
     let dto = default_dto(&home);
 
     assert_eq!(dto.quick_clean_age_days, 7);
-    assert_eq!(dto.clutter_minimum_bytes, 500 * MIB);
+    // Ayarlar'daki MB/GB Finder birimidir (P14-E8): tam 500 MB ve 1 GB.
+    assert_eq!(dto.clutter_minimum_bytes, 500_000_000);
     assert_eq!(
         dto.clutter_minimum_age_days, 30,
         "Derin Analiz'in bilinen 30 günü"
@@ -199,7 +200,7 @@ fn s01_fresh_home_returns_the_documented_defaults() {
     assert!(dto.keep_local_statistics);
     assert!(!dto.reduce_motion);
     assert_eq!(dto.duplicate_minimum_bytes, MIB);
-    assert_eq!(dto.large_app_bytes, GIB);
+    assert_eq!(dto.large_app_bytes, 1_000_000_000);
     assert_eq!(dto.disk_warning_percent, 85);
     assert!(!dto.ignore_hidden_files);
     assert!(dto.protected_cookie_domains.is_empty());
@@ -1298,8 +1299,9 @@ fn s04_history_is_newest_first_and_totals_and_titles_come_from_the_ledger() {
         vec![
             ("Hızlı Temizlik", "Geliştirme"),
             ("Uygulama Kaldırma", "Uygulama"),
-            ("Seçilen Klasör", "Fotoğraf"),
-            ("Seçilen Klasör", "Yinelenen"),
+            // Eski "Seçilen Klasör" satırları kategoriden ekran adına çevrilir (P14-E14).
+            ("Fotoğraflar", "Fotoğraf"),
+            ("Çift Dosyalar", "Çift dosya"),
             ("Hızlı Temizlik", "Günlük"),
             ("Hızlı Temizlik", "Önbellek"),
         ]

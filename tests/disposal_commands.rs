@@ -715,3 +715,106 @@ fn preferences_dto_maps_default_disposal_both_ways() {
         DisposalMode::SecureDelete
     );
 }
+
+/// Günlükteki "İşlem Türü" ekranın adıdır (P14-E14): Çift Dosyalar, Fotoğraflar ve Disk Haritası
+/// "Seçilen Klasör", Tarayıcı temizliği "Hızlı Temizlik" diye yazılmaz.
+fn last_operation(home: &Path) -> String {
+    quick_cmd::get_statistics_at(home)
+        .unwrap()
+        .history
+        .first()
+        .map(|item| item.operation.clone())
+        .expect("günlükte satır olmalı")
+}
+
+#[test]
+fn history_names_the_browser_screen_for_browser_cleanups() {
+    let (_guard, home) = home();
+    write(
+        &home.join("Library/Application Support/Google/Chrome/Default/History"),
+        &[7u8; 512],
+    );
+    let scan = tauri_commands::browser::scan_browser_at(&home).unwrap();
+    let selection = scan
+        .entries
+        .iter()
+        .map(|entry| tauri_commands::browser::BrowserSelectionDto {
+            browser: entry.browser.clone(),
+            profile: entry.profile.clone(),
+            category: entry.category.clone(),
+            path: entry.path.clone(),
+        })
+        .collect::<Vec<_>>();
+    tauri_commands::browser::clean_browser_with_mode(&home, &selection, DisposalMode::Delete)
+        .unwrap();
+    assert_eq!(last_operation(&home), "Tarayıcı Temizliği");
+}
+
+#[test]
+fn history_names_the_duplicates_screen() {
+    let (_guard, home) = home();
+    write(&home.join("Downloads/a.txt"), &[9u8; 1_100_000]);
+    write(&home.join("Downloads/b.txt"), &[9u8; 1_100_000]);
+    let scan = folders_cmd::scan_duplicates_at(&home, &home.join("Downloads")).unwrap();
+    let selection = vec![folders_cmd::DuplicateCleanSelection {
+        group_index: 0,
+        keep_index: 0,
+        remove_indexes: vec![1],
+    }];
+    folders_cmd::clean_duplicates_with_mode(
+        &home,
+        &home,
+        scan.state_id,
+        &selection,
+        DisposalMode::Delete,
+    )
+    .unwrap();
+    assert_eq!(last_operation(&home), "Çift Dosyalar");
+}
+
+#[test]
+fn history_names_the_photos_screen() {
+    let (_guard, home) = home();
+    let downloads = home.join("Downloads");
+    fs::create_dir_all(&downloads).unwrap();
+    let image = image::DynamicImage::ImageLuma8(image::ImageBuffer::from_fn(64, 64, |x, y| {
+        image::Luma([if (x / 8 + y / 8) % 2 == 0 { 0 } else { 255 }])
+    }));
+    image
+        .save_with_format(downloads.join("a.png"), image::ImageFormat::Png)
+        .unwrap();
+    let scan = folders_cmd::scan_photos_at(&home, &home).unwrap();
+    folders_cmd::clean_photos_with_mode(&home, &home, scan.state_id, &[0], DisposalMode::Delete)
+        .unwrap();
+    assert_eq!(last_operation(&home), "Fotoğraflar");
+}
+
+#[test]
+fn history_names_the_disk_map_screen() {
+    let _serial = disk_map_serial();
+    let (_guard, home) = home();
+    write(&home.join("Downloads/sub/x.bin"), &[1u8; 300]);
+    let dto = disk_cmd::scan_disk_map_at(
+        &home,
+        Path::new("Downloads"),
+        &AtomicBool::new(false),
+        |_| {},
+    )
+    .unwrap();
+    disk_cmd::trash_disk_map_items_with_mode(
+        &home,
+        dto.scan_id,
+        &[vec!["sub".to_owned()]],
+        DisposalMode::Delete,
+    )
+    .unwrap();
+    assert_eq!(last_operation(&home), "Disk Haritası");
+}
+
+#[test]
+fn system_location_cleanups_have_their_own_operation_name() {
+    assert_eq!(
+        persistence::OperationKind::SystemLocations.title(),
+        "Sistem Konumları"
+    );
+}

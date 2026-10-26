@@ -152,7 +152,7 @@ fn display_path(candidate: &FileCandidate) -> String {
     path.display().to_string()
 }
 
-/// Returns real CPU %, RAM used/total GB, and Disk used/total GB using `sysinfo`.
+/// Returns real CPU %, RAM used/total (GiB, as macOS shows memory) and Disk used/total (decimal GB, as Finder shows disks) using `sysinfo`.
 #[tauri::command]
 pub async fn get_system_metrics() -> Result<SystemMetricsDto, String> {
     let mut sys = sysinfo::System::new();
@@ -166,9 +166,10 @@ pub async fn get_system_metrics() -> Result<SystemMetricsDto, String> {
     let avail_mem = sys.available_memory();
     let used_mem = total_mem.saturating_sub(avail_mem);
 
-    let bytes_to_gb = 1024.0 * 1024.0 * 1024.0;
-    let ram_total_gb = (total_mem as f64) / bytes_to_gb;
-    let ram_used_gb = (used_mem as f64) / bytes_to_gb;
+    // Bellek macOS'ta 1024 tabanlı (16 GB = 16 GiB) gösterilir; disk Finder gibi 1000 tabanlı (P14-E8).
+    let bytes_to_gib = 1024.0 * 1024.0 * 1024.0;
+    let ram_total_gb = (total_mem as f64) / bytes_to_gib;
+    let ram_used_gb = (used_mem as f64) / bytes_to_gib;
 
     let disks = Disks::new_with_refreshed_list();
     // Sadece kök birimi raporla: APFS kapsayıcısını paylaşan birimler
@@ -182,8 +183,9 @@ pub async fn get_system_metrics() -> Result<SystemMetricsDto, String> {
         None => (0, 0),
     };
     let disk_used_bytes = disk_total_bytes.saturating_sub(disk_avail_bytes);
-    let disk_total_gb = (disk_total_bytes as f64) / bytes_to_gb;
-    let disk_used_gb = (disk_used_bytes as f64) / bytes_to_gb;
+    let bytes_to_disk_gb = 1_000_000_000.0;
+    let disk_total_gb = (disk_total_bytes as f64) / bytes_to_disk_gb;
+    let disk_used_gb = (disk_used_bytes as f64) / bytes_to_disk_gb;
 
     Ok(SystemMetricsDto {
         cpu_percent,
@@ -212,7 +214,7 @@ fn old_download_age(home: &Path) -> Duration {
     Duration::from_secs(u64::from(days) * 24 * 60 * 60)
 }
 
-/// Derin Analiz "büyük dosya" eşiği: Ayarlar'daki kayıtlı değer; tercih yoksa 500 MiB.
+/// Derin Analiz "büyük dosya" eşiği: Ayarlar'daki kayıtlı değer; tercih yoksa 500 MB.
 fn large_file_threshold(home: &Path) -> u64 {
     crate::persistence::LocalStore::read_preferences(home)
         .value
@@ -459,10 +461,12 @@ pub(crate) fn perform_quick_clean_for(
     // Tek kilit altında: okuma, ön kontrol ve tüketme aynı taramaya ait kalır.
     // Blok içinde .await yok (future Send kalır).
     let (home_path, home_dir, candidates, mode) = {
-        let mut guard = LAST_SCAN.lock().map_err(|e| format!("Kilit hatası: {e}"))?;
+        let mut guard = LAST_SCAN
+            .lock()
+            .map_err(|_| "Tarama durumu okunamadı; yeniden tarayın".to_string())?;
         let state = guard
             .as_ref()
-            .ok_or_else(|| "Önce tarama yapılmalıdır (Aday bulunamadı)".to_string())?;
+            .ok_or_else(|| "Önce tarama yapılmalıdır.".to_string())?;
         if let Some(expected) = state_id
             && state.id != expected
         {
@@ -595,7 +599,7 @@ pub(crate) fn get_statistics_at(home: &Path) -> std::io::Result<StatsDto> {
         .into_iter()
         .rev()
         .map(|entry| HistoryItemDto {
-            operation: entry.kind.title().to_string(),
+            operation: entry.kind.title_for(entry.category).to_string(),
             category: entry.category.title().to_string(),
             bytes: entry.logical_bytes,
             timestamp: entry.at_unix_seconds,

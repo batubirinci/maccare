@@ -12,9 +12,9 @@ const saved = {
   keepLocalStatistics: true,
   ignoreHiddenFiles: true,
   quickCleanAgeDays: 30,
-  clutterMinimumBytes: 524_288_000,
+  clutterMinimumBytes: 500_000_000,
   clutterMinimumAgeDays: 30,
-  largeAppBytes: 1_073_741_824,
+  largeAppBytes: 1_000_000_000,
   uiScalePercent: 100,
   defaultDisposal: 'Trash',
 };
@@ -62,16 +62,16 @@ test('İngilizce kayıtlı ad, snake_case anahtarlar ve sayı/metin farkı yanl�
   assert.deepEqual(changedFields({ ...form, appearance: 'Sistem' }, { ...saved, appearance: 'System' }), []);
   const snake = {
     appearance: 'Açık', reduce_motion: false, keep_local_statistics: true, ignore_hidden_files: true,
-    quick_clean_age_days: 30, clutter_minimum_bytes: 524_288_000, clutter_minimum_age_days: 30,
-    large_app_bytes: 1_073_741_824, ui_scale_percent: 100, default_disposal: 'Trash',
+    quick_clean_age_days: 30, clutter_minimum_bytes: 500_000_000, clutter_minimum_age_days: 30,
+    large_app_bytes: 1_000_000_000, ui_scale_percent: 100, default_disposal: 'Trash',
   };
   assert.deepEqual(changedFields(form, snake), []);
   assert.deepEqual(changedFields({ ...form, quickCleanAgeDays: '30', uiScalePercent: '100' }, saved), []);
 });
 
 test('MB alanı bayttan yuvarlanarak gösterilir: tam MB olmayan kayıt değişmiş görünmez', () => {
-  assert.deepEqual(changedFields({ ...form, clutterMinimumMb: 2 }, { ...saved, clutterMinimumBytes: 1_572_864 }), []);
-  assert.deepEqual(keys(changedFields({ ...form, clutterMinimumMb: 3 }, { ...saved, clutterMinimumBytes: 1_572_864 })), ['clutterMinimumMb']);
+  assert.deepEqual(changedFields({ ...form, clutterMinimumMb: 2 }, { ...saved, clutterMinimumBytes: 2_000_000 }), []);
+  assert.deepEqual(keys(changedFields({ ...form, clutterMinimumMb: 3 }, { ...saved, clutterMinimumBytes: 2_000_000 })), ['clutterMinimumMb']);
 });
 
 test('eksik ya da bozuk kayıt sıfır değişiklik değil güvenli varsayılanlarla karşılaştırılır', () => {
@@ -122,7 +122,7 @@ test('geçersiz sayı kelepçelenmez: alan adı ve aralıkla reddedilir (P18-B13
   const bad = validateForm({ ...form, quickCleanAgeDays: '0', clutterMinimumMb: '99999', clutterMinimumAgeDays: '', largeAppGb: '-5' });
   assert.deepEqual(keys(bad), ['quickCleanAgeDays', 'clutterMinimumMb', 'clutterMinimumAgeDays', 'largeAppGb']);
   assert.equal(bad[0].message, 'Hızlı temizlik yaşı 1 ile 3650 gün arasında olmalı.');
-  assert.equal(bad[1].message, 'Büyük dosya eşiği 1 ile 10240 MB arasında olmalı.');
+  assert.equal(bad[1].message, 'Büyük dosya eşiği 1 ile 10000 MB arasında olmalı.');
   assert.equal(bad[2].message, 'Eski indirilenler eşiği 1 ile 3650 gün arasında olmalı.');
   assert.equal(bad[3].message, 'Büyük uygulama eşiği 1 ile 512 GB arasında olmalı.');
 });
@@ -131,4 +131,10 @@ test('sınır değerleri kabul edilir, 3651 ve ondalık reddedilir; yazı kutusu
   for (const value of ['1', '3650', ' 30 ', '1e3']) assert.deepEqual(validateForm({ ...form, quickCleanAgeDays: value }), [], value);
   for (const value of ['3651', '1.5', 'abc', '-1', '1e9']) assert.equal(validateForm({ ...form, quickCleanAgeDays: value }).length, 1, value);
   assert.deepEqual(validateForm({ quickCleanAgeDays: undefined }), []);
+});
+
+test('eski 1024 tabanlı kayıt en yakın tam MB/GB olarak okunur ve kaydedilmeden değişmiş sayılmaz', () => {
+  // 500 MiB = 524,3 MB → 524; 1 GiB = 1,07 GB → 1.
+  assert.deepEqual(changedFields({ ...form, clutterMinimumMb: 524 }, { ...saved, clutterMinimumBytes: 524_288_000 }), []);
+  assert.deepEqual(changedFields({ ...form, largeAppGb: 1 }, { ...saved, largeAppBytes: 1_073_741_824 }), []);
 });

@@ -14,15 +14,16 @@
  * `{ command, args }` kaydıdır (ör. args.mode === 'Delete'); `__MC_STUB__.options.partialSystemClean = true`
  * sistem temizliğinde durma senaryosu; `__MC_STUB__.setHelper({ registration: 'enabled', reachable: true })` ve
  * `__MC_STUB__.setFullDiskAccess(true)` izin durumu. İzin penceresi (K9): başlangıçta Tam Disk Erişimi ve yardımcı
- * yoktur; "İzin ver"den `options.autoGrantMs` (varsayılan 3000) ms sonra izin gelir ve yarım işlem sürer.
+ * yoktur; "Sistem Ayarları'nı aç"tan `options.autoGrantMs` (varsayılan 3000) ms sonra izin gelir ve yarım işlem sürer.
  * Uygulama kaldırma komutları taklit edilmez: o akış yalnız yerel pencerede doğrulanır;
  * başka komut çağrılırsa hata fırlatır, böylece eksik taklit sessiz kalmaz.
  */
 (function () {
   'use strict';
 
-  const MB = 1024 * 1024;
-  const GB = 1024 * MB;
+  // Finder gibi 1000 tabanlı (P14-E8): örnek veriler ekranda "3,9 GB" olarak okunur.
+  const MB = 1_000_000;
+  const GB = 1000 * MB;
 
   const KIND_BY_EXT = {
     image: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'heic'],
@@ -332,7 +333,7 @@
       const history = [
         row('Çöp Sepeti Boşaltma', 'Diğer', 2.1, 0.1, 'Delete', 'TrashEmptied'),
         row('Hızlı Temizlik', 'Önbellek', 3.9, 1, 'Trash', 'QuickClean'),
-        row('Seçilen Klasör', 'Yinelenen', 1.2, 2, 'SecureDelete', 'SelectedFolder'),
+        row('Çift Dosyalar', 'Çift dosya', 1.2, 2, 'SecureDelete', 'Duplicates'),
         row('Uygulama Kaldırma', 'Uygulama', 4.2, 40, 'Trash', 'Application'),
       ];
       return {

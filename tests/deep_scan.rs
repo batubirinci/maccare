@@ -78,10 +78,11 @@ fn aged(path: &std::path::Path, bytes: u64, days: u64) {
 }
 
 #[test]
-fn default_large_file_threshold_is_the_documented_500_mib() {
+fn default_large_file_threshold_is_the_documented_500_mb() {
+    // Ayarlar'daki MB, Finder'ın MB'sidir (P14-E8): tam 500 MB.
     assert_eq!(
         persistence::Preferences::default().clutter_minimum_bytes,
-        500 << 20
+        500_000_000
     );
 }
 

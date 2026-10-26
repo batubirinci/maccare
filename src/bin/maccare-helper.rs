@@ -356,7 +356,7 @@ fn check_external_form(external_form: &[u8; 32]) -> Result<(), String> {
         let created = AuthorizationCreateFromExternalForm(external_form, &mut authorization);
         if created != 0 {
             return Err(format!(
-                "AuthorizationCreateFromExternalForm (OSStatus {created})"
+                "yönetici izni belgesi okunamadı (hata kodu {created})"
             ));
         }
         let copied = AuthorizationCopyRights(
@@ -368,7 +368,7 @@ fn check_external_form(external_form: &[u8; 32]) -> Result<(), String> {
         );
         AuthorizationFree(authorization, AUTHORIZATION_FLAG_DEFAULTS);
         if copied != 0 {
-            return Err(format!("AuthorizationCopyRights (OSStatus {copied})"));
+            return Err(format!("yönetici izni doğrulanamadı (hata kodu {copied})"));
         }
     }
     Ok(())
@@ -431,7 +431,7 @@ fn status(code: i32, what: &str) -> io::Result<()> {
         Ok(())
     } else {
         Err(io::Error::other(format!(
-            "{what} başarısız (OSStatus {code})"
+            "{what} başarısız (hata kodu {code})"
         )))
     }
 }

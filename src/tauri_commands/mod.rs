@@ -22,7 +22,9 @@ pub(crate) fn get_verified_home() -> Result<PathBuf, String> {
     std::env::var_os("HOME")
         .map(PathBuf::from)
         .filter(|path| path.is_absolute())
-        .ok_or_else(|| "HOME çevresel değişkeni bulunamadı veya mutlak bir yol değil".to_string())
+        .ok_or_else(|| {
+            "Ev klasörünüz bulunamadı; macOS kullanıcı hesabının ev klasörü okunamadı".to_string()
+        })
 }
 
 /// Kaynakta sabit yazılmış İngilizce iletiler (`scanner`, `cleanup`, `startup`) ve karşılıkları.

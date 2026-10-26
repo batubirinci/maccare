@@ -492,7 +492,7 @@ fn startup_is_a_simple_toggle_list() {
         "LaunchAgent/Daemon alt kümesi ifadesi korunmalı"
     );
     assert!(
-        pane.contains("Oturum Açma Öğeleri"),
+        pane.contains("Giriş Öğeleri ve Uzantılar"),
         "tam Login Items envanteri iddia edilmemeli; Sistem Ayarları'na yönlendirilmeli"
     );
     let idle = element_with_attr(pane, "data-scan-idle");
@@ -542,7 +542,7 @@ fn stats_category_filter_contract() {
         "Önbellek",
         "Günlük",
         "Tarayıcı",
-        "Yinelenen",
+        "Çift dosya",
         "Fotoğraf",
         "Uygulama",
         "Geliştirme",
@@ -905,7 +905,9 @@ fn permission_resumes_the_confirmed_call_or_cancels_quietly() {
     assert!(focus < disable, "önce cancelBtn.focus(), sonra disabled");
     assert!(!request.contains("modal.addEventListener('keydown'"));
     assert!(
-        APP_JS.contains("empty_trash: 'İzin geldiğinde Çöp\\'teki o anki tüm öğeler silinir.'")
+        APP_JS.contains(
+            "empty_trash: 'İzin geldiğinde Çöp Sepeti\\'ndeki o anki tüm öğeler silinir.'"
+        )
     );
     // Minör 4: Ayarlar "İzin ver" önce durumu sorar; hazırsa pencere açmaz.
     let helper = js_function_body(APP_JS, "function initHelperControls(");
@@ -1079,7 +1081,7 @@ fn duplicate_results_are_plain_language_single_renderer() {
     // Satır kontrolleri konumu adlandırır; saklama radyoları grup başına radiogroup içinde.
     for label in [
         "konumundaki kopyayı sakla",
-        "konumundaki kopyayı çöpe taşı",
+        "konumundaki kopyayı temizle",
         "konumunu Finder'da göster",
         "role=\"radiogroup\"",
         "Daha fazla göster",
@@ -1141,14 +1143,16 @@ fn csp_script_src_forbids_inline_scripts() {
     // Satır içi betik ve olay işleyici özniteliği olmadan CSP sıkı kalabilir.
     assert_eq!(
         INDEX_HTML.matches("<script").count(),
-        9,
-        "theme-boot.js + permission-logic.js + band-logic.js + scan-logic.js + stats-logic.js + settings-logic.js + app.js + diskmap-logic.js + diskmap.js"
+        11,
+        "theme-boot.js + permission-logic.js + band-logic.js + scan-logic.js + stats-logic.js + format-logic.js + startup-logic.js + settings-logic.js + app.js + diskmap-logic.js + diskmap.js"
     );
-    assert_eq!(INDEX_HTML.matches("<script src=").count(), 9);
+    assert_eq!(INDEX_HTML.matches("<script src=").count(), 11);
     assert!(INDEX_HTML.contains("<script src=\"permission-logic.js\"></script>"));
     assert!(INDEX_HTML.contains("<script src=\"band-logic.js\"></script>"));
     assert!(INDEX_HTML.contains("<script src=\"scan-logic.js\"></script>"));
     assert!(INDEX_HTML.contains("<script src=\"stats-logic.js\"></script>"));
+    assert!(INDEX_HTML.contains("<script src=\"format-logic.js\"></script>"));
+    assert!(INDEX_HTML.contains("<script src=\"startup-logic.js\"></script>"));
     assert!(INDEX_HTML.contains("<script src=\"settings-logic.js\"></script>"));
     assert!(INDEX_HTML.contains("<script src=\"app.js\"></script>"));
     assert!(INDEX_HTML.contains("<script src=\"diskmap-logic.js\"></script>"));
@@ -1268,15 +1272,36 @@ fn material_icons_are_hidden_from_screen_readers() {
     }
 }
 
-/// Türkçe sayı biçimi: "1,5 GB" (ondalık virgül), baytlar ondalıksız.
+/// Türkçe sayı biçimi: "1,5 GB" (ondalık virgül, sonda ",0" yok), baytlar ondalıksız, Finder gibi 1000 tabanı
+/// (P14-E8). Biçim tek modülde (`ui/format-logic.js`) durur; `app.js` ona devreder.
 #[test]
 fn byte_sizes_use_turkish_decimal_format() {
-    let start = APP_JS
-        .find("function formatBytes(")
-        .expect("formatBytes olmalı");
-    let body = &APP_JS[start..start + 500];
-    assert!(body.contains("toLocaleString('tr-TR'"), "{body}");
-    assert!(!body.contains(".toFixed(1)"), "{body}");
+    let format = include_str!("../ui/format-logic.js");
+    let start = format
+        .find("function splitBytes(")
+        .expect("splitBytes olmalı");
+    let body = &format[start..start + 900];
+    assert!(body.contains("Math.pow(1000"), "{body}");
+    assert!(
+        !format.contains("1024"),
+        "boyut biçimi 1024 tabanlı olmamalı"
+    );
+    assert!(
+        format.contains(".replace('.', ',')"),
+        "ondalık ayracı virgül"
+    );
+    assert!(
+        format.contains(".replace(/\\.0$/, '')"),
+        "sonda ,0 yazılmaz"
+    );
+    assert!(
+        APP_JS.contains("window.MacCareFormat"),
+        "app.js biçimi modülden alır"
+    );
+    assert!(
+        !APP_JS.contains("function formatBytes("),
+        "yinelenen biçim işlevi yok"
+    );
 }
 
 /// L2: Ekran geçişinde önceki ekranın kaydırma konumu taşınmaz; hedef
@@ -1844,7 +1869,10 @@ fn clean_flows_report_item_and_byte_metrics() {
         label.contains("formatBytes(Math.round(total * progress), total)"),
         "birim sayaç boyunca son değerinki"
     );
-    assert!(APP_JS.contains("function formatBytes(bytes, unitBytes = bytes)"));
+    assert!(
+        include_str!("../ui/format-logic.js")
+            .contains("function formatBytes(bytes, unitBytes = bytes)")
+    );
 }
 
 /// Faz 4: Disk Haritası treemap'i erişilebilir bir SVG'dir (canvas yok): listbox + option
@@ -2094,7 +2122,7 @@ fn row_select_helper_is_safe_and_keyboard_accessible() {
         assert!(INDEX_HTML.contains(id), "index.html {id} içermeli");
     }
     assert!(APP_JS.contains("id=\"photosSelectAllBtn\""));
-    assert!(APP_JS.contains("`${all ? 'Seçimi kaldır' : 'Tümünü seç'} (${count})`"));
+    assert!(APP_JS.contains("`${all ? 'Seçimi temizle' : 'Tümünü seç'} (${count})`"));
 }
 
 /// Faz 6 Hızlı Temizlik / Genel Bakış: boş, devre dışı ve kişisel kategoriler toplu seçilmez.
@@ -2260,10 +2288,11 @@ fn secure_delete_note_is_honest_about_ssd_and_apfs() {
         "APFS",
         "garanti edilmez",
         "FileVault",
-        "Seyrek, sıkıştırılmış ya da başka bağlantısı olan dosyalar güvenli silinemez",
-        "böyle bir dosya içeren seçili öğeye (klasörün tamamına) hiç dokunulmaz",
-        "nedeni sonuçta gösterilir",
-        "APFS klonlarında diğer kopyanın blokları kalabilir",
+        // Jargonsuz kısa not (P14-E10): üzerine yazılamayan dosya, öğeye hiç dokunulmaması, nedenin sonuçta yazılması.
+        "üzerine yazarak",
+        "sıkıştırılmış ya da başka bağlantısı olan",
+        "içeren öğeye hiç dokunulmaz",
+        "nedeni sonuçta yazılır",
     ] {
         assert!(
             note.contains(needle),
@@ -2476,8 +2505,8 @@ fn trash_card_offers_empty_and_system_roots_mark_admin_rows() {
         "report.attempted",
         "setSystemBusy(true)",
         "setSystemBusy(false)",
-        "öğe başına 2 dk sınırı",
-        "5 dakikayı aşarsa parola yeniden istenebilir",
+        "kısmen silinmiş kalabilir",
+        "Uzun süren işlemde parola yeniden istenebilir",
     ] {
         assert!(APP_JS.contains(needle), "app.js {needle} içermeli");
     }
@@ -3201,7 +3230,7 @@ fn long_notes_keep_a_readable_line_length() {
     );
     for snippet in [
         "Tarayıcı çerezleri silindiğinde",
-        "Bu liste LaunchAgent/Daemon alt kümesidir",
+        "Bu liste arka plan hizmetlerinin (LaunchAgent ve LaunchDaemon) yalnız bir bölümünü gösterir",
     ] {
         let at = INDEX_HTML
             .find(snippet)
@@ -3501,7 +3530,7 @@ fn first_appearance_is_applied_without_a_transition_and_never_stored_in_the_app(
     );
 }
 
-/// P15-E7: pil kartının 2x2 ölçüm kutuları dar kartta tek sütuna iner; "Desteklenmiyor" kırpılmaz.
+/// P15-E7: pil kartının 2x2 ölçüm kutuları dar kartta tek sütuna iner; "Bilgi yok" kırpılmaz.
 #[test]
 fn battery_measure_boxes_do_not_clip_their_values() {
     let card_start = INDEX_HTML.find("id=\"batteryCard\"").expect("pil kartı");
@@ -4439,7 +4468,7 @@ fn every_clean_confirmation_says_how_much_will_go() {
     );
 
     let at = APP_JS
-        .find("title: 'Hızlı Temizliği Onaylayın'")
+        .find("title: 'Seçilen kategoriler temizlensin mi?'")
         .expect("Hızlı Temizlik onayı");
     let qc = &APP_JS[at..at + 700];
     assert!(
@@ -4448,7 +4477,7 @@ fn every_clean_confirmation_says_how_much_will_go() {
     );
 
     let at = APP_JS
-        .find("title: 'Çöp Sepeti\\'ni Boşalt'")
+        .find("title: 'Çöp Sepeti boşaltılsın mı?'")
         .expect("Çöp'ü boşalt onayı");
     let trash = &APP_JS[at..at + 700];
     assert!(

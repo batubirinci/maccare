@@ -759,7 +759,10 @@ fn socket_not_owned_by_the_expected_uid_gets_no_bytes() {
     .unwrap_err();
 
     assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
-    assert!(error.to_string().contains("root'a ait değil"), "{error}");
+    assert!(
+        error.to_string().contains("bağlantısına güvenilemedi"),
+        "{error}"
+    );
     assert!(
         server.join().unwrap().is_empty(),
         "sahte sunucuya bayt gitmez"
@@ -850,7 +853,7 @@ fn authorization_failures_have_readable_turkish_text() {
     assert!(helper::auth_failure_text(-60005).contains("reddedildi"));
     assert!(helper::auth_failure_text(-60006).contains("verilmedi"));
     assert!(helper::auth_failure_text(-60007).contains("istenemedi"));
-    assert!(helper::auth_failure_text(-1).contains("OSStatus -1"));
+    assert!(helper::auth_failure_text(-1).contains("hata kodu -1"));
 }
 
 #[test]

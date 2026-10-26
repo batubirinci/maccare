@@ -500,7 +500,7 @@ pub fn move_selected_plan(
         for file in &group.files {
             let outcome = if cancelled.load(Ordering::Relaxed) {
                 report.cancelled += 1;
-                Err("İptal edildi; devam eden atomik taşıma tamamlandı".to_owned())
+                Err("İptal edildi; devam eden taşıma tamamlandı".to_owned())
             } else {
                 let result = group
                     .keeper

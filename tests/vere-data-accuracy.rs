@@ -59,6 +59,8 @@ use persistence::{LocalStore, OperationKind, StatsCategory};
 use tauri_commands::{quick as quick_cmd, system as system_cmd};
 
 const GIB: f64 = 1024.0 * 1024.0 * 1024.0;
+/// Disk Finder gibi 1000 tabanlı gösterilir (P14-E8); bellek macOS gibi 1024 tabanlı kalır (`GIB`).
+const DISK_GB: f64 = 1_000_000_000.0;
 
 /// HOME ortam değişkenini değiştiren/okuyan testleri serileştirir. Panik
 /// kaynaklı zehirlemeye karşı kilit yine de edilir (into_inner).
@@ -235,13 +237,13 @@ fn system_metrics_match_independent_sysinfo_samples() {
     let disk_used_ref = disk_total_ref.saturating_sub(disk_avail_ref);
     assert_within(
         dto.disk_total_gb,
-        disk_total_ref as f64 / GIB,
+        disk_total_ref as f64 / DISK_GB,
         0.01,
         "Disk toplam",
     );
     assert_within(
         dto.disk_used_gb,
-        disk_used_ref as f64 / GIB,
+        disk_used_ref as f64 / DISK_GB,
         0.01,
         "Disk kullanılan",
     );
@@ -250,9 +252,9 @@ fn system_metrics_match_independent_sysinfo_samples() {
     println!("dto: {dto:#?}");
     println!("bağımsız sysinfo: ram_toplam={ram_total_ref:.4} GiB");
     println!(
-        "bağımsız sysinfo disk: toplam={:.4} GiB kullanilan={:.4} GiB",
-        disk_total_ref as f64 / GIB,
-        disk_used_ref as f64 / GIB
+        "bağımsız sysinfo disk: toplam={:.4} GB kullanilan={:.4} GB",
+        disk_total_ref as f64 / DISK_GB,
+        disk_used_ref as f64 / DISK_GB
     );
 }
 
@@ -265,17 +267,17 @@ fn system_metrics_match_independent_sysinfo_samples() {
 fn system_metrics_disk_total_matches_root_volume() {
     let dto = block_on(quick_cmd::get_system_metrics()).expect("metrikler Ok dönmeli");
     let df = run_command("df", &["-k", "/"]).expect("df çalışmalı");
-    let root_total_gib = df
+    let root_total_gb = df
         .lines()
         .nth(1)
         .and_then(|line| line.split_whitespace().nth(1))
         .and_then(|blocks| blocks.parse::<u64>().ok())
         .expect("df kök toplam bloğu") as f64
         * 1024.0
-        / GIB;
+        / DISK_GB;
     assert_within(
         dto.disk_total_gb,
-        root_total_gib,
+        root_total_gb,
         0.05,
         "Disk toplam (df kök birimi)",
     );
@@ -679,7 +681,7 @@ fn statistics_record_load_round_trip_is_lossless() {
     sorted.sort_by_key(|item| item.bytes);
     let mut expected = [
         (third, "Uygulama Kaldırma", "Uygulama"),
-        (second, "Seçilen Klasör", "Fotoğraf"),
+        (second, "Fotoğraflar", "Fotoğraf"),
         (first, "Hızlı Temizlik", "Önbellek"),
     ];
     expected.sort_by_key(|(bytes, _, _)| *bytes);
@@ -705,7 +707,7 @@ fn turkish_titles_survive_serde_json_round_trip() {
         (StatsCategory::Cache, "Önbellek"),
         (StatsCategory::Log, "Günlük"),
         (StatsCategory::Browser, "Tarayıcı"),
-        (StatsCategory::Duplicate, "Yinelenen"),
+        (StatsCategory::Duplicate, "Çift dosya"),
         (StatsCategory::Photo, "Fotoğraf"),
         (StatsCategory::Application, "Uygulama"),
         (StatsCategory::Development, "Geliştirme"),

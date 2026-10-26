@@ -88,7 +88,7 @@ impl HelperTransport for SocketTransport {
         if uid != self.peer_uid {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
-                "yardımcı soketi root'a ait değil",
+                "yönetici yardımcısının bağlantısına güvenilemedi; hiçbir şey gönderilmedi",
             ));
         }
         // Karşı uç kapandıysa macOS `setsockopt` EINVAL döner; o durumda okuma
@@ -208,7 +208,7 @@ pub(crate) fn auth_failure_text(status: i32) -> String {
             "Yönetici izni istenemedi (parola penceresi açılamadı); hiçbir öğe silinmedi."
                 .to_owned()
         }
-        other => format!("Yönetici izni alınamadı (OSStatus {other}); hiçbir öğe silinmedi."),
+        other => format!("Yönetici izni alınamadı (hata kodu {other}); hiçbir öğe silinmedi."),
     }
 }
 
@@ -1034,7 +1034,7 @@ pub(crate) fn clean_system_root_with<A: Authorizer>(
     };
     super::record_stats_or_issue(
         home,
-        OperationKind::QuickClean,
+        OperationKind::SystemLocations,
         category,
         disposal,
         &sizes,

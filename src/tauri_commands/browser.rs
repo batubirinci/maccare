@@ -194,7 +194,7 @@ pub(crate) fn clean_browser_with_mode(
     for (category, sizes) in recorded {
         super::record_stats_or_issue(
             home,
-            OperationKind::QuickClean,
+            OperationKind::Browser,
             category,
             mode,
             &sizes,

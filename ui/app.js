@@ -42,7 +42,7 @@
    */
   const DEFAULT_DISK_WARNING_PERCENT = 85;
   let cachedDiskWarningPercent = DEFAULT_DISK_WARNING_PERCENT;
-  const LARGE_APP_DEFAULT_BYTES = 1024 * 1024 * 1024; // backend varsayılanı (1 GiB)
+  const LARGE_APP_DEFAULT_BYTES = 1_000_000_000; // backend varsayılanı (1 GB)
 
   /**
    * Appearance preference storage key for the web preview (no IPC). The Tauri
@@ -158,7 +158,7 @@
     } else if (detailed && (detailed.reason === 'backend' || detailed.reason === 'busy')) {
       showResultMotion(triggerButton, false, ipcErrorMessage(detailed.error));
     } else {
-      showResultMotion(triggerButton, false, 'Bağlantı yok: uygulama penceresinde dene');
+      showResultMotion(triggerButton, false, 'Bu eylem yalnız MacCare penceresinde çalışır');
     }
   }
 
@@ -169,6 +169,7 @@
   const { progressText, busyMessage, isCancelledResult, createScanSlot } = window.MacCareScanLogic;
   const { splitByDisposal, disposalLabel, freesSpace, trashedNoteText, countOperations } = window.MacCareStatsLogic;
   const { changedFields, unsavedNote, validateForm } = window.MacCareSettingsLogic;
+  const { formatBytes, formatDecimal, formatPercent, splitBytes, megabytesToBytes, gigabytesToBytes, bytesToMegabytes, bytesToGigabytes } = window.MacCareFormat;
   // Tek seferde tek tarama: yuvayı alan ekran bitene kadar başka ekranın taraması reddedilir.
   const scanSlot = createScanSlot();
   const SCAN_TICK_MS = 500;
@@ -301,19 +302,10 @@
     parts.idle?.querySelector('button:not([disabled])')?.focus();
   }
 
-  // unitBytes: birimi bu değere göre seçer (sayaç ara değerleri son değerin birimini kullansın diye); varsayılan bytes'ın kendisi.
-  function formatBytes(bytes, unitBytes = bytes) {
-    if (!bytes || bytes <= 0) return '0 B';
-    const units = ['B', 'KB', 'MB', 'GB', 'TB'];
-    const i = Math.min(Math.floor(Math.log(Math.max(bytes, unitBytes)) / Math.log(1024)), units.length - 1);
-    if (i === 0) return `${Math.round(bytes)} B`;
-    const value = (bytes / Math.pow(1024, i)).toLocaleString('tr-TR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-    return `${value} ${units[i]}`;
-  }
-
-  /** Tek ondalıklı Türkçe sayı: 9,2 */
-  function formatDecimal(value) {
-    return Number(value).toLocaleString('tr-TR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  /** Göstergedeki büyük sayı + küçük birim: boyuta göre MB/GB seçilir ("0,0 GB" olmaz). */
+  function bytesKpiHtml(bytes) {
+    const { value, unit } = splitBytes(bytes);
+    return `${value} <span class="font-headline-sm text-headline-sm text-on-surface-variant">${unit}</span>`;
   }
 
   function escapeHtml(str) {
@@ -1006,7 +998,7 @@
     const hasTauri = typeof window !== 'undefined' && !!window.__TAURI__;
     if (!hasTauri) {
       ok = false;
-      message = 'Bağlantı yok: bu eylem uygulama penceresinde çalışır';
+      message = 'Bu eylem yalnız MacCare penceresinde çalışır';
     }
 
     if (ok) {
@@ -1057,10 +1049,10 @@
   // Pencere kapanınca klavye odağı onu açan düğmeye döner.
   let modalReturnFocus = null;
 
-  /* Silme biçimi: seçim onay penceresinde yapılır, ilk seçenek Ayarlar'daki
+  /* Temizleme biçimi: seçim onay penceresinde yapılır, ilk seçenek Ayarlar'daki
    * varsayılandır. Kalıcı biçimlerde pencere kırmızıya döner ve "geri alınamaz" der. */
   const DISPOSAL_LABELS = { Trash: 'Çöp Sepeti\'ne taşı', Delete: 'Kalıcı sil', SecureDelete: 'Güvenli sil' };
-  const DISPOSAL_CONFIRM = { Trash: 'Onayla ve Çöpe Taşı', Delete: 'Kalıcı Olarak Sil', SecureDelete: 'Güvenli Sil' };
+  const DISPOSAL_CONFIRM = { Trash: 'Onayla ve Çöp Sepeti\'ne Taşı', Delete: 'Kalıcı Olarak Sil', SecureDelete: 'Güvenli Sil' };
   const DISPOSAL_DONE = { Trash: 'Çöp Sepeti\'ne taşındı', Delete: 'kalıcı olarak silindi', SecureDelete: 'güvenli silindi' };
   const DISPOSAL_BUSY = { Trash: 'Taşınıyor…', Delete: 'Siliniyor…', SecureDelete: 'Güvenli siliniyor…' };
   const DISPOSAL_FAIL = { Trash: 'taşınamadı', Delete: 'silinemedi', SecureDelete: 'güvenli silinemedi' };
@@ -1071,8 +1063,8 @@
   function trashSpaceNote(mode) {
     return mode === 'Trash' ? ' Alan, Çöp Sepeti boşaltılınca açılır.' : '';
   }
-  const IRREVERSIBLE_TEXT = 'Bu işlem geri alınamaz. Seçilen öğeler Çöp Sepeti\'ne gitmeden silinir. Klasör seçiliyse taramadan sonra klasöre eklenen dosyalar da silinir.';
-  const SECURE_DELETE_NOTE = 'Güvenli silme dosya içeriğinin üzerine sıfır yazar. SSD ve APFS disklerde tam yok etme garanti edilmez: disk eski blokları başka yerde tutabilir; APFS klonlarında diğer kopyanın blokları kalabilir. Seyrek, sıkıştırılmış ya da başka bağlantısı olan dosyalar güvenli silinemez; böyle bir dosya içeren seçili öğeye (klasörün tamamına) hiç dokunulmaz ve nedeni sonuçta gösterilir. Hassas veriler için en güvenli yol FileVault\'tur.';
+  const IRREVERSIBLE_TEXT = 'Bu işlem geri alınamaz. Seçilen öğeler Çöp Sepeti\'ne gitmeden silinir.';
+  const SECURE_DELETE_NOTE = 'Güvenli silme, dosyanın içeriğini sıfırlarla üzerine yazarak siler. SSD ve APFS disklerde verinin tamamen yok edildiği garanti edilmez; hassas veriler için FileVault\'u açık tutmanız önerilir. Üzerine yazılamayan bir dosya (örneğin sıkıştırılmış ya da başka bağlantısı olan) içeren öğeye hiç dokunulmaz; nedeni sonuçta yazılır.';
   let defaultDisposal = 'Trash';
 
   function setDefaultDisposal(mode) {
@@ -1107,14 +1099,14 @@
 
   /* ==========================================================================
    * İZİN PENCERESİ (spec K9): Tam Disk Erişimi ya da yönetici yardımcısı eksikken
-   * hata yerine "İzin ver" penceresi. macOS izni uygulamadan verdirmez; pencere
+   * hata yerine izin penceresi. macOS izni uygulamadan verdirmez; pencere
    * doğru Sistem Ayarları sayfasını açar ve izni YALNIZ durum sorgusuyla bekler.
    * ======================================================================== */
   // Durum makinesi (kapı, sürdürme, yoklama) saf modülde: ui/permission-logic.js (Node testli).
   const permissionLogic = () => window.MacCarePermissionLogic;
   // Pencere hangi işlem için açıldıysa ona özel not (izin gelince işlem kendiliğinden sürer).
   const PERMISSION_NOTES = {
-    empty_trash: 'İzin geldiğinde Çöp\'teki o anki tüm öğeler silinir.',
+    empty_trash: 'İzin geldiğinde Çöp Sepeti\'ndeki o anki tüm öğeler silinir.',
   };
   const PERMISSION_KINDS = {
     fda: {
@@ -1127,7 +1119,7 @@
     },
     helper: {
       title: 'Yönetici izni gerekiyor',
-      reason: 'Sistem önbelleklerini, sistem günlüklerini ve harici disklerdeki Çöp Sepetlerini temizlemek için MacCare\'in yönetici yardımcısının arka planda çalışmasına izin verilmeli.',
+      reason: 'Sistem önbelleklerini, sistem günlüklerini ve harici disklerdeki Çöp Sepetlerini temizlemek yönetici izni ister. MacCare bunun için küçük bir yardımcı program kullanır; istek geldiğinde başlar, iş bitince kapanır. macOS, onu arka planda çalıştırmak için sizin onayınızı bekler.',
       hint: 'Sistem Ayarları → Genel → Giriş Öğeleri ve Uzantılar → Arka planda izin ver altında MacCare\'i açın; izin gelince işlem kendiliğinden sürer. MacCare güncellendiyse kayıt yenilenir ve onay yeniden istenebilir.',
       // Kayıt ister; onay gerekiyorsa arka uç Giriş Öğeleri sayfasını kendisi açar (helper.rs register_with).
       // Uygulama paketi değiştirildikten sonra kayıt bayat kalabilir (yardımcı başlatılamaz):
@@ -1203,7 +1195,7 @@
         const opened = await spec.open();
         if (token.cancelled) return;
         if (!opened.ok) {
-          setStatus(opened.reason === 'backend' ? ipcErrorMessage(opened.error) : 'Bağlantı yok: bu eylem uygulama penceresinde çalışır.');
+          setStatus(opened.reason === 'backend' ? ipcErrorMessage(opened.error) : 'Bu eylem yalnız MacCare penceresinde çalışır.');
         } else {
           const granted = await permissionLogic().waitForPermission(spec.status, spec.granted, token, { invoke: invokeTauriDetailed, sleep: waitMs, now: Date.now });
           if (token.cancelled) return;
@@ -1223,10 +1215,10 @@
       modal.addEventListener('click', onBackdrop);
     });
     permissionPending = { kind, promise };
-    grantBtn.textContent = 'İzin ver';
+    grantBtn.textContent = 'Sistem Ayarları\'nı aç';
     setStatus('');
     modal.hidden = false;
-    // Yıkıcı değil: birincil eylem "İzin ver"e odaklanmak uygundur.
+    // Yıkıcı değil: birincil eylem "Sistem Ayarları'nı aç"a odaklanmak uygundur.
     grantBtn.focus();
     return promise;
   }
@@ -1242,7 +1234,7 @@
    * `disposal: true` → pencere biçim menüsünü gösterir ve onayda seçilen biçimi
    * ('Trash' | 'Delete' | 'SecureDelete') döndürür; vazgeçte false. Tek onay (K4).
    */
-  function showConfirmModal({ title, description, warningText = null, details = [], confirmText = 'Onayla ve Çöpe Taşı', cancelText = 'Vazgeç', disposal = false, allowTrash = true, irreversibleText = IRREVERSIBLE_TEXT }) {
+  function showConfirmModal({ title, description, warningText = null, details = [], confirmText = 'Onayla ve Çöp Sepeti\'ne Taşı', cancelText = 'Vazgeç', disposal = false, allowTrash = true, irreversibleText = IRREVERSIBLE_TEXT }) {
     const modal = document.getElementById('confirmModal');
     const titleEl = document.getElementById('modalTitle');
     const descEl = document.getElementById('modalDesc');
@@ -1313,7 +1305,7 @@
 
     if (detailsEl) {
       if (details && details.length > 0) {
-        detailsEl.innerHTML = details.map((d) => `<div class="truncate text-on-surface-variant" title="${escapeAttr(d)}">• ${escapeHtml(d)}</div>`).join('');
+        detailsEl.innerHTML = details.map((d) => `<div class="truncate text-on-surface-variant" title="${escapeAttr(d)}">· ${escapeHtml(d)}</div>`).join('');
         detailsEl.classList.remove('hidden');
       } else {
         detailsEl.classList.add('hidden');
@@ -1535,7 +1527,7 @@
         renderHelperStatus(res.data);
       });
     });
-    // K9: "İzin ver" ve (onay bekliyorsa) "Sistem Ayarları'nı aç" ortak izin penceresini açar;
+    // K9: "İzin iste" ve (onay bekliyorsa) "Sistem Ayarları'nı aç" ortak izin penceresini açar;
     // pencere kapanınca durum bir kez sorgulanır ve yazılır.
     ['helperRegisterBtn', 'helperApproveBtn'].forEach((id) => {
       const button = document.getElementById(id);
@@ -1629,14 +1621,14 @@
       const freedBytes = stats.freedBytes ?? stats.freed_bytes ?? 0;
       const trashedBytes = stats.trashedBytes ?? stats.trashed_bytes ?? 0;
       if (kpi1) {
-        kpi1.innerHTML = `${formatDecimal(freedBytes / (1024 * 1024 * 1024))} <span class="font-headline-sm text-headline-sm text-on-surface-variant">GB</span>`;
+        kpi1.innerHTML = bytesKpiHtml(freedBytes);
       }
       const kpi1Note = document.getElementById('kpi1_note');
       if (kpi1Note) kpi1Note.textContent = trashedNoteText(trashedBytes, formatBytes);
       const kpi2 = document.getElementById('kpi2_val');
       const taskCount = stats.taskCount ?? stats.task_count;
       if (kpi2 && taskCount !== undefined) {
-        kpi2.innerHTML = `${taskCount} <span class="font-headline-sm text-headline-sm text-on-surface-variant">Görev</span>`;
+        kpi2.innerHTML = `${taskCount} <span class="font-headline-sm text-headline-sm text-on-surface-variant">İşlem</span>`;
       }
     }
   }
@@ -1657,7 +1649,7 @@
     notice.hidden = !full;
     const text = document.getElementById('diskFullText');
     if (full && text) {
-      text.textContent = `Disk %${Math.round(diskPct)} dolu (uyarı eşiği %${cachedDiskWarningPercent}). Yer açmak için Disk Haritası'nda en büyük klasörlere bakın; Çöp'e taşınanlar Çöp boşaltılınca yer açar.`;
+      text.textContent = `Disk %${Math.round(diskPct)} dolu (uyarı eşiği %${cachedDiskWarningPercent}). Yer açmak için Disk Haritası'nda en büyük klasörlere bakın; Çöp Sepeti'ne taşınanlar Çöp Sepeti boşaltılınca yer açar.`;
     }
   }
 
@@ -1696,7 +1688,7 @@
     if (ramVal) ramVal.innerHTML = `${formatDecimal(ramUsed)} <span class="font-headline-sm text-headline-sm text-on-surface-variant">GB</span>`;
     const ramSub = document.getElementById('sysRamSub');
     if (ramSub) {
-      ramSub.textContent = `${formatDecimal(ramUsed)} / ${ramTotal.toFixed(0)} GB Kullanılıyor • ${formatDecimal(Math.max(0, ramTotal - ramUsed))} GB Serbest`;
+      ramSub.textContent = `${formatDecimal(ramUsed)} / ${ramTotal.toFixed(0)} GB Kullanılıyor · ${formatDecimal(Math.max(0, ramTotal - ramUsed))} GB Serbest`;
     }
     const ramBar = document.getElementById('sysRamBar');
     if (ramBar) ramBar.style.width = `${Math.min(100, Math.max(5, ramUsedPct))}%`;
@@ -1799,7 +1791,7 @@
   }
 
   function selectAllLabel(count, all) {
-    return `${all ? 'Seçimi kaldır' : 'Tümünü seç'} (${count})`;
+    return `${all ? 'Seçimi temizle' : 'Tümünü seç'} (${count})`;
   }
 
   // "Tümünü seç (N)": boxes() yalnız güvenli, etkin kutuları döndürür; hepsi seçiliyse kaldırır.
@@ -1834,7 +1826,7 @@
   const CATEGORY_INFO = {
     Caches: { title: 'Uygulama önbellekleri', hint: 'Uygulamalar gerektiğinde yeniden oluşturur.', preselect: true },
     Logs: { title: 'Günlük dosyaları', hint: 'Eski tanılama kayıtları.', preselect: true },
-    Development: { title: 'Geliştirici artıkları', hint: 'Xcode DerivedData ve simülatör önbellekleri.', preselect: true },
+    Development: { title: 'Geliştirme artıkları', hint: 'Xcode DerivedData ve simülatör önbellekleri.', preselect: true },
     Downloads: { title: 'Eski indirilenler', hint: '30 günden eski indirilen dosyalar. Kişisel olabilir, listeye göz atın.', preselect: false },
     LargeFiles: { title: 'Büyük dosyalar', hint: 'Ayarlar\'daki eşiğin üstünde belge ve videolar. Kişisel olabilir, listeye göz atın.', preselect: false },
   };
@@ -1842,7 +1834,7 @@
 
   // Derin Analiz "büyük dosyalar" eşiği Ayarlar'daki kayıtlı değerdir (varsayılan 500 MB).
   function setLargeFileThreshold(bytes) {
-    const mb = Math.max(1, Math.round((Number(bytes) || 500 * 1024 * 1024) / (1024 * 1024)));
+    const mb = bytesToMegabytes(Number(bytes) || 500_000_000);
     const label = document.getElementById('deepLargeThresholdMb');
     if (label) label.textContent = String(mb);
     CATEGORY_INFO.LargeFiles.hint = `${mb} MB üstü belge ve videolar. Kişisel olabilir, listeye göz atın.`;
@@ -1970,7 +1962,7 @@
 
   // Genel Bakış robot cümlesi ve alt başlık gerçek duruma göre değişir; ölçülemeyen güvence yazılmaz.
   const OVERVIEW_IDLE_HERO = {
-    quote: '"Hazırım, taramayı başlat."',
+    quote: '"Hazırım; taramayı başlatabilirsiniz."',
     subtitle: 'Taramayı siz başlatırsınız; MacCare yalnız seçtiğiniz öğeleri, onayınızdan sonra temizler.',
   };
 
@@ -2022,11 +2014,11 @@
     const personal = categories.some((c) => PERSONAL_CATEGORIES.includes(c));
     const summary = confirmDetails(categories, overviewCategoryTotals, (c) => (CATEGORY_INFO[c] ? CATEGORY_INFO[c].title : c));
     const confirmed = await showConfirmModal({
-      title: 'Temizliği Onaylayın',
+      title: 'Seçilen gruplar temizlensin mi?',
       description: `Seçili ${categories.length} grup (${summary.items.toLocaleString('tr-TR')} öğe, ${formatBytes(summary.bytes)}) temizlenecek.`,
       warningText: personal ? 'Seçimin kişisel dosyalar içeriyor.' : null,
       details: summary.lines,
-      confirmText: 'Onayla ve Çöpe Taşı',
+      confirmText: 'Onayla ve Çöp Sepeti\'ne Taşı',
       cancelText: 'Vazgeç',
       disposal: true
     });
@@ -2163,9 +2155,9 @@
    * perform_quick_clean yalnız seçili kategorileri tüketir; seçilmeyenler temizlenebilir kalır.
    */
   const QC_CARDS = [
-    { category: 'Caches', card: 'qcCardCaches', check: 'qcCheckCaches', size: 'qcCacheSize', count: 'qcCacheCount', title: 'Sistem Önbellekleri' },
-    { category: 'Logs', card: 'qcCardLogs', check: 'qcCheckLogs', size: 'qcLogsSize', count: 'qcLogsCount', title: 'Sistem Günlükleri' },
-    { category: 'Development', card: 'qcCardDev', check: 'qcCheckDev', size: 'qcDevSize', count: 'qcDevCount', title: 'Geliştirme Artıkları' },
+    { category: 'Caches', card: 'qcCardCaches', check: 'qcCheckCaches', size: 'qcCacheSize', count: 'qcCacheCount', title: 'Uygulama önbellekleri' },
+    { category: 'Logs', card: 'qcCardLogs', check: 'qcCheckLogs', size: 'qcLogsSize', count: 'qcLogsCount', title: 'Günlük dosyaları' },
+    { category: 'Development', card: 'qcCardDev', check: 'qcCheckDev', size: 'qcDevSize', count: 'qcDevCount', title: 'Geliştirme artıkları' },
   ];
   let qcBusy = false;
 
@@ -2291,7 +2283,7 @@
         } else if (!res.ok && res.reason === 'backend') {
           showInvokeError(trashOpenBtn, res);
         } else if (!res.ok) {
-          showResultMotion(trashOpenBtn, false, 'Bağlantı yok: bu eylem uygulama penceresinde çalışır');
+          showResultMotion(trashOpenBtn, false, 'Bu eylem yalnız MacCare penceresinde çalışır');
         } else {
           showResultMotion(trashOpenBtn, false, 'Finder açılamadı');
         }
@@ -2302,7 +2294,7 @@
     const trashEmptyBtn = document.getElementById('trashEmptyBtn');
     trashEmptyBtn?.addEventListener('click', async () => {
       const confirmed = await showConfirmModal({
-        title: 'Çöp Sepeti\'ni Boşalt',
+        title: 'Çöp Sepeti boşaltılsın mı?',
         description: trashKnownBytes === null
           ? 'Çöp Sepeti\'ndeki tüm öğeler silinecek (boyut ölçülmedi); Çöp Sepeti klasörünün kendisi kalır.'
           : `Çöp Sepeti\'ndeki tüm öğeler (${formatBytes(trashKnownBytes)}) silinecek; Çöp Sepeti klasörünün kendisi kalır.`,
@@ -2371,7 +2363,7 @@
           ? '<span class="px-2 py-0.5 rounded-full bg-tertiary-fixed text-on-surface font-label-sm text-label-sm uppercase border border-[#2C3442]">Yönetici izni gerekli</span>'
           : `<span class="font-bold">${escapeHtml(formatBytes(row.bytes ?? 0))}</span>`;
         const action = row.needsAdmin
-          ? `<button type="button" data-system-permission aria-label="${escapeAttr(row.title)} için yönetici izni ver" class="maccare-disableable px-4 py-2 rounded-xl bg-primary-container text-on-surface font-label-md uppercase font-bold border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] cursor-pointer">İzin ver</button>`
+          ? `<button type="button" data-system-permission aria-label="İzin iste: ${escapeAttr(row.title)} için yönetici izni" class="maccare-disableable px-4 py-2 rounded-xl bg-primary-container text-on-surface font-label-md uppercase font-bold border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] cursor-pointer">İzin iste</button>`
           : `<button type="button" data-system-root-index="${index}"${row.items.length ? '' : ' disabled'} aria-label="${escapeAttr(row.title)} konumunu onaydan sonra temizle" class="maccare-disableable px-4 py-2 rounded-xl bg-error text-on-primary font-label-md uppercase font-bold border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] cursor-pointer">Temizle</button>`;
         return `<li class="flex items-center justify-between gap-3 p-3 rounded-xl bg-[#FFF8EC] border border-[#2C3442]/20">
           <div class="min-w-0"><span class="font-bold text-on-surface">${escapeHtml(row.title)}</span>
@@ -2419,7 +2411,7 @@
       if (row.truncatedCount) details.push(`+${row.truncatedCount} öğe daha listelenmedi ve silinmeyecek`);
       const confirmed = await showConfirmModal({
         title: `${row.title} temizlensin mi?`,
-        description: `${row.items.length} öğe yönetici yardımcısıyla silinecek. Parola ya da Touch ID istenir; işlem 5 dakikayı aşarsa parola yeniden istenebilir. Yardımcıda öğe başına 2 dk sınırı vardır; aşılırsa öğe kısmen silinmiş kalabilir.`,
+        description: `${row.items.length} öğe yönetici yardımcısıyla silinecek. Parola ya da Touch ID istenir. Uzun süren işlemde parola yeniden istenebilir; süre dolarsa bir öğe kısmen silinmiş kalabilir.`,
         details,
         disposal: true,
         allowTrash: false,
@@ -2498,10 +2490,10 @@
       const titleOf = (category) => QC_CARDS.find((c) => c.category === category)?.title ?? category;
       const summary = confirmDetails(selected, qcCategoryTotals, titleOf);
       const confirmed = await showConfirmModal({
-        title: 'Hızlı Temizliği Onaylayın',
+        title: 'Seçilen kategoriler temizlensin mi?',
         description: `Seçili ${selected.length} kategori (${summary.items.toLocaleString('tr-TR')} öğe, ${formatBytes(summary.bytes)}) temizlenecek.`,
         details: summary.lines,
-        confirmText: 'Onayla ve Çöpe Taşı',
+        confirmText: 'Onayla ve Çöp Sepeti\'ne Taşı',
         cancelText: 'Vazgeç',
         disposal: true
       });
@@ -2756,8 +2748,8 @@
       }
 
       const confirmed = await showConfirmModal({
-        title: 'Tarayıcı Temizliğini Onaylayın',
-        description: `Seçili tarayıcı verileri (${selection.length} dosya) temizlenecek. Tarayıcıyı kapatman önerilir.`,
+        title: 'Seçilen tarayıcı verileri temizlensin mi?',
+        description: `Seçili tarayıcı verileri (${selection.length} dosya) temizlenecek. Tarayıcıyı kapatmanız önerilir.`,
         warningText,
         // Onay, gerçekten taşınacak dosyaları tarayıcı/kategori bazında sayar.
         details: Object.values(selection.reduce((groups, item) => {
@@ -2768,7 +2760,7 @@
           groups[key].bytes += entry ? (entry.sizeBytes ?? entry.size_bytes ?? 0) : 0;
           return groups;
         }, {})).map((g) => `${g.key}: ${g.count} dosya (${formatBytes(g.bytes)})`),
-        confirmText: 'Onayla ve Çöpe Taşı',
+        confirmText: 'Onayla ve Çöp Sepeti\'ne Taşı',
         cancelText: 'Vazgeç',
         disposal: true
       });
@@ -2943,7 +2935,7 @@
           const keep = i === g.keep;
           const removing = g.included && g.remove.has(i);
           const role = i === g.recommended ? 'En eski' : 'Kopya';
-          const badge = `${role} · ${keep ? 'Saklanacak' : (removing ? 'Çöpe gidecek' : 'Dokunulmayacak')}`;
+          const badge = `${role} · ${keep ? 'Saklanacak' : (removing ? 'Temizlenecek' : 'Dokunulmayacak')}`;
           const where = escapeAttr(f.displayFolder || f.path);
           const fileName = dupBaseName(f.path);
           const nameLine = fileName !== name ? `<span class="block truncate font-label-md text-label-md text-on-surface" title="${escapeAttr(f.path)}">${escapeHtml(fileName)}</span>` : '';
@@ -2951,7 +2943,7 @@
             <label class="maccare-target flex items-center gap-2 cursor-pointer"><input type="radio" name="dupKeep${g.index}" data-group="${g.index}" data-keep="${i}" aria-label="${where} konumundaki kopyayı sakla" ${keep ? 'checked' : ''}${dis} class="w-5 h-5 accent-[#4ECDC4] cursor-pointer"> <span class="font-label-md text-label-md uppercase text-on-surface" aria-hidden="true">Bunu sakla</span></label>
             <span class="flex-1 min-w-0" style="min-width:12rem">${nameLine}<span class="block break-words font-body-md text-body-md text-on-surface" title="${escapeAttr(f.path)}">${escapeHtml(f.displayFolder || f.path)}</span><span class="font-body-sm text-body-sm text-on-surface-variant">${escapeHtml(dupDate(f.modifiedUnixSeconds))} · ${formatBytes(f.sizeBytes)}</span></span>
             <span class="px-2 py-0.5 rounded-full border border-[#2C3442] font-label-sm text-label-sm uppercase ${keep ? 'bg-secondary-fixed text-on-surface' : (removing ? 'bg-tertiary-fixed text-on-surface' : 'text-on-surface-variant')}">${badge}</span>
-            ${keep ? '' : `<label class="maccare-target flex items-center gap-2 cursor-pointer"><input type="checkbox" data-group="${g.index}" data-remove="${i}" aria-label="${where} konumundaki kopyayı çöpe taşı" ${removing ? 'checked' : ''}${g.included ? dis : ' disabled'} class="w-5 h-5 accent-[#4ECDC4] cursor-pointer"> <span class="font-label-md text-label-md uppercase text-on-surface" aria-hidden="true">Çöpe taşı</span></label>`}
+            ${keep ? '' : `<label class="maccare-target flex items-center gap-2 cursor-pointer"><input type="checkbox" data-group="${g.index}" data-remove="${i}" aria-label="${where} konumundaki kopyayı temizle" ${removing ? 'checked' : ''}${g.included ? dis : ' disabled'} class="w-5 h-5 accent-[#4ECDC4] cursor-pointer"> <span class="font-label-md text-label-md uppercase text-on-surface" aria-hidden="true">Temizle</span></label>`}
             <button type="button" data-reveal="${escapeAttr(f.path)}" aria-label="${where} konumunu Finder'da göster"${dis} class="maccare-target inline-flex items-center font-label-sm text-label-sm uppercase text-secondary hover:underline font-bold cursor-pointer">Finder'da göster</button>
           </li>`;
         }).join('');
@@ -2961,7 +2953,7 @@
             ${dupThumb(g.files[0])}
             <button type="button" data-toggle="${g.index}" aria-expanded="${open}"${open ? ` aria-controls="dupRows${g.index}"` : ''}${dis} class="flex-1 min-w-0 text-left cursor-pointer">
               <span class="block truncate font-headline-sm text-headline-sm text-on-surface" title="${escapeAttr(name)}">${escapeHtml(name)}</span>
-              <span class="font-body-sm text-body-sm text-on-surface-variant">${g.files.length} yerde aynı dosya · ${formatBytes(g.included ? dupWasted(g) : 0)} kazanırsın</span>
+              <span class="font-body-sm text-body-sm text-on-surface-variant">${g.files.length} yerde aynı dosya · ${formatBytes(g.included ? dupWasted(g) : 0)} kazanırsınız</span>
             </button>
             <span class="material-symbols-outlined text-on-surface" aria-hidden="true">${open ? 'expand_less' : 'expand_more'}</span>
           </header>
@@ -3054,11 +3046,11 @@
     if (selection.length > 20) details.push(`… ve ${selection.length - 20} grup daha`);
     const hidden = dupHiddenIncludedNote();
     const confirmed = await showConfirmModal({
-      title: 'Kopyaları Temizle',
+      title: 'Seçilen kopyalar temizlensin mi?',
       description: `${selection.length} gruptan ${copies} kopya (${formatBytes(bytes)}) temizlenecek. Her grupta "Saklanacak" dosyaya dokunulmaz.`,
       warningText: hidden ? `Not: ${hidden}. Bu gruplar da temizliğe dahildir.` : null,
       details,
-      confirmText: 'Onayla ve Çöpe Taşı',
+      confirmText: 'Onayla ve Çöp Sepeti\'ne Taşı',
       cancelText: 'Vazgeç',
       disposal: true
     });
@@ -3191,7 +3183,7 @@
     });
 
     if (!list) return;
-    // Satıra dokununca: grup başlığı grubu dahil eder, kopya satırı "Çöpe taşı"yı çevirir.
+    // Satıra dokununca: grup başlığı grubu dahil eder, kopya satırı "Temizle"yi çevirir.
     // "Saklanacak" satırda çöpe taşı kutusu yoktur; radyo yalnız kendi label'ıyla değişir.
     bindRowSelect(list, 'article > header', 'input[data-include]');
     bindRowSelect(list, 'li', 'input[data-remove]');
@@ -3535,7 +3527,7 @@
       // Özet, görünürlük filtresinden bağımsız olarak SEÇİM kümesinin tamamını
       // sayar: filtre altında gizli kalan seçimler temizliğe gider ve sayaçta
       // görünür kalır (güvenli davranış — kullanıcı kayıp seçim yaşamaz).
-      const summaryText = `${photoSelection.size} Fotoğraf Seçildi • ${formatBytes(bytes)}`;
+      const summaryText = `${photoSelection.size} Fotoğraf Seçildi · ${formatBytes(bytes)}`;
       const summaryEl = document.getElementById('photosReviewSummary');
       if (summaryEl) summaryEl.textContent = summaryText;
       const stickySummaryEl = document.getElementById('photosStickySummary');
@@ -3727,10 +3719,10 @@
         const details = names.slice(0, 10).concat(names.length > 10 ? [`… ve ${names.length - 10} fotoğraf daha`] : []);
 
         const confirmed = await showConfirmModal({
-          title: 'Fotoğrafları Temizle',
+          title: 'Seçilen fotoğraflar temizlensin mi?',
           description: `Seçili ${selectedIndexes.length} fotoğraf (${formatBytes(selectedBytes)}) temizlenecek.`,
           details: details,
-          confirmText: 'Onayla ve Çöpe Taşı',
+          confirmText: 'Onayla ve Çöp Sepeti\'ne Taşı',
           cancelText: 'Vazgeç',
           disposal: true
         });
@@ -3935,7 +3927,7 @@
         mode,
       });
       if (cleaned.ok) extra = readCleanReport(cleaned.data || {});
-      else leftoverError = cleaned.reason === 'backend' ? ipcErrorMessage(cleaned.error) : 'Bağlantı yok';
+      else leftoverError = cleaned.reason === 'backend' ? ipcErrorMessage(cleaned.error) : 'Bu eylem yalnız MacCare penceresinde çalışır';
     }
 
     const appRow = triggerButton.closest('[data-app-row]');
@@ -4028,7 +4020,7 @@
               <span class="material-symbols-outlined text-secondary text-[28px] shrink-0" aria-hidden="true">apps</span>
               <div class="truncate">
                 <span class="font-label-lg text-label-lg text-on-surface font-bold block truncate" title="${escapeAttr(app.name)}">${escapeHtml(app.name)}</span>
-                <span class="font-body-sm text-body-sm text-on-surface-variant truncate block" title="${escapeAttr(app.path)}">${escapeHtml(app.path)} • Paket: ${size}</span>
+                <span class="font-body-sm text-body-sm text-on-surface-variant flex items-baseline gap-1.5 min-w-0"><span class="truncate" title="${escapeAttr(app.path)}">${escapeHtml(app.path)}</span><span class="shrink-0 whitespace-nowrap">· Paket: ${size}</span></span>
               </div>
             </div>
             <div class="flex items-center gap-2 shrink-0">
@@ -4104,14 +4096,7 @@
   let startupScanIssues = [];
   let startupSearchQuery = '';
   let startupBusy = false;
-  const STARTUP_NOISE = new Set(['com', 'org', 'net', 'io', 'de', 'app', 'agent', 'helper', 'daemon', 'launcher', 'plist', 'service', 'xpc', 'homebrew', 'mxcl']);
-
-  /** `com.google.keystone.agent` → "Google Keystone". */
-  function friendlyStartupName(label) {
-    const words = String(label || '').split(/[.\-_]/).filter((w) => w && !STARTUP_NOISE.has(w.toLowerCase()));
-    const picked = words.slice(0, 2).map((w) => w.charAt(0).toUpperCase() + w.slice(1));
-    return picked.join(' ') || label;
-  }
+  const { friendlyStartupName } = window.MacCareStartupLogic;
 
   function startupStateText(item) {
     if (item.keepAlive) return 'Sürekli çalışır';
@@ -4170,7 +4155,7 @@
     if (issuesEl) {
       // Kısmi tarama: liste eksiksiz gibi sunulmaz.
       issuesEl.innerHTML = startupScanIssues.length
-        ? `<div role="alert" class="p-3.5 rounded-xl bg-tertiary-fixed text-on-surface border-2 border-[#2C3442] font-body-sm text-body-sm"><strong>${startupScanIssues.length} öğe okunamadı:</strong> ${escapeHtml(startupScanIssues[0])}${startupScanIssues.length > 1 ? ` …ve ${startupScanIssues.length - 1} uyarı daha` : ''}</div>`
+        ? `<div role="alert" class="p-3.5 rounded-xl bg-tertiary-fixed text-on-surface border-2 border-[#2C3442] font-body-sm text-body-sm"><strong>${startupScanIssues.length} sorun bildirildi:</strong> ${escapeHtml(startupScanIssues[0])}${startupScanIssues.length > 1 ? ` …ve ${startupScanIssues.length - 1} sorun daha` : ''}</div>`
         : '';
     }
     if (focusIndex !== null && focusIndex !== undefined) {
@@ -4186,7 +4171,7 @@
     if (!next) {
       const ok = await showConfirmModal({
         title: `${friendlyStartupName(label)} kapatılsın mı?`,
-        description: 'Bir sonraki oturum açılışında başlamaz. İstediğin zaman yeniden açabilirsin; dosyalara dokunulmaz.',
+        description: 'Bir sonraki oturum açılışında başlamaz. İstediğiniz zaman yeniden açabilirsiniz; dosyalara dokunulmaz.',
         details: [label],
         confirmText: 'Kapat',
         cancelText: 'Vazgeç'
@@ -4287,7 +4272,7 @@
         seg.classList.remove('opacity-100', 'bg-secondary-fixed', 'bg-error');
         seg.classList.add('bg-secondary-fixed-dim');
       });
-      if (label) label.textContent = 'Veri Yenile ile Güncellenir';
+      if (label) label.textContent = 'Yenile ile güncellenir';
       // Nötr durum: ölçüm attribute'ları temizlenir, gösterge gizli kalır
       gauge.setAttribute('aria-hidden', 'true');
       gauge.removeAttribute('aria-valuenow');
@@ -4350,7 +4335,7 @@
           const firstErr = [metricsRes, batteryRes, sysInfoRes].find((r) => !r.ok && r.reason === 'backend');
           showResultMotion(triggerBtn, false, ipcErrorMessage(firstErr.error));
         } else {
-          showResultMotion(triggerBtn, false, 'Bağlantı yok: bu eylem uygulama penceresinde çalışır');
+          showResultMotion(triggerBtn, false, 'Bu eylem yalnız MacCare penceresinde çalışır');
         }
       }
       return;
@@ -4380,31 +4365,31 @@
       const health = battery.healthPercent ?? battery.health_percent;
       const temp = battery.temperatureC ?? battery.temperature_c;
 
-      if (batteryLevel) batteryLevel.textContent = level !== null && level !== undefined ? `%${level}` : 'Desteklenmiyor';
-      if (batteryCycles) batteryCycles.textContent = cycles !== null && cycles !== undefined ? `${cycles}` : 'Desteklenmiyor';
-      if (batteryHealth) batteryHealth.textContent = health !== null && health !== undefined ? `%${health}` : 'Desteklenmiyor';
-      if (batteryTemp) batteryTemp.textContent = temp !== null && temp !== undefined ? `${formatDecimal(temp)}°C` : 'Desteklenmiyor';
+      if (batteryLevel) batteryLevel.textContent = level !== null && level !== undefined ? `%${level}` : 'Bilgi yok';
+      if (batteryCycles) batteryCycles.textContent = cycles !== null && cycles !== undefined ? `${cycles}` : 'Bilgi yok';
+      if (batteryHealth) batteryHealth.textContent = health !== null && health !== undefined ? `%${health}` : 'Bilgi yok';
+      if (batteryTemp) batteryTemp.textContent = temp !== null && temp !== undefined ? `${formatDecimal(temp)}°C` : 'Bilgi yok';
 
       // Pil doluluk göstergesi: 8 nötr segment gerçek seviyeye göre dolar
       updateBatteryGauge(level);
 
       if (batteryBadge) {
         if (level === null && cycles === null) {
-          batteryBadge.textContent = 'Desteklenmiyor';
+          batteryBadge.textContent = 'Bilgi yok';
           batteryBadge.className = 'px-2 py-0.5 rounded-full bg-surface-container-high text-on-surface font-label-sm text-label-sm uppercase border border-[#2C3442]/30';
         } else {
-          batteryBadge.textContent = 'Canlı';
+          batteryBadge.textContent = 'Okundu';
           batteryBadge.className = 'px-2 py-0.5 rounded-full bg-secondary-fixed text-on-surface font-label-sm text-label-sm uppercase border border-[#2C3442]';
         }
       }
     } else {
-      if (batteryLevel) batteryLevel.textContent = 'Desteklenmiyor';
-      if (batteryCycles) batteryCycles.textContent = 'Desteklenmiyor';
-      if (batteryHealth) batteryHealth.textContent = 'Desteklenmiyor';
-      if (batteryTemp) batteryTemp.textContent = 'Desteklenmiyor';
+      if (batteryLevel) batteryLevel.textContent = 'Bilgi yok';
+      if (batteryCycles) batteryCycles.textContent = 'Bilgi yok';
+      if (batteryHealth) batteryHealth.textContent = 'Bilgi yok';
+      if (batteryTemp) batteryTemp.textContent = 'Bilgi yok';
       updateBatteryGauge(null);
       if (batteryBadge) {
-        batteryBadge.textContent = 'Desteklenmiyor';
+        batteryBadge.textContent = 'Pil bilgisi yok';
         batteryBadge.className = 'px-2 py-0.5 rounded-full bg-surface-container-high text-on-surface font-label-sm text-label-sm uppercase border border-[#2C3442]/30';
       }
     }
@@ -4419,7 +4404,7 @@
         thermalVal.innerHTML = `${formatDecimal(temp)}<span class="font-headline-sm text-headline-sm text-on-surface-variant">°C</span>`;
         if (thermalBar) thermalBar.style.width = `${Math.min(100, Math.max(5, temp))}%`;
       } else {
-        thermalVal.innerHTML = '<span class="font-headline-sm text-headline-sm text-on-surface-variant">Desteklenmiyor</span>';
+        thermalVal.innerHTML = '<span class="font-headline-sm text-headline-sm text-on-surface-variant">Bilgi yok</span>';
         if (thermalBar) thermalBar.style.width = '0%';
       }
     }
@@ -4476,7 +4461,7 @@
     if (deviceLine) {
       const head = processor || model || 'Mac';
       const tail = memBytes ? `${Math.round(memBytes / (1024 ** 3))} GB Bellek` : 'Bellek Bilgisi Yok';
-      deviceLine.textContent = `${head} • ${tail}`;
+      deviceLine.textContent = `${head} · ${tail}`;
     }
 
     const subLine = document.getElementById('sysInfoSubLine');
@@ -4504,16 +4489,40 @@
 
   // Geçmiş kayıtlarındaki eski İngilizce kategori anahtarları → güncel
   // Türkçe anahtarlar (categoryNames sözlüğünün anahtar uzayı).
-  const STATS_CATEGORY_KEYS = ['Önbellek', 'Günlük', 'Tarayıcı', 'Yinelenen', 'Fotoğraf', 'Uygulama', 'Geliştirme', 'Diğer'];
+  const STATS_CATEGORY_KEYS = ['Önbellek', 'Günlük', 'Tarayıcı', 'Çift dosya', 'Fotoğraf', 'Uygulama', 'Geliştirme', 'Diğer'];
   const STATS_LEGACY_CATEGORY_KEYS = {
     'Cache': 'Önbellek',
     'Log': 'Günlük',
     'Development': 'Geliştirme',
     'Browser': 'Tarayıcı',
-    'Duplicate': 'Yinelenen',
+    'Duplicate': 'Çift dosya',
     'Photo': 'Fotoğraf',
     'Application': 'Uygulama'
   };
+
+  // Günlükteki kategori anahtarı (arka uç Türkçe başlık yollar; eski kayıtlar İngilizce) → ekranda tek ad.
+  const STATS_CATEGORY_NAMES = {
+    'Önbellek': 'Uygulama önbellekleri',
+    'Günlük': 'Günlük dosyaları',
+    'Tarayıcı': 'Tarayıcı verileri',
+    'Çift dosya': 'Çift dosyalar',
+    'Fotoğraf': 'Fotoğraflar',
+    'Uygulama': 'Uygulamalar',
+    'Geliştirme': 'Geliştirme artıkları',
+    'Diğer': 'Diğer',
+    'Cache': 'Uygulama önbellekleri',
+    'Log': 'Günlük dosyaları',
+    'Development': 'Geliştirme artıkları',
+    'Browser': 'Tarayıcı verileri',
+    'Duplicate': 'Çift dosyalar',
+    'Photo': 'Fotoğraflar',
+    'Application': 'Uygulamalar',
+  };
+
+  function statsCategoryName(category) {
+    const key = String(category || '').trim();
+    return STATS_CATEGORY_NAMES[key] || key || 'Genel';
+  }
 
   function normalizeStatsCategory(category) {
     const key = String(category || '').trim();
@@ -4541,7 +4550,7 @@
 
     const cleanedEl = document.getElementById('statsCleanedDisplay');
     if (cleanedEl) {
-      cleanedEl.innerHTML = `${formatDecimal(split.freed / (1024 * 1024 * 1024))} <span class="font-headline-sm text-headline-sm text-on-surface-variant">GB</span>`;
+      cleanedEl.innerHTML = bytesKpiHtml(split.freed);
     }
     const tasksEl = document.getElementById('statsTasksDisplay');
     if (tasksEl) {
@@ -4556,8 +4565,8 @@
 
     const eqEl = document.getElementById('statsEquivalence');
     if (eqEl) {
-      const photoCount = Math.round(split.freed / (3.5 * 1024 * 1024));
-      const videoMinutes = Math.round(split.freed / (100 * 1024 * 1024));
+      const photoCount = Math.round(split.freed / 3_500_000);
+      const videoMinutes = Math.round(split.freed / 100_000_000);
       eqEl.textContent = `≈ ${photoCount.toLocaleString('tr-TR')} fotoğraf veya ${videoMinutes.toLocaleString('tr-TR')} dk video`;
     }
 
@@ -4582,33 +4591,14 @@
       if (groupKeys.length === 0) {
         breakdownEl.innerHTML = '<div class="col-span-full p-4 rounded-xl bg-[#FFF8EC] border border-[#2C3442]/20 text-center font-body-sm text-on-surface-variant">Bu dönem için kayıt bulunmuyor.</div>';
       } else {
-        const categoryNames = {
-          // Backend sends Turkish category titles in history entries
-          'Önbellek': 'Sistem Önbellekleri',
-          'Günlük': 'Sistem Günlükleri',
-          'Tarayıcı': 'Tarayıcı Verileri',
-          'Yinelenen': 'Çift Dosyalar',
-          'Fotoğraf': 'Fotoğraflar',
-          'Uygulama': 'Uygulamalar',
-          'Geliştirme': 'Geliştirme Kalıntıları',
-          'Diğer': 'Diğer',
-          // Legacy keys from older records (kept as fallback)
-          'Cache': 'Sistem Önbellekleri',
-          'Log': 'Sistem Günlükleri',
-          'Development': 'Geliştirme Kalıntıları',
-          'Browser': 'Tarayıcı Verileri',
-          'Duplicate': 'Çift Dosyalar',
-          'Photo': 'Fotoğraflar',
-          'Application': 'Uygulamalar'
-        };
         breakdownEl.innerHTML = groupKeys.map((k) => {
           const g = groups[k];
-          const title = categoryNames[k] || k;
+          const title = statsCategoryName(k);
           return `
             <div class="p-4 rounded-xl bg-[#FFF8EC] border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] flex flex-col justify-between gap-2">
               <span class="font-label-sm text-label-sm uppercase font-bold text-on-surface-variant truncate">${escapeHtml(title)}</span>
               <div class="font-headline-sm text-headline-sm font-extrabold text-on-surface">${formatBytes(g.bytes)}</div>
-              <div class="pt-1.5 border-t border-[#2C3442]/10 font-label-sm text-label-sm text-secondary font-bold uppercase">${g.count} Adet Temizlendi</div>
+              <div class="pt-1.5 border-t border-[#2C3442]/10 font-label-sm text-label-sm text-secondary font-bold uppercase">${g.count} işlem</div>
             </div>
           `;
         }).join('');
@@ -4635,7 +4625,7 @@
             <tr>
               <td class="py-3 text-on-surface-variant">${dateStr}</td>
               <td class="py-3 font-bold text-on-surface">${escapeHtml(item.operation || 'Hızlı Temizlik')}</td>
-              <td class="py-3 text-on-surface-variant">${escapeHtml(item.category || 'Genel')}</td>
+              <td class="py-3 text-on-surface-variant">${escapeHtml(statsCategoryName(item.category))}</td>
               <td class="py-3 text-primary font-bold">${formatBytes(item.bytes)}</td>
               <td class="py-3 text-right"><span class="px-2 py-0.5 rounded-full ${freesSpace(item) ? 'bg-secondary-fixed' : 'bg-surface-container-high'} text-on-surface font-label-sm text-label-sm uppercase border border-[#2C3442]">${escapeHtml(disposalLabel(item))}</span></td>
             </tr>
@@ -4696,7 +4686,7 @@
       cachedStatsData = { history: [], cleanedGigabytes: 0, taskCount: 0 };
       updateStatisticsUI();
       // Açılışta sessiz kal; yalnız kullanıcı yenile düğmesine bastıysa bildir.
-      if (triggerBtn) showResultMotion(triggerBtn, false, 'Bağlantı yok: istatistikler uygulama penceresinde görüntülenir');
+      if (triggerBtn) showResultMotion(triggerBtn, false, 'İstatistikler yalnız MacCare penceresinde görüntülenir');
       return;
     }
 
@@ -4874,11 +4864,11 @@
       }
       if (largeAppGbInput) {
         const appBytes = currentPrefs.largeAppBytes ?? currentPrefs.large_app_bytes ?? LARGE_APP_DEFAULT_BYTES;
-        largeAppGbInput.value = String(Math.max(1, Math.round(appBytes / (1024 * 1024 * 1024))));
+        largeAppGbInput.value = String(bytesToGigabytes(appBytes));
       }
       if (clutterMinMbInput) {
-        const clutterBytes = currentPrefs.clutterMinimumBytes ?? currentPrefs.clutter_minimum_bytes ?? 524288000;
-        clutterMinMbInput.value = String(Math.max(1, Math.round(clutterBytes / (1024 * 1024))));
+        const clutterBytes = currentPrefs.clutterMinimumBytes ?? currentPrefs.clutter_minimum_bytes ?? 500_000_000;
+        clutterMinMbInput.value = String(bytesToMegabytes(clutterBytes));
       }
       refreshUnsavedNote();
       // Kayıtlı dosya bozuk ya da aralık dışıysa Ayarlar bunu söyler (Kaydet bozuk dosyayı yedekler).
@@ -4987,17 +4977,17 @@
         const numberOf = (input, fallback) => (input ? Number(String(input.value).trim()) : fallback);
         const quickCleanAgeDays = numberOf(quickCleanAgeInput,
           currentPrefs.quickCleanAgeDays ?? currentPrefs.quick_clean_age_days ?? 30);
-        // clutterMinimumBytes: MB girdisi * 1024 * 1024.
-        const clutterBytesFallback = currentPrefs.clutterMinimumBytes ?? currentPrefs.clutter_minimum_bytes ?? 524288000;
-        const clutterMinimumBytes = numberOf(clutterMinMbInput,
-          Math.max(1, Math.round(clutterBytesFallback / (1024 * 1024)))) * 1024 * 1024;
+        // clutterMinimumBytes: MB girdisi (Finder birimi, 1 MB = 1.000.000 bayt).
+        const clutterBytesFallback = currentPrefs.clutterMinimumBytes ?? currentPrefs.clutter_minimum_bytes ?? 500_000_000;
+        const clutterMinimumBytes = megabytesToBytes(numberOf(clutterMinMbInput,
+          bytesToMegabytes(clutterBytesFallback)));
         // clutterMinimumAgeDays: gün girdisi (prefClutterAgeDays)
         const clutterMinimumAgeDays = numberOf(clutterAgeDaysInput,
           currentPrefs.clutterMinimumAgeDays ?? currentPrefs.clutter_minimum_age_days ?? 30);
-        // largeAppBytes: GB girdisi * 1024³.
+        // largeAppBytes: GB girdisi (1 GB = 1.000.000.000 bayt).
         const largeAppFallback = currentPrefs.largeAppBytes ?? currentPrefs.large_app_bytes ?? LARGE_APP_DEFAULT_BYTES;
-        const largeAppBytes = numberOf(largeAppGbInput,
-          Math.max(1, Math.round(largeAppFallback / (1024 * 1024 * 1024)))) * 1024 * 1024 * 1024;
+        const largeAppBytes = gigabytesToBytes(numberOf(largeAppGbInput,
+          bytesToGigabytes(largeAppFallback)));
 
         const updatedPrefs = {
           ...(currentPrefs || {}),

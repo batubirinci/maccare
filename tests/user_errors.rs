@@ -33,6 +33,21 @@ use tauri_commands::{describe_error, describe_text};
 
 const SCANNER_MOD: &str = include_str!("../src/scanner/mod.rs");
 const SCANNER_SELECTED: &str = include_str!("../src/scanner/selected.rs");
+const SOURCES: &[(&str, &str)] = &[
+    ("cleanup.rs", include_str!("../src/cleanup.rs")),
+    ("startup.rs", include_str!("../src/startup.rs")),
+    ("scanner/apps.rs", include_str!("../src/scanner/apps.rs")),
+    (
+        "scanner/duplicates.rs",
+        include_str!("../src/scanner/duplicates.rs"),
+    ),
+    ("scanner/mod.rs", SCANNER_MOD),
+    ("scanner/selected.rs", SCANNER_SELECTED),
+    (
+        "scanner/trash_probe.rs",
+        include_str!("../src/scanner/trash_probe.rs"),
+    ),
+];
 
 fn invalid(message: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message.to_owned())
@@ -158,4 +173,165 @@ fn every_scanner_invalid_literal_has_a_translation() {
         }
     }
     assert!(checked >= 20, "beklenenden az sabit bulundu: {checked}");
+}
+
+/// P14-E4: `invalid("…")`, `io::Error::other("…")` ve `io::Error::new(kind, "…")` ile üretilen her İngilizce
+/// parça (biçim dizelerinde `{…}` aralarındaki sabit kısımlar) kullanıcı metninde çevrilmeli; "restored to
+/// source", "bundle changed since scan" gibi ham iletiler "İlk sorun: …" satırına düşmemeli.
+#[test]
+fn every_error_literal_in_the_cleanup_and_scan_layers_has_a_translation() {
+    // Satır içi test modüllerinden önceki üretim kodu.
+    fn production(source: &str) -> &str {
+        source.split("#[cfg(test)]").next().unwrap_or(source)
+    }
+    // Biçim dizesinde `{…}` yer tutucularının arasındaki, en az dört harfli İngilizce parçalar.
+    fn english_fragments(literal: &str) -> Vec<String> {
+        let mut fragments = Vec::new();
+        let mut current = String::new();
+        let mut depth = 0_u32;
+        for c in literal.chars() {
+            match c {
+                '{' => {
+                    depth += 1;
+                    fragments.push(std::mem::take(&mut current));
+                }
+                '}' if depth > 0 => depth -= 1,
+                _ if depth > 0 => {}
+                _ => current.push(c),
+            }
+        }
+        fragments.push(current);
+        fragments
+            .into_iter()
+            .map(|fragment| fragment.trim().to_owned())
+            .filter(|fragment| {
+                fragment.is_ascii()
+                    && fragment.chars().filter(char::is_ascii_alphabetic).count() >= 4
+            })
+            .collect()
+    }
+    fn literal_after(rest: &str) -> Option<&str> {
+        let rest = rest.trim_start();
+        let rest = rest.strip_prefix("format!(").map_or(rest, str::trim_start);
+        let rest = rest.strip_prefix('"')?;
+        let mut end = 0;
+        let mut escaped = false;
+        for (at, c) in rest.char_indices() {
+            if escaped {
+                escaped = false;
+            } else if c == '\\' {
+                escaped = true;
+            } else if c == '"' {
+                end = at;
+                break;
+            }
+        }
+        Some(&rest[..end])
+    }
+
+    let mut checked = 0;
+    let mut missing = Vec::new();
+    for (name, source) in SOURCES {
+        let source = production(source);
+        let mut literals: Vec<&str> = Vec::new();
+        for marker in ["invalid(", "io::Error::other(", "Error::other("] {
+            for part in source.split(marker).skip(1) {
+                literals.extend(literal_after(part));
+            }
+        }
+        for part in source.split("Error::new(").skip(1) {
+            if let Some(comma) = part.find(',') {
+                literals.extend(literal_after(&part[comma + 1..]));
+            }
+        }
+        for literal in literals {
+            for fragment in english_fragments(literal) {
+                checked += 1;
+                if describe_text(&fragment) == fragment {
+                    missing.push(format!("{name}: {fragment}"));
+                }
+            }
+        }
+    }
+    missing.sort();
+    missing.dedup();
+    assert!(checked >= 40, "beklenenden az parça bulundu: {checked}");
+    assert!(
+        missing.is_empty(),
+        "çevrilmemiş {} ileti:\n{}",
+        missing.len(),
+        missing.join("\n")
+    );
+}
+
+/// P14-E4: kullanıcıya düşebilecek iletilerde geliştirici dili yok ("Kilit hatası", "OSStatus", "el sıkışma",
+/// "root'a ait", "HOME çevresel değişkeni"…). Açıklama satırları sayılmaz.
+#[test]
+fn user_facing_messages_carry_no_developer_vocabulary() {
+    const FORBIDDEN: &[&str] = &[
+        "Kilit hatası",
+        "Aday bulunamadı",
+        "HOME çevresel",
+        "kalıntı kilidi",
+        "durum kilidi",
+        "root'a ait",
+        "atomik taşıma",
+        "el sıkışma",
+        "OSStatus",
+        "state lock poisoned",
+        "AuthorizationCopyRights (",
+        "AuthorizationCreateFromExternalForm (",
+    ];
+    let files: &[(&str, &str)] = &[
+        ("cleanup.rs", include_str!("../src/cleanup.rs")),
+        ("persistence.rs", include_str!("../src/persistence.rs")),
+        (
+            "helper_protocol.rs",
+            include_str!("../src/helper_protocol.rs"),
+        ),
+        (
+            "bin/maccare-helper.rs",
+            include_str!("../src/bin/maccare-helper.rs"),
+        ),
+        (
+            "tauri_commands/mod.rs",
+            include_str!("../src/tauri_commands/mod.rs"),
+        ),
+        (
+            "tauri_commands/quick.rs",
+            include_str!("../src/tauri_commands/quick.rs"),
+        ),
+        (
+            "tauri_commands/apps.rs",
+            include_str!("../src/tauri_commands/apps.rs"),
+        ),
+        (
+            "tauri_commands/disk_map.rs",
+            include_str!("../src/tauri_commands/disk_map.rs"),
+        ),
+        (
+            "tauri_commands/helper.rs",
+            include_str!("../src/tauri_commands/helper.rs"),
+        ),
+    ];
+    let mut found = Vec::new();
+    for (name, source) in files {
+        for (index, line) in source.lines().enumerate() {
+            let trimmed = line.trim_start();
+            if trimmed.starts_with("//") {
+                continue;
+            }
+            for word in FORBIDDEN {
+                if line.contains(word) {
+                    found.push(format!("{name}:{}: {word} — {}", index + 1, trimmed));
+                }
+            }
+        }
+    }
+    assert!(
+        found.is_empty(),
+        "{} yer:\n{}",
+        found.len(),
+        found.join("\n")
+    );
 }

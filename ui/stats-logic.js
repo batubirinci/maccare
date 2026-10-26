@@ -40,7 +40,7 @@
   /** Günlük satırı hapı: çıkarılan öğenin ne olduğu ("Başarılı" her satırda aynı kalmaz). */
   function disposalLabel(item) {
     const secure = !!item && item.disposal === 'SecureDelete';
-    if (item && item.kind === 'TrashEmptied') return secure ? 'Çöp güvenle boşaltıldı' : 'Çöp boşaltıldı';
+    if (item && item.kind === 'TrashEmptied') return secure ? 'Çöp Sepeti güvenli silmeyle boşaltıldı' : 'Çöp Sepeti boşaltıldı';
     if (secure) return 'Güvenli silindi';
     if (item && item.disposal === 'Delete') return 'Kalıcı silindi';
     return "Çöp Sepeti'ne taşındı";
@@ -50,7 +50,7 @@
   function trashedNoteText(trashedBytes, format) {
     return bytesOf(trashedBytes) > 0
       ? `Çöp Sepeti'ne taşınan: ${format(bytesOf(trashedBytes))}. Yer ancak Çöp Sepeti boşaltılınca açılır.`
-      : "Çöp Sepeti'ne taşınan alan yer açmaz; Çöp boşaltılınca açılır.";
+      : "Çöp Sepeti'ne taşınan alan yer açmaz; Çöp Sepeti boşaltılınca açılır.";
   }
 
   /**

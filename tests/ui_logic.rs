@@ -22,9 +22,11 @@ fn every_logic_module_has_js_tests() {
     for name in [
         "band_logic.test.mjs",
         "diskmap_logic.test.mjs",
+        "format_logic.test.mjs",
         "permission_logic.test.mjs",
         "scan_logic.test.mjs",
         "settings_logic.test.mjs",
+        "startup_logic.test.mjs",
         "stats_logic.test.mjs",
         "theme_boot.test.mjs",
     ] {
