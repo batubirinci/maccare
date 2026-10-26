@@ -3314,8 +3314,8 @@ fn disk_map_ring_follows_the_theme() {
         "iz sabit renk değil sınıf taşımalı: {track}"
     );
     // `.text-on-surface` ve `:hover` karşılığı aynı kuralı paylaşır; yardımcı son seçiciyi arar.
-    let ink = css_hex("html.dark .hover\\:text-on-surface:hover", "color");
-    let card = css_hex("html.dark .bg-surface-container-lowest", "background-color");
+    let ink = dark_token("on-surface");
+    let card = dark_token("surface-lowest");
     assert!(
         contrast(&ink, &card) >= 4.5,
         "koyu kartta halka metni: {:.2}:1",
@@ -3338,7 +3338,7 @@ fn disk_map_ring_follows_the_theme() {
 /// `html.dark .bg-surface-container-lowest { ... !important }` her ikisini eziyordu.
 #[test]
 fn disk_map_rows_show_hover_and_selection_in_the_dark_theme() {
-    let card = css_hex("html.dark .bg-surface-container-lowest", "background-color");
+    let card = dark_token("surface-lowest");
     for selector in [
         "html.dark .dm-row.is-hover",
         "html.dark .dm-row.is-selected",
@@ -3685,11 +3685,31 @@ fn css_hex(selector: &str, property: &str) -> String {
     value[..7].to_string()
 }
 
+/// Koyu temadaki `--c-<ad>: R G B;` belirtecinin `#RRGGBB` karşılığı.
+fn dark_token(name: &str) -> String {
+    let block = dark_block();
+    let start = block.find("html.dark {").expect("html.dark belirteç bloğu");
+    let block = &block[start..start + block[start..].find('}').unwrap()];
+    let marker = format!("--c-{name}:");
+    let at = block
+        .find(&marker)
+        .unwrap_or_else(|| panic!("{marker} tanımlı olmalı"));
+    let triplet: Vec<u8> = block[at + marker.len()..]
+        .split(';')
+        .next()
+        .unwrap()
+        .split_whitespace()
+        .map(|v| v.parse().unwrap())
+        .collect();
+    format!("#{:02X}{:02X}{:02X}", triplet[0], triplet[1], triplet[2])
+}
+
 #[test]
 fn dark_theme_primary_container_is_visible_and_readable() {
-    // Koyu kart yüzeyi (index.html `html.dark` bloğu).
-    let card = "#242C3A";
-    assert!(INDEX_HTML.contains(&format!("background-color: {card} !important")));
+    // Koyu kart yüzeyi: `--c-surface-lowest` belirteci (index.html `html.dark` bloğu).
+    let card = dark_token("surface-lowest");
+    let card = card.as_str();
+    assert_eq!(card, "#242C3A");
     let fill = css_hex("html.dark .bg-primary-container", "background-color");
     assert!(
         contrast(&fill, card) >= 3.0,
@@ -4817,4 +4837,178 @@ fn dialog_buttons_stay_reachable_in_short_windows() {
     let row = &INDEX_HTML[..leftover_at];
     let row = &row[row.rfind("<div").unwrap()..];
     assert!(row.contains("maccare-modal-actions"), "{row}");
+}
+
+/// `<style id="maccare-dark">` bloğunun içeriği.
+fn dark_block() -> &'static str {
+    let start = INDEX_HTML
+        .find("<style id=\"maccare-dark\">")
+        .expect("koyu tema bloğu");
+    let end = INDEX_HTML[start..].find("</style>").unwrap();
+    &INDEX_HTML[start..start + end]
+}
+
+/// `html.dark .<sınıf>` seçicilerinden Tailwind yardımcı sınıfı adları (kaçışlar çözülmüş).
+fn dark_utility_classes() -> Vec<String> {
+    let mut found = Vec::new();
+    // CSS açıklamalarını ayıkla: kuralın önündeki açıklama seçiciyi gizlemesin.
+    let mut css = String::new();
+    let mut rest = dark_block();
+    while let Some(start) = rest.find("/*") {
+        css.push_str(&rest[..start]);
+        rest = &rest[rest[start..]
+            .find("*/")
+            .map_or(rest.len(), |e| start + e + 2)..];
+    }
+    css.push_str(rest);
+    for rule in css.split('}') {
+        let selectors = rule.split('{').next().unwrap_or("");
+        for selector in selectors.split(',') {
+            let Some(rest) = selector.trim().strip_prefix("html.dark .") else {
+                continue;
+            };
+            let mut name = String::new();
+            let mut chars = rest.chars();
+            while let Some(c) = chars.next() {
+                match c {
+                    '\\' => name.extend(chars.next()),
+                    ' ' | '.' | '>' | '~' | '{' => break,
+                    ':' => {
+                        // `:hover` sözde sınıfı ad dışıdır; `hover\:bg-…` ise adın parçasıdır (kaçışlı).
+                        break;
+                    }
+                    c => name.push(c),
+                }
+            }
+            if ["hover:", "bg-", "text-", "border-", "divide-", "shadow-"]
+                .iter()
+                .any(|p| name.starts_with(p))
+            {
+                found.push(name);
+            }
+        }
+    }
+    found.sort();
+    found.dedup();
+    found
+}
+
+/// P15-E9: koyu temada hiçbir yamanın hedefi olmayan (kullanılmayan) sınıf kuralı yoktur.
+#[test]
+fn dark_theme_has_no_patches_for_classes_that_never_appear() {
+    // Biçim bloklarını (CSS açıklamaları sınıf adı anabilir) ayıkla: yalnız işaretleme ve betikler sayılır.
+    let mut markup = String::new();
+    let mut rest = INDEX_HTML;
+    while let Some(start) = rest.find("<style") {
+        markup.push_str(&rest[..start]);
+        let end = rest[start..]
+            .find("</style>")
+            .map_or(rest.len(), |e| start + e + 8);
+        rest = &rest[end..];
+    }
+    markup.push_str(rest);
+    let usage = format!("{markup}\n{APP_JS}\n{DISKMAP_JS}");
+    let dead: Vec<String> = dark_utility_classes()
+        .into_iter()
+        .filter(|class| {
+            !usage.match_indices(class.as_str()).any(|(at, _)| {
+                let before = usage[..at].chars().next_back();
+                let after = usage[at + class.len()..].chars().next();
+                !before.is_some_and(|c| c.is_alphanumeric() || c == '-' || c == ':')
+                    && !after.is_some_and(|c| c.is_alphanumeric() || c == '-' || c == '/')
+            })
+        })
+        .collect();
+    assert!(dead.is_empty(), "kullanılmayan koyu yamalar: {dead:?}");
+}
+
+/// P15-E9/G5: yüzey ve metin renkleri belirteçtir (`--c-*`); koyu tema yalnız değişken takasıdır.
+#[test]
+fn surface_and_text_colours_are_tokens_swapped_by_the_dark_theme() {
+    let config = include_str!("../ui/tw.config.js");
+    for (key, token) in [
+        ("surface-container-lowest", "surface-lowest"),
+        ("surface-container-high", "surface-high"),
+        ("surface-container-low", "surface-low"),
+        ("surface-container", "surface"),
+        ("on-surface", "on-surface"),
+        ("on-surface-variant", "on-surface-variant"),
+        ("secondary", "secondary"),
+        ("primary", "primary"),
+        ("tertiary-container", "tertiary-container"),
+    ] {
+        assert!(
+            config.contains(&format!(
+                "\"{key}\": \"rgb(var(--c-{token}) / <alpha-value>)\""
+            )),
+            "tw.config.js {key} belirteç olmalı"
+        );
+    }
+    // Belirteçle sürülen sınıflar için ayrı koyu yama kuralı kalmaz.
+    let classes = dark_utility_classes();
+    for gone in [
+        "bg-surface-container-lowest",
+        "bg-surface-container-high",
+        "bg-surface-container-low",
+        "bg-surface-container",
+        "hover:bg-surface-container-high",
+        "hover:bg-surface-container-low",
+        "text-on-surface",
+        "hover:text-on-surface",
+        "text-on-surface-variant",
+        "text-secondary",
+        "text-primary",
+        "text-tertiary-container",
+    ] {
+        assert!(
+            !classes.contains(&gone.to_string()),
+            "{gone} için koyu yama kalmamalı"
+        );
+    }
+}
+
+/// P15-E9: koyu yamaların sayısı gerilemez (kademeli düşürme; aşağı çekmek serbest).
+#[test]
+fn dark_theme_patch_count_does_not_grow() {
+    let block = dark_block();
+    let rules = block.matches("html.dark").count();
+    let important = block.matches("!important").count();
+    assert!(rules <= 39, "html.dark kuralı sayısı arttı: {rules}");
+    assert!(important <= 34, "koyu !important sayısı arttı: {important}");
+}
+
+/// Belirteçli metin renkleri aynı öğede çakışmaz (kaynak sırası belirsizdi: koyu yama `!important` ile çözüyordu).
+#[test]
+fn no_element_carries_two_token_text_colours() {
+    const TEXT: [&str; 5] = [
+        "text-on-surface",
+        "text-on-surface-variant",
+        "text-secondary",
+        "text-primary",
+        "text-tertiary-container",
+    ];
+    let sources = [
+        ("index.html", INDEX_HTML),
+        ("app.js", APP_JS),
+        ("diskmap.js", DISKMAP_JS),
+    ];
+    let mut clashes = Vec::new();
+    for (name, source) in sources {
+        for piece in source.split("class=\"").skip(1) {
+            let classes = &piece[..piece.find('"').unwrap_or(0)];
+            let hits: Vec<&&str> = TEXT
+                .iter()
+                .filter(|t| classes.split_whitespace().any(|c| c == **t))
+                .collect();
+            if hits.len() > 1 {
+                clashes.push(format!("{name}: {hits:?} — {classes}"));
+            }
+        }
+    }
+    assert!(
+        clashes.is_empty(),
+        "{} çakışma:\n{}",
+        clashes.len(),
+        clashes.join("\n")
+    );
 }
