@@ -299,3 +299,15 @@ test('selectAll: kişisel ev klasörleri toplu seçime girmez ama tek tek seçil
   const one = normalizeSelection(new Map(), [entries[0]], true);
   assert.deepEqual([...one.selection.keys()], ['Downloads']);
 });
+
+test('selectionOutside: açık klasörün dışındaki seçili öğeleri sayar (P13-E12)', () => {
+  const { selectionOutside } = require('../../ui/diskmap-logic.js');
+  const entry = (segments, bytes) => [segments.join('/'), { segments, bytes }];
+  const selection = new Map([entry(['a', 'x'], 10), entry(['a', 'y', 'z'], 20), entry(['b'], 5), entry(['a'], 7)]);
+  // Kökte her şey içeridedir.
+  assert.deepEqual(selectionOutside(selection, []), { count: 0, bytes: 0 });
+  // "a" açıkken yalnız a'nın altındakiler içeridedir; "b" ve "a"nın kendisi dışarıdadır.
+  assert.deepEqual(selectionOutside(selection, ['a']), { count: 2, bytes: 12 });
+  assert.deepEqual(selectionOutside(selection, ['a', 'y']), { count: 3, bytes: 22 });
+  assert.deepEqual(selectionOutside(new Map(), ['a']), { count: 0, bytes: 0 });
+});

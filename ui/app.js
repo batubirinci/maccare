@@ -345,19 +345,6 @@
     });
   }
 
-  /**
-   * CTA 'bana dokun' nabzı (spec madde 5): tarama var + seçim yokken butona
-   * .btn-pulse eklenir; seçim yapıldığında veya buton devre dışıyken kaldırılır.
-   * reduceMotion bastırması CSS sözleşmesiyle yapılır
-   * (body.reduce-motion .btn-pulse { animation: none !important; }) —
-   * MacCareMotion'un mevcut body.reduce-motion gövde sınıfı kilidiyle uyumlu,
-   * yeni bağımsız bir motion yolu açılmaz (setCachedReduceMotion zinciri değişmez).
-   */
-  function syncCtaPulse(button, pulseActive) {
-    if (!button) return;
-    button.classList.toggle('btn-pulse', !!pulseActive && !button.disabled);
-  }
-
   /* ==========================================================================
    * MACCARE WARM RETRO-TECH MOTION & INLINE FEEDBACK ENGINE
    * (notes/motion/motion-system.md — Sıfır Toast, 10 İşlem Animasyonu)
@@ -977,6 +964,22 @@
     MacCareMotion.setReduceMotion(cachedReduceMotion);
   }
 
+  const REDUCE_MOTION_HELP = 'Ekran geçişlerindeki ve sayaçlardaki animasyonları kapatır.';
+  /** Ayarlar'daki hareketi azalt satırı: sistem ayarı zaten azaltıyorsa bunu söyler (kutu yalnız uygulama tercihini gösterir). */
+  function refreshReduceMotionHelp() {
+    const help = document.querySelector('label:has(#prefReduceMotion) [data-pref-help]');
+    if (!help) return;
+    const osReduces = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    help.textContent = osReduces ? `${REDUCE_MOTION_HELP} Sistem ayarınız hareketi zaten azaltıyor.` : REDUCE_MOTION_HELP;
+  }
+  // Uygulama açıkken sistem ayarı değişirse etkin bayrak ve ipucu yeniden hesaplanır.
+  if (window.matchMedia) {
+    window.matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', () => {
+      setCachedReduceMotion(cachedReduceMotion);
+      refreshReduceMotionHelp();
+    });
+  }
+
   /**
    * Motion feedback system for Action Buttons — TOAST-FREE (Sıfır Toast).
    * - Success: tetikleyici düğme tek durum makinesinden geçer (buttonResult): mint dolgu
@@ -1084,6 +1087,16 @@
   const failText = (mode) => DISPOSAL_FAIL[mode] || DISPOSAL_FAIL.Trash;
 
   /** Ortak Tab tuzağı: odak açık pencerenin görünür denetimleri içinde döner. */
+  // Pencere açıkken arka plan (menü, başlık, ekran) etkileşime kapanır (`inert`): odak ve ekran okuyucu
+  // içeri sızmaz, sayfa kaymaz. Kapanışta odak geri verilmeden ÖNCE çağrılır: inert içindeki öğeye odaklanılamaz.
+  function lockBackground(locked) {
+    document.documentElement.classList.toggle('modal-open', !!locked);
+    document.querySelectorAll('aside, header, main').forEach((el) => {
+      if (locked) el.setAttribute('inert', '');
+      else el.removeAttribute('inert');
+    });
+  }
+
   function trapFocus(modal, event) {
     if (event.key !== 'Tab') return;
     const focusables = [...modal.querySelectorAll('input, select, button')]
@@ -1165,6 +1178,7 @@
         MacCareMotion.setButtonBusy(grantBtn, false);
         grantBtn.disabled = false;
         modal.hidden = true;
+        lockBackground(false);
         window.removeEventListener('keydown', onKey, true);
         modal.removeEventListener('click', onBackdrop);
         grantBtn.onclick = null;
@@ -1220,6 +1234,7 @@
     grantBtn.textContent = 'Sistem Ayarları\'nı aç';
     setStatus('');
     modal.hidden = false;
+    lockBackground(true);
     // Yıkıcı değil: birincil eylem "Sistem Ayarları'nı aç"a odaklanmak uygundur.
     grantBtn.focus();
     return promise;
@@ -1322,6 +1337,7 @@
     modal.classList.remove('hidden');
     modal.classList.add('flex');
     modalReturnFocus = document.activeElement;
+    lockBackground(true);
     if (cancelBtn) cancelBtn.focus();
 
     return new Promise((resolve) => {
@@ -1339,6 +1355,7 @@
         modal.classList.add('hidden');
         modal.classList.remove('flex');
       }
+      lockBackground(false);
       modalReturnFocus?.focus?.();
       modalReturnFocus = null;
       if (modalResolveCallback) {
@@ -1596,6 +1613,7 @@
       setCachedReduceMotion(!!(prefs.reduceMotion ?? prefs.reduce_motion));
       const rmInput = document.getElementById('prefReduceMotion');
       if (rmInput) rmInput.checked = cachedReduceMotion;
+      refreshReduceMotionHelp();
       cachedDiskWarningPercent = prefs.diskWarningPercent ?? prefs.disk_warning_percent ?? DEFAULT_DISK_WARNING_PERCENT;
       applyUiScale(prefs.uiScalePercent ?? prefs.ui_scale_percent);
       setLargeFileThreshold(prefs.clutterMinimumBytes ?? prefs.clutter_minimum_bytes);
@@ -1772,7 +1790,14 @@
     }
 
     updateMeters();
-    setInterval(updateMeters, 2500);
+    // Gizli pencerede (başka uygulamaya geçilmiş, küçültülmüş) yoklama durur; görününce hemen tazelenir.
+    setInterval(() => {
+      if (document.visibilityState === 'hidden') return;
+      updateMeters();
+    }, 2500);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') updateMeters();
+    });
   }
 
   /**
@@ -3038,7 +3063,6 @@
     const cleanBtn = document.getElementById('dupCleanBtn');
     if (cleanBtn) {
       cleanBtn.disabled = dupView.busy || copies === 0;
-      syncCtaPulse(cleanBtn, !cleanBtn.disabled);
     }
   }
 
@@ -3083,6 +3107,9 @@
       note.textContent = `${issues.length} dosya okunamadı ve atlandı.`;
     }
     renderDupResults();
+    // Tarama tamamlandı: hero başlığına onay damgası (öteki ekranlarla aynı dil)
+    const dupHeroTitle = document.querySelector('#view-cift-dosyalar h1');
+    if (dupHeroTitle) MacCareMotion.applyStampEffect(dupHeroTitle, 'TARANDI');
   }
 
   async function cleanSelectedDuplicates(cleanBtn) {
@@ -3490,6 +3517,8 @@
       return placeholder;
     }
 
+    let lightboxReturnFocus = null;
+
     function openPhotoLightbox(photo) {
       const modal = document.getElementById('photoLightbox');
       if (!modal || !photo) return;
@@ -3523,8 +3552,11 @@
         if (placeholder) placeholder.classList.remove('hidden');
       }
 
+      lightboxReturnFocus = document.activeElement;
       modal.classList.remove('hidden');
       modal.classList.add('flex');
+      lockBackground(true);
+      document.getElementById('photoLightboxClose')?.focus();
     }
 
     function closePhotoLightbox() {
@@ -3532,6 +3564,9 @@
       if (!modal) return;
       modal.classList.add('hidden');
       modal.classList.remove('flex');
+      lockBackground(false);
+      lightboxReturnFocus?.focus?.();
+      lightboxReturnFocus = null;
       const img = document.getElementById('photoLightboxImg');
       if (img) img.removeAttribute('src');
     }
@@ -3559,9 +3594,6 @@
     function updatePhotosCleanButtonState() {
       if (cleanBtn) {
         cleanBtn.disabled = photosBusy || photoSelection.size === 0 || !currentPhotoStateId;
-        // CTA nabzı (W2-7): tarama var + seçim yokken davetkâr nabız; seçim
-        // yapılınca durur. reduceMotion CSS sözleşmesiyle bastırılır.
-        syncCtaPulse(cleanBtn, !!currentPhotoStateId && photoSelection.size === 0);
       }
       // Sticky alt bar (W2-2): yalnızca geçerli tarama durumu varken görünür;
       // temizlik sonrası (state tüketildi) gizlenir. Tarama öncesi bar gizli.
@@ -3781,7 +3813,6 @@
         if (!confirmed) return;
         const mode = confirmed;
 
-        syncCtaPulse(cleanBtn, false);
         MacCareMotion.setButtonBusy(cleanBtn, true, busyText(mode));
         setPhotosBusy(true);
         let res;
@@ -3914,12 +3945,14 @@
       .map((item) => `<li class="flex justify-between gap-3"><span class="truncate" title="${escapeAttr(item.path)}"><b>${escapeHtml(item.category)}</b> · ${escapeHtml(item.path)}</span><span class="shrink-0">${formatBytes(item.sizeBytes)}</span></li>`)
       .join('');
     modal.hidden = false;
+    lockBackground(true);
     // Yıkıcı pencere: tek Enter hiçbir şey silmesin.
     cancelBtn.focus();
 
     return new Promise((resolve) => {
       const done = (value) => {
         modal.hidden = true;
+        lockBackground(false);
         modal.removeEventListener('keydown', onKey);
         modal.removeEventListener('click', onBackdrop);
         confirmBtn.onclick = null;
@@ -4155,6 +4188,14 @@
     return 'Gerektiğinde çalışır';
   }
 
+  /** Anahtarı yerinde boyar (knob kayar, durum metni değişir): liste yeniden kurulmaz, odak kalır. */
+  function paintStartupSwitch(button, on) {
+    button.classList.toggle('is-on', !!on);
+    button.setAttribute('aria-checked', String(!!on));
+    const state = button.closest('li')?.querySelector('[data-startup-state]');
+    if (state) state.textContent = on ? 'Açık' : 'Kapalı';
+  }
+
   function startupToggleRow(item, index) {
     const name = friendlyStartupName(item.label);
     const on = !!item.enabled;
@@ -4163,8 +4204,8 @@
         <span class="block truncate font-headline-sm text-headline-sm text-on-surface">${escapeHtml(name)}</span>
         <span class="block truncate font-body-sm text-body-sm text-on-surface-variant" title="${escapeAttr(item.path)}">${escapeHtml(item.label)} · ${startupStateText(item)}</span>
       </span>
-      <span class="font-label-sm text-label-sm uppercase font-bold text-on-surface-variant" aria-hidden="true">${on ? 'Açık' : 'Kapalı'}</span>
-      <button type="button" role="switch" aria-checked="${on}" aria-label="${escapeAttr(name)} oturum açılışında çalışsın" data-startup-index="${index}"${startupBusy ? ' disabled' : ''}
+      <span data-startup-state class="font-label-sm text-label-sm uppercase font-bold text-on-surface-variant" aria-hidden="true">${on ? 'Açık' : 'Kapalı'}</span>
+      <button type="button" role="switch" aria-checked="${on}" aria-label="${escapeAttr(name)} oturum açılışında çalışsın" data-startup-index="${index}"
         class="maccare-switch shrink-0 cursor-pointer ${on ? 'is-on' : ''}"><span class="maccare-switch-knob" aria-hidden="true"></span></button>
     </li>`;
   }
@@ -4232,18 +4273,20 @@
         return;
       }
     }
-    button.disabled = true;
+    // Devre dışı bırakmak odağı gövdeye düşürürdü: anahtar meşgul işaretlenir (aria-busy), tıklamalar `startupBusy` ile yutulur.
     button.setAttribute('aria-busy', 'true');
     startupBusy = true;
+    // İyimser boyama: knob hemen kayar; başarısızlıkta geri döner.
+    paintStartupSwitch(button, next);
     let result;
     try {
       result = await invokeTauriDetailed('set_startup_item_enabled', { label, enabled: next });
     } finally {
       startupBusy = false;
       button.removeAttribute('aria-busy');
-      button.disabled = false;
     }
     if (!result.ok) {
+      paintStartupSwitch(button, !next);
       showInvokeError(button, result);
       button.focus();
       return;
@@ -4251,8 +4294,11 @@
     const enabled = result.data && typeof result.data.enabled === 'boolean' ? result.data.enabled : next;
     // Aynı etiket birden çok klasörde olabilir; launchctl durumu etikete bağlıdır.
     startupItems.forEach((entry) => { if (entry.label === label) entry.enabled = enabled; });
+    document.querySelectorAll('#startupListContainer [role="switch"][data-startup-index]').forEach((other) => {
+      const entry = startupItems[Number(other.dataset.startupIndex)];
+      if (entry && entry.label === label) paintStartupSwitch(other, entry.enabled);
+    });
     button.focus();
-    renderStartupList();
   }
 
   function initStartupControls() {

@@ -199,6 +199,22 @@
     return { count: selection.size, bytes };
   }
 
+  /**
+   * Açık klasörün (`path`) DIŞINDA kalan seçili öğeler: özet "N öğe bu klasörün dışında" diyebilsin diye.
+   * Açık klasörün altındakiler (herhangi bir derinlikte) içeridedir; klasörün kendisi ve kardeşleri dışarıdadır.
+   */
+  function selectionOutside(selection, path) {
+    let count = 0;
+    let bytes = 0;
+    selection.forEach((entry) => {
+      const inside = entry.segments.length > path.length && path.every((segment, index) => entry.segments[index] === segment);
+      if (inside) return;
+      count += 1;
+      bytes += entry.bytes;
+    });
+    return { count, bytes };
+  }
+
   /** Karonun ARIA durumu: seçilemeyen karo seçilebilir sanılmasın diye aria-selected taşımaz. */
   function tileAria(node, writable, selected) {
     return isSelectable(node, writable) ? `aria-selected="${selected ? 'true' : 'false'}"` : 'aria-disabled="true"';
@@ -227,5 +243,6 @@
     selectAll,
     rangeSelect,
     selectionTotals,
+    selectionOutside,
   };
 });
