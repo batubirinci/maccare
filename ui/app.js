@@ -2631,9 +2631,11 @@
     const browserBoxes = () => Array.from(document.querySelectorAll('#view-tarayici-temizligi input[type="checkbox"][data-browser][data-category]'));
 
     // Toplu seçim yalnız temizleme kutuları (önbellek, geçmiş): çerez kutusu, kilitli (açık
-    // tarayıcı), boş ve filtreyle gizlenen satırlar dışarıda kalır.
+    // tarayıcı), boş ve filtreyle gizlenen satırlar dışarıda kalır. Yer imleriyle aynı dosyada olan
+    // Firefox geçmişi (`places.sqlite`) toplu seçime girmez: yer imi kaybı yalnız elle seçilir.
     function browserSelectableBoxes() {
       return browserBoxes().filter((cb) => ['Cache', 'History'].includes(cb.dataset.category)
+        && cb.dataset.bookmarks !== '1'
         && !cb.disabled && cb.dataset.locked !== '1' && !cb.closest('.hidden'));
     }
     const refreshBrowserSelectAll = bindSelectAll('browserSelectAllBtn', browserSelectableBoxes);
@@ -2735,6 +2737,9 @@
       }
 
       let warningText = null;
+      const bookmarkWarning = selectedFilters.some((f) => f.browser === 'Firefox' && f.category === 'History')
+        ? 'Uyarı: Firefox geçmişi ve yer imleri aynı dosyada tutulur; yer imleriniz de bu işlemle birlikte gider.'
+        : null;
       if (selectedFilters.some((f) => f.category === 'Cookies')) {
         const prefsRes = await invokeTauriDetailed('get_preferences');
         if (prefsRes.ok && prefsRes.data) {
@@ -2750,7 +2755,7 @@
       const confirmed = await showConfirmModal({
         title: 'Seçilen tarayıcı verileri temizlensin mi?',
         description: `Seçili tarayıcı verileri (${selection.length} dosya) temizlenecek. Tarayıcıyı kapatmanız önerilir.`,
-        warningText,
+        warningText: [warningText, bookmarkWarning].filter(Boolean).join(' ') || null,
         // Onay, gerçekten taşınacak dosyaları tarayıcı/kategori bazında sayar.
         details: Object.values(selection.reduce((groups, item) => {
           const key = `${item.browser} · ${browserRowLabel(item.browser, item.category)}`;

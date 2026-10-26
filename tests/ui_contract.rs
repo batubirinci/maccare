@@ -4499,3 +4499,22 @@ fn select_all_skips_personal_folders_and_says_so() {
         "kişisel klasörlerin atlandığı ve tek tek seçilebileceği söylenmeli: {describe}"
     );
 }
+
+/// P14-E1 / places.sqlite: Firefox'ta geçmiş ve yer imleri aynı dosyadadır (`places.sqlite`). "Tümünü seç" onu
+/// toplu seçime katmaz (yer imi kaybı elle ve bilerek seçilir) ve onay penceresi bunu açıkça söyler.
+#[test]
+fn firefox_history_shares_a_file_with_bookmarks_and_is_never_bulk_selected() {
+    assert!(
+        opening_tag(INDEX_HTML, "firefoxCheckHistory").contains("data-bookmarks=\"1\""),
+        "Firefox geçmiş kutusu yer imi dosyasını işaretlemeli"
+    );
+    let bulk = js_function_body(APP_JS, "function browserSelectableBoxes(");
+    assert!(
+        bulk.contains("dataset.bookmarks"),
+        "toplu seçim yer imi dosyasını atlamalı: {bulk}"
+    );
+    assert!(
+        APP_JS.contains("yer imleriniz de"),
+        "onay penceresi yer imlerinin de gideceğini söylemeli"
+    );
+}
