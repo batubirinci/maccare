@@ -188,7 +188,7 @@ fn preflight_entry(
             return Err(refuse(
                 relative,
                 io::ErrorKind::InvalidData,
-                "seyrek ya da sıkıştırılmış dosya; güvenli silinemez",
+                "seyrek ya da sıkıştırılmış dosya; üzerine yazılarak silinemez",
             ));
         }
         if !has_access(parent, name, libc::W_OK) {
@@ -422,7 +422,7 @@ pub(crate) fn overwrite(parent: &Dir, name: &OsStr, expected: &Metadata) -> io::
         if error.kind() == io::ErrorKind::PermissionDenied {
             return Err(io::Error::new(
                 error.kind(),
-                format!("dosyaya yazma izni yok; güvenli silinmedi: {error}"),
+                format!("dosyaya yazma izni yok; üzerine yazılarak silinmedi: {error}"),
             ));
         }
         return Err(error);
@@ -439,14 +439,14 @@ pub(crate) fn overwrite(parent: &Dir, name: &OsStr, expected: &Metadata) -> io::
     if opened.nlink() > 1 {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
-            "dosyanın başka bağlantıları var; güvenli silinmedi",
+            "dosyanın başka bağlantıları var; üzerine yazılarak silinmedi",
         ));
     }
     // Delikleri yazmak yeni blok ayırır, eski blokları sıfırlamaz; disk de dolabilir.
     if opened.blocks().saturating_mul(512) < opened.len() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
-            "seyrek ya da sıkıştırılmış dosya; güvenli silinemez",
+            "seyrek ya da sıkıştırılmış dosya; üzerine yazılarak silinemez",
         ));
     }
     let zeros = vec![0u8; ZERO_CHUNK];
@@ -454,11 +454,17 @@ pub(crate) fn overwrite(parent: &Dir, name: &OsStr, expected: &Metadata) -> io::
     while left > 0 {
         let step = left.min(ZERO_CHUNK as u64) as usize;
         file.write_all(&zeros[..step]).map_err(|error| {
-            io::Error::new(error.kind(), format!("güvenli silme yarıda kaldı: {error}"))
+            io::Error::new(
+                error.kind(),
+                format!("üzerine yazarak silme yarıda kaldı: {error}"),
+            )
         })?;
         left -= step as u64;
     }
     file.sync_all().map_err(|error| {
-        io::Error::new(error.kind(), format!("güvenli silme yarıda kaldı: {error}"))
+        io::Error::new(
+            error.kind(),
+            format!("üzerine yazarak silme yarıda kaldı: {error}"),
+        )
     })
 }

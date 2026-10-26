@@ -907,7 +907,7 @@ pub(crate) fn clean_system_root_with<A: Authorizer>(
     let mode = match mode {
         DisposalMode::Trash => {
             return Err(
-                "Sistem konumları Çöp Sepeti'ne taşınamaz; Kalıcı sil ya da Güvenli sil seçin."
+                "Sistem konumları Çöp Sepeti'ne taşınamaz; Kalıcı sil ya da Üzerine yazarak sil seçin."
                     .to_owned(),
             );
         }

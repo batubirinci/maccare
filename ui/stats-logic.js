@@ -40,8 +40,8 @@
   /** Günlük satırı hapı: çıkarılan öğenin ne olduğu ("Başarılı" her satırda aynı kalmaz). */
   function disposalLabel(item) {
     const secure = !!item && item.disposal === 'SecureDelete';
-    if (item && item.kind === 'TrashEmptied') return secure ? 'Çöp Sepeti güvenli silmeyle boşaltıldı' : 'Çöp Sepeti boşaltıldı';
-    if (secure) return 'Güvenli silindi';
+    if (item && item.kind === 'TrashEmptied') return secure ? 'Çöp Sepeti üzerine yazılarak boşaltıldı' : 'Çöp Sepeti boşaltıldı';
+    if (secure) return 'Üzerine yazılarak silindi';
     if (item && item.disposal === 'Delete') return 'Kalıcı silindi';
     return "Çöp Sepeti'ne taşındı";
   }
