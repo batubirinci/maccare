@@ -1737,7 +1737,7 @@ fn result_feedback_uses_the_button_state_machine() {
     assert!(show.contains("MacCareMotion.buttonResult(triggerButton, false)"));
     assert!(
         APP_JS.contains(
-            "banner.setAttribute('aria-live', type === 'success' ? 'polite' : 'assertive')"
+            "banner.setAttribute('aria-live', type === 'success' || type === 'info' ? 'polite' : 'assertive')"
         )
     );
     let failure = result.find("if (!ok) {").expect("hata dalı olmalı");
@@ -2421,7 +2421,14 @@ fn texts_are_mode_neutral_with_mode_specific_tails() {
     ] {
         assert!(!INDEX_HTML.contains(forbidden), "index.html: {forbidden}");
     }
-    assert!(INDEX_HTML.contains("İşaretliyse temizlenir"));
+    // Üç kart rozeti üç ayrı, doğru anlam taşır (P14-E5): "işaretliyse temizlenir" totolojisi yok.
+    for badge in [
+        "Kendiliğinden yeniden oluşur",
+        "Eski tanılama kayıtları",
+        "Derlemede yeniden oluşur",
+    ] {
+        assert!(INDEX_HTML.contains(badge), "rozet: {badge}");
+    }
     assert!(INDEX_HTML.matches(">Seçilenleri Temizle<").count() >= 4);
 }
 
@@ -4517,4 +4524,60 @@ fn firefox_history_shares_a_file_with_bookmarks_and_is_never_bulk_selected() {
         APP_JS.contains("yer imleriniz de"),
         "onay penceresi yer imlerinin de gideceğini söylemeli"
     );
+}
+
+/// P12-E9 / E19: kullanıcının kendi iptali ve Vazgeç kırmızı hata değildir. `info` bandının kendi biçimi vardır
+/// (açık ve koyu), Disk Haritası iptali ortak yoldan gider, izin verilmedi sessiz kalmaz.
+#[test]
+fn cancel_and_declined_permission_show_an_info_band_not_an_error() {
+    assert!(INDEX_HTML.contains(".maccare-inline-alert.alert-info"));
+    assert!(INDEX_HTML.contains("html.dark .maccare-inline-alert.alert-info"));
+    let alert = js_function_body(include_str!("../ui/app.js"), "function showInlineAlert(");
+    assert!(
+        alert.contains("alert-info"),
+        "info türü kendi sınıfını almalı"
+    );
+    assert!(
+        alert.contains("'info'"),
+        "info türü kendi simgesini/rolünü almalı"
+    );
+    assert!(
+        !DISKMAP_JS.contains("showResultMotion(trigger, false, 'Tarama iptal edildi')"),
+        "Disk Haritası iptali kırmızı hata olarak gösterilmemeli"
+    );
+    assert!(APP_JS.contains("function showPermissionDeclined("));
+    assert!(
+        APP_JS.matches("showPermissionDeclined(").count() >= 4,
+        "üç izin kapılı akış Vazgeç'te bilgi bandı göstermeli"
+    );
+    // İzin penceresi kapanınca odak gövdeye düşerse başlığa kurtarılır.
+    let request = js_function_body(APP_JS, "function requestPermission(");
+    assert!(request.contains("rescueFocus("), "{request}");
+}
+
+/// P12-E12: "Seçimi temizle" yalnız güvenli kutuları değil ekrandaki tüm seçimi kaldırır; Genel Bakış kişisel
+/// kategorileri de temizler.
+#[test]
+fn clearing_a_bulk_selection_clears_every_checked_box() {
+    let bind = js_function_body(APP_JS, "function bindSelectAll(");
+    assert!(
+        bind.contains("clearBoxes"),
+        "temizleme kümesi ayrı verilebilmeli: {bind}"
+    );
+    assert!(
+        APP_JS.contains(
+            "bindSelectAll('overviewSelectAllBtn', overviewSelectableBoxes, overviewAllBoxes)"
+        ),
+        "Genel Bakış kişisel seçimi de temizlemeli"
+    );
+}
+
+/// P12-E6: Hızlı Temizlik sonucu da Genel Bakış gibi her kategorinin dosyalarını "Dosyaları gör" ile listeler;
+/// onaydan önce neyin gideceği görülebilir.
+#[test]
+fn quick_clean_cards_list_their_files() {
+    let render = js_function_body(APP_JS, "function renderQcResults(");
+    assert!(render.contains("scan.items"), "{render}");
+    assert!(render.contains("overviewItemListHtml("), "{render}");
+    assert!(render.contains("data-qc-files"), "{render}");
 }

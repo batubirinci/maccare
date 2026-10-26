@@ -631,11 +631,7 @@
     try {
       const result = await ui().runScanFlow(PANE, () => ui().invokeTauriDetailed('start_disk_map_scan', { folder: state.folder || null, onProgress }));
       if (!result || result.ok === false) {
-        if (result && result.reason === 'backend' && String(result.error || '').includes('iptal')) {
-          ui().showResultMotion(trigger, false, 'Tarama iptal edildi');
-        } else {
-          ui().showInvokeError(trigger, result);
-        }
+        ui().showInvokeError(trigger, result);
         return;
       }
       const data = result.data;

@@ -506,6 +506,17 @@
       color: #141C29;
       border-color: #F2EDE3;
     }
+    /* Bilgi: kullanıcının kendi iptali ya da Vazgeç'i hata değildir; nötr mavi-gri. */
+    .maccare-inline-alert.alert-info {
+      background-color: #E0E8FB;
+      color: #141C29;
+      border-color: #2C3442;
+    }
+    html.dark .maccare-inline-alert.alert-info {
+      background-color: #333D50;
+      color: #F2EDE3;
+      border-color: #B9C0CC;
+    }
     .maccare-inline-alert-dismiss {
       cursor: pointer;
       padding: 0.2rem;
@@ -1002,10 +1013,11 @@
                 </button>
               </div>
               <fieldset class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1.5 p-3 rounded-xl bg-[#FFF8EC] border border-[#2C3442]/20">
-                <legend class="font-label-sm text-label-sm uppercase text-on-surface-variant font-bold tracking-wider px-1">Derin Analiz'e ekle (isteğe bağlı)</legend>
+                <legend class="font-label-sm text-label-sm uppercase text-on-surface-variant font-bold tracking-wider px-1">Derin Analiz'e ekle (yalnız Derin Analiz düğmesiyle taranır)</legend>
                 <label class="flex items-center gap-2 font-body-md text-body-md text-on-surface cursor-pointer"><input id="deepIncludeDownloads" type="checkbox" class="w-5 h-5 accent-[#4ECDC4] cursor-pointer"> <span><span id="deepDownloadsAgeDays">30</span> günden eski İndirilenler'i de incele</span></label>
                 <label class="flex items-center gap-2 font-body-md text-body-md text-on-surface cursor-pointer"><input id="deepIncludeLarge" type="checkbox" class="w-5 h-5 accent-[#4ECDC4] cursor-pointer"> <span><span id="deepLargeThresholdMb">500</span> MB üstü büyük dosyaları da incele</span></label>
               </fieldset>
+              <p class="font-body-sm text-body-sm text-on-surface-variant">1 Tara · 2 Gözden geçir · 3 Onayla: temizleme biçimini onay penceresinde siz seçersiniz.</p>
             </div>
           </div>
         </section>
@@ -1041,7 +1053,7 @@
           <div class="flex flex-wrap items-center justify-between gap-3">
             <p class="font-label-lg text-label-lg uppercase text-on-surface">Seçilen: <span id="overviewCleanableTotal" class="text-primary font-bold">0 B</span></p>
             <div class="flex flex-wrap gap-3">
-              <span id="overviewSelectAllHint" hidden>Kişisel dosyalar (eski indirilenler, büyük dosyalar) yalnız tek tek seçilir.</span>
+              <p id="overviewSelectAllHint" class="basis-full font-body-sm text-body-sm text-on-surface-variant">Kişisel dosyalar (eski indirilenler, büyük dosyalar) yalnız tek tek seçilir.</p>
               <button id="overviewSelectAllBtn" type="button" disabled aria-describedby="overviewSelectAllHint" class="maccare-disableable px-4 py-3 rounded-xl bg-surface-container-lowest text-on-surface border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-lg text-label-lg uppercase cursor-pointer">Tümünü seç (0)</button>
               <button id="overviewRescanBtn" type="button" aria-label="Sonuçları kapat ve yeniden tara" class="px-4 py-3 rounded-xl bg-surface-container-lowest text-on-surface border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-lg text-label-lg uppercase cursor-pointer">Yeniden Tara</button>
               <button id="cleanBtn" type="button" disabled aria-label="Seçilenleri Temizle: seçili grupları onaydan sonra temizler; biçim onay penceresinde seçilir" class="maccare-disableable px-5 py-3 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] hover:shadow-[1px_1px_0px_#2C3442] transition-all cursor-pointer">Seçilenleri Temizle</button>
@@ -1263,14 +1275,14 @@
                   <span class="material-symbols-outlined text-primary text-[20px]" aria-hidden="true">folder_zip</span>
                   Uygulama önbellekleri
                 </span>
-                <input id="qcCheckCaches" aria-label="Sistem önbelleklerini seç" checked data-category="Caches" class="w-6 h-6 rounded accent-[#4ECDC4] border-2 border-[#2C3442] cursor-pointer" type="checkbox">
+                <input id="qcCheckCaches" aria-label="Uygulama önbelleklerini seç" checked data-category="Caches" class="w-6 h-6 rounded accent-[#4ECDC4] border-2 border-[#2C3442] cursor-pointer" type="checkbox">
               </div>
               <div>
                 <div id="qcCacheSize" class="font-display text-display text-on-surface font-extrabold mt-1">—</div>
                 <p id="qcCacheCount" class="font-body-sm text-body-sm text-on-surface-variant mt-1">Kullanıcı ve macOS kütüphanesi uygulama önbellekleri.</p>
               </div>
               <div class="pt-2 border-t border-[#2C3442]/10 font-label-sm text-label-sm text-secondary font-bold uppercase">
-                Yeniden Oluşturulabilir
+                Kendiliğinden yeniden oluşur
               </div>
             </div>
 
@@ -1280,14 +1292,14 @@
                   <span class="material-symbols-outlined text-secondary text-[20px]" aria-hidden="true">description</span>
                   Günlük dosyaları
                 </span>
-                <input id="qcCheckLogs" aria-label="Sistem günlüklerini seç" checked data-category="Logs" class="w-6 h-6 rounded accent-[#4ECDC4] border-2 border-[#2C3442] cursor-pointer" type="checkbox">
+                <input id="qcCheckLogs" aria-label="Günlük dosyalarını seç" checked data-category="Logs" class="w-6 h-6 rounded accent-[#4ECDC4] border-2 border-[#2C3442] cursor-pointer" type="checkbox">
               </div>
               <div>
                 <div id="qcLogsSize" class="font-display text-display text-on-surface font-extrabold mt-1">—</div>
                 <p id="qcLogsCount" class="font-body-sm text-body-sm text-on-surface-variant mt-1">Eski kilitlenme raporları ve tanı kayıtları.</p>
               </div>
               <div class="pt-2 border-t border-[#2C3442]/10 font-label-sm text-label-sm text-secondary font-bold uppercase">
-                İşaretliyse temizlenir
+                Eski tanılama kayıtları
               </div>
             </div>
 
@@ -1304,7 +1316,7 @@
                 <p id="qcDevCount" class="font-body-sm text-body-sm text-on-surface-variant mt-1">Xcode türetilmiş verileri ve derleme kalıntıları.</p>
               </div>
               <div class="pt-2 border-t border-[#2C3442]/10 font-label-sm text-label-sm text-secondary font-bold uppercase">
-                İsteğe Bağlı Seçim
+                Derlemede yeniden oluşur
               </div>
             </div>
           </section>
@@ -1568,7 +1580,7 @@
           </section>
           <p class="font-body-sm text-body-sm text-on-surface-variant px-4 py-3 rounded-xl bg-[#FFF8EC] border border-[#2C3442]/20 flex items-start gap-2">
             <span class="material-symbols-outlined text-secondary text-[18px] shrink-0" aria-hidden="true">info</span>
-            <span>Çerezler varsayılan seçilmez; açık oturumlar kapanmaz.</span>
+            <span>Önbellek ve geçmiş seçili gelir; çerezler seçilmez.</span>
           </p>
         </div>
 
@@ -1589,7 +1601,7 @@
             </div>
             <div class="flex flex-wrap items-center gap-3">
               <button id="browserSelectAllBtn" type="button" disabled aria-describedby="browserSelectAllHint" class="maccare-disableable px-4 py-2 rounded-xl bg-surface-container-lowest text-on-surface border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-lg text-label-lg uppercase cursor-pointer">Tümünü seç (0)</button>
-              <span id="browserSelectAllHint" hidden>Yalnız önbellek ve geçmiş seçilir; çerezler seçilmez.</span>
+              <p id="browserSelectAllHint" class="basis-full font-body-sm text-body-sm text-on-surface-variant">Yalnız önbellek ve geçmiş seçilir; çerezler seçilmez. Firefox geçmişi yer imleriyle aynı dosyada olduğu için toplu seçime girmez.</p>
               <button id="browserRescanBtn" type="button" aria-label="Sonuçları kapat ve yeniden tara" class="px-4 py-2 rounded-xl bg-surface-container-lowest text-on-surface border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-lg text-label-lg uppercase cursor-pointer">Yeniden Tara</button>
               <button id="browserCleanBtn" type="button" aria-label="Seçilenleri Temizle: seçili tarayıcı verilerini onaydan sonra temizler; biçim onay penceresinde seçilir" class="maccare-disableable flex items-center gap-2 px-5 py-2 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] cursor-pointer whitespace-nowrap">
                 <span class="material-symbols-outlined text-[18px]" aria-hidden="true">cleaning_services</span>
@@ -1662,7 +1674,7 @@
                   </div>
                   <div class="flex items-center gap-2 ml-auto">
                     <span class="browser-size-label font-bold text-primary" data-browser="Safari" data-category="Cache">0 B</span>
-                    <span class="browser-locked-badge hidden px-1.5 py-0.5 rounded bg-error-container text-error text-[11px] font-bold border border-error uppercase" data-browser="Safari" data-category="Cache" title="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez.">Açılamadı</span>
+                    <span class="browser-locked-badge hidden px-1.5 py-0.5 rounded bg-error-container text-error text-[11px] font-bold border border-error uppercase" data-browser="Safari" data-category="Cache" title="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez." aria-label="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez.">Açılamadı</span>
                   </div>
                 </label>
                 <label for="protectSafariCookies" class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 p-2.5 rounded-lg bg-[#FFF8EC] border border-[#2C3442]/20 cursor-pointer hover:bg-[#FFF4DC] transition-colors">
@@ -1672,7 +1684,7 @@
                   </div>
                   <div class="flex items-center gap-2 ml-auto">
                     <span class="browser-size-label font-bold text-on-surface" data-browser="Safari" data-category="Cookies">0 B</span>
-                    <span class="browser-locked-badge hidden px-1.5 py-0.5 rounded bg-error-container text-error text-[11px] font-bold border border-error uppercase" data-browser="Safari" data-category="Cookies" title="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez.">Açılamadı</span>
+                    <span class="browser-locked-badge hidden px-1.5 py-0.5 rounded bg-error-container text-error text-[11px] font-bold border border-error uppercase" data-browser="Safari" data-category="Cookies" title="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez." aria-label="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez.">Açılamadı</span>
                   </div>
                 </label>
                 <label for="safariCheckHistory" class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 p-2.5 rounded-lg bg-[#FFF8EC] border border-[#2C3442]/20 cursor-pointer hover:bg-[#FFF4DC] transition-colors">
@@ -1682,7 +1694,7 @@
                   </div>
                   <div class="flex items-center gap-2 ml-auto">
                     <span class="browser-size-label font-bold text-on-surface" data-browser="Safari" data-category="History">0 B</span>
-                    <span class="browser-locked-badge hidden px-1.5 py-0.5 rounded bg-error-container text-error text-[11px] font-bold border border-error uppercase" data-browser="Safari" data-category="History" title="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez.">Açılamadı</span>
+                    <span class="browser-locked-badge hidden px-1.5 py-0.5 rounded bg-error-container text-error text-[11px] font-bold border border-error uppercase" data-browser="Safari" data-category="History" title="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez." aria-label="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez.">Açılamadı</span>
                   </div>
                 </label>
               </div>
@@ -1705,7 +1717,7 @@
                   </div>
                   <div class="flex items-center gap-2 ml-auto">
                     <span class="browser-size-label font-bold text-primary" data-browser="Chrome" data-category="Cache">0 B</span>
-                    <span class="browser-locked-badge hidden px-1.5 py-0.5 rounded bg-error-container text-error text-[11px] font-bold border border-error uppercase" data-browser="Chrome" data-category="Cache" title="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez.">Açılamadı</span>
+                    <span class="browser-locked-badge hidden px-1.5 py-0.5 rounded bg-error-container text-error text-[11px] font-bold border border-error uppercase" data-browser="Chrome" data-category="Cache" title="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez." aria-label="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez.">Açılamadı</span>
                   </div>
                 </label>
                 <label for="protectChromeCookies" class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 p-2.5 rounded-lg bg-[#FFF8EC] border border-[#2C3442]/20 cursor-pointer hover:bg-[#FFF4DC] transition-colors">
@@ -1715,7 +1727,7 @@
                   </div>
                   <div class="flex items-center gap-2 ml-auto">
                     <span class="browser-size-label font-bold text-on-surface" data-browser="Chrome" data-category="Cookies">0 B</span>
-                    <span class="browser-locked-badge hidden px-1.5 py-0.5 rounded bg-error-container text-error text-[11px] font-bold border border-error uppercase" data-browser="Chrome" data-category="Cookies" title="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez.">Açılamadı</span>
+                    <span class="browser-locked-badge hidden px-1.5 py-0.5 rounded bg-error-container text-error text-[11px] font-bold border border-error uppercase" data-browser="Chrome" data-category="Cookies" title="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez." aria-label="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez.">Açılamadı</span>
                   </div>
                 </label>
                 <label for="chromeCheckHistory" class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 p-2.5 rounded-lg bg-[#FFF8EC] border border-[#2C3442]/20 cursor-pointer hover:bg-[#FFF4DC] transition-colors">
@@ -1725,7 +1737,7 @@
                   </div>
                   <div class="flex items-center gap-2 ml-auto">
                     <span class="browser-size-label font-bold text-on-surface" data-browser="Chrome" data-category="History">0 B</span>
-                    <span class="browser-locked-badge hidden px-1.5 py-0.5 rounded bg-error-container text-error text-[11px] font-bold border border-error uppercase" data-browser="Chrome" data-category="History" title="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez.">Açılamadı</span>
+                    <span class="browser-locked-badge hidden px-1.5 py-0.5 rounded bg-error-container text-error text-[11px] font-bold border border-error uppercase" data-browser="Chrome" data-category="History" title="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez." aria-label="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez.">Açılamadı</span>
                   </div>
                 </label>
               </div>
@@ -1748,7 +1760,7 @@
                   </div>
                   <div class="flex items-center gap-2 ml-auto">
                     <span class="browser-size-label font-bold text-primary" data-browser="Firefox" data-category="Cache">0 B</span>
-                    <span class="browser-locked-badge hidden px-1.5 py-0.5 rounded bg-error-container text-error text-[11px] font-bold border border-error uppercase" data-browser="Firefox" data-category="Cache" title="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez.">Açılamadı</span>
+                    <span class="browser-locked-badge hidden px-1.5 py-0.5 rounded bg-error-container text-error text-[11px] font-bold border border-error uppercase" data-browser="Firefox" data-category="Cache" title="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez." aria-label="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez.">Açılamadı</span>
                   </div>
                 </label>
                 <label for="protectFirefoxCookies" class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 p-2.5 rounded-lg bg-[#FFF8EC] border border-[#2C3442]/20 cursor-pointer hover:bg-[#FFF4DC] transition-colors">
@@ -1758,7 +1770,7 @@
                   </div>
                   <div class="flex items-center gap-2 ml-auto">
                     <span class="browser-size-label font-bold text-on-surface" data-browser="Firefox" data-category="Cookies">0 B</span>
-                    <span class="browser-locked-badge hidden px-1.5 py-0.5 rounded bg-error-container text-error text-[11px] font-bold border border-error uppercase" data-browser="Firefox" data-category="Cookies" title="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez.">Açılamadı</span>
+                    <span class="browser-locked-badge hidden px-1.5 py-0.5 rounded bg-error-container text-error text-[11px] font-bold border border-error uppercase" data-browser="Firefox" data-category="Cookies" title="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez." aria-label="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez.">Açılamadı</span>
                   </div>
                 </label>
                 <label for="firefoxCheckHistory" class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 p-2.5 rounded-lg bg-[#FFF8EC] border border-[#2C3442]/20 cursor-pointer hover:bg-[#FFF4DC] transition-colors">
@@ -1768,7 +1780,7 @@
                   </div>
                   <div class="flex items-center gap-2 ml-auto">
                     <span class="browser-size-label font-bold text-on-surface" data-browser="Firefox" data-category="History">0 B</span>
-                    <span class="browser-locked-badge hidden px-1.5 py-0.5 rounded bg-error-container text-error text-[11px] font-bold border border-error uppercase" data-browser="Firefox" data-category="History" title="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez.">Açılamadı</span>
+                    <span class="browser-locked-badge hidden px-1.5 py-0.5 rounded bg-error-container text-error text-[11px] font-bold border border-error uppercase" data-browser="Firefox" data-category="History" title="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez." aria-label="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez.">Açılamadı</span>
                   </div>
                 </label>
               </div>
@@ -1934,7 +1946,7 @@
               <div class="flex items-center gap-2 flex-wrap">
                 <button id="dupSelectRecommendedBtn" type="button" class="px-3 py-1.5 rounded-lg bg-secondary-fixed text-on-surface font-label-sm text-label-sm uppercase font-bold border border-[#2C3442] cursor-pointer">Önerilen seçim</button>
                 <button id="dupSelectAllBtn" type="button" disabled aria-describedby="dupSelectAllHint" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest text-on-surface font-label-sm text-label-sm uppercase font-bold border border-[#2C3442] cursor-pointer">Tümünü seç (0)</button>
-                <span id="dupSelectAllHint" hidden>Tüm grupları dahil eder; her grupta saklanacak kopyaya dokunulmaz.</span>
+                <p id="dupSelectAllHint" class="basis-full font-body-sm text-body-sm text-on-surface-variant">Tüm grupları dahil eder; her grupta saklanacak kopyaya dokunulmaz.</p>
                 <button id="dupSelectNoneBtn" type="button" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest text-on-surface font-label-sm text-label-sm uppercase font-bold border border-[#2C3442] cursor-pointer">Seçimi temizle</button>
               </div>
             </div>
@@ -2423,7 +2435,7 @@
                 <span class="material-symbols-outlined text-secondary text-[24px]" aria-hidden="true">battery_charging_full</span>
                 <span class="font-headline-sm text-headline-sm text-on-surface">Pil Durumu ve Sağlığı</span>
               </div>
-              <span id="batteryStatusBadge" class="whitespace-nowrap px-2 py-0.5 rounded-full bg-secondary-fixed text-on-surface font-label-sm text-label-sm uppercase border border-[#2C3442]">Canlı</span>
+              <span id="batteryStatusBadge" class="whitespace-nowrap px-2 py-0.5 rounded-full bg-secondary-fixed text-on-surface font-label-sm text-label-sm uppercase border border-[#2C3442]">Okunmadı</span>
             </div>
             <!-- Seviye Göstergesi (canlı veri gelene dek nötr segmentler) -->
             <div id="batteryGauge" role="progressbar" aria-label="Pil doluluğu" aria-valuemin="0" aria-valuemax="100" class="p-3.5 rounded-xl bg-[#FFF8EC] border-2 border-[#2C3442] flex flex-col gap-2.5">
@@ -2767,6 +2779,7 @@
                 <span>Ağ bağlantısı ve veri toplama</span>
                 <span class="px-2 py-0.5 rounded-full bg-secondary-fixed text-on-surface font-label-sm text-label-sm uppercase border border-[#2C3442]">Yok</span>
               </div>
+              <p class="font-body-sm text-body-sm text-on-surface-variant leading-snug">Tercihler ve istatistikler yalnız ~/Library/Application Support/MacCare klasöründe durur. Kayıtlı istatistikleri silmek için İstatistikler ekranındaki "Kayıtları sil"i kullanın.</p>
               <label for="prefDefaultDisposal" class="flex flex-wrap items-center justify-between p-3 rounded-xl bg-[#FFF8EC] border border-[#2C3442]/20 cursor-pointer gap-3">
                 <span class="min-w-0"><span class="block">Varsayılan temizleme biçimi</span><span data-pref-help class="block font-body-sm text-body-sm text-on-surface-variant font-normal leading-snug mt-0.5">Onay penceresinde önceden seçili gelir; her temizlikte yeniden seçebilirsiniz.</span></span>
                 <select id="prefDefaultDisposal" class="min-w-0 max-w-full bg-[#FFF8EC] border-2 border-[#2C3442] rounded-lg py-1.5 pl-2.5 pr-7 font-label-sm text-label-sm uppercase text-on-surface focus:outline-none cursor-pointer">
