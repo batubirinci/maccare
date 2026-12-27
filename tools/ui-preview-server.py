@@ -21,6 +21,10 @@ AUDIT = os.path.join(ROOT, "tools", "ui-layout-audit.js")
 
 class PreviewHandler(http.server.SimpleHTTPRequestHandler):
     def send_head(self):
+        if self.path.split("?", 1)[0] == "/favicon.ico":
+            self.send_response(204)
+            self.end_headers()
+            return None
         target = os.path.realpath(self.translate_path(self.path))
         if target not in (STUB, AUDIT) and not (target + os.sep).startswith(UI + os.sep):
             self.send_error(404)

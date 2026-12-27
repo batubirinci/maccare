@@ -270,7 +270,7 @@
     state.path.forEach((segment, index) => parts.push({ label: segment, depth: index + 1 }));
     const html = parts.map((part, index) => {
       const last = index === parts.length - 1;
-      const button = `<button type="button" data-depth="${part.depth}" class="px-2 py-1 rounded-lg ${last ? 'bg-primary-container font-bold' : 'hover:bg-surface-container-high'} border ${last ? 'border-[#2C3442]' : 'border-transparent'} truncate max-w-[220px] cursor-pointer" ${last ? 'aria-current="location"' : ''}>${esc(part.label)}</button>`;
+      const button = `<button type="button" data-depth="${part.depth}" class="px-2 py-1 rounded-lg ${last ? 'bg-primary-container font-bold' : 'hover:bg-surface-container-high'} border ${last ? 'border-ink' : 'border-transparent'} truncate max-w-[220px] cursor-pointer" ${last ? 'aria-current="location"' : ''}>${esc(part.label)}</button>`;
       return index === 0 ? button : `<span class="material-symbols-outlined text-[16px] text-on-surface-variant" aria-hidden="true">chevron_right</span>${button}`;
     }).join('');
     nav.innerHTML = html;
@@ -291,13 +291,13 @@
       ? `${node.files} dosya`
       : (node.kind === 'package' ? 'paket' : (node.kind === 'folded' ? 'küçük dosyalar' : KIND_TITLES[kind] || 'dosya'));
     const lockBadge = node.protected ? '<span class="material-symbols-outlined text-[16px] text-on-surface-variant" aria-label="Korunan konum" title="Korunan konum: hiçbir biçimde silinmez">lock</span>' : '';
-    const checkbox = `<input type="checkbox" data-select="${index}" aria-label="${esc(node.name)} seç" class="w-6 h-6 accent-[#4ECDC4] border border-[#2C3442] shrink-0" ${checked ? 'checked' : ''} ${canSelect ? '' : 'disabled'}>`;
-    const drill = isDir ? `<button type="button" data-drill="${index}" aria-label="${esc(node.name)} klasörüne gir" class="w-7 h-7 rounded-lg border border-[#2C3442]/30 hover:bg-[#FFF8EC] flex items-center justify-center cursor-pointer shrink-0"><span class="material-symbols-outlined text-[16px]" aria-hidden="true">chevron_right</span></button>` : '';
-    const reveal = node.kind === 'folded' ? '' : `<button type="button" data-reveal="${index}" aria-label="${esc(node.name)} öğesini Finder'da göster" class="w-7 h-7 rounded-lg border border-[#2C3442]/30 hover:bg-[#FFF8EC] flex items-center justify-center cursor-pointer shrink-0"><span class="material-symbols-outlined text-[16px]" aria-hidden="true">folder_open</span></button>`;
+    const checkbox = `<input type="checkbox" data-select="${index}" aria-label="${esc(node.name)} seç" class="w-6 h-6 accent-[#4ECDC4] border border-ink shrink-0" ${checked ? 'checked' : ''} ${canSelect ? '' : 'disabled'}>`;
+    const drill = isDir ? `<button type="button" data-drill="${index}" aria-label="${esc(node.name)} klasörüne gir" class="w-7 h-7 rounded-lg border border-ink/30 hover:bg-canvas-soft flex items-center justify-center cursor-pointer shrink-0"><span class="material-symbols-outlined text-[16px]" aria-hidden="true">chevron_right</span></button>` : '';
+    const reveal = node.kind === 'folded' ? '' : `<button type="button" data-reveal="${index}" aria-label="${esc(node.name)} öğesini Finder'da göster" class="w-7 h-7 rounded-lg border border-ink/30 hover:bg-canvas-soft flex items-center justify-center cursor-pointer shrink-0"><span class="material-symbols-outlined text-[16px]" aria-hidden="true">folder_open</span></button>`;
     return [
-      `<div role="listitem" data-row="${index}" class="dm-row${checked ? ' is-selected' : ''} flex items-center gap-2 p-2 rounded-xl border border-[#2C3442]/15 bg-surface-container-lowest">`,
+      `<div role="listitem" data-row="${index}" class="dm-row${checked ? ' is-selected' : ''} flex items-center gap-2 p-2 rounded-xl border border-ink/15 bg-surface-container-lowest">`,
       checkbox,
-      `<span class="w-7 h-7 rounded-lg border border-[#2C3442] flex items-center justify-center shrink-0" style="background:${KIND_COLORS[kind] || KIND_COLORS.other};color:#2C3442"><svg class="dm-ico" width="16" height="16" aria-hidden="true" focusable="false"><use href="#dm-i-${kind}"></use></svg></span>`,
+      `<span class="w-7 h-7 rounded-lg border border-ink flex items-center justify-center shrink-0" style="background:${KIND_COLORS[kind] || KIND_COLORS.other};color:#2C3442"><svg class="dm-ico" width="16" height="16" aria-hidden="true" focusable="false"><use href="#dm-i-${kind}"></use></svg></span>`,
       '<div class="flex-1 min-w-0">',
       `<div class="flex items-center justify-between gap-2 min-w-0"><span class="flex items-center gap-1.5 min-w-0"><span class="font-body-sm text-body-sm text-on-surface font-bold truncate" title="${esc(node.name)}">${esc(node.name)}</span>${lockBadge}</span><span class="font-label-md text-label-md text-on-surface font-bold whitespace-nowrap shrink-0">${esc(bytes(node.allocated))}</span></div>`,
       `<div class="flex items-center gap-2 mt-0.5 min-w-0 overflow-hidden"><span class="dm-bar shrink-0" style="width:${percent.toFixed(1)}%"></span><span class="font-label-sm text-label-sm text-on-surface-variant uppercase whitespace-nowrap truncate">${percentText(percent)} · ${esc(meta)}</span></div>`,
@@ -319,7 +319,7 @@
     let html = '';
     for (let index = 0; index < shown; index += 1) html += row(index);
     if (count > shown) {
-      html += `<button type="button" data-list-more="1" class="mt-1 px-3 py-2 rounded-xl bg-surface-container-lowest text-on-surface border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-sm text-label-sm uppercase font-bold cursor-pointer">${(count - shown).toLocaleString('tr-TR')} öğe daha göster</button>`;
+      html += `<button type="button" data-list-more="1" class="mt-1 px-3 py-2 rounded-xl bg-surface-container-lowest text-on-surface border-2 border-ink shadow-[2px_2px_0px_var(--c-shadow)] font-label-sm text-label-sm uppercase font-bold cursor-pointer">${(count - shown).toLocaleString('tr-TR')} öğe daha göster</button>`;
     }
     return html;
   }
@@ -334,7 +334,7 @@
       html = cappedRows(children.length, (index) => rowHtml(children[index], state.path.concat(children[index].name), index, total));
       // DTO katlaması: sunucu çocuk sayısı gelen listeden büyükse "tümünü göster" sun.
       if ((state.node.childCount || 0) > children.filter((child) => child.kind !== 'folded').length && !state.showAll) {
-        html += '<button type="button" data-show-all="1" class="mt-1 px-3 py-2 rounded-xl bg-surface-container-lowest text-on-surface border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-sm text-label-sm uppercase font-bold cursor-pointer">Tüm öğeleri göster</button>';
+        html += '<button type="button" data-show-all="1" class="mt-1 px-3 py-2 rounded-xl bg-surface-container-lowest text-on-surface border-2 border-ink shadow-[2px_2px_0px_var(--c-shadow)] font-label-sm text-label-sm uppercase font-bold cursor-pointer">Tüm öğeleri göster</button>';
       }
       if (!children.length) html = emptyHtml('Bu klasörde yer kaplayan öğe yok.');
     } else if (state.tab === 'top') {
@@ -350,9 +350,9 @@
       html = state.kinds.map((entry) => {
         const percent = total ? (entry.allocated / total) * 100 : 0;
         return [
-          '<div class="p-2.5 rounded-xl border border-[#2C3442]/15 bg-surface-container-lowest flex flex-col gap-1.5">',
-          `<div class="flex items-center justify-between gap-2"><span class="flex items-center gap-2 font-body-sm text-body-sm text-on-surface font-bold"><span class="w-6 h-6 rounded-md border border-[#2C3442] flex items-center justify-center shrink-0" style="background:${KIND_COLORS[entry.kind] || KIND_COLORS.other};color:#2C3442"><svg class="dm-ico" width="14" height="14" aria-hidden="true" focusable="false"><use href="#dm-i-${entry.kind}"></use></svg></span>${esc(entry.title)}</span><span class="font-label-md text-label-md font-bold">${esc(bytes(entry.allocated))}</span></div>`,
-          `<div class="w-full h-2.5 rounded-full bg-[#FFF8EC] border border-[#2C3442] overflow-hidden"><div class="h-full" style="width:${percent.toFixed(1)}%;background:${KIND_COLORS[entry.kind] || KIND_COLORS.other}"></div></div>`,
+          '<div class="p-2.5 rounded-xl border border-ink/15 bg-surface-container-lowest flex flex-col gap-1.5">',
+          `<div class="flex items-center justify-between gap-2"><span class="flex items-center gap-2 font-body-sm text-body-sm text-on-surface font-bold"><span class="w-6 h-6 rounded-md border border-ink flex items-center justify-center shrink-0" style="background:${KIND_COLORS[entry.kind] || KIND_COLORS.other};color:#2C3442"><svg class="dm-ico" width="14" height="14" aria-hidden="true" focusable="false"><use href="#dm-i-${entry.kind}"></use></svg></span>${esc(entry.title)}</span><span class="font-label-md text-label-md font-bold">${esc(bytes(entry.allocated))}</span></div>`,
+          `<div class="w-full h-2.5 rounded-full bg-canvas border border-ink overflow-hidden"><div class="h-full" style="width:${percent.toFixed(1)}%;background:${KIND_COLORS[entry.kind] || KIND_COLORS.other}"></div></div>`,
           `<span class="font-label-sm text-label-sm text-on-surface-variant uppercase">${percentText(percent)} · ${entry.count} öğe</span>`,
           '</div>',
         ].join('');
@@ -414,11 +414,11 @@
       tab.setAttribute('aria-selected', active ? 'true' : 'false');
       tab.classList.toggle('bg-primary-container', active);
       tab.classList.add('border');
-      tab.classList.toggle('border-[#2C3442]', active);
+      tab.classList.toggle('border-ink', active);
       tab.classList.toggle('bg-surface-container-lowest', !active);
       // Seçili sekmede soluk kenarlık ve hover zemini kalmaz (üzerine gelince seçili görünüm bozulmasın).
-      tab.classList.toggle('border-[#2C3442]/30', !active);
-      tab.classList.toggle('hover:bg-[#FFF8EC]', !active);
+      tab.classList.toggle('border-ink/30', !active);
+      tab.classList.toggle('hover:bg-canvas-soft', !active);
     });
   }
 

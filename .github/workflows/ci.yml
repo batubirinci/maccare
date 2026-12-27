@@ -14,6 +14,37 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  ui-edd:
+    name: Ubuntu UI-EDD & Playwright eval
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Check UI JavaScript syntax and unit tests
+        run: |
+          for file in ui/*.js; do
+            node --check "$file"
+          done
+          node --test tests/js/*.mjs
+
+      - name: Setup Python and Playwright
+        run: |
+          python3 -m pip install --upgrade pip
+          python3 -m pip install playwright
+          if ! command -v google-chrome >/dev/null 2>&1; then
+            python3 -m playwright install chromium
+          fi
+
+      - name: Run Playwright UI-EDD suite (800x600 / 1080x800 / 1440x900, light+dark, 125%/150% scale)
+        run: python3 -u tests/e2e/ui_edd.py
+
   macos:
     name: macOS check & test
     runs-on: macos-15
