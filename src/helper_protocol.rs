@@ -284,7 +284,8 @@ pub fn decode_auth(hex: &str) -> Result<[u8; 32], String> {
         return Err(INVALID.to_owned());
     }
     let mut form = [0u8; 32];
-    for (byte, pair) in form.iter_mut().zip(bytes.chunks_exact(2)) {
+    let (pairs, _) = bytes.as_chunks::<2>();
+    for (byte, pair) in form.iter_mut().zip(pairs) {
         let text = std::str::from_utf8(pair).map_err(|_| INVALID.to_owned())?;
         *byte = u8::from_str_radix(text, 16).map_err(|_| INVALID.to_owned())?;
     }
