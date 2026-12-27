@@ -590,7 +590,7 @@ mod imageio {
         unsafe { CGContextDrawImage(ctx, rect, cg_image) };
         drop(ctx_guard);
 
-        for chunk in pixels.chunks_exact_mut(4) {
+        for chunk in pixels.as_chunks_mut::<4>().0 {
             chunk[3] = 255;
         }
         let rgba = image::RgbaImage::from_raw(actual_w, actual_h, pixels)
