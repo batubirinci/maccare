@@ -280,3 +280,41 @@ test('F3B.3b: ui/app.js ekran bazlı modüllere ayrılmıştır ve tüm modülle
     assert.ok(body.includes('window.MacCareUI'), `${mod} window.MacCareUI köprüsünü kullanmalı`);
   }
 });
+
+// --- Faz 3B-4 EDD Rubriği (Yayınlama iş akışı + yerel macOS doğrulama rehberi) ---
+
+test('F3B.4a: .github/workflows/release.yml v* etiketiyle macOS .app ve .dmg üretip SHA-256 ile taslak yayın hazırlar', () => {
+  const releasePath = new URL('../../.github/workflows/release.yml', import.meta.url);
+  assert.ok(existsSync(releasePath), '.github/workflows/release.yml dosyası mevcut olmalı');
+  const yml = readFileSync(releasePath, 'utf8');
+  assert.ok(!yml.includes('\t'), 'release.yml içinde sekme (tab) karakteri olmamalı');
+  assert.match(yml, /tags:\s*\[\s*["']v\*["']\s*\]|-\s*["']?v\*["']?/, 'release.yml v* etiketiyle tetiklenmeli');
+  assert.ok(yml.includes('workflow_dispatch'), 'release.yml elle tetiklemeyi (workflow_dispatch) desteklemeli');
+  assert.ok(yml.includes('macos-15'), 'release.yml macos-15 üzerinde koşmalı');
+  assert.ok(yml.includes('cargo test'), 'yayın öncesi cargo test kapısı çalışmalı');
+  assert.ok(yml.includes('cargo clippy'), 'yayın öncesi cargo clippy kapısı çalışmalı');
+  assert.ok(yml.includes('tauri build') || yml.includes('tauri-cli'), 'Tauri .app paketi üretilmeli');
+  assert.ok(yml.includes('maccare-helper'), 'yetkili yardımcı ikilisi paket doğrulamasına dahil olmalı');
+  assert.ok(yml.includes('hdiutil create') && yml.includes('.dmg'), '.dmg disk kalıbı üretilmeli');
+  assert.ok(yml.includes('shasum -a 256'), 'SHA-256 doğrulama özetleri üretilmeli');
+  assert.ok(yml.includes('draft: true') || yml.includes('--draft'), 'GitHub Release taslak (draft) olarak oluşturulmalı');
+});
+
+test('F3B.4b: docs/macos-release-checklist.md gerçek macOS penceresinde doğrulanacak tüm kritik akışları içerir', () => {
+  const docPath = new URL('../../docs/macos-release-checklist.md', import.meta.url);
+  assert.ok(existsSync(docPath), 'docs/macos-release-checklist.md mevcut olmalı');
+  const md = readFileSync(docPath, 'utf8');
+  const requiredTopics = [
+    ['CSP', 'convertFileSrc'],
+    ['Touch ID', 'com.maccare.helper.erase'],
+    ['SMAppService', '/Applications/MacCare.app'],
+    ['Tam Disk Erişimi', '#permissionModal'],
+    ['kırmızı onay', 'FileVault'],
+    ['HEIC', 'ImageIO'],
+    ['.Trashes', '/Volumes/'],
+    ['VoiceOver', 'Koyu'],
+  ];
+  for (const [a, b] of requiredTopics) {
+    assert.ok(md.includes(a) && md.includes(b), `kontrol listesi "${a}" ve "${b}" adımlarını içermeli`);
+  }
+});

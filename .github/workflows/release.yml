@@ -1,0 +1,241 @@
+name: Release (macOS .app & .dmg)
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "İsteğe bağlı sürüm etiketi (boşsa Cargo.toml sürümü kullanılır, örn. v0.1.0)"
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify-ui:
+    name: UI-EDD & Playwright ön doğrulama
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Check UI JavaScript syntax and unit tests
+        run: |
+          for file in ui/*.js; do
+            node --check "$file"
+          done
+          node --test tests/js/*.mjs
+
+      - name: Setup Python and Playwright
+        run: |
+          python3 -m pip install --upgrade pip
+          python3 -m pip install playwright
+          if ! command -v google-chrome >/dev/null 2>&1; then
+            python3 -m playwright install chromium
+          fi
+
+      - name: Run Playwright UI-EDD suite
+        run: python3 -u tests/e2e/ui_edd.py
+
+  build-macos-release:
+    name: Build macOS .app & .dmg
+    needs: [verify-ui]
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Resolve version and tag
+        id: meta
+        run: |
+          CARGO_VERSION=$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n 1)
+          TAURI_VERSION=$(node -e "console.log(JSON.parse(require('fs').readFileSync('tauri.conf.json','utf8')).version)")
+          if [ "$CARGO_VERSION" != "$TAURI_VERSION" ]; then
+            echo "::error::Cargo.toml ($CARGO_VERSION) ve tauri.conf.json ($TAURI_VERSION) sürümleri eşleşmiyor."
+            exit 1
+          fi
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            TAG="${GITHUB_REF#refs/tags/}"
+            if [ "${TAG#v}" != "$CARGO_VERSION" ]; then
+              echo "::error::Etiket ($TAG) Cargo.toml sürümüyle (v$CARGO_VERSION) eşleşmiyor."
+              exit 1
+            fi
+          else
+            TAG="${{ inputs.release_tag }}"
+            [ -n "$TAG" ] || TAG="v${CARGO_VERSION}"
+          fi
+          ARCH=$(uname -m)
+          echo "version=${CARGO_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "arch=${ARCH}" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run pre-release verification gates
+        run: |
+          cargo fmt --check
+          for file in ui/*.js; do
+            node --check "$file"
+          done
+          node --test tests/js/*.mjs
+          cargo clippy --all-targets -- -D warnings
+          cargo test
+
+      - name: Install Tauri CLI v2
+        run: |
+          if ! cargo tauri --version >/dev/null 2>&1; then
+            cargo install tauri-cli --version "^2" --locked
+          fi
+          cargo tauri --version
+
+      - name: Build release .app bundle (maccare + maccare-helper)
+        run: |
+          cargo build --release --bin maccare-helper
+          cargo tauri build --bundles app
+
+      - name: Verify embedded bundle structure and LaunchDaemon plist
+        run: |
+          APP_PATH="target/release/bundle/macos/MacCare.app"
+          test -d "$APP_PATH"
+          test -x "$APP_PATH/Contents/MacOS/maccare"
+          test -x "$APP_PATH/Contents/MacOS/maccare-helper"
+          test -f "$APP_PATH/Contents/Library/LaunchDaemons/com.maccare.helper.plist"
+          plutil -lint "$APP_PATH/Contents/Info.plist"
+          plutil -lint "$APP_PATH/Contents/Library/LaunchDaemons/com.maccare.helper.plist"
+
+      - name: Optional Developer ID signing and notarization (falls back to ad-hoc)
+        id: sign
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          APP_PATH="target/release/bundle/macos/MacCare.app"
+          if [ -n "${APPLE_CERTIFICATE:-}" ] && [ -n "${APPLE_SIGNING_IDENTITY:-}" ]; then
+            KEYCHAIN_PATH="${RUNNER_TEMP}/app-signing.keychain-db"
+            KEYCHAIN_PASSWORD=$(openssl rand -hex 16)
+            echo "$APPLE_CERTIFICATE" | base64 --decode > "${RUNNER_TEMP}/certificate.p12"
+            security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+            security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+            security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+            security import "${RUNNER_TEMP}/certificate.p12" -P "${APPLE_CERTIFICATE_PASSWORD:-}" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+            security list-keychain -d user -s "$KEYCHAIN_PATH"
+            security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+
+            codesign --force --timestamp --options runtime --sign "$APPLE_SIGNING_IDENTITY" \
+              "$APP_PATH/Contents/MacOS/maccare-helper"
+            codesign --force --timestamp --options runtime --sign "$APPLE_SIGNING_IDENTITY" \
+              "$APP_PATH"
+            codesign --verify --deep --strict --verbose=2 "$APP_PATH"
+            echo "signed=developer-id" >> "$GITHUB_OUTPUT"
+          else
+            codesign --force --deep --sign - "$APP_PATH"
+            codesign --verify --deep --verbose=2 "$APP_PATH"
+            echo "signed=ad-hoc" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Package .app.zip, .dmg and SHA256SUMS.txt
+        run: |
+          APP_PATH="target/release/bundle/macos/MacCare.app"
+          DIST_DIR="dist"
+          STAGE_DIR="${RUNNER_TEMP}/dmg-stage"
+          TAG="${{ steps.meta.outputs.tag }}"
+          ARCH="${{ steps.meta.outputs.arch }}"
+          ZIP_NAME="MacCare-${TAG}-macos-${ARCH}.app.zip"
+          DMG_NAME="MacCare-${TAG}-macos-${ARCH}.dmg"
+
+          rm -rf "$DIST_DIR" "$STAGE_DIR"
+          mkdir -p "$DIST_DIR" "$STAGE_DIR"
+
+          ditto -c -k --sequesterRsrc --keepParent "$APP_PATH" "${DIST_DIR}/${ZIP_NAME}"
+
+          cp -R "$APP_PATH" "${STAGE_DIR}/MacCare.app"
+          ln -s /Applications "${STAGE_DIR}/Applications"
+          hdiutil create \
+            -volname "MacCare ${TAG}" \
+            -srcfolder "$STAGE_DIR" \
+            -ov \
+            -format UDZO \
+            "${DIST_DIR}/${DMG_NAME}"
+
+          (
+            cd "$DIST_DIR"
+            shasum -a 256 "$ZIP_NAME" "$DMG_NAME" > SHA256SUMS.txt
+          )
+          cat "${DIST_DIR}/SHA256SUMS.txt"
+
+      - name: Optional notarization of .dmg
+        if: steps.sign.outputs.signed == 'developer-id'
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [ -n "${APPLE_ID:-}" ] && [ -n "${APPLE_PASSWORD:-}" ] && [ -n "${APPLE_TEAM_ID:-}" ]; then
+            DMG_PATH="dist/MacCare-${{ steps.meta.outputs.tag }}-macos-${{ steps.meta.outputs.arch }}.dmg"
+            xcrun notarytool submit "$DMG_PATH" \
+              --apple-id "$APPLE_ID" \
+              --password "$APPLE_PASSWORD" \
+              --team-id "$APPLE_TEAM_ID" \
+              --wait
+            xcrun stapler staple "$DMG_PATH"
+            (cd dist && shasum -a 256 *.app.zip *.dmg > SHA256SUMS.txt)
+          fi
+
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: maccare-macos-${{ steps.meta.outputs.tag }}-${{ steps.meta.outputs.arch }}
+          path: dist/*
+          retention-days: 30
+
+      - name: Create draft GitHub Release (on v* tags)
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          SIGNED="${{ steps.sign.outputs.signed }}"
+          NOTES_FILE="${RUNNER_TEMP}/release-notes.md"
+          cat > "$NOTES_FILE" <<EOF
+          ## MacCare ${TAG} (Taslak Yayın)
+
+          - **İmza durumu:** \`${SIGNED}\`
+          - **Paket içeriği:** \`MacCare.app\` (+ \`maccare-helper\` + \`com.maccare.helper.plist\`), \`.dmg\` disk kalıbı ve \`SHA256SUMS.txt\`.
+          - **Yayınlamadan önce zorunlu doğrulama:** Gerçek macOS üzerinde [\`docs/macos-release-checklist.md\`](https://github.com/${{ github.repository }}/blob/${TAG}/docs/macos-release-checklist.md) adımlarını tamamlayın (CSP + \`convertFileSrc\`, K8 Touch ID/parola, \`SMAppService\` uçtan uca temizlik, Tam Disk Erişimi, kırmızı onay penceresi, HEIC ve harici disk Çöp Sepeti).
+          EOF
+          gh release create "$TAG" dist/* \
+            --draft \
+            --title "MacCare ${TAG}" \
+            --notes-file "$NOTES_FILE"
