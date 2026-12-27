@@ -574,8 +574,16 @@
     /* hidden özniteliği Tailwind display sınıflarını (flex/grid) her zaman yener */
     [hidden] { display: none !important; }
     [data-scan-progress] { min-height: 220px; }
-    /* Derlenmiş Tailwind'de disabled: varyantı yok; devre dışı CTA burada sönükleşir */
-    .maccare-disableable:disabled { opacity: 0.5; cursor: not-allowed; box-shadow: none; transform: none; }
+    /* Derlenmiş Tailwind'de disabled: varyantı yok; devre dışı CTA belirteçlerle sönükleşir (iki temada ≥ 4,5:1 kontrast) */
+    .maccare-disableable:disabled:not([aria-busy="true"]) {
+      opacity: 1;
+      background-color: rgb(var(--c-surface-high)) !important;
+      color: rgb(var(--c-on-surface-variant)) !important;
+      border-color: rgb(var(--c-on-surface-variant) / 0.45) !important;
+      cursor: not-allowed;
+      box-shadow: none !important;
+      transform: none;
+    }
   </style>
 
   <!-- MACCARE UX PAKETİ (2026-10-15): sticky eylem barları, CTA nabzı, başlangıç gruplaması -->
@@ -648,6 +656,21 @@
     .maccare-cards-dense { --card-min: 18rem; }
     .maccare-cards-wide { --card-min: 22rem; }
     .maccare-cards-compact { --card-min: 8rem; }
+    /* 4 kartlık ızgaralar içerik genişliğine göre 1x4, 2x2 veya 4x1 dizilir (yetim 3+1 oluşmaz). */
+    .maccare-cards-2x2 { --card-min: 23.25rem; }
+    .maccare-quad-host { container-type: inline-size; }
+    .maccare-quad-host > .maccare-cards-quad { grid-template-columns: minmax(0, 1fr); }
+    @container (min-width: 30rem) {
+      .maccare-quad-host > .maccare-cards-quad { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @container (min-width: 65rem) {
+      .maccare-quad-host > .maccare-cards-quad { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    }
+    .maccare-battery-host { container-type: inline-size; }
+    .maccare-battery-host .maccare-battery-metrics { grid-template-columns: minmax(0, 1fr); }
+    @container (min-width: 17rem) {
+      .maccare-battery-host .maccare-battery-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
     /* L2: ekran geçişinde programatik başlık odağı görsel halka çizmesin */
     .view-pane h1[tabindex="-1"]:focus { outline: none; }
     /* İzin penceresi: boş canlı bölge flex `gap-4` boşluğu bırakmasın. display:none değil:
@@ -948,7 +971,7 @@
           <!-- Hero sürükleme zemini: kartın boş alanları pencereyi taşır; içerik z-10 ile üstte kalır -->
           <div class="absolute inset-0 z-0" data-tauri-drag-region aria-hidden="true"></div>
           <!-- Retro dot grid accent pattern -->
-          <div class="absolute -right-8 -bottom-8 w-48 h-48 opacity-[0.06] pointer-events-none" style="background-image: radial-gradient(#2C3442 2px, transparent 2px); background-size: 14px 14px;"></div>
+          <div class="absolute right-0 bottom-0 w-48 h-48 opacity-[0.06] pointer-events-none" style="background-image: radial-gradient(#2C3442 2px, transparent 2px); background-size: 14px 14px;"></div>
           <div class="flex flex-col gap-6 relative z-10">
             <!-- Mascot & Bubble Presentation -->
             <div class="flex items-center gap-6 min-w-0">
@@ -986,8 +1009,8 @@
               </div>
               <fieldset class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1.5 p-3 rounded-xl bg-[#FFF8EC] border border-[#2C3442]/20">
                 <legend class="font-label-sm text-label-sm uppercase text-on-surface-variant font-bold tracking-wider px-1">Derin Analiz'e ekle (yalnız Derin Analiz düğmesiyle taranır)</legend>
-                <label class="flex items-center gap-2 font-body-md text-body-md text-on-surface cursor-pointer"><input id="deepIncludeDownloads" type="checkbox" class="w-6 h-6 accent-[#4ECDC4] cursor-pointer"> <span><span id="deepDownloadsAgeDays">30</span> günden eski İndirilenler'i de incele</span></label>
-                <label class="flex items-center gap-2 font-body-md text-body-md text-on-surface cursor-pointer"><input id="deepIncludeLarge" type="checkbox" class="w-6 h-6 accent-[#4ECDC4] cursor-pointer"> <span><span id="deepLargeThresholdMb">500</span> MB üstü büyük dosyaları da incele</span></label>
+                <label class="flex items-center gap-2 font-body-md text-body-md text-on-surface cursor-pointer"><input id="deepIncludeDownloads" type="checkbox" class="w-6 h-6 shrink-0 accent-[#4ECDC4] cursor-pointer"> <span><span id="deepDownloadsAgeDays">30</span> günden eski İndirilenler'i de incele</span></label>
+                <label class="flex items-center gap-2 font-body-md text-body-md text-on-surface cursor-pointer"><input id="deepIncludeLarge" type="checkbox" class="w-6 h-6 shrink-0 accent-[#4ECDC4] cursor-pointer"> <span><span id="deepLargeThresholdMb">500</span> MB üstü büyük dosyaları da incele</span></label>
               </fieldset>
               <p class="font-body-sm text-body-sm text-on-surface-variant">1 Tara · 2 Gözden geçir · 3 Onayla: temizleme biçimini onay penceresinde siz seçersiniz.</p>
             </div>
@@ -1041,7 +1064,7 @@
               <span class="font-label-sm text-label-sm uppercase text-on-surface-variant font-bold tracking-wider block">Serbest Kalan Alan</span>
               <div id="kpi1_val" class="font-headline-md text-headline-md text-on-surface font-extrabold mt-0.5">—</div>
               <p id="kpi1_note" class="font-body-sm text-body-sm text-on-surface-variant mt-0.5 leading-snug">Çöp Sepeti'ne taşınan alan yer açmaz; Çöp Sepeti boşaltılınca açılır.</p>
-              <button type="button" data-goto-trash class="maccare-target mt-1 inline-flex items-center gap-1 font-label-sm text-label-sm uppercase font-bold text-secondary underline cursor-pointer">
+              <button type="button" data-goto-trash class="maccare-target mt-1 inline-flex items-center gap-1 font-label-sm text-label-sm uppercase font-bold text-secondary underline cursor-pointer whitespace-nowrap">
                 <span class="material-symbols-outlined text-[16px]" aria-hidden="true">delete</span>
                 Çöp Sepeti'ni göster
               </button>
@@ -1242,12 +1265,12 @@
           <!-- 3 Quick Clean Category Cards -->
           <section class="grid maccare-cards gap-5">
             <div id="qcCardCaches" class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-5 shadow-[3px_3px_0px_#2C3442] flex flex-col justify-between gap-4 cursor-pointer">
-              <div class="flex items-center justify-between">
-                <span class="font-label-md text-label-md text-on-surface uppercase font-bold flex items-center gap-2">
+              <div class="flex items-center justify-between gap-2">
+                <span class="font-label-md text-label-md text-on-surface uppercase font-bold flex items-center gap-2 min-w-0">
                   <span class="material-symbols-outlined text-secondary text-[20px]" aria-hidden="true">folder_zip</span>
                   Uygulama önbellekleri
                 </span>
-                <input id="qcCheckCaches" aria-label="Uygulama önbelleklerini seç" checked data-category="Caches" class="w-6 h-6 rounded accent-[#4ECDC4] border-2 border-[#2C3442] cursor-pointer" type="checkbox">
+                <input id="qcCheckCaches" aria-label="Uygulama önbelleklerini seç" checked data-category="Caches" class="w-6 h-6 shrink-0 rounded accent-[#4ECDC4] border-2 border-[#2C3442] cursor-pointer" type="checkbox">
               </div>
               <div>
                 <div id="qcCacheSize" class="font-display text-display text-on-surface font-extrabold mt-1">—</div>
@@ -1259,12 +1282,12 @@
             </div>
 
             <div id="qcCardLogs" class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-5 shadow-[3px_3px_0px_#2C3442] flex flex-col justify-between gap-4 cursor-pointer">
-              <div class="flex items-center justify-between">
-                <span class="font-label-md text-label-md text-on-surface uppercase font-bold flex items-center gap-2">
+              <div class="flex items-center justify-between gap-2">
+                <span class="font-label-md text-label-md text-on-surface uppercase font-bold flex items-center gap-2 min-w-0">
                   <span class="material-symbols-outlined text-secondary text-[20px]" aria-hidden="true">description</span>
                   Günlük dosyaları
                 </span>
-                <input id="qcCheckLogs" aria-label="Günlük dosyalarını seç" checked data-category="Logs" class="w-6 h-6 rounded accent-[#4ECDC4] border-2 border-[#2C3442] cursor-pointer" type="checkbox">
+                <input id="qcCheckLogs" aria-label="Günlük dosyalarını seç" checked data-category="Logs" class="w-6 h-6 shrink-0 rounded accent-[#4ECDC4] border-2 border-[#2C3442] cursor-pointer" type="checkbox">
               </div>
               <div>
                 <div id="qcLogsSize" class="font-display text-display text-on-surface font-extrabold mt-1">—</div>
@@ -1276,12 +1299,12 @@
             </div>
 
             <div id="qcCardDev" class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-5 shadow-[3px_3px_0px_#2C3442] flex flex-col justify-between gap-4 cursor-pointer">
-              <div class="flex items-center justify-between">
-                <span class="font-label-md text-label-md text-on-surface uppercase font-bold flex items-center gap-2">
+              <div class="flex items-center justify-between gap-2">
+                <span class="font-label-md text-label-md text-on-surface uppercase font-bold flex items-center gap-2 min-w-0">
                   <span class="material-symbols-outlined text-tertiary-container text-[20px]" aria-hidden="true">code</span>
                   Geliştirme artıkları
                 </span>
-                <input id="qcCheckDev" aria-label="Geliştirme artıklarını seç" checked data-category="Development" class="w-6 h-6 rounded accent-[#4ECDC4] border-2 border-[#2C3442] cursor-pointer" type="checkbox">
+                <input id="qcCheckDev" aria-label="Geliştirme artıklarını seç" checked data-category="Development" class="w-6 h-6 shrink-0 rounded accent-[#4ECDC4] border-2 border-[#2C3442] cursor-pointer" type="checkbox">
               </div>
               <div>
                 <div id="qcDevSize" class="font-display text-display text-on-surface font-extrabold mt-1">—</div>
@@ -1489,13 +1512,13 @@
             </section>
           </div>
           <footer id="dmStickyBar" class="maccare-sticky-bar w-full bg-[#FFF8EC]/90 backdrop-blur-md border-2 border-[#2C3442] rounded-2xl shadow-[3px_3px_0px_#2C3442] p-4 flex flex-col sm:flex-row flex-wrap items-center justify-between gap-4 select-none">
-            <p class="maccare-sticky-note font-body-sm text-body-sm text-on-surface-variant font-medium"><strong class="text-on-surface font-bold">TEMİZLEME BİÇİMİ:</strong> Onay penceresinde seçilir. Çöp Sepeti'ne taşınanlar Finder'dan geri alınabilir; kalıcı ve güvenli silme geri alınamaz.</p>
-            <div class="flex items-center gap-3 flex-wrap shrink-0">
+            <p class="maccare-sticky-note font-body-sm text-body-sm text-on-surface-variant font-medium"><strong class="text-on-surface font-bold">TEMİZLEME BİÇİMİ:</strong> Onay penceresinde seçilir. Çöp Sepeti'ne taşınanlar Finder'dan geri alınabilir; kalıcı ve üzerine yazarak silme geri alınamaz.</p>
+            <div class="flex items-center gap-3 flex-wrap min-w-0 max-w-full">
               <button type="button" data-goto-trash class="maccare-target inline-flex items-center gap-1 font-label-sm text-label-sm uppercase font-bold text-secondary underline cursor-pointer whitespace-nowrap">
                 <span class="material-symbols-outlined text-[16px]" aria-hidden="true">delete</span>
                 Çöp Sepeti'ni göster
               </button>
-              <span id="dmSelectionSummary" aria-live="polite" class="font-label-sm text-label-sm uppercase text-secondary font-bold whitespace-nowrap">Seçili öğe yok</span>
+              <span id="dmSelectionSummary" aria-live="polite" class="font-label-sm text-label-sm uppercase text-secondary font-bold">Seçili öğe yok</span>
               <button id="dmTrashBtn" type="button" disabled aria-label="Seçilenleri Temizle: seçili öğeleri onaydan sonra temizler; biçim onay penceresinde seçilir" class="maccare-disableable flex items-center gap-2 px-5 py-2.5 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase font-bold border-2 border-[#2C3442] shadow-[3px_3px_0px_#2C3442] cursor-pointer whitespace-nowrap"><span class="material-symbols-outlined text-[18px]" aria-hidden="true">delete_sweep</span><span>Seçilenleri Temizle</span></button>
             </div>
           </footer>
@@ -1604,9 +1627,9 @@
               </span>
               <div id="browserFilterChips" role="group" aria-label="Tarayıcı filtresi" class="flex items-center gap-2 flex-wrap">
                 <button id="browserFilterAll" type="button" data-browser="all" aria-pressed="true" class="px-3 py-1.5 rounded-lg bg-primary-container font-label-sm text-label-sm uppercase font-bold border border-[#2C3442] cursor-pointer">Tümü</button>
-                <button id="browserFilterSafari" type="button" data-browser="Safari" aria-pressed="false" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer" lang="en">Safari</button>
-                <button id="browserFilterChrome" type="button" data-browser="Chrome" aria-pressed="false" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Chrome</button>
-                <button id="browserFilterFirefox" type="button" data-browser="Firefox" aria-pressed="false" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer" lang="en">Firefox</button>
+                <button id="browserFilterSafari" type="button" data-browser="Safari" aria-pressed="false" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer" lang="en">Safari</button>
+                <button id="browserFilterChrome" type="button" data-browser="Chrome" aria-pressed="false" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Chrome</button>
+                <button id="browserFilterFirefox" type="button" data-browser="Firefox" aria-pressed="false" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer" lang="en">Firefox</button>
               </div>
             </div>
             <div class="flex items-center gap-2 flex-wrap">
@@ -1616,9 +1639,9 @@
               </span>
               <div id="browserCategoryFilter" role="group" aria-label="Kategori filtresi" class="flex items-center gap-2 flex-wrap">
                 <button type="button" data-category="all" aria-pressed="true" class="browser-category-chip px-3 py-1.5 rounded-lg bg-primary-container font-label-sm text-label-sm uppercase font-bold border border-[#2C3442] cursor-pointer">Tümü</button>
-                <button type="button" data-category="Cache" aria-pressed="false" class="browser-category-chip px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Önbellek</button>
-                <button type="button" data-category="Cookies" aria-pressed="false" class="browser-category-chip px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Çerezler</button>
-                <button type="button" data-category="History" aria-pressed="false" class="browser-category-chip px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Geçmiş</button>
+                <button type="button" data-category="Cache" aria-pressed="false" class="browser-category-chip px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Önbellek</button>
+                <button type="button" data-category="Cookies" aria-pressed="false" class="browser-category-chip px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Çerezler</button>
+                <button type="button" data-category="History" aria-pressed="false" class="browser-category-chip px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Geçmiş</button>
               </div>
             </div>
           </section>
@@ -1897,11 +1920,11 @@
                 </span>
                 <div id="dupTypeFilterChips" role="group" aria-label="Kopya türü filtresi" class="flex items-center gap-1.5 flex-wrap">
                   <button id="dupTypeAll" type="button" data-kind="all" aria-pressed="true" class="px-3 py-1.5 rounded-lg bg-primary-container font-label-sm text-label-sm uppercase font-bold border border-[#2C3442] cursor-pointer">Tümü</button>
-                  <button id="dupTypeVideo" type="button" data-kind="video" aria-pressed="false" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Video</button>
-                  <button id="dupTypeImage" type="button" data-kind="image" aria-pressed="false" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Görsel</button>
-                  <button id="dupTypeAudio" type="button" data-kind="audio" aria-pressed="false" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Müzik</button>
-                  <button id="dupTypeArchive" type="button" data-kind="archive" aria-pressed="false" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Arşiv</button>
-                  <button id="dupTypeDoc" type="button" data-kind="doc" aria-pressed="false" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Belge</button>
+                  <button id="dupTypeVideo" type="button" data-kind="video" aria-pressed="false" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Video</button>
+                  <button id="dupTypeImage" type="button" data-kind="image" aria-pressed="false" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Görsel</button>
+                  <button id="dupTypeAudio" type="button" data-kind="audio" aria-pressed="false" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Müzik</button>
+                  <button id="dupTypeArchive" type="button" data-kind="archive" aria-pressed="false" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Arşiv</button>
+                  <button id="dupTypeDoc" type="button" data-kind="doc" aria-pressed="false" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Belge</button>
                 </div>
               </div>
               <div class="flex items-center gap-1.5">
@@ -2089,11 +2112,11 @@
             </span>
             <div id="photosFilterChips" role="group" aria-label="Fotoğraf bulgu filtresi" class="flex items-center gap-2 flex-wrap">
               <button id="photosFilterAll" type="button" data-filter="all" aria-pressed="true" class="px-3 py-1.5 rounded-lg bg-primary-container font-label-sm text-label-sm uppercase font-bold border border-[#2C3442] cursor-pointer">Tümü (<span data-count-for="all">0</span>)</button>
-              <button id="photosFilterSimilar" type="button" data-filter="similar" aria-pressed="false" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Benzer (<span data-count-for="similar">0</span>)</button>
-              <button id="photosFilterBlurry" type="button" data-filter="blurry" aria-pressed="false" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Bulanık (<span data-count-for="blurry">0</span>)</button>
-              <button id="photosFilterDark" type="button" data-filter="dark" aria-pressed="false" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Karanlık (<span data-count-for="dark">0</span>)</button>
-              <button id="photosFilterScreenshot" type="button" data-filter="screenshot" aria-pressed="false" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Ekran Görüntüsü (<span data-count-for="screenshot">0</span>)</button>
-              <button id="photosFilterUnreadable" type="button" data-filter="unreadable" aria-pressed="false" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Okunamadı (<span data-count-for="unreadable">0</span>)</button>
+              <button id="photosFilterSimilar" type="button" data-filter="similar" aria-pressed="false" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Benzer (<span data-count-for="similar">0</span>)</button>
+              <button id="photosFilterBlurry" type="button" data-filter="blurry" aria-pressed="false" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Bulanık (<span data-count-for="blurry">0</span>)</button>
+              <button id="photosFilterDark" type="button" data-filter="dark" aria-pressed="false" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Karanlık (<span data-count-for="dark">0</span>)</button>
+              <button id="photosFilterScreenshot" type="button" data-filter="screenshot" aria-pressed="false" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Ekran Görüntüsü (<span data-count-for="screenshot">0</span>)</button>
+              <button id="photosFilterUnreadable" type="button" data-filter="unreadable" aria-pressed="false" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Okunamadı (<span data-count-for="unreadable">0</span>)</button>
             </div>
           </section>
 
@@ -2337,7 +2360,8 @@
         </section>
 
         <!-- 4-Card Hardware Telemetry Grid -->
-        <section class="grid maccare-cards gap-5">
+        <div class="maccare-quad-host w-full">
+        <section class="grid maccare-cards maccare-cards-quad gap-5">
           <!-- CPU Status -->
           <div id="sysCpuCard" class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-5 shadow-[3px_3px_0px_#2C3442] flex flex-col justify-between gap-4">
             <span class="font-label-md text-label-md uppercase text-on-surface font-bold flex items-center gap-1.5">
@@ -2398,11 +2422,12 @@
             </div>
           </div>
         </section>
+        </div>
 
         <!-- Ek Donanım Kartları: Pil ve Sistem Bilgisi -->
         <section class="grid maccare-cards maccare-cards-wide gap-5">
           <!-- Pil Kartı -->
-          <div id="batteryCard" class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-6 shadow-[3px_3px_0px_#2C3442] flex flex-col gap-4">
+          <div id="batteryCard" class="maccare-battery-host bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-6 shadow-[3px_3px_0px_#2C3442] flex flex-col gap-4">
             <div class="flex flex-wrap items-center justify-between gap-2 border-b-2 border-[#2C3442]/10 pb-3">
               <div class="flex items-center gap-2.5">
                 <span class="material-symbols-outlined text-secondary text-[24px]" aria-hidden="true">battery_charging_full</span>
@@ -2416,7 +2441,7 @@
                 <span>Pil Doluluk Göstergesi</span>
                 <span id="batteryGaugeLabel">Yenile ile güncellenir</span>
               </div>
-              <div class="flex items-center gap-1.5">
+              <div class="flex items-center">
                 <div class="flex-1 h-7 p-1 rounded-lg border-2 border-[#2C3442] bg-surface-container-lowest flex items-center gap-1 overflow-hidden">
                   <span class="h-full flex-1 rounded-sm bg-secondary-fixed-dim opacity-30"></span>
                   <span class="h-full flex-1 rounded-sm bg-secondary-fixed-dim opacity-30"></span>
@@ -2427,10 +2452,10 @@
                   <span class="h-full flex-1 rounded-sm bg-secondary-fixed-dim opacity-30"></span>
                   <span class="h-full flex-1 rounded-sm bg-secondary-fixed-dim opacity-30"></span>
                 </div>
-                <span class="w-1.5 h-4 rounded-r-sm border-2 border-l-0 border-[#2C3442]"></span>
+                <span class="w-1.5 h-4 rounded-r-sm border-2 border-l-0 border-[#2C3442] shrink-0" aria-hidden="true"></span>
               </div>
             </div>
-            <div class="grid maccare-cards maccare-cards-compact gap-3 font-body-sm text-body-sm">
+            <div class="grid maccare-cards maccare-cards-compact maccare-battery-metrics gap-3 font-body-sm text-body-sm">
               <div class="p-3 rounded-xl bg-[#FFF8EC] border border-[#2C3442]/20">
                 <span class="font-label-sm text-label-sm uppercase text-on-surface-variant block font-bold">Pil Seviyesi</span>
                 <span id="batteryLevel" class="font-headline-sm font-extrabold text-on-surface mt-1 block">--</span>
@@ -2517,31 +2542,32 @@
         <p id="statsLoadError" role="alert" hidden class="w-full rounded-xl border-2 border-error bg-surface-container-lowest p-4 font-body-md text-body-md text-on-surface"></p>
 
         <!-- Çip Çifti Filtre Alanı: zaman aralığı (mevcut sözleşme) + kategori filtresi -->
-        <div class="flex items-center justify-between flex-wrap gap-3">
-          <div class="flex items-center gap-2 flex-wrap">
-            <span class="font-label-sm text-label-sm uppercase font-bold text-on-surface-variant">Zaman Aralığı:</span>
-            <button id="statsRangeAll" type="button" class="px-4 py-2 rounded-xl bg-primary-container text-on-surface font-label-md text-label-md font-bold uppercase border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] cursor-pointer transition-all">
-              Tüm Zamanlar
-            </button>
-            <button id="statsRange30" type="button" class="px-4 py-2 rounded-xl bg-[#FFF8EC] text-on-surface-variant font-label-md text-label-md font-bold uppercase border-2 border-[#2C3442]/20 hover:border-[#2C3442] cursor-pointer transition-all">
-              Son 30 Gün
-            </button>
-            <span class="w-px h-5 bg-[#2C3442]/20 shrink-0" aria-hidden="true"></span>
-            <!-- Kategori filtresi: anahtarlar categoryNames sözlüğüyle (app.js) birebir;
-                 yalnız geçmiş tablosu satırlarını süzer, KPI'lar tarih aralığına bağlı kalır -->
-            <div id="statsCategoryFilter" role="group" aria-label="İstatistik kategori filtresi" class="flex items-center gap-1.5 flex-wrap">
-              <button id="statsCatAll" type="button" data-cat="all" aria-pressed="true" class="px-3 py-1.5 rounded-lg bg-primary-container font-label-sm text-label-sm uppercase font-bold border border-[#2C3442] cursor-pointer">Tümü</button>
-              <button type="button" data-cat="Önbellek" aria-pressed="false" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Önbellek</button>
-              <button type="button" data-cat="Günlük" aria-pressed="false" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Günlük</button>
-              <button type="button" data-cat="Tarayıcı" aria-pressed="false" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Tarayıcı</button>
-              <button type="button" data-cat="Çift dosya" aria-pressed="false" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Çift dosya</button>
-              <button type="button" data-cat="Fotoğraf" aria-pressed="false" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Fotoğraf</button>
-              <button type="button" data-cat="Uygulama" aria-pressed="false" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Uygulama</button>
-              <button type="button" data-cat="Geliştirme" aria-pressed="false" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Geliştirme</button>
-              <button type="button" data-cat="Diğer" aria-pressed="false" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Diğer</button>
+        <div class="flex flex-col gap-2.5">
+          <div class="flex items-center justify-between flex-wrap gap-3">
+            <div class="flex items-center gap-2 flex-wrap">
+              <span class="font-label-sm text-label-sm uppercase font-bold text-on-surface-variant">Zaman Aralığı:</span>
+              <button id="statsRangeAll" type="button" class="px-4 py-2 rounded-xl bg-primary-container text-on-surface font-label-md text-label-md font-bold uppercase border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] cursor-pointer transition-all">
+                Tüm Zamanlar
+              </button>
+              <button id="statsRange30" type="button" class="px-4 py-2 rounded-xl bg-[#FFF8EC] text-on-surface-variant font-label-md text-label-md font-bold uppercase border-2 border-[#2C3442]/20 hover:border-[#2C3442] cursor-pointer transition-all">
+                Son 30 Gün
+              </button>
             </div>
+            <span id="statsFilterSummary" class="font-label-sm text-label-sm uppercase font-bold text-secondary">Tüm geçmiş görüntüleniyor</span>
           </div>
-          <span id="statsFilterSummary" class="font-label-sm text-label-sm uppercase font-bold text-secondary">Tüm geçmiş görüntüleniyor</span>
+          <!-- Kategori filtresi: anahtarlar categoryNames sözlüğüyle (app.js) birebir;
+               yalnız geçmiş tablosu satırlarını süzer, KPI'lar tarih aralığına bağlı kalır -->
+          <div id="statsCategoryFilter" role="group" aria-label="İstatistik kategori filtresi" class="flex items-center gap-1.5 flex-wrap">
+            <button id="statsCatAll" type="button" data-cat="all" aria-pressed="true" class="px-3 py-1.5 rounded-lg bg-primary-container font-label-sm text-label-sm uppercase font-bold border border-[#2C3442] cursor-pointer">Tümü</button>
+            <button type="button" data-cat="Önbellek" aria-pressed="false" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Önbellek</button>
+            <button type="button" data-cat="Günlük" aria-pressed="false" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Günlük</button>
+            <button type="button" data-cat="Tarayıcı" aria-pressed="false" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Tarayıcı</button>
+            <button type="button" data-cat="Çift dosya" aria-pressed="false" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Çift dosya</button>
+            <button type="button" data-cat="Fotoğraf" aria-pressed="false" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Fotoğraf</button>
+            <button type="button" data-cat="Uygulama" aria-pressed="false" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Uygulama</button>
+            <button type="button" data-cat="Geliştirme" aria-pressed="false" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Geliştirme</button>
+            <button type="button" data-cat="Diğer" aria-pressed="false" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer">Diğer</button>
+          </div>
         </div>
 
         <!-- KPI Summary Cards (Genel Bakış ile aynı yatay KPI bileşeni) -->
@@ -2664,24 +2690,24 @@
         <p id="settingsUnsavedNote" hidden role="status" class="p-3 rounded-xl bg-[#FFF8EC] border-2 border-[#2C3442] font-body-sm text-body-sm text-on-surface"></p>
 
         <!-- 2x2 Settings Grid -->
-        <section class="grid maccare-cards maccare-cards-wide gap-6">
+        <section class="grid maccare-cards maccare-cards-wide maccare-cards-2x2 gap-6">
           <div class="bg-surface-container-lowest border-2 border-[#2C3442] rounded-2xl p-6 shadow-[3px_3px_0px_#2C3442] flex flex-col gap-4">
             <span class="font-headline-sm text-headline-sm text-on-surface flex items-center gap-2">
               <span class="material-symbols-outlined text-secondary text-[22px]" aria-hidden="true">palette</span>
               Görünüm ve Tema
             </span>
             <div class="flex flex-col gap-3 font-body-sm text-body-sm">
-              <label for="themeLight" class="flex items-center justify-between p-3 rounded-xl bg-[#FFF8EC] border border-[#2C3442]/20 cursor-pointer">
+              <label for="themeLight" class="flex items-center justify-between gap-3 p-3 rounded-xl bg-[#FFF8EC] border border-[#2C3442]/20 cursor-pointer">
                 <span>Açık tema</span>
-                <input checked id="themeLight" name="theme" type="radio" class="w-6 h-6 accent-[#4ECDC4]">
+                <input checked id="themeLight" name="theme" type="radio" class="w-6 h-6 shrink-0 accent-[#4ECDC4]">
               </label>
-              <label for="themeDark" class="flex items-center justify-between p-3 rounded-xl bg-[#FFF8EC] border border-[#2C3442]/20 cursor-pointer">
+              <label for="themeDark" class="flex items-center justify-between gap-3 p-3 rounded-xl bg-[#FFF8EC] border border-[#2C3442]/20 cursor-pointer">
                 <span>Koyu tema</span>
-                <input id="themeDark" name="theme" type="radio" class="w-6 h-6 accent-[#4ECDC4]">
+                <input id="themeDark" name="theme" type="radio" class="w-6 h-6 shrink-0 accent-[#4ECDC4]">
               </label>
-              <label for="themeSystem" class="flex items-center justify-between p-3 rounded-xl bg-[#FFF8EC] border border-[#2C3442]/20 cursor-pointer">
+              <label for="themeSystem" class="flex items-center justify-between gap-3 p-3 rounded-xl bg-[#FFF8EC] border border-[#2C3442]/20 cursor-pointer">
                 <span>Sistemi izle (otomatik)</span>
-                <input id="themeSystem" name="theme" type="radio" class="w-6 h-6 accent-[#4ECDC4]">
+                <input id="themeSystem" name="theme" type="radio" class="w-6 h-6 shrink-0 accent-[#4ECDC4]">
               </label>
             </div>
           </div>
@@ -2692,9 +2718,9 @@
               Hareket ve Görseller
             </span>
             <div class="flex flex-col gap-3 font-body-sm text-body-sm">
-              <label class="flex items-center justify-between p-3 rounded-xl bg-[#FFF8EC] border border-[#2C3442]/20 cursor-pointer">
+              <label class="flex items-center justify-between gap-3 p-3 rounded-xl bg-[#FFF8EC] border border-[#2C3442]/20 cursor-pointer">
                 <span class="min-w-0"><span class="block">Hareketi azalt</span><span data-pref-help class="block font-body-sm text-body-sm text-on-surface-variant font-normal leading-snug mt-0.5">Ekran geçişlerindeki ve sayaçlardaki animasyonları kapatır.</span></span>
-                <input id="prefReduceMotion" class="w-6 h-6 accent-[#4ECDC4]" type="checkbox">
+                <input id="prefReduceMotion" class="w-6 h-6 shrink-0 accent-[#4ECDC4]" type="checkbox">
               </label>
               <label for="prefUiScale" class="flex items-center justify-between p-3 rounded-xl bg-[#FFF8EC] border border-[#2C3442]/20 cursor-pointer gap-3">
                 <span>Yazı boyutu</span>
@@ -2715,9 +2741,9 @@
               Temizlik Eşikleri
             </span>
             <div class="flex flex-col gap-3 font-body-sm text-body-sm">
-              <label for="prefIgnoreHidden" class="flex items-center justify-between p-3 rounded-xl bg-[#FFF8EC] border border-[#2C3442]/20 cursor-pointer">
+              <label for="prefIgnoreHidden" class="flex items-center justify-between gap-3 p-3 rounded-xl bg-[#FFF8EC] border border-[#2C3442]/20 cursor-pointer">
                 <span class="min-w-0"><span class="block">Gizli dosyaları atla</span><span data-pref-help class="block font-body-sm text-body-sm text-on-surface-variant font-normal leading-snug mt-0.5">Yalnız Çift Dosyalar taramasında: adı noktayla başlayan dosyalar listelenmez.</span></span>
-                <input id="prefIgnoreHidden" class="w-6 h-6 accent-[#4ECDC4]" type="checkbox">
+                <input id="prefIgnoreHidden" class="w-6 h-6 shrink-0 accent-[#4ECDC4]" type="checkbox">
               </label>
               <label for="prefQuickCleanAgeDays" class="flex items-center justify-between p-3 rounded-xl bg-[#FFF8EC] border border-[#2C3442]/20 cursor-pointer gap-3">
                 <span class="min-w-0"><span class="block">Hızlı Temizlik yaşı (gün)</span><span data-pref-help class="block font-body-sm text-body-sm text-on-surface-variant font-normal leading-snug mt-0.5">Hızlı Temizlik, son bu kadar gündür değişmemiş önbellek ve günlükleri tarar.</span></span>
@@ -2725,7 +2751,7 @@
               </label>
               <label for="prefClutterMinimumMb" class="flex items-center justify-between p-3 rounded-xl bg-[#FFF8EC] border border-[#2C3442]/20 cursor-pointer gap-3">
                 <span class="min-w-0"><span class="block">Büyük dosya eşiği (MB)</span><span data-pref-help class="block font-body-sm text-body-sm text-on-surface-variant font-normal leading-snug mt-0.5">Yalnız Derin Analiz: bu boyutun üstündeki belge ve videolar listelenir.</span></span>
-                <input id="prefClutterMinimumMb" class="w-24 px-2.5 py-1.5 rounded-lg bg-surface-container-lowest border-2 border-[#2C3442] font-label-sm text-label-sm text-on-surface text-right outline-none cursor-pointer" type="number" min="1" max="10240" step="1" value="500">
+                <input id="prefClutterMinimumMb" class="w-24 px-2.5 py-1.5 rounded-lg bg-surface-container-lowest border-2 border-[#2C3442] font-label-sm text-label-sm text-on-surface text-right outline-none cursor-pointer" type="number" min="1" max="10000" step="1" value="500">
               </label>
               <label for="prefClutterAgeDays" class="flex items-center justify-between p-3 rounded-xl bg-[#FFF8EC] border border-[#2C3442]/20 cursor-pointer gap-3">
                 <span class="min-w-0"><span class="block">Eski indirilenler eşiği (gün)</span><span data-pref-help class="block font-body-sm text-body-sm text-on-surface-variant font-normal leading-snug mt-0.5">Yalnız Derin Analiz: İndirilenler'de bu kadar günden eski dosyalar listelenir.</span></span>
@@ -2744,9 +2770,9 @@
               Gizlilik ve Depolama
             </span>
             <div class="flex flex-col gap-3 font-body-sm text-body-sm">
-              <label for="prefKeepStats" class="flex items-center justify-between p-3 rounded-xl bg-[#FFF8EC] border border-[#2C3442]/20 cursor-pointer">
+              <label for="prefKeepStats" class="flex items-center justify-between gap-3 p-3 rounded-xl bg-[#FFF8EC] border border-[#2C3442]/20 cursor-pointer">
                 <span class="min-w-0"><span class="block">İstatistikleri yalnızca yerel diskte sakla</span><span data-pref-help class="block font-body-sm text-body-sm text-on-surface-variant font-normal leading-snug mt-0.5">Kapalıyken yeni işlemler İstatistik ekranına kaydedilmez.</span></span>
-                <input checked id="prefKeepStats" class="w-6 h-6 accent-[#4ECDC4]" type="checkbox">
+                <input checked id="prefKeepStats" class="w-6 h-6 shrink-0 accent-[#4ECDC4]" type="checkbox">
               </label>
               <div class="flex items-center justify-between p-3 rounded-xl bg-[#FFF8EC] border border-[#2C3442]/20">
                 <span>Ağ bağlantısı ve veri toplama</span>
@@ -2785,7 +2811,7 @@
     <div id="appLeftoverCard" class="relative w-full max-w-lg bg-[#FFF8EC] border-2 border-[#2C3442] rounded-2xl p-6 shadow-[6px_6px_0px_#2C3442] flex flex-col gap-4">
       <h3 id="appLeftoverTitle" class="font-headline-sm text-headline-sm text-on-surface font-bold border-b-2 border-[#2C3442]/10 pb-3"></h3>
       <p id="appLeftoverSummary" class="font-body-md text-body-md text-on-surface leading-relaxed"></p>
-      <label id="appLeftoverToggleRow" class="flex items-center gap-2 font-label-lg text-label-lg text-on-surface cursor-pointer"><input id="appLeftoverToggle" type="checkbox" checked class="w-6 h-6 accent-[#4ECDC4] cursor-pointer"> Kalıntıları da temizle</label>
+      <label id="appLeftoverToggleRow" class="flex items-center gap-2 font-label-lg text-label-lg text-on-surface cursor-pointer"><input id="appLeftoverToggle" type="checkbox" checked class="w-6 h-6 shrink-0 accent-[#4ECDC4] cursor-pointer"> Kalıntıları da temizle</label>
       <label for="appLeftoverDisposal" class="flex items-center justify-between gap-3 font-label-md text-label-md uppercase font-bold text-on-surface">
         <span>Temizleme biçimi</span>
         <select id="appLeftoverDisposal" class="bg-[#FFF8EC] border-2 border-[#2C3442] rounded-lg py-1.5 pl-2.5 pr-7 font-label-sm text-label-sm uppercase text-on-surface focus:outline-none cursor-pointer"></select>

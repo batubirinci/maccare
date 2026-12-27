@@ -168,7 +168,7 @@
   const { progressText, busyMessage, isCancelledResult, createScanSlot } = window.MacCareScanLogic;
   const { splitByDisposal, disposalLabel, freesSpace, trashedNoteText, countOperations } = window.MacCareStatsLogic;
   const { changedFields, unsavedNote, validateForm } = window.MacCareSettingsLogic;
-  const { formatBytes, formatDecimal, formatPercent, splitBytes, megabytesToBytes, gigabytesToBytes, bytesToMegabytes, bytesToGigabytes } = window.MacCareFormat;
+  const { formatBytes, formatMemoryBytes, formatDecimal, formatPercent, splitBytes, megabytesToBytes, gigabytesToBytes, bytesToMegabytes, bytesToGigabytes } = window.MacCareFormat;
   // Tek seferde tek tarama: yuvayı alan ekran bitene kadar başka ekranın taraması reddedilir.
   const scanSlot = createScanSlot();
   const SCAN_TICK_MS = 500;
@@ -339,7 +339,10 @@
       const isActive = !!isActiveFn(chip);
       chip.classList.toggle('bg-primary-container', isActive);
       chip.classList.toggle('bg-surface-container-lowest', !isActive);
-      chip.classList.toggle('hover:bg-surface-container-low', !isActive);
+      chip.classList.toggle('border-[#2C3442]', isActive);
+      chip.classList.toggle('border-[#2C3442]/30', !isActive);
+      chip.classList.toggle('hover:bg-[#FFF8EC]', !isActive);
+      chip.classList.toggle('hover:bg-surface-container-low', false);
       chip.setAttribute('aria-pressed', isActive ? 'true' : 'false');
     });
   }
@@ -1942,7 +1945,7 @@
         : '';
       return `<div data-overview-row="${key}" class="flex flex-col p-4 rounded-2xl border-2 border-[#2C3442] bg-surface-container-lowest shadow-[3px_3px_0px_#2C3442]">
         <div class="flex items-center gap-3">
-          <input id="ovCat-${key}" type="checkbox" class="w-6 h-6 accent-[#4ECDC4] cursor-pointer" data-category="${key}" data-bytes="${Number(c.totalBytes) || 0}" aria-describedby="ovCatSize-${key}" ${info.preselect ? 'checked' : ''}>
+          <input id="ovCat-${key}" type="checkbox" class="w-6 h-6 shrink-0 accent-[#4ECDC4] cursor-pointer" data-category="${key}" data-bytes="${Number(c.totalBytes) || 0}" aria-describedby="ovCatSize-${key}" ${info.preselect ? 'checked' : ''}>
           <label for="ovCat-${key}" class="flex-1 min-w-0 cursor-pointer"><span class="font-headline-sm text-headline-sm text-on-surface block">${escapeHtml(info.title)}</span><span class="font-body-sm text-body-sm text-on-surface-variant">${escapeHtml(info.hint)}</span></label>
           <span id="ovCatSize-${key}" class="text-right shrink-0"><span class="font-headline-sm text-headline-sm text-on-surface block">${formatBytes(c.totalBytes)}</span><span class="font-body-sm text-body-sm text-on-surface-variant">${Number(c.itemCount).toLocaleString('tr-TR')} öğe</span></span>
         </div>${details}</div>`;
@@ -3015,10 +3018,10 @@
           const fileName = dupBaseName(f.path);
           const nameLine = fileName !== name ? `<span class="block truncate font-label-md text-label-md text-on-surface" title="${escapeAttr(f.path)}">${escapeHtml(fileName)}</span>` : '';
           return `<li class="flex flex-wrap items-center gap-3 p-3 rounded-xl border-2 ${keep ? 'border-[#2C3442] bg-[#FFF8EC]' : 'border-[#2C3442]/20'}">
-            <label class="maccare-target flex items-center gap-2 cursor-pointer"><input type="radio" name="dupKeep${g.index}" data-group="${g.index}" data-keep="${i}" aria-label="${where} konumundaki kopyayı sakla" ${keep ? 'checked' : ''}${dis} class="w-6 h-6 accent-[#4ECDC4] cursor-pointer"> <span class="font-label-md text-label-md uppercase text-on-surface" aria-hidden="true">Bunu sakla</span></label>
+            <label class="maccare-target flex items-center gap-2 cursor-pointer"><input type="radio" name="dupKeep${g.index}" data-group="${g.index}" data-keep="${i}" aria-label="${where} konumundaki kopyayı sakla" ${keep ? 'checked' : ''}${dis} class="w-6 h-6 shrink-0 accent-[#4ECDC4] cursor-pointer"> <span class="font-label-md text-label-md uppercase text-on-surface" aria-hidden="true">Bunu sakla</span></label>
             <span class="flex-1 min-w-0" style="min-width:12rem">${nameLine}<span class="block break-words font-body-md text-body-md text-on-surface" title="${escapeAttr(f.path)}">${escapeHtml(f.displayFolder || f.path)}</span><span class="font-body-sm text-body-sm text-on-surface-variant">${escapeHtml(dupDate(f.modifiedUnixSeconds))} · ${formatBytes(f.sizeBytes)}</span></span>
             <span class="px-2 py-0.5 rounded-full border border-[#2C3442] font-label-sm text-label-sm uppercase ${keep ? 'bg-secondary-fixed text-on-surface' : (removing ? 'bg-tertiary-fixed text-on-surface' : 'text-on-surface-variant')}">${badge}</span>
-            ${keep ? '' : `<label class="maccare-target flex items-center gap-2 cursor-pointer"><input type="checkbox" data-group="${g.index}" data-remove="${i}" aria-label="${where} konumundaki kopyayı temizle" ${removing ? 'checked' : ''}${g.included ? dis : ' disabled'} class="w-6 h-6 accent-[#4ECDC4] cursor-pointer"> <span class="font-label-md text-label-md uppercase text-on-surface" aria-hidden="true">Temizle</span></label>`}
+            ${keep ? '' : `<label class="maccare-target flex items-center gap-2 cursor-pointer"><input type="checkbox" data-group="${g.index}" data-remove="${i}" aria-label="${where} konumundaki kopyayı temizle" ${removing ? 'checked' : ''}${g.included ? dis : ' disabled'} class="w-6 h-6 shrink-0 accent-[#4ECDC4] cursor-pointer"> <span class="font-label-md text-label-md uppercase text-on-surface" aria-hidden="true">Temizle</span></label>`}
             <button type="button" data-reveal="${escapeAttr(f.path)}" aria-label="${where} konumunu Finder'da göster"${dis} class="maccare-target inline-flex items-center font-label-sm text-label-sm uppercase text-secondary hover:underline font-bold cursor-pointer">Finder'da göster</button>
           </li>`;
         }).join('');
@@ -4517,7 +4520,7 @@
 
       if (sysModel) sysModel.textContent = model || 'Bilinmiyor';
       if (sysCpu) sysCpu.textContent = processor || 'Bilinmiyor';
-      if (sysRam) sysRam.textContent = mem ? formatBytes(mem) : 'Bilinmiyor';
+      if (sysRam) sysRam.textContent = mem ? formatMemoryBytes(mem) : 'Bilinmiyor';
     }
 
     if (triggerBtn) {
@@ -4556,7 +4559,7 @@
     const deviceLine = document.getElementById('sysDeviceLine');
     if (deviceLine) {
       const head = processor || model || 'Mac';
-      const tail = memBytes ? `${Math.round(memBytes / (1024 ** 3))} GB Bellek` : 'Bellek Bilgisi Yok';
+      const tail = memBytes ? `${formatMemoryBytes(memBytes)} Bellek` : 'Bellek Bilgisi Yok';
       deviceLine.textContent = `${head} · ${tail}`;
     }
 
@@ -5026,8 +5029,14 @@
       clutterAgeDaysInput, largeAppGbInput, document.getElementById('prefUiScale'), document.getElementById('prefDefaultDisposal')]
       .forEach((control) => {
         if (!control) return;
-        control.addEventListener('change', () => refreshUnsavedNote());
-        control.addEventListener('input', () => refreshUnsavedNote());
+        control.addEventListener('change', () => {
+          control.removeAttribute('aria-invalid');
+          refreshUnsavedNote();
+        });
+        control.addEventListener('input', () => {
+          control.removeAttribute('aria-invalid');
+          refreshUnsavedNote();
+        });
       });
 
     if (reduceMotionCb) {
