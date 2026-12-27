@@ -2,7 +2,25 @@
 //! Her kural kaynak dosyalarındaki görünen metni tarar; açıklama satırları (`//`, `/*`, `*`) sayılmaz.
 
 const INDEX_HTML: &str = include_str!("../ui/index.html");
-const APP_JS: &str = include_str!("../ui/app.js");
+const APP_JS: &str = concat!(
+    include_str!("../ui/app.js"),
+    "\n",
+    include_str!("../ui/views-browser.js"),
+    "\n",
+    include_str!("../ui/views-duplicates.js"),
+    "\n",
+    include_str!("../ui/views-photos.js"),
+    "\n",
+    include_str!("../ui/views-apps.js"),
+    "\n",
+    include_str!("../ui/views-startup.js"),
+    "\n",
+    include_str!("../ui/views-system.js"),
+    "\n",
+    include_str!("../ui/views-stats.js"),
+    "\n",
+    include_str!("../ui/views-settings.js"),
+);
 const DISKMAP_JS: &str = include_str!("../ui/diskmap.js");
 const SETTINGS_LOGIC_JS: &str = include_str!("../ui/settings-logic.js");
 const STATS_LOGIC_JS: &str = include_str!("../ui/stats-logic.js");
