@@ -191,7 +191,7 @@ pub fn scan(
         .files
         .into_iter()
         .filter(|file| supported(&file.relative_path) || heif(&file.relative_path))
-        .partition(|file| heif(&file.relative_path));
+        .partition(|file| !cfg!(target_os = "macos") && heif(&file.relative_path));
     for file in files {
         if cancelled.load(Ordering::Relaxed) {
             break;
@@ -263,8 +263,8 @@ fn supported(path: &Path) -> bool {
     )
 }
 
-/// Apple's HEIC/HEIF (and Sony's `.hif`): the `image` crate has no decoder for them, so they
-/// are reported to the user instead of being dropped without a word.
+/// Apple's HEIC/HEIF (and Sony's `.hif`): decoded read-only via macOS ImageIO
+/// (`CGImageSource`) on macOS, or reported as unsupported on non-macOS builds.
 fn heif(path: &Path) -> bool {
     extension_is(path, &["heic", "heif", "hif"])
 }
@@ -282,21 +282,10 @@ fn unreadable(error: image::ImageError) -> io::Error {
     }
 }
 
-fn decode_image(root: &SelectedRoot, file: &SelectedFile) -> io::Result<image::DynamicImage> {
-    if file.identity.size > MAX_INPUT_BYTES {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            format!(
-                "görüntü dosyası {} MiB sınırını aşıyor, taranmadı",
-                MAX_INPUT_BYTES / MIB
-            ),
-        ));
+fn check_dimensions(width: u32, height: u32) -> io::Result<()> {
+    if width == 0 || height == 0 {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, CORRUPT));
     }
-    let header = root.open_file(file)?;
-    // Header only: no limits here, so an oversized file reports its real dimensions below.
-    let header_reader = ImageReader::new(BufReader::new(header)).with_guessed_format()?;
-    let dimensions = header_reader.into_dimensions().map_err(unreadable)?;
-    let (width, height) = dimensions;
     if width > MAX_IMAGE_WIDTH || height > MAX_IMAGE_HEIGHT {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
@@ -314,6 +303,29 @@ fn decode_image(root: &SelectedRoot, file: &SelectedFile) -> io::Result<image::D
             ),
         ));
     }
+    Ok(())
+}
+
+fn decode_image(root: &SelectedRoot, file: &SelectedFile) -> io::Result<image::DynamicImage> {
+    if file.identity.size > MAX_INPUT_BYTES {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!(
+                "görüntü dosyası {} MiB sınırını aşıyor, taranmadı",
+                MAX_INPUT_BYTES / MIB
+            ),
+        ));
+    }
+    #[cfg(target_os = "macos")]
+    if heif(&file.relative_path) {
+        return imageio::decode_heif(root, file);
+    }
+    let header = root.open_file(file)?;
+    // Header only: no limits here, so an oversized file reports its real dimensions below.
+    let header_reader = ImageReader::new(BufReader::new(header)).with_guessed_format()?;
+    let dimensions = header_reader.into_dimensions().map_err(unreadable)?;
+    let (width, height) = dimensions;
+    check_dimensions(width, height)?;
     let opened = root.open_file(file)?;
     let mut reader = ImageReader::new(BufReader::new(opened)).with_guessed_format()?;
     reader.limits(image_limits());
@@ -333,4 +345,256 @@ fn image_limits() -> Limits {
     limits.max_image_height = Some(MAX_IMAGE_HEIGHT);
     limits.max_alloc = Some(MAX_ALLOC_BYTES);
     limits
+}
+
+#[cfg(target_os = "macos")]
+mod imageio {
+    use std::{
+        ffi::c_void,
+        io::{self, Read},
+        ptr,
+    };
+
+    use core_foundation_sys::{
+        base::{CFGetTypeID, CFIndex, CFRelease, CFTypeRef, kCFAllocatorDefault},
+        data::{CFDataCreate, CFDataRef},
+        dictionary::{CFDictionaryGetValue, CFDictionaryRef},
+        number::{CFNumberGetTypeID, CFNumberGetValue, CFNumberRef, kCFNumberSInt64Type},
+        string::CFStringRef,
+    };
+
+    use super::super::selected::{SelectedFile, SelectedRoot};
+    use super::{CORRUPT, MAX_INPUT_BYTES, MIB, check_dimensions};
+
+    type CGImageSourceRef = *const c_void;
+    type CGImageRef = *const c_void;
+    type CGColorSpaceRef = *const c_void;
+    type CGContextRef = *const c_void;
+
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct CGPoint {
+        x: f64,
+        y: f64,
+    }
+
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct CGSize {
+        width: f64,
+        height: f64,
+    }
+
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct CGRect {
+        origin: CGPoint,
+        size: CGSize,
+    }
+
+    /// `kCGImageAlphaNoneSkipLast (5) | kCGBitmapByteOrder32Big (4 << 12)`:
+    /// bellekte ön-çarpımsız `[R, G, B, X]` sırası üretir; dHash ve parlaklık bozulmaz.
+    const BITMAP_INFO_RGBX: u32 = 5 | (4 << 12);
+
+    #[link(name = "ImageIO", kind = "framework")]
+    unsafe extern "C" {
+        static kCGImagePropertyPixelWidth: CFStringRef;
+        static kCGImagePropertyPixelHeight: CFStringRef;
+        fn CGImageSourceCreateWithData(
+            data: CFDataRef,
+            options: CFDictionaryRef,
+        ) -> CGImageSourceRef;
+        fn CGImageSourceGetCount(isrc: CGImageSourceRef) -> usize;
+        fn CGImageSourceCopyPropertiesAtIndex(
+            isrc: CGImageSourceRef,
+            index: usize,
+            options: CFDictionaryRef,
+        ) -> CFDictionaryRef;
+        fn CGImageSourceCreateImageAtIndex(
+            isrc: CGImageSourceRef,
+            index: usize,
+            options: CFDictionaryRef,
+        ) -> CGImageRef;
+    }
+
+    #[link(name = "CoreGraphics", kind = "framework")]
+    unsafe extern "C" {
+        fn CGImageGetWidth(image: CGImageRef) -> usize;
+        fn CGImageGetHeight(image: CGImageRef) -> usize;
+        fn CGColorSpaceCreateDeviceRGB() -> CGColorSpaceRef;
+        fn CGBitmapContextCreate(
+            data: *mut c_void,
+            width: usize,
+            height: usize,
+            bits_per_component: usize,
+            bytes_per_row: usize,
+            space: CGColorSpaceRef,
+            bitmap_info: u32,
+        ) -> CGContextRef;
+        fn CGContextDrawImage(c: CGContextRef, rect: CGRect, image: CGImageRef);
+    }
+
+    struct CfGuard(CFTypeRef);
+
+    impl Drop for CfGuard {
+        fn drop(&mut self) {
+            if !self.0.is_null() {
+                // SAFETY: `CfGuard` yalnız Create/Copy kurallarıyla sahip olunan CF/CG tanıtıcılarını tutar.
+                unsafe { CFRelease(self.0) };
+            }
+        }
+    }
+
+    fn dict_u32(dict: CFDictionaryRef, key: CFStringRef) -> Option<u32> {
+        // SAFETY: `dict` canlı bir CFDictionaryRef, `key` ImageIO'nun statik CFStringRef anahtarıdır.
+        let value = unsafe { CFDictionaryGetValue(dict, key.cast()) };
+        if value.is_null() {
+            return None;
+        }
+        // SAFETY: `value` boş olmayan geçerli bir CFTypeRef'tir.
+        if unsafe { CFGetTypeID(value) != CFNumberGetTypeID() } {
+            return None;
+        }
+        let mut out: i64 = 0;
+        // SAFETY: `value` doğrulanmış bir CFNumberRef'tir ve `out` 64-bit işaretli tam sayıdır.
+        let ok = unsafe {
+            CFNumberGetValue(
+                value as CFNumberRef,
+                kCFNumberSInt64Type,
+                (&mut out as *mut i64).cast(),
+            )
+        };
+        if !ok || out <= 0 {
+            return None;
+        }
+        u32::try_from(out).ok()
+    }
+
+    /// Yetenek-göreli açılmış HEIC/HEIF dosyasını dosya sistemine yol vermeden bellekten çözer.
+    pub(super) fn decode_heif(
+        root: &SelectedRoot,
+        file: &SelectedFile,
+    ) -> io::Result<image::DynamicImage> {
+        let opened = root.open_file(file)?;
+        let capacity = usize::try_from(file.identity.size.min(MAX_INPUT_BYTES)).unwrap_or(0);
+        let mut bytes = Vec::with_capacity(capacity);
+        opened.take(MAX_INPUT_BYTES + 1).read_to_end(&mut bytes)?;
+        if bytes.len() as u64 > MAX_INPUT_BYTES {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!(
+                    "görüntü dosyası {} MiB sınırını aşıyor, taranmadı",
+                    MAX_INPUT_BYTES / MIB
+                ),
+            ));
+        }
+        decode_heif_bytes(&bytes)
+    }
+
+    fn decode_heif_bytes(bytes: &[u8]) -> io::Result<image::DynamicImage> {
+        if bytes.is_empty() {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, CORRUPT));
+        }
+        let Ok(len) = CFIndex::try_from(bytes.len()) else {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, CORRUPT));
+        };
+        // SAFETY: `bytes` geçerli dilimdir; `CFDataCreate` kendi kopyasını oluşturur.
+        let cf_data = unsafe { CFDataCreate(kCFAllocatorDefault, bytes.as_ptr(), len) };
+        if cf_data.is_null() {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, CORRUPT));
+        }
+        let _data_guard = CfGuard(cf_data.cast());
+
+        // SAFETY: `cf_data` geçerli CFDataRef'tir; dosya yolu hiç verilmez (salt okunur bellek).
+        let source = unsafe { CGImageSourceCreateWithData(cf_data, ptr::null()) };
+        if source.is_null() {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, CORRUPT));
+        }
+        let _source_guard = CfGuard(source);
+
+        // SAFETY: `source` geçerli CGImageSourceRef'tir.
+        if unsafe { CGImageSourceGetCount(source) } == 0 {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, CORRUPT));
+        }
+
+        // SAFETY: `source` geçerlidir; indeks 0 yukarıda doğrulandı.
+        let props = unsafe { CGImageSourceCopyPropertiesAtIndex(source, 0, ptr::null()) };
+        if props.is_null() {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, CORRUPT));
+        }
+        let _props_guard = CfGuard(props.cast());
+
+        // SAFETY: ImageIO çerçevesinin statik anahtar sabitleri.
+        let (width_key, height_key) =
+            unsafe { (kCGImagePropertyPixelWidth, kCGImagePropertyPixelHeight) };
+        let header_w = dict_u32(props, width_key)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, CORRUPT))?;
+        let header_h = dict_u32(props, height_key)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, CORRUPT))?;
+        check_dimensions(header_w, header_h)?;
+
+        // SAFETY: boyut ve bellek sınırları piksel çözümlemesinden önce denetlendi.
+        let cg_image = unsafe { CGImageSourceCreateImageAtIndex(source, 0, ptr::null()) };
+        if cg_image.is_null() {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, CORRUPT));
+        }
+        let _image_guard = CfGuard(cg_image);
+
+        // SAFETY: `cg_image` geçerli CGImageRef'tir.
+        let actual_w = u32::try_from(unsafe { CGImageGetWidth(cg_image) })
+            .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, CORRUPT))?;
+        let actual_h = u32::try_from(unsafe { CGImageGetHeight(cg_image) })
+            .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, CORRUPT))?;
+        check_dimensions(actual_w, actual_h)?;
+
+        let row_bytes = (actual_w as usize)
+            .checked_mul(4)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, CORRUPT))?;
+        let total_bytes = row_bytes
+            .checked_mul(actual_h as usize)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, CORRUPT))?;
+        let mut pixels = vec![255u8; total_bytes];
+
+        // SAFETY: standart RGB renk uzayı oluşturur.
+        let color_space = unsafe { CGColorSpaceCreateDeviceRGB() };
+        if color_space.is_null() {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, CORRUPT));
+        }
+        let _space_guard = CfGuard(color_space);
+
+        // SAFETY: `pixels` arabelleği `actual_h * row_bytes` uzunluğundadır ve `ctx` düşene kadar yaşar.
+        let ctx = unsafe {
+            CGBitmapContextCreate(
+                pixels.as_mut_ptr().cast(),
+                actual_w as usize,
+                actual_h as usize,
+                8,
+                row_bytes,
+                color_space,
+                BITMAP_INFO_RGBX,
+            )
+        };
+        if ctx.is_null() {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, CORRUPT));
+        }
+        let ctx_guard = CfGuard(ctx);
+
+        let rect = CGRect {
+            origin: CGPoint { x: 0.0, y: 0.0 },
+            size: CGSize {
+                width: f64::from(actual_w),
+                height: f64::from(actual_h),
+            },
+        };
+        // SAFETY: `ctx` ve `cg_image` geçerlidir; çizim `pixels` sınırları içinde kalır.
+        unsafe { CGContextDrawImage(ctx, rect, cg_image) };
+        drop(ctx_guard);
+
+        for chunk in pixels.chunks_exact_mut(4) {
+            chunk[3] = 255;
+        }
+        let rgba = image::RgbaImage::from_raw(actual_w, actual_h, pixels)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, CORRUPT))?;
+        Ok(image::DynamicImage::ImageRgba8(rgba))
+    }
 }

@@ -1643,13 +1643,21 @@ fn t5_broken_and_oversized_images_do_not_panic_and_are_listed_with_errors() {
             eprintln!("[t5_broken] {name}: {error}");
         }
     }
-    // HEIC desteklenmez: satır olmaz, ama kullanıcıya sayıyla söylenir (P20-B10).
-    assert!(!by_name.contains_key("IMG_0001.HEIC"));
-    assert!(
-        dto.issues.iter().any(|i| i.starts_with("1 HEIC/HEIF")),
-        "{:?}",
-        dto.issues
-    );
+    if cfg!(target_os = "macos") {
+        let heic = by_name
+            .get("IMG_0001.HEIC")
+            .expect("macOS'ta bozuk HEIC hata satırıyla listelenir");
+        assert!(heic.error.is_some(), "bozuk HEIC hata göstermeli: {heic:?}");
+        assert_eq!(heic.width, 0);
+    } else {
+        // macOS dışında HEIC desteklenmez: satır olmaz, kullanıcıya sayıyla söylenir (P20-B10).
+        assert!(!by_name.contains_key("IMG_0001.HEIC"));
+        assert!(
+            dto.issues.iter().any(|i| i.starts_with("1 HEIC/HEIF")),
+            "{:?}",
+            dto.issues
+        );
+    }
     assert!(!by_name.contains_key("scan.pdf"));
 }
 
