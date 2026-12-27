@@ -4,6 +4,7 @@ mod app;
 #[cfg(feature = "legacy-egui")]
 #[allow(dead_code)]
 mod charts;
+#[cfg_attr(not(feature = "legacy-egui"), allow(dead_code))]
 mod cleanup;
 mod eraser;
 // Sunucu tarafı (SystemRoots, serve_connection) yalnız yardımcı ikilisinde
@@ -16,13 +17,17 @@ mod icons;
 #[cfg(feature = "legacy-egui")]
 #[allow(dead_code)]
 mod illustration;
+#[cfg_attr(not(feature = "legacy-egui"), allow(dead_code))]
 mod model;
 #[cfg(feature = "legacy-egui")]
 #[allow(dead_code)]
 mod motion;
 mod persistence;
+#[cfg_attr(not(feature = "legacy-egui"), allow(dead_code))]
 mod scanner;
+#[cfg_attr(not(feature = "legacy-egui"), allow(dead_code))]
 mod startup;
+#[cfg_attr(not(feature = "legacy-egui"), allow(dead_code))]
 mod system_metrics;
 mod tauri_commands;
 #[allow(dead_code)]
