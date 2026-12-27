@@ -147,7 +147,28 @@ fn error_of(result: &photos::PhotoResult, name: &str) -> String {
         .unwrap_or_else(|| panic!("{name} için hata yok"))
 }
 
-// --- P20-B10: HEIC/HEIF ---
+// --- P20-B10 / Faz 3B-1: HEIC/HEIF salt okunur çözümleme ---
+
+#[cfg(target_os = "macos")]
+fn write_synthetic_heic(dir: &Path, relative: &str, image: &image::GrayImage) {
+    let png_path = dir.join(".tmp-source.png");
+    let out_path = dir.join(relative);
+    fs::create_dir_all(out_path.parent().unwrap()).unwrap();
+    image.save(&png_path).unwrap();
+    let status = std::process::Command::new("/usr/bin/sips")
+        .args(["-s", "format", "heic"])
+        .arg(&png_path)
+        .arg("--out")
+        .arg(&out_path)
+        .output()
+        .expect("sips aracı çalıştırılmalı");
+    let _ = fs::remove_file(&png_path);
+    assert!(
+        status.status.success(),
+        "sips heic üretimi başarısız: {}",
+        String::from_utf8_lossy(&status.stderr)
+    );
+}
 
 #[test]
 fn heic_and_heif_files_are_collected_instead_of_silently_skipped() {
@@ -159,17 +180,109 @@ fn heic_and_heif_files_are_collected_instead_of_silently_skipped() {
     write_bytes(&home.join("scan.pdf"), b"%PDF");
 
     let result = scan(&home);
-    assert_eq!(result.images.len(), 1, "yalnız ok.png çözülür");
-    let mut names: Vec<String> = result
-        .unsupported
+    if cfg!(target_os = "macos") {
+        // macOS'ta ImageIO/CGImageSource HEIC/HEIF dosyalarını doğrudan tarar;
+        // bozuk baytlar sessizce atlanmaz, Türkçe hata ile listelenir.
+        assert!(result.unsupported.is_empty());
+        assert_eq!(result.images.len(), 4);
+        for bad in ["IMG_0001.HEIC", "sub/IMG_0002.heif", "IMG_0003.hif"] {
+            let err = error_of(&result, bad);
+            assert!(err.contains("görüntü bozuk"), "{bad}: {err}");
+        }
+    } else {
+        assert_eq!(result.images.len(), 1, "yalnız ok.png çözülür");
+        let mut names: Vec<String> = result
+            .unsupported
+            .iter()
+            .map(|file| file.relative_path.to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        assert_eq!(
+            names,
+            ["IMG_0001.HEIC", "IMG_0003.hif", "sub/IMG_0002.heif"]
+        );
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn valid_heic_and_heif_decode_for_dimensions_quality_and_similarity() {
+    let (_guard, home) = home();
+    let pics = home.join("Pictures");
+    fs::create_dir_all(&pics).unwrap();
+    let bits = random_bits(4242);
+    let source = pattern_image(bits, 8);
+    source.save(pics.join("ref.png")).unwrap();
+    write_synthetic_heic(&pics, "IMG_0001.HEIC", &source);
+    fs::create_dir_all(pics.join("sub")).unwrap();
+    fs::copy(pics.join("IMG_0001.HEIC"), pics.join("sub/IMG_0002.heif")).unwrap();
+
+    let dark = image::GrayImage::from_pixel(64, 64, image::Luma([12]));
+    write_synthetic_heic(&pics, "night.heic", &dark);
+
+    let result = scan(&pics);
+    assert!(result.unsupported.is_empty());
+    assert_eq!(result.images.len(), 4);
+    for img in &result.images {
+        assert!(
+            img.error.is_none(),
+            "{:?} çözülmeliydi: {:?}",
+            img.file.relative_path,
+            img.error
+        );
+        assert!(img.dhash.is_some());
+    }
+    let heic = result
+        .images
         .iter()
-        .map(|file| file.relative_path.to_string_lossy().into_owned())
-        .collect();
-    names.sort();
+        .find(|i| i.file.relative_path.to_string_lossy() == "IMG_0001.HEIC")
+        .unwrap();
+    assert_eq!(heic.dimensions, Some((72, 64)));
+
+    let night = result
+        .images
+        .iter()
+        .find(|i| i.file.relative_path.to_string_lossy() == "night.heic")
+        .unwrap();
+    assert_eq!(night.dimensions, Some((64, 64)));
+    assert!(night.quality.unwrap().dark, "karanlık HEIC işaretlenmeli");
+
+    // PNG + HEIC + HEIF kopyaları aynı benzerlik grubunda buluşmalı.
     assert_eq!(
-        names,
-        ["IMG_0001.HEIC", "IMG_0003.hif", "sub/IMG_0002.heif"]
+        result.similar_groups.len(),
+        1,
+        "HEIC ve PNG kopyaları eşleşmeli: {:?}",
+        result.similar_groups
     );
+    assert_eq!(result.similar_groups[0].len(), 3);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn heic_rejects_symlinks_and_files_above_128_mib() {
+    let (_guard, home) = home();
+    let outside = home.join("outside.heic");
+    let pics = home.join("Pictures");
+    fs::create_dir_all(&pics).unwrap();
+    write_synthetic_heic(&home, "outside.heic", &pattern_image(random_bits(77), 4));
+    std::os::unix::fs::symlink(&outside, pics.join("linked.heic")).unwrap();
+
+    // 128 MiB + 1 baytlık seyrek dosya: disk bloğu harcamadan boyut sınırını sınar.
+    let huge = pics.join("huge.heic");
+    let f = fs::File::create(&huge).unwrap();
+    f.set_len(128 * 1024 * 1024 + 1).unwrap();
+    drop(f);
+
+    let result = scan(&pics);
+    assert!(
+        !result
+            .images
+            .iter()
+            .any(|i| i.file.relative_path.to_string_lossy().contains("linked")),
+        "sembolik bağ HEIC taranmamalı"
+    );
+    let err = error_of(&result, "huge.heic");
+    assert!(err.contains("128 MiB"), "128 MiB sınırı hatası: {err}");
 }
 
 #[test]
@@ -180,15 +293,22 @@ fn the_heic_notice_counts_only_files_the_user_may_see() {
     write_bytes(&home.join(".ssh/key.heic"), b"x");
 
     let dto = folders::scan_photos_at(&home, &home).unwrap();
-    assert_eq!(dto.photos.len(), 0);
-    let notices: Vec<&String> = dto
-        .issues
-        .iter()
-        .filter(|issue| issue.contains("HEIC"))
-        .collect();
-    assert_eq!(notices.len(), 1, "{:?}", dto.issues);
-    assert!(notices[0].starts_with("1 HEIC/HEIF dosyası"), "{notices:?}");
-    assert!(notices[0].contains("desteklenmediği"), "{notices:?}");
+    if cfg!(target_os = "macos") {
+        // Korunan `.ssh/key.heic` süzülür; yalnız `Pictures/a.HEIC` görünür (bozuk dosya hatasıyla).
+        assert_eq!(dto.photos.len(), 1);
+        assert!(dto.photos[0].path.ends_with("Pictures/a.HEIC"));
+        assert!(dto.photos[0].error.is_some());
+    } else {
+        assert_eq!(dto.photos.len(), 0);
+        let notices: Vec<&String> = dto
+            .issues
+            .iter()
+            .filter(|issue| issue.contains("HEIC"))
+            .collect();
+        assert_eq!(notices.len(), 1, "{:?}", dto.issues);
+        assert!(notices[0].starts_with("1 HEIC/HEIF dosyası"), "{notices:?}");
+        assert!(notices[0].contains("desteklenmediği"), "{notices:?}");
+    }
 }
 
 #[test]
