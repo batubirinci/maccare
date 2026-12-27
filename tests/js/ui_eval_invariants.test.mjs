@@ -53,10 +53,10 @@ test('R1.4: Ayarlar onay kutusu satırlarında metin ile kutu arasında boşluk 
   }
 });
 
-test('R3.3: border-[#2C3442]/30 taşıyan her düğmede `border` genişlik sınıfı vardır ve syncChipGroupActive kenarlığı günceller', () => {
+test('R3.3: border-ink/30 taşıyan her düğmede `border` genişlik sınıfı vardır ve syncChipGroupActive kenarlığı günceller', () => {
   const offenders = [];
   indexHtml.split('\n').forEach((line, idx) => {
-    if (line.includes('<button') && line.includes('border-[#2C3442]/30')) {
+    if (line.includes('<button') && line.includes('border-ink/30')) {
       const hasWidth = /\bborder\b|\bborder-2\b/.test(line);
       if (!hasWidth) offenders.push(`ui/index.html:${idx + 1}: ${line.trim().slice(0, 90)}`);
     }
@@ -64,8 +64,8 @@ test('R3.3: border-[#2C3442]/30 taşıyan her düğmede `border` genişlik sın�
   assert.deepEqual(offenders, [], `border sınıfı eksik düğmeler:\n${offenders.join('\n')}`);
   const fnStart = appJs.indexOf('function syncChipGroupActive(');
   const fnBody = appJs.slice(fnStart, appJs.indexOf('\n  }', fnStart) + 4);
-  assert.ok(fnBody.includes("border-[#2C3442]"), 'syncChipGroupActive etkin kenarlığı açmalı');
-  assert.ok(fnBody.includes("border-[#2C3442]/30"), 'syncChipGroupActive pasif kenarlığı açmalı');
+  assert.ok(fnBody.includes("border-ink"), 'syncChipGroupActive etkin kenarlığı açmalı');
+  assert.ok(fnBody.includes("border-ink/30"), 'syncChipGroupActive pasif kenarlığı açmalı');
 });
 
 test('R1.1 & R1.2: Disk Haritası yapışkan çubuğu dar pencerede sarar; Genel Bakış hero deseni taşmaz', () => {
@@ -211,4 +211,37 @@ test('E6.1: .github/workflows/ci.yml PR ve main üzerinde macOS cargo test / cli
   assert.ok(ci.includes('cargo clippy --all-targets -- -D warnings'), 'cargo clippy adımı olmalı');
   assert.ok(ci.includes('node --test'), 'node --test adımı olmalı');
   assert.ok(ci.includes('cargo test'), 'cargo test adımı olmalı');
+});
+
+// --- Faz 3A EDD Rubriği (F3A.1 – F3A.3) ---
+
+test('F3A.1: kalıcı Playwright UI-EDD paketi mevcuttur ve .github/workflows/ci.yml ubuntu-latest üzerinde koşar', () => {
+  const eddUrl = new URL('../e2e/ui_edd.py', import.meta.url);
+  assert.ok(existsSync(eddUrl), 'tests/e2e/ui_edd.py kalıcı Playwright eval dosyası olmalı');
+  const edd = readFileSync(eddUrl, 'utf8');
+  assert.ok(edd.includes('(800, 600)') && edd.includes('(1080, 800)') && edd.includes('(1440, 900)'), 'üç viewport kapısı tanımlı olmalı');
+  assert.ok(edd.includes('125') && edd.includes('150'), '%125 ve %150 UI ölçeği stres evali tanımlı olmalı');
+  const ci = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8');
+  assert.ok(/runs-on:\s*ubuntu-latest/.test(ci), 'ubuntu-latest UI-EDD işi olmalı');
+  assert.ok(ci.includes('tests/e2e/ui_edd.py'), 'CI işi tests/e2e/ui_edd.py çalıştırmalı');
+});
+
+test('F3A.2: UI ölçeği %125/%150 seçeneklerini sunar ve ölçek altında yapışkan çubuk ezilmez', () => {
+  const selAt = indexHtml.indexOf('id="prefUiScale"');
+  const sel = indexHtml.slice(selAt, indexHtml.indexOf('</select>', selAt));
+  for (const pct of ['100', '115', '125', '130', '150']) {
+    assert.ok(sel.includes(`value="${pct}"`), `#prefUiScale %${pct} seçeneğini içermeli`);
+  }
+  assert.ok(indexHtml.includes('.maccare-sticky-bar .maccare-sticky-note { flex-basis: 18rem; }'), 'yapışkan not 18rem tabanıyla dikey ezilmeyi önlemeli');
+  assert.ok(indexHtml.includes('html.maccare-compact-height footer.maccare-sticky-bar'), 'ölçek altında etkin kısa pencere kuralı olmalı');
+  assert.ok(appJs.includes("classList.toggle('maccare-compact-height'"), 'applyUiScale etkin kısa pencere sınıfını güncellemeli');
+});
+
+test('F3A.3: koyu tema belirteç tamamlaması (P15-E9) maccare-dark bloğunu ≤6 kural / 0 !important sınırına çeker', () => {
+  const start = indexHtml.indexOf('<style id="maccare-dark">');
+  const block = indexHtml.slice(start, indexHtml.indexOf('</style>', start));
+  const darkCount = (block.match(/html\.dark/g) || []).length;
+  const importantCount = (block.match(/!important/g) || []).length;
+  assert.ok(darkCount <= 6, `html.dark seçici sayısı ≤6 olmalı, gelen: ${darkCount}`);
+  assert.equal(importantCount, 0, `maccare-dark içinde !important kalmamalı, gelen: ${importantCount}`);
 });

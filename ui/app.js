@@ -14,8 +14,8 @@
     'bg-primary-container',
     'text-on-surface',
     'font-bold',
-    'shadow-[2px_2px_0px_#2C3442]',
-    'border-[#2C3442]'
+    'shadow-[2px_2px_0px_var(--c-shadow)]',
+    'border-ink'
   ];
 
   const INACTIVE_NAV_CLASSES = [
@@ -339,9 +339,9 @@
       const isActive = !!isActiveFn(chip);
       chip.classList.toggle('bg-primary-container', isActive);
       chip.classList.toggle('bg-surface-container-lowest', !isActive);
-      chip.classList.toggle('border-[#2C3442]', isActive);
-      chip.classList.toggle('border-[#2C3442]/30', !isActive);
-      chip.classList.toggle('hover:bg-[#FFF8EC]', !isActive);
+      chip.classList.toggle('border-ink', isActive);
+      chip.classList.toggle('border-ink/30', !isActive);
+      chip.classList.toggle('hover:bg-canvas-soft', !isActive);
       chip.classList.toggle('hover:bg-surface-container-low', false);
       chip.setAttribute('aria-pressed', isActive ? 'true' : 'false');
     });
@@ -586,7 +586,7 @@
 
       const pul = document.createElement('span');
       pul.id = pulId;
-      pul.className = 'px-1.5 rounded-md bg-secondary-fixed text-on-surface font-label-sm text-label-sm uppercase border border-[#2C3442] shadow-[1px_1px_0px_#2C3442] ml-1.5'
+      pul.className = 'px-1.5 rounded-md bg-secondary-fixed text-on-surface font-label-sm text-label-sm uppercase border border-ink shadow-[1px_1px_0px_var(--c-shadow)] ml-1.5'
         + (_cachedReduceMotion ? '' : ' animate-pul-pop');
       pul.textContent = options.label || 'SEÇİLDİ';
       chipElement.appendChild(pul);
@@ -1303,7 +1303,7 @@
         confirmBtn.classList.toggle('text-on-surface', !danger);
       }
       card?.classList.toggle('border-error', danger);
-      card?.classList.toggle('border-[#2C3442]', !danger);
+      card?.classList.toggle('border-ink', !danger);
       if (irreversibleEl) irreversibleEl.hidden = !danger;
       if (secureNoteEl) secureNoteEl.hidden = mode !== 'SecureDelete';
     };
@@ -1606,6 +1606,7 @@
     }
     const scale = Math.max(1, Math.min(uiScaleRequested, window.innerWidth / UI_MIN_CSS_WIDTH));
     document.documentElement.style.zoom = scale === 1 ? '' : String(Number(scale.toFixed(3)));
+    document.documentElement.classList.toggle('maccare-compact-height', window.innerHeight / scale <= 700);
   }
   window.addEventListener('resize', () => applyUiScale());
 
@@ -1932,7 +1933,7 @@
     });
     const categories = (scan.categories || []).filter((c) => (c.itemCount ?? 0) > 0);
     if (categories.length === 0) {
-      list.innerHTML = '<p class="p-6 rounded-2xl border-2 border-[#2C3442] font-body-md text-body-md text-on-surface">Taranan alanlarda temizlenecek bir şey bulunamadı (tarayıcı verisi ve kişisel klasörler ayrı ekranlarda taranır).</p>';
+      list.innerHTML = '<p class="p-6 rounded-2xl border-2 border-ink font-body-md text-body-md text-on-surface">Taranan alanlarda temizlenecek bir şey bulunamadı (tarayıcı verisi ve kişisel klasörler ayrı ekranlarda taranır).</p>';
       updateOverviewSelection();
       return;
     }
@@ -1943,7 +1944,7 @@
       const details = itemCount
         ? `<details class="mt-1.5" data-overview-files="${key}"><summary class="maccare-target cursor-pointer py-1.5 font-label-md text-label-md uppercase text-secondary">Dosyaları gör (${itemCount.toLocaleString('tr-TR')})</summary></details>`
         : '';
-      return `<div data-overview-row="${key}" class="flex flex-col p-4 rounded-2xl border-2 border-[#2C3442] bg-surface-container-lowest shadow-[3px_3px_0px_#2C3442]">
+      return `<div data-overview-row="${key}" class="flex flex-col p-4 rounded-2xl border-2 border-ink bg-surface-container-lowest shadow-[3px_3px_0px_var(--c-shadow)]">
         <div class="flex items-center gap-3">
           <input id="ovCat-${key}" type="checkbox" class="w-6 h-6 shrink-0 accent-[#4ECDC4] cursor-pointer" data-category="${key}" data-bytes="${Number(c.totalBytes) || 0}" aria-describedby="ovCatSize-${key}" ${info.preselect ? 'checked' : ''}>
           <label for="ovCat-${key}" class="flex-1 min-w-0 cursor-pointer"><span class="font-headline-sm text-headline-sm text-on-surface block">${escapeHtml(info.title)}</span><span class="font-body-sm text-body-sm text-on-surface-variant">${escapeHtml(info.hint)}</span></label>
@@ -2428,12 +2429,12 @@
       systemList.innerHTML = systemRoots.map((row, index) => {
         // K9: yönetici izni eksik satır temizlenemez; düğmesi doğrudan izin penceresini açar.
         const size = row.needsAdmin
-          ? '<span class="px-2 py-0.5 rounded-full bg-tertiary-fixed text-on-surface font-label-sm text-label-sm uppercase border border-[#2C3442]">Yönetici izni gerekli</span>'
+          ? '<span class="px-2 py-0.5 rounded-full bg-tertiary-fixed text-on-surface font-label-sm text-label-sm uppercase border border-ink">Yönetici izni gerekli</span>'
           : `<span class="font-bold">${escapeHtml(formatBytes(row.bytes ?? 0))}</span>`;
         const action = row.needsAdmin
-          ? `<button type="button" data-system-permission aria-label="İzin iste: ${escapeAttr(row.title)} için yönetici izni" class="maccare-disableable px-4 py-2 rounded-xl bg-primary-container text-on-surface font-label-md uppercase font-bold border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] cursor-pointer">İzin iste</button>`
-          : `<button type="button" data-system-root-index="${index}"${row.items.length ? '' : ' disabled'} aria-label="${escapeAttr(row.title)} konumunu onaydan sonra temizle" class="maccare-disableable px-4 py-2 rounded-xl bg-error text-on-primary font-label-md uppercase font-bold border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] cursor-pointer">Temizle</button>`;
-        return `<li class="flex items-center justify-between gap-3 p-3 rounded-xl bg-[#FFF8EC] border border-[#2C3442]/20">
+          ? `<button type="button" data-system-permission aria-label="İzin iste: ${escapeAttr(row.title)} için yönetici izni" class="maccare-disableable px-4 py-2 rounded-xl bg-primary-container text-on-surface font-label-md uppercase font-bold border-2 border-ink shadow-[2px_2px_0px_var(--c-shadow)] cursor-pointer">İzin iste</button>`
+          : `<button type="button" data-system-root-index="${index}"${row.items.length ? '' : ' disabled'} aria-label="${escapeAttr(row.title)} konumunu onaydan sonra temizle" class="maccare-disableable px-4 py-2 rounded-xl bg-error text-on-primary font-label-md uppercase font-bold border-2 border-ink shadow-[2px_2px_0px_var(--c-shadow)] cursor-pointer">Temizle</button>`;
+        return `<li class="flex items-center justify-between gap-3 p-3 rounded-xl bg-canvas border border-ink/20">
           <div class="min-w-0"><span class="font-bold text-on-surface">${escapeHtml(row.title)}</span>
           <span class="block text-body-sm text-on-surface-variant">${escapeHtml(row.path)} · ${row.items.length} öğe${systemRowNote(row)}</span></div>
           <div class="flex items-center gap-3 shrink-0">${size}
@@ -2939,14 +2940,14 @@
 
   function dupIconHtml(kind) {
     const icon = { video: 'movie', image: 'image', archive: 'folder_zip', doc: 'description', audio: 'music_note' }[kind] || 'draft';
-    return `<span class="material-symbols-outlined w-12 h-12 shrink-0 grid place-items-center rounded-lg border-2 border-[#2C3442]" aria-hidden="true">${icon}</span>`;
+    return `<span class="material-symbols-outlined w-12 h-12 shrink-0 grid place-items-center rounded-lg border-2 border-ink" aria-hidden="true">${icon}</span>`;
   }
 
   function dupThumb(file) {
     const convert = window.__TAURI__?.core?.convertFileSrc;
     const kind = dupKindOf(file);
     if (kind === 'image' && typeof convert === 'function' && DUP_THUMB_SCOPE.test(file.displayFolder || '')) {
-      return `<img data-dup-thumb="${kind}" src="${escapeAttr(convert(file.path))}" alt="" loading="lazy" class="w-12 h-12 shrink-0 rounded-lg object-cover border-2 border-[#2C3442]">`;
+      return `<img data-dup-thumb="${kind}" src="${escapeAttr(convert(file.path))}" alt="" loading="lazy" class="w-12 h-12 shrink-0 rounded-lg object-cover border-2 border-ink">`;
     }
     return dupIconHtml(kind);
   }
@@ -3000,9 +3001,9 @@
 
     const groups = dupVisibleGroups();
     if (!found) {
-      list.innerHTML = '<p class="p-6 rounded-2xl border-2 border-[#2C3442] bg-surface-container-lowest font-body-md text-body-md text-on-surface">Kopya bulunamadı. Bu konumda aynı içerikli dosya yok.</p>';
+      list.innerHTML = '<p class="p-6 rounded-2xl border-2 border-ink bg-surface-container-lowest font-body-md text-body-md text-on-surface">Kopya bulunamadı. Bu konumda aynı içerikli dosya yok.</p>';
     } else if (groups.length === 0) {
-      list.innerHTML = '<p class="p-6 rounded-2xl border-2 border-[#2C3442]/20 bg-[#FFF8EC] font-body-md text-body-md text-on-surface-variant">Bu türde kopya grubu yok.</p>';
+      list.innerHTML = '<p class="p-6 rounded-2xl border-2 border-ink/20 bg-canvas font-body-md text-body-md text-on-surface-variant">Bu türde kopya grubu yok.</p>';
     } else {
       const shown = groups.slice(0, dupView.limit);
       const rest = groups.length - shown.length;
@@ -3017,15 +3018,15 @@
           const where = escapeAttr(f.displayFolder || f.path);
           const fileName = dupBaseName(f.path);
           const nameLine = fileName !== name ? `<span class="block truncate font-label-md text-label-md text-on-surface" title="${escapeAttr(f.path)}">${escapeHtml(fileName)}</span>` : '';
-          return `<li class="flex flex-wrap items-center gap-3 p-3 rounded-xl border-2 ${keep ? 'border-[#2C3442] bg-[#FFF8EC]' : 'border-[#2C3442]/20'}">
+          return `<li class="flex flex-wrap items-center gap-3 p-3 rounded-xl border-2 ${keep ? 'border-ink bg-canvas' : 'border-ink/20'}">
             <label class="maccare-target flex items-center gap-2 cursor-pointer"><input type="radio" name="dupKeep${g.index}" data-group="${g.index}" data-keep="${i}" aria-label="${where} konumundaki kopyayı sakla" ${keep ? 'checked' : ''}${dis} class="w-6 h-6 shrink-0 accent-[#4ECDC4] cursor-pointer"> <span class="font-label-md text-label-md uppercase text-on-surface" aria-hidden="true">Bunu sakla</span></label>
             <span class="flex-1 min-w-0" style="min-width:12rem">${nameLine}<span class="block break-words font-body-md text-body-md text-on-surface" title="${escapeAttr(f.path)}">${escapeHtml(f.displayFolder || f.path)}</span><span class="font-body-sm text-body-sm text-on-surface-variant">${escapeHtml(dupDate(f.modifiedUnixSeconds))} · ${formatBytes(f.sizeBytes)}</span></span>
-            <span class="px-2 py-0.5 rounded-full border border-[#2C3442] font-label-sm text-label-sm uppercase ${keep ? 'bg-secondary-fixed text-on-surface' : (removing ? 'bg-tertiary-fixed text-on-surface' : 'text-on-surface-variant')}">${badge}</span>
+            <span class="px-2 py-0.5 rounded-full border border-ink font-label-sm text-label-sm uppercase ${keep ? 'bg-secondary-fixed text-on-surface' : (removing ? 'bg-tertiary-fixed text-on-surface' : 'text-on-surface-variant')}">${badge}</span>
             ${keep ? '' : `<label class="maccare-target flex items-center gap-2 cursor-pointer"><input type="checkbox" data-group="${g.index}" data-remove="${i}" aria-label="${where} konumundaki kopyayı temizle" ${removing ? 'checked' : ''}${g.included ? dis : ' disabled'} class="w-6 h-6 shrink-0 accent-[#4ECDC4] cursor-pointer"> <span class="font-label-md text-label-md uppercase text-on-surface" aria-hidden="true">Temizle</span></label>`}
             <button type="button" data-reveal="${escapeAttr(f.path)}" aria-label="${where} konumunu Finder'da göster"${dis} class="maccare-target inline-flex items-center font-label-sm text-label-sm uppercase text-secondary hover:underline font-bold cursor-pointer">Finder'da göster</button>
           </li>`;
         }).join('');
-        return `<article class="dup-group-item rounded-2xl border-2 border-[#2C3442] bg-surface-container-lowest shadow-[3px_3px_0px_#2C3442]">
+        return `<article class="dup-group-item rounded-2xl border-2 border-ink bg-surface-container-lowest shadow-[3px_3px_0px_var(--c-shadow)]">
           <header class="flex items-center gap-3 p-4">
             <input type="checkbox" aria-label="${escapeAttr(name)} grubunu temizliğe dahil et" data-include="${g.index}" ${g.included ? 'checked' : ''}${dis} class="w-6 h-6 shrink-0 accent-[#4ECDC4] cursor-pointer">
             ${dupThumb(g.files[0])}
@@ -3038,7 +3039,7 @@
           ${open ? `<div id="dupRows${g.index}" role="radiogroup" aria-label="${escapeAttr(name)}: saklanacak kopyayı seç" class="px-4 pb-4"><ul class="flex flex-col gap-2">${rows}</ul></div>` : ''}
         </article>`;
       }).join('') + (rest > 0
-        ? `<button type="button" data-more="1"${dis} class="self-center px-4 py-2 rounded-xl bg-surface-container-lowest text-on-surface border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-lg text-label-lg uppercase cursor-pointer">Daha fazla göster (${rest})</button>`
+        ? `<button type="button" data-more="1"${dis} class="self-center px-4 py-2 rounded-xl bg-surface-container-lowest text-on-surface border-2 border-ink shadow-[2px_2px_0px_var(--c-shadow)] font-label-lg text-label-lg uppercase cursor-pointer">Daha fazla göster (${rest})</button>`
         : '');
     }
     if (focusKey) list.querySelector(focusKey)?.focus();
@@ -3505,7 +3506,7 @@
         // Web önizlemesi (__TAURI__ yok): büyük görsel yerine placeholder renk kutusu
         placeholder = document.createElement('div');
         placeholder.id = 'photoLightboxPlaceholder';
-        placeholder.className = 'hidden w-full max-w-2xl aspect-[4/3] rounded-xl bg-[#FFF8EC] border-2 border-[#2C3442] flex flex-col items-center justify-center gap-2 text-on-surface-variant';
+        placeholder.className = 'hidden w-full max-w-2xl aspect-[4/3] rounded-xl bg-canvas border-2 border-ink flex flex-col items-center justify-center gap-2 text-on-surface-variant';
         placeholder.innerHTML = `
           <span class="material-symbols-outlined" style="font-size:44px;" aria-hidden="true">image_not_supported</span>
           <span class="font-body-sm text-body-sm">Büyük önizleme uygulama penceresinde görüntülenir</span>
@@ -3624,7 +3625,7 @@
       if (!panel) return;
 
       if (message) {
-        panel.innerHTML = `<div class="p-4 rounded-xl bg-[#FFF8EC] border border-[#2C3442]/20 text-center font-body-sm text-on-surface-variant">${escapeHtml(message)}</div>`;
+        panel.innerHTML = `<div class="p-4 rounded-xl bg-canvas border border-ink/20 text-center font-body-sm text-on-surface-variant">${escapeHtml(message)}</div>`;
         return;
       }
 
@@ -3651,7 +3652,7 @@
       });
 
       const headerHtml = `
-        <div class="flex items-center justify-between border-b-2 border-[#2C3442]/10 pb-3">
+        <div class="flex items-center justify-between border-b-2 border-ink/10 pb-3">
           <div class="flex items-center gap-2.5">
             <span class="material-symbols-outlined text-secondary text-[22px]" aria-hidden="true">fact_check</span>
             <div>
@@ -3664,7 +3665,7 @@
       `;
 
       if (candidates.length === 0) {
-        panel.innerHTML = `${headerHtml}<div class="p-4 rounded-xl bg-[#FFF8EC] border border-[#2C3442]/20 text-center font-body-sm text-on-surface-variant">Ayıklanacak fotoğraf bulunamadı.</div>`;
+        panel.innerHTML = `${headerHtml}<div class="p-4 rounded-xl bg-canvas border border-ink/20 text-center font-body-sm text-on-surface-variant">Ayıklanacak fotoğraf bulunamadı.</div>`;
         updatePhotosSelectionSummary();
         updatePhotosCleanButtonState();
         return;
@@ -3677,7 +3678,7 @@
       // toplu seçimle çöpe gitmemeli; o satırlar yalnız tek tek işaretlenir.
       photosVisibleIndexes = visibleCandidates.filter(({ reasons }) => !reasons.includes('Okunamadı')).map(({ index }) => index);
       if (visibleCandidates.length === 0) {
-        panel.innerHTML = `${headerHtml}<div class="p-4 rounded-xl bg-[#FFF8EC] border border-[#2C3442]/20 text-center font-body-sm text-on-surface-variant">Bu bulgu türüne uyan fotoğraf yok.</div>`;
+        panel.innerHTML = `${headerHtml}<div class="p-4 rounded-xl bg-canvas border border-ink/20 text-center font-body-sm text-on-surface-variant">Bu bulgu türüne uyan fotoğraf yok.</div>`;
         updatePhotosSelectionSummary();
         updatePhotosCleanButtonState();
         return;
@@ -3687,12 +3688,12 @@
         const fileName = (photo.path || '').split('/').pop();
         const size = formatBytes(photo.sizeBytes ?? photo.size_bytes ?? 0);
         const badges = reasons
-          .map((r) => `<span class="px-1.5 py-0.5 rounded bg-surface-container-high text-on-surface text-[11px] font-bold border border-[#2C3442]/30 uppercase">${r}</span>`)
+          .map((r) => `<span class="px-1.5 py-0.5 rounded bg-surface-container-high text-on-surface text-[11px] font-bold border border-ink/30 uppercase">${r}</span>`)
           .join('');
         return `
-          <label class="flex items-center justify-between p-3 rounded-xl bg-[#FFF8EC] border border-[#2C3442]/20 cursor-pointer hover:bg-[#FFF4DC] transition-colors gap-3">
+          <label class="flex items-center justify-between p-3 rounded-xl bg-canvas border border-ink/20 cursor-pointer hover:bg-canvas-hover transition-colors gap-3">
             <div class="flex items-center gap-2.5 min-w-0">
-              <input type="checkbox" class="photo-select-cb w-6 h-6 accent-[#4ECDC4] border border-[#2C3442] cursor-pointer shrink-0" data-index="${index}" ${photoSelection.has(index) ? 'checked' : ''}>
+              <input type="checkbox" class="photo-select-cb w-6 h-6 accent-[#4ECDC4] border border-ink cursor-pointer shrink-0" data-index="${index}" ${photoSelection.has(index) ? 'checked' : ''}>
               <span class="material-symbols-outlined text-[20px] text-secondary shrink-0" aria-hidden="true">photo</span>
               <div class="min-w-0 cursor-pointer photo-lightbox-trigger" data-lightbox-index="${index}" title="Büyük önizleme için tıklayın">
                 <span class="font-label-md text-label-md text-on-surface font-bold block truncate" title="${escapeAttr(photo.path)}">${escapeHtml(fileName)}</span>
@@ -3706,7 +3707,7 @@
       }).join('');
 
       // Etiketi updatePhotosSelectionSummary yazar.
-      const selectAllHtml = photosVisibleIndexes.length === 0 ? '' : `<div class="flex justify-end"><button id="photosSelectAllBtn" type="button"${photosBusy ? ' disabled' : ''} class="px-3 py-1.5 rounded-lg bg-surface-container-lowest text-on-surface font-label-sm text-label-sm uppercase font-bold border border-[#2C3442] cursor-pointer"></button></div>`;
+      const selectAllHtml = photosVisibleIndexes.length === 0 ? '' : `<div class="flex justify-end"><button id="photosSelectAllBtn" type="button"${photosBusy ? ' disabled' : ''} class="px-3 py-1.5 rounded-lg bg-surface-container-lowest text-on-surface font-label-sm text-label-sm uppercase font-bold border border-ink cursor-pointer"></button></div>`;
       panel.innerHTML = `${headerHtml}${selectAllHtml}<div class="flex flex-col gap-2 max-h-96 overflow-y-auto">${rows}</div>`;
 
       panel.querySelectorAll('.photo-select-cb').forEach((cb) => {
@@ -3873,8 +3874,8 @@
   let activeAppsSort = 'size-desc';
   let appsBusy = false;
 
-  const APPS_FILTER_ACTIVE_CLASS = 'px-3 py-1.5 rounded-lg bg-primary-container font-label-sm text-label-sm uppercase font-bold border border-[#2C3442] cursor-pointer transition-all';
-  const APPS_FILTER_INACTIVE_CLASS = 'px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border border-[#2C3442]/30 hover:bg-[#FFF8EC] cursor-pointer transition-all';
+  const APPS_FILTER_ACTIVE_CLASS = 'px-3 py-1.5 rounded-lg bg-primary-container font-label-sm text-label-sm uppercase font-bold border border-ink cursor-pointer transition-all';
+  const APPS_FILTER_INACTIVE_CLASS = 'px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border border-ink/30 hover:bg-canvas-soft cursor-pointer transition-all';
 
   /**
    * Kurulum konumu: backend `source` alanı ("Shared" = /Applications, "User" = ~/Applications);
@@ -3931,7 +3932,7 @@
       confirmBtn.classList.toggle('bg-primary-container', !danger);
       confirmBtn.classList.toggle('text-on-surface', !danger);
       card?.classList.toggle('border-error', danger);
-      card?.classList.toggle('border-[#2C3442]', !danger);
+      card?.classList.toggle('border-ink', !danger);
     };
     if (disposalSelect) {
       fillDisposalSelect(disposalSelect);
@@ -4091,7 +4092,7 @@
       });
 
       if (sorted.length === 0) {
-        container.innerHTML = `<div id="appsEmptyState" class="p-6 rounded-xl bg-[#FFF8EC] border border-[#2C3442]/20 text-center font-body-sm text-body-sm text-on-surface-variant">${installedApps.length ? 'Bu filtreyle eşleşen uygulama yok.' : 'Uygulama bulunamadı.'}</div>`;
+        container.innerHTML = `<div id="appsEmptyState" class="p-6 rounded-xl bg-canvas border border-ink/20 text-center font-body-sm text-body-sm text-on-surface-variant">${installedApps.length ? 'Bu filtreyle eşleşen uygulama yok.' : 'Uygulama bulunamadı.'}</div>`;
         return;
       }
 
@@ -4099,7 +4100,7 @@
         const shared = appSource(app) === 'Shared';
         const size = formatBytes(app.sizeBytes ?? app.size_bytes ?? 0);
         return `
-          <div data-app-row class="flex flex-wrap items-center justify-between gap-y-2 p-3.5 rounded-xl bg-[#FFF8EC] border-2 border-[#2C3442] shadow-[1px_1px_0px_#2C3442]">
+          <div data-app-row class="flex flex-wrap items-center justify-between gap-y-2 p-3.5 rounded-xl bg-canvas border-2 border-ink shadow-[1px_1px_0px_var(--c-shadow)]">
             <div class="flex items-center gap-3 min-w-[12rem] flex-1 pr-2">
               <span class="material-symbols-outlined text-secondary text-[28px] shrink-0" aria-hidden="true">apps</span>
               <div class="truncate">
@@ -4108,9 +4109,9 @@
               </div>
             </div>
             <div class="flex items-center gap-2 shrink-0">
-              ${app.large ? '<span class="px-2.5 py-1 rounded-lg bg-surface-container-high text-on-surface font-label-sm text-label-sm uppercase font-bold border border-[#2C3442]/30 whitespace-nowrap" title="Ayarlar\'daki büyük uygulama eşiğine ulaşıyor">Büyük</span>' : ''}
-              <span class="px-2.5 py-1 rounded-lg ${shared ? 'bg-surface-container-high text-on-surface' : 'bg-secondary-fixed text-on-surface'} font-label-sm text-label-sm uppercase font-bold border border-[#2C3442]/30">${shared ? 'Uygulamalar klasörü' : 'Kişisel'}</span>
-              <button type="button" class="app-uninstall-btn flex items-center gap-1 px-4 py-1.5 rounded-lg bg-surface-container-lowest text-primary border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] font-label-md text-label-md uppercase font-bold hover:bg-error-container cursor-pointer" data-path="${escapeAttr(app.path)}" aria-label="${escapeAttr(app.name)} uygulamasını kaldır">
+              ${app.large ? '<span class="px-2.5 py-1 rounded-lg bg-surface-container-high text-on-surface font-label-sm text-label-sm uppercase font-bold border border-ink/30 whitespace-nowrap" title="Ayarlar\'daki büyük uygulama eşiğine ulaşıyor">Büyük</span>' : ''}
+              <span class="px-2.5 py-1 rounded-lg ${shared ? 'bg-surface-container-high text-on-surface' : 'bg-secondary-fixed text-on-surface'} font-label-sm text-label-sm uppercase font-bold border border-ink/30">${shared ? 'Uygulamalar klasörü' : 'Kişisel'}</span>
+              <button type="button" class="app-uninstall-btn flex items-center gap-1 px-4 py-1.5 rounded-lg bg-surface-container-lowest text-primary border-2 border-ink shadow-[2px_2px_0px_var(--c-shadow)] font-label-md text-label-md uppercase font-bold hover:bg-error-container cursor-pointer" data-path="${escapeAttr(app.path)}" aria-label="${escapeAttr(app.name)} uygulamasını kaldır">
                 <span class="material-symbols-outlined text-[16px]" aria-hidden="true">delete</span>
                 <span>Kaldır</span>
               </button>
@@ -4200,7 +4201,7 @@
   function startupToggleRow(item, index) {
     const name = friendlyStartupName(item.label);
     const on = !!item.enabled;
-    return `<li class="flex items-center gap-4 p-4 rounded-2xl border-2 border-[#2C3442] bg-[#FFF8EC]">
+    return `<li class="flex items-center gap-4 p-4 rounded-2xl border-2 border-ink bg-canvas">
       <span class="flex-1 min-w-0">
         <span class="block truncate font-headline-sm text-headline-sm text-on-surface">${escapeHtml(name)}</span>
         <span class="block truncate font-body-sm text-body-sm text-on-surface-variant" title="${escapeAttr(item.path)}">${escapeHtml(item.label)} · ${startupStateText(item)}</span>
@@ -4232,7 +4233,7 @@
         : 'Aramayla eşleşen öğe yok.');
     container.innerHTML = toggleable.length
       ? `<ul class="flex flex-col gap-3">${toggleable.map(({ item, index }) => startupToggleRow(item, index)).join('')}</ul>`
-      : `<p class="p-4 rounded-xl bg-[#FFF8EC] border border-[#2C3442]/20 font-body-md text-body-md text-on-surface-variant">${emptyToggleableText}</p>`;
+      : `<p class="p-4 rounded-xl bg-canvas border border-ink/20 font-body-md text-body-md text-on-surface-variant">${emptyToggleableText}</p>`;
     const badge = document.getElementById('startupCountBadge');
     if (badge) badge.textContent = `${toggleable.length} öğe`;
     const readonlyList = document.getElementById('startupReadonlyList');
@@ -4265,7 +4266,7 @@
     if (issuesEl) {
       // Kısmi tarama: liste eksiksiz gibi sunulmaz.
       issuesEl.innerHTML = startupScanIssues.length
-        ? `<div role="alert" class="p-3.5 rounded-xl bg-tertiary-fixed text-on-surface border-2 border-[#2C3442] font-body-sm text-body-sm"><strong>${startupScanIssues.length} sorun bildirildi:</strong> ${escapeHtml(startupScanIssues[0])}${startupScanIssues.length > 1 ? ` …ve ${startupScanIssues.length - 1} sorun daha` : ''}</div>`
+        ? `<div role="alert" class="p-3.5 rounded-xl bg-tertiary-fixed text-on-surface border-2 border-ink font-body-sm text-body-sm"><strong>${startupScanIssues.length} sorun bildirildi:</strong> ${escapeHtml(startupScanIssues[0])}${startupScanIssues.length > 1 ? ` …ve ${startupScanIssues.length - 1} sorun daha` : ''}</div>`
         : '';
     }
     if (focusIndex !== null && focusIndex !== undefined) {
@@ -4511,10 +4512,10 @@
       if (batteryBadge) {
         if (level === null && cycles === null) {
           batteryBadge.textContent = 'Bilgi yok';
-          batteryBadge.className = 'px-2 py-0.5 rounded-full bg-surface-container-high text-on-surface font-label-sm text-label-sm uppercase border border-[#2C3442]/30';
+          batteryBadge.className = 'px-2 py-0.5 rounded-full bg-surface-container-high text-on-surface font-label-sm text-label-sm uppercase border border-ink/30';
         } else {
           batteryBadge.textContent = 'Okundu';
-          batteryBadge.className = 'px-2 py-0.5 rounded-full bg-secondary-fixed text-on-surface font-label-sm text-label-sm uppercase border border-[#2C3442]';
+          batteryBadge.className = 'px-2 py-0.5 rounded-full bg-secondary-fixed text-on-surface font-label-sm text-label-sm uppercase border border-ink';
         }
       }
     } else {
@@ -4525,7 +4526,7 @@
       updateBatteryGauge(null);
       if (batteryBadge) {
         batteryBadge.textContent = 'Pil bilgisi yok';
-        batteryBadge.className = 'px-2 py-0.5 rounded-full bg-surface-container-high text-on-surface font-label-sm text-label-sm uppercase border border-[#2C3442]/30';
+        batteryBadge.className = 'px-2 py-0.5 rounded-full bg-surface-container-high text-on-surface font-label-sm text-label-sm uppercase border border-ink/30';
       }
     }
 
@@ -4726,7 +4727,7 @@
       // Büyükten küçüğe: 12,8 GB ile 90 MB aynı ağırlıkta görünmesin; her kartta toplamdaki payı yazılır.
       const groupKeys = Object.keys(groups).sort((a, b) => groups[b].bytes - groups[a].bytes);
       if (groupKeys.length === 0) {
-        breakdownEl.innerHTML = '<div class="col-span-full p-4 rounded-xl bg-[#FFF8EC] border border-[#2C3442]/20 text-center font-body-sm text-on-surface-variant">Bu dönem için kayıt bulunmuyor.</div>';
+        breakdownEl.innerHTML = '<div class="col-span-full p-4 rounded-xl bg-canvas border border-ink/20 text-center font-body-sm text-on-surface-variant">Bu dönem için kayıt bulunmuyor.</div>';
       } else {
         const breakdownBytes = groupKeys.reduce((sum, k) => sum + groups[k].bytes, 0);
         breakdownEl.innerHTML = groupKeys.map((k) => {
@@ -4734,10 +4735,10 @@
           const title = statsCategoryName(k);
           const share = breakdownBytes > 0 ? ` · ${formatPercent((g.bytes / breakdownBytes) * 100)}` : '';
           return `
-            <div class="p-4 rounded-xl bg-[#FFF8EC] border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] flex flex-col justify-between gap-2">
+            <div class="p-4 rounded-xl bg-canvas border-2 border-ink shadow-[2px_2px_0px_var(--c-shadow)] flex flex-col justify-between gap-2">
               <span class="font-label-sm text-label-sm uppercase font-bold text-on-surface-variant truncate">${escapeHtml(title)}</span>
               <div class="font-headline-sm text-headline-sm font-extrabold text-on-surface">${formatBytes(g.bytes)}</div>
-              <div class="pt-1.5 border-t border-[#2C3442]/10 font-label-sm text-label-sm text-secondary font-bold uppercase">${g.count} işlem${share}</div>
+              <div class="pt-1.5 border-t border-ink/10 font-label-sm text-label-sm text-secondary font-bold uppercase">${g.count} işlem${share}</div>
             </div>
           `;
         }).join('');
@@ -4766,7 +4767,7 @@
               <td class="py-3 font-bold text-on-surface">${escapeHtml(item.operation || 'Hızlı Temizlik')}</td>
               <td class="py-3 text-on-surface-variant">${escapeHtml(statsCategoryName(item.category))}</td>
               <td class="py-3 text-on-surface font-bold">${formatBytes(item.bytes)}</td>
-              <td class="py-3 text-right"><span class="px-2 py-0.5 rounded-full ${freesSpace(item) ? 'bg-secondary-fixed' : 'bg-surface-container-high'} text-on-surface font-label-sm text-label-sm uppercase border border-[#2C3442]">${escapeHtml(disposalLabel(item))}</span></td>
+              <td class="py-3 text-right"><span class="px-2 py-0.5 rounded-full ${freesSpace(item) ? 'bg-secondary-fixed' : 'bg-surface-container-high'} text-on-surface font-label-sm text-label-sm uppercase border border-ink">${escapeHtml(disposalLabel(item))}</span></td>
             </tr>
           `;
         }).join('');
@@ -4786,7 +4787,7 @@
     if (tasks) tasks.innerHTML = dash;
     const breakdown = document.getElementById('statsBreakdown');
     if (breakdown) {
-      breakdown.innerHTML = '<div class="col-span-full p-4 rounded-xl bg-[#FFF8EC] border border-[#2C3442]/20 text-center font-body-sm text-on-surface-variant">Kayıtlar okunamadı. Yenile ile yeniden deneyin.</div>';
+      breakdown.innerHTML = '<div class="col-span-full p-4 rounded-xl bg-canvas border border-ink/20 text-center font-body-sm text-on-surface-variant">Kayıtlar okunamadı. Yenile ile yeniden deneyin.</div>';
     }
     const body = document.getElementById('statsHistoryTableBody');
     if (body) {
@@ -4865,9 +4866,9 @@
     if (rangeAll) {
       rangeAll.addEventListener('click', () => {
         statsFilterRange = 'all';
-        rangeAll.className = 'px-4 py-2 rounded-xl bg-primary-container text-on-surface font-label-md text-label-md font-bold uppercase border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] cursor-pointer transition-all';
+        rangeAll.className = 'px-4 py-2 rounded-xl bg-primary-container text-on-surface font-label-md text-label-md font-bold uppercase border-2 border-ink shadow-[2px_2px_0px_var(--c-shadow)] cursor-pointer transition-all';
         if (range30) {
-          range30.className = 'px-4 py-2 rounded-xl bg-[#FFF8EC] text-on-surface-variant font-label-md text-label-md font-bold uppercase border-2 border-[#2C3442]/20 hover:border-[#2C3442] cursor-pointer transition-all';
+          range30.className = 'px-4 py-2 rounded-xl bg-canvas text-on-surface-variant font-label-md text-label-md font-bold uppercase border-2 border-ink/20 hover:border-ink cursor-pointer transition-all';
         }
         if (!cachedStatsData) {
           fetchStatisticsDetailed();
@@ -4880,9 +4881,9 @@
     if (range30) {
       range30.addEventListener('click', () => {
         statsFilterRange = '30';
-        range30.className = 'px-4 py-2 rounded-xl bg-primary-container text-on-surface font-label-md text-label-md font-bold uppercase border-2 border-[#2C3442] shadow-[2px_2px_0px_#2C3442] cursor-pointer transition-all';
+        range30.className = 'px-4 py-2 rounded-xl bg-primary-container text-on-surface font-label-md text-label-md font-bold uppercase border-2 border-ink shadow-[2px_2px_0px_var(--c-shadow)] cursor-pointer transition-all';
         if (rangeAll) {
-          rangeAll.className = 'px-4 py-2 rounded-xl bg-[#FFF8EC] text-on-surface-variant font-label-md text-label-md font-bold uppercase border-2 border-[#2C3442]/20 hover:border-[#2C3442] cursor-pointer transition-all';
+          rangeAll.className = 'px-4 py-2 rounded-xl bg-canvas text-on-surface-variant font-label-md text-label-md font-bold uppercase border-2 border-ink/20 hover:border-ink cursor-pointer transition-all';
         }
         if (!cachedStatsData) {
           fetchStatisticsDetailed();

@@ -2243,13 +2243,15 @@ fn irreversible_band_warns_about_files_added_after_the_scan() {
     }
 }
 
-/// Görev 11 web önizlemesi: koyu temada `text-on-primary` koyu mürekkebe döner ama
-/// `bg-error` koyu kırmızı kalır (2,65:1). Kırmızı bant ve düğmelerde yazı beyaz kalmalı.
+/// Görev 11 web önizlemesi: `bg-error` koyu temada da koyu kırmızı kalır; `text-on-primary`
+/// iki temada da beyaz (`#ffffff`) kalır ve koyu temada ezilmez.
 #[test]
 fn red_band_and_buttons_stay_readable_in_dark_mode() {
+    let config = include_str!("../ui/tw.config.js");
+    assert!(config.contains("\"on-primary\": \"#ffffff\""));
     assert!(
-        INDEX_HTML
-            .contains("html.dark .bg-error.text-on-primary {\n      color: #FFFFFF !important;")
+        !dark_block().contains("html.dark .text-on-primary"),
+        "koyu tema text-on-primary'yi koyulaştırmamalı"
     );
 }
 
@@ -2889,7 +2891,7 @@ fn card_grids_follow_the_content_width_not_the_window() {
 /// ile boyut/hap yan yana sığmazsa boyut alt satıra iner (üst üste binmez).
 #[test]
 fn card_headers_and_rows_wrap_instead_of_colliding() {
-    let old_header = "flex items-center justify-between border-b-2 border-[#2C3442]/10 pb-3";
+    let old_header = "flex items-center justify-between border-b-2 border-ink/10 pb-3";
     assert_eq!(
         INDEX_HTML.matches(old_header).count(),
         0,
@@ -2897,7 +2899,9 @@ fn card_headers_and_rows_wrap_instead_of_colliding() {
     );
     assert_eq!(
         INDEX_HTML
-            .matches("flex flex-wrap items-center justify-between gap-2 border-b-2 border-[#2C3442]/10 pb-3")
+            .matches(
+                "flex flex-wrap items-center justify-between gap-2 border-b-2 border-ink/10 pb-3"
+            )
             .count(),
         8
     );
@@ -3736,13 +3740,18 @@ fn dark_theme_primary_container_is_visible_and_readable() {
     let card = dark_token("surface-lowest");
     let card = card.as_str();
     assert_eq!(card, "#242C3A");
-    let fill = css_hex("html.dark .bg-primary-container", "background-color");
+    let fill = dark_token("primary-container");
     assert!(
         contrast(&fill, card) >= 3.0,
         "birincil düğme/çip/çubuk kartta seçilmeli (WCAG 1.4.11): {fill} {:.2}:1",
         contrast(&fill, card)
     );
-    let ink = css_hex("html.dark .bg-primary-container", "color");
+    let ink = dark_token("on-accent");
+    assert!(
+        dark_block().contains("html.dark .bg-primary-container")
+            && dark_block().contains("color: rgb(var(--c-on-accent));"),
+        "birincil düğme koyu mürekkep belirteci taşımalı"
+    );
     assert!(
         contrast(&ink, &fill) >= 4.5,
         "düğme yazısı okunmalı (WCAG 1.4.3): {ink} üstünde {fill} {:.2}:1",
@@ -3752,8 +3761,13 @@ fn dark_theme_primary_container_is_visible_and_readable() {
 
 #[test]
 fn dark_theme_success_pill_text_is_readable() {
-    let pill = css_hex("html.dark .bg-secondary-fixed", "background-color");
-    let ink = css_hex("html.dark .bg-secondary-fixed.text-on-surface", "color");
+    let pill = dark_token("secondary-fixed");
+    let ink = dark_token("on-accent");
+    assert!(
+        dark_block().contains("html.dark .bg-secondary-fixed.text-on-surface")
+            && dark_block().contains("color: rgb(var(--c-on-accent));"),
+        "başarı hapı koyu mürekkep belirteci taşımalı"
+    );
     assert!(contrast(&ink, &pill) >= 4.5);
     let pill_line = APP_JS
         .lines()
@@ -4001,7 +4015,7 @@ fn ui_scale_setting_is_applied_and_saved() {
     assert!(INDEX_HTML.contains("id=\"prefUiScale\""));
     let at = INDEX_HTML.find("id=\"prefUiScale\"").unwrap();
     let select = &INDEX_HTML[at..at + INDEX_HTML[at..].find("</select>").unwrap()];
-    for value in ["100", "115", "130"] {
+    for value in ["100", "115", "125", "130", "150"] {
         assert!(
             select.contains(&format!("<option value=\"{value}\"")),
             "%{value} seçeneği"
@@ -4798,7 +4812,7 @@ fn disk_map_colours_text_and_tabs_are_consistent() {
     // Sekme seçilince hover/soluk kenarlık sınıfları da çevrilir.
     let tabs = js_function_body(DISKMAP_JS, "function renderTabs(");
     assert!(
-        tabs.contains("hover:bg-[#FFF8EC]") && tabs.contains("border-[#2C3442]/30"),
+        tabs.contains("hover:bg-canvas-soft") && tabs.contains("border-ink/30"),
         "{tabs}"
     );
     // Çıplak "~" yerine okunur kök adı.
@@ -4948,11 +4962,17 @@ fn dark_theme_has_no_patches_for_classes_that_never_appear() {
     assert!(dead.is_empty(), "kullanılmayan koyu yamalar: {dead:?}");
 }
 
-/// P15-E9/G5: yüzey ve metin renkleri belirteçtir (`--c-*`); koyu tema yalnız değişken takasıdır.
+/// P15-E9/G5: yüzey, zemin, mürekkep ve durum renkleri belirteçtir (`--c-*`); koyu tema değişken takasıdır.
 #[test]
 fn surface_and_text_colours_are_tokens_swapped_by_the_dark_theme() {
     let config = include_str!("../ui/tw.config.js");
     for (key, token) in [
+        ("canvas", "canvas"),
+        ("canvas-soft", "canvas-soft"),
+        ("canvas-hover", "canvas-hover"),
+        ("canvas-bar", "canvas-bar"),
+        ("backdrop", "backdrop"),
+        ("ink", "ink"),
         ("surface-container-lowest", "surface-lowest"),
         ("surface-container-high", "surface-high"),
         ("surface-container-low", "surface-low"),
@@ -4962,6 +4982,12 @@ fn surface_and_text_colours_are_tokens_swapped_by_the_dark_theme() {
         ("secondary", "secondary"),
         ("primary", "primary"),
         ("tertiary-container", "tertiary-container"),
+        ("primary-container", "primary-container"),
+        ("secondary-fixed", "secondary-fixed"),
+        ("secondary-container", "secondary-container"),
+        ("tertiary-fixed", "tertiary-fixed"),
+        ("tertiary-tint", "tertiary-tint"),
+        ("error-container", "error-container"),
     ] {
         assert!(
             config.contains(&format!(
@@ -4973,6 +4999,23 @@ fn surface_and_text_colours_are_tokens_swapped_by_the_dark_theme() {
     // Belirteçle sürülen sınıflar için ayrı koyu yama kuralı kalmaz.
     let classes = dark_utility_classes();
     for gone in [
+        "bg-[#FFF8EC]",
+        "bg-[#FFF8EC]/90",
+        "hover:bg-[#FFF8EC]",
+        "hover:bg-[#FFF4DC]",
+        "bg-[#141c29]/60",
+        "border-[#2C3442]",
+        "hover:border-[#2C3442]",
+        "border-[#2C3442]/10",
+        "border-[#2C3442]/20",
+        "border-[#2C3442]/30",
+        "divide-[#2C3442]/10",
+        "shadow-[1px_1px_0px_#2C3442]",
+        "shadow-[2px_2px_0px_#2C3442]",
+        "shadow-[3px_3px_0px_#2C3442]",
+        "shadow-[4px_4px_0px_#2C3442]",
+        "shadow-[6px_6px_0px_#2C3442]",
+        "hover:shadow-[1px_1px_0px_#2C3442]",
         "bg-surface-container-lowest",
         "bg-surface-container-high",
         "bg-surface-container-low",
@@ -4985,6 +5028,10 @@ fn surface_and_text_colours_are_tokens_swapped_by_the_dark_theme() {
         "text-secondary",
         "text-primary",
         "text-tertiary-container",
+        "bg-error-container/40",
+        "hover:bg-error-container",
+        "bg-secondary-container/40",
+        "bg-primary-container/30",
     ] {
         assert!(
             !classes.contains(&gone.to_string()),
@@ -4999,8 +5046,8 @@ fn dark_theme_patch_count_does_not_grow() {
     let block = dark_block();
     let rules = block.matches("html.dark").count();
     let important = block.matches("!important").count();
-    assert!(rules <= 39, "html.dark kuralı sayısı arttı: {rules}");
-    assert!(important <= 34, "koyu !important sayısı arttı: {important}");
+    assert!(rules <= 6, "html.dark kuralı sayısı arttı: {rules}");
+    assert_eq!(important, 0, "koyu !important sayısı arttı: {important}");
 }
 
 /// Belirteçli metin renkleri aynı öğede çakışmaz (kaynak sırası belirsizdi: koyu yama `!important` ile çözüyordu).

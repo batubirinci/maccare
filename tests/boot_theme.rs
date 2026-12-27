@@ -101,12 +101,15 @@ fn only_dark_and_a_dark_system_choose_the_dark_page() {
 
 #[test]
 fn the_window_colour_is_the_page_colour_of_each_theme() {
-    // Karanlık: `html.dark body { background-color: #1B212C }`; açık: ana alanın kremi #FFF8EC.
+    // Karanlık: `html.dark { --c-canvas: 27 33 44 }` (#1B212C); açık: `:root { --c-canvas: 255 248 236 }` (#FFF8EC).
     assert_eq!(boot::window_color(true), (0x1B, 0x21, 0x2C, 0xFF));
     assert_eq!(boot::window_color(false), (0xFF, 0xF8, 0xEC, 0xFF));
     assert!(
-        INDEX_HTML.contains("html.dark body {\n      background-color: #1B212C"),
+        INDEX_HTML.contains("--c-canvas: 27 33 44;"),
         "koyu sayfa zemini değişti: pencere zemini de değişmeli"
     );
-    assert!(INDEX_HTML.contains("bg-[#FFF8EC]"), "açık sayfa zemini");
+    assert!(
+        INDEX_HTML.contains("--c-canvas: 255 248 236;") && INDEX_HTML.contains("class=\"bg-canvas"),
+        "açık sayfa zemini belirteci"
+    );
 }
