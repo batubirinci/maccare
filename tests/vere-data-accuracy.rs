@@ -501,11 +501,34 @@ fn battery_parser_currently_rejects_real_array_root_documented_finding() {
     );
 }
 
-/// 3d. BULGU-1 (hedef davranış): gerçek ioreg çıktısından pil değerleri
-/// gelmelidir. Düzeltme yapıldığında ignore kaldırılmalı.
+/// 3d. BULGU-1 (hedef davranış): `ioreg -a` çıktısının `<array>` köklü biçimi
+/// her makinede sentetik örnekle doğrulanır; pil donanımı varsa gerçek `ioreg`
+/// çıktısı da çaprazlanır (pilsiz masaüstü/CI makinelerinde yalnız donanım kısmı atlanır).
 #[test]
 fn battery_parser_should_accept_real_ioreg_array_root() {
-    let xml = real_battery_xml().expect("ioreg çıktısı gelmeli");
+    let synthetic_array_xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<array>
+<dict>
+    <key>CycleCount</key><integer>42</integer>
+    <key>DesignCapacity</key><integer>5000</integer>
+    <key>MaxCapacity</key><integer>4800</integer>
+    <key>AppleRawCurrentCapacity</key><integer>4000</integer>
+    <key>AppleRawMaxCapacity</key><integer>4900</integer>
+    <key>Temperature</key><integer>3015</integer>
+</dict>
+</array>
+</plist>"#;
+    let synthetic = system_metrics::parse_battery_plist(synthetic_array_xml)
+        .expect("array köklü sentetik ioreg çıktısı çözülmeli");
+    assert_eq!(synthetic.cycle_count, Some(42));
+    assert_eq!(synthetic.level_percent, Some(81));
+
+    let Some(xml) = real_battery_xml() else {
+        eprintln!("ATLANDI: ioreg AppleSmartBattery çıktısı yok (pilsiz masaüstü/CI makinesi)");
+        return;
+    };
     let battery = system_metrics::parse_battery_plist(&xml).expect("gerçek çıktı çözülmeli");
     let cycle_count = extract_plist_integer(&xml, "CycleCount").expect("CycleCount");
     assert_eq!(battery.cycle_count, u32::try_from(cycle_count).ok());
