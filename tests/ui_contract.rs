@@ -1480,7 +1480,7 @@ fn disk_map_pane_contract() {
     );
     let tw = include_str!("../ui/tw.config.js");
     assert!(
-        tw.contains("\"ui/diskmap.js\""),
+        tw.contains("\"ui/diskmap.js\"") || tw.contains("\"ui/*.js\""),
         "Tailwind içerik taraması diskmap.js'i kapsamalı"
     );
 }
