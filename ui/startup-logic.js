@@ -27,5 +27,25 @@
     return named.slice(0, 2).map(spaced).map(capitalized).join(' ') || raw;
   }
 
-  return { friendlyStartupName };
+  function foldSearch(text) {
+    return String(text ?? '')
+      .trim()
+      .replace(/[İIı]/g, 'i')
+      .toLocaleLowerCase('tr-TR');
+  }
+
+  /**
+   * Başlangıç öğesi arama eşleşmesi: etiket, okunur ad, program ve dosya yolunda Türkçe harf
+   * duyarsız alt dize arar (`İ`/`I`/`ı` → `i`). Boş sorgu tüm öğeleri geçirir.
+   */
+  function matchesStartupItem(item, query) {
+    if (!item || typeof item !== 'object') return false;
+    const needle = foldSearch(query);
+    if (!needle) return true;
+    const label = String(item.label ?? '');
+    return [label, friendlyStartupName(label), item.program, item.path]
+      .some((field) => foldSearch(field).includes(needle));
+  }
+
+  return { friendlyStartupName, matchesStartupItem };
 });

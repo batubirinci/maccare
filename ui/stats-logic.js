@@ -69,5 +69,19 @@
     return seen.size + alone;
   }
 
-  return { splitByDisposal, freesSpace, disposalLabel, trashedNoteText, countOperations };
+  /**
+   * Filtre özet satırı: zaman aralığını ve etkinse günlük tablosuna uygulanan kategori filtresini
+   * birlikte söyler (KPI kartları zaman aralığını izler, kategori yalnız günlüğü süzer).
+   */
+  function statsFilterSummaryText(range, category, categoryLabel) {
+    const is30 = range === '30';
+    const hasCategory = !!category && category !== 'all';
+    if (!hasCategory) {
+      return is30 ? 'Son 30 günlük veriler filtrelendi' : 'Tüm geçmiş görüntüleniyor';
+    }
+    const rangeLabel = is30 ? 'Son 30 gün' : 'Tüm zamanlar';
+    return `${rangeLabel} · Günlük: ${categoryLabel || category}`;
+  }
+
+  return { splitByDisposal, freesSpace, disposalLabel, trashedNoteText, countOperations, statsFilterSummaryText };
 });
