@@ -9,7 +9,7 @@
 // 8) Önizleme/denetim araçları backend `toggleable` alanını kullanır ve Sistem İzleme/Başlangıç komutlarını taklit eder.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
@@ -124,4 +124,91 @@ test('R6.2: denetim ve önizleme araçları backend DTO paritesini korur', () =>
   assert.ok(auditJs.includes('toggleable:') && !auditJs.includes('canToggle:'), 'ui-layout-audit.js toggleable kullanmalı');
   assert.ok(stubJs.includes('scan_startup') && stubJs.includes('set_startup_item_enabled'), 'ui-preview-stub.js Başlangıç komutlarını taklit etmeli');
   assert.ok(stubJs.includes('memoryBytes') && stubJs.includes('levelPercent'), 'ui-preview-stub.js Sistem İzleme verilerini taklit etmeli');
+});
+
+// --- Faz 2 EDD Rubriği (E1.1 – E6.1) ---
+
+test('E1.1 & E1.2: Disk Haritası yapışkan çubuğu örtüşmez ve sağ liste 1080px/800px genişlikte kesilmez', () => {
+  const dmStart = indexHtml.indexOf('id="view-disk-haritasi"');
+  const dmEnd = indexHtml.indexOf('id="view-tarayici-temizligi"', dmStart);
+  const dmPane = indexHtml.slice(dmStart, dmEnd);
+  assert.ok(!dmPane.includes('grid-template-columns: minmax(0, 3fr) minmax(0, 2fr)'), 'sağ liste 3fr/2fr oranıyla daraltılmamalı');
+  assert.ok(!dmPane.includes('style="height: 440px;"'), 'harita sabit 440px yerine duyarlı clamp yüksekliği kullanmalı');
+  assert.ok(!dmPane.includes('style="max-height: 440px;"'), 'sağ liste sabit 440px inline max-height ile kesilmemeli');
+  assert.ok(dmPane.includes('dm-list-panel'), 'sağ liste .dm-list-panel sınıfıyla duyarlı yönetilmeli');
+  assert.ok(indexHtml.includes('.dm-list-panel') && indexHtml.includes('max-height: none'), 'yığınlı düzende sağ liste kesilmemeli');
+
+  const dmBarStart = dmPane.indexOf('id="dmStickyBar"');
+  const dmBar = dmPane.slice(dmBarStart, dmPane.indexOf('</footer>', dmBarStart));
+  assert.ok(dmBar.includes('maccare-sticky-note') && dmBar.includes('flex-1 min-w-0'), '#dmStickyBar notu satırı paylaşarak yüksekliği küçültmeli');
+});
+
+test('E2.1: Çift Dosyalar ekranında mükerrer "Seçimi temizle" düğmesi yoktur', () => {
+  const dupStart = indexHtml.indexOf('id="view-cift-dosyalar"');
+  const dupEnd = indexHtml.indexOf('id="view-fotograflar"', dupStart);
+  const dupPane = indexHtml.slice(dupStart, dupEnd);
+  assert.ok(!dupPane.includes('id="dupSelectNoneBtn"'), 'mükerrer #dupSelectNoneBtn kaldırılmalı');
+  assert.ok(!appJs.includes('dupSelectNoneBtn'), 'app.js içinde ölü dupSelectNoneBtn kalmamalı');
+  assert.ok(dupPane.includes('id="dupSelectAllBtn"'), 'tek toplu seçim/temizle anahtarı #dupSelectAllBtn korunmalı');
+  const recPos = dupPane.indexOf('id="dupSelectRecommendedBtn"');
+  const allPos = dupPane.indexOf('id="dupSelectAllBtn"');
+  const hintPos = dupPane.indexOf('id="dupSelectAllHint"');
+  assert.ok(recPos < allPos && allPos < hintPos, 'ipucu metni düğme satırının altında durmalı');
+});
+
+test('E3.1: Fotoğraflar bulgu özeti kartlarında "Karanlık" kartı 4\'lü quad ızgarada yer alır ve app.js doldurur', () => {
+  const photosStart = indexHtml.indexOf('id="view-fotograflar"');
+  const photosEnd = indexHtml.indexOf('id="view-uygulamalar"', photosStart);
+  const photosPane = indexHtml.slice(photosStart, photosEnd);
+  const summaryStart = photosPane.indexOf('aria-label="Bulgu özeti"');
+  assert.ok(summaryStart > 0, 'Bulgu özeti bölümü olmalı');
+  const hostStart = photosPane.lastIndexOf('maccare-quad-host', summaryStart);
+  assert.ok(hostStart > 0 && summaryStart - hostStart < 120, '4 kartlık Bulgu özeti .maccare-quad-host ile 3+1 yetim bırakmamalı');
+  const summaryBlock = photosPane.slice(summaryStart, photosPane.indexOf('</section>', summaryStart));
+  assert.ok(summaryBlock.includes('maccare-cards-quad'), 'Bulgu özeti maccare-cards-quad sınıfı taşımalı');
+  assert.ok(summaryBlock.includes('id="photosDarkCount"'), 'Karanlık özet kartı #photosDarkCount içermeli');
+  assert.ok(summaryBlock.includes('Karanlık'), 'Karanlık kart başlığı görünür olmalı');
+  assert.ok(appJs.includes("setText('photosDarkCount'"), 'runPhotosScan #photosDarkCount alanını doldurmalı');
+});
+
+test('E4.1: Başlangıç arama kutusu salt okunur eşleşmeleri görünür kılar, Türkçe duyarsızdır ve temizleme sunar', () => {
+  const startupStart = indexHtml.indexOf('id="view-baslangic"');
+  const startupEnd = indexHtml.indexOf('id="view-sistem-izleme"', startupStart);
+  const startupPane = indexHtml.slice(startupStart, startupEnd);
+  assert.ok(startupPane.includes('id="startupSearchClearBtn"'), 'arama kutusunda temizleme düğmesi olmalı');
+  assert.ok(appJs.includes('matchesStartupItem'), 'renderStartupList saf matchesStartupItem işlevini kullanmalı');
+  assert.ok(appJs.includes('startupReadonlyDetails') && appJs.includes('details.open ='), 'arama salt okunur eşleşmede details bölümünü açıp kapatabilmeli');
+  assert.ok(appJs.includes("event.key === 'Escape'"), 'Escape tuşu Başlangıç aramasını temizlemeli');
+});
+
+test('E5.1 & E5.2: İstatistikler kategori filtresi kapsamını açıklar ve çip/sekme hedefleri en az 32 px olur', () => {
+  const statsStart = indexHtml.indexOf('id="view-istatistikler"');
+  const statsEnd = indexHtml.indexOf('id="view-ayarlar"', statsStart);
+  const statsPane = indexHtml.slice(statsStart, statsEnd);
+  assert.ok(statsPane.includes('id="statsCategoryScopeNote"'), 'kategori filtresi kapsam notu #statsCategoryScopeNote olmalı');
+  const noteStart = statsPane.indexOf('id="statsCategoryScopeNote"');
+  const noteText = statsPane.slice(noteStart, statsPane.indexOf('</p>', noteStart));
+  assert.ok(noteText.includes('Son Temizlik Günlüğü'), 'kapsam notu kategori filtresinin Son Temizlik Günlüğü tablosunu süzdüğünü söylemeli');
+  assert.ok(appJs.includes('statsFilterSummaryText('), 'updateStatisticsUI statsFilterSummaryText kullanmalı');
+
+  assert.ok(indexHtml.includes('.maccare-chip-target') || indexHtml.includes('#statsCategoryFilter button'), 'çip/sekme hedef boyutu kuralı tanımlı olmalı');
+  const chipRuleAt = indexHtml.indexOf('#statsCategoryFilter button');
+  assert.ok(chipRuleAt > 0, '#statsCategoryFilter button hedef boyutu kuralı olmalı');
+  const chipRule = indexHtml.slice(chipRuleAt, indexHtml.indexOf('}', chipRuleAt) + 1);
+  assert.ok(chipRule.includes('min-height: 2rem'), `çip ve sekmeler en az 2rem (32 px) yüksekliğe ulaşmalı: ${chipRule}`);
+  for (const sel of ['#dmTabs [role="tab"]', '#dupTypeFilterChips button', '#photosFilterChips button', '#browserFilterChips button']) {
+    assert.ok(chipRule.includes(sel), `hedef boyutu kuralı ${sel} kapsamalı`);
+  }
+});
+
+test('E6.1: .github/workflows/ci.yml PR ve main üzerinde macOS cargo test / clippy / fmt / node --test koşar', () => {
+  const ciUrl = new URL('../../.github/workflows/ci.yml', import.meta.url);
+  assert.ok(existsSync(ciUrl), '.github/workflows/ci.yml dosyası mevcut olmalı');
+  const ci = readFileSync(ciUrl, 'utf8');
+  assert.ok(ci.includes('pull_request:'), 'PR tetikleyicisi olmalı');
+  assert.ok(/runs-on:\s*macos-/.test(ci), 'macOS koşucusu seçilmeli');
+  assert.ok(ci.includes('cargo fmt --check'), 'cargo fmt --check adımı olmalı');
+  assert.ok(ci.includes('cargo clippy --all-targets -- -D warnings'), 'cargo clippy adımı olmalı');
+  assert.ok(ci.includes('node --test'), 'node --test adımı olmalı');
+  assert.ok(ci.includes('cargo test'), 'cargo test adımı olmalı');
 });

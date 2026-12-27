@@ -166,7 +166,7 @@
    * Tarama yalnız kullanıcı tıklamasıyla başlar; bu yardımcılar yalnız görünürlüğü yönetir.
    * ======================================================================== */
   const { progressText, busyMessage, isCancelledResult, createScanSlot } = window.MacCareScanLogic;
-  const { splitByDisposal, disposalLabel, freesSpace, trashedNoteText, countOperations } = window.MacCareStatsLogic;
+  const { splitByDisposal, disposalLabel, freesSpace, trashedNoteText, countOperations, statsFilterSummaryText } = window.MacCareStatsLogic;
   const { changedFields, unsavedNote, validateForm } = window.MacCareSettingsLogic;
   const { formatBytes, formatMemoryBytes, formatDecimal, formatPercent, splitBytes, megabytesToBytes, gigabytesToBytes, bytesToMegabytes, bytesToGigabytes } = window.MacCareFormat;
   // Tek seferde tek tarama: yuvayı alan ekran bitene kadar başka ekranın taraması reddedilir.
@@ -3082,7 +3082,7 @@
 
   function setDupBusy(busy) {
     dupView.busy = busy;
-    ['dupScanBtn', 'dupRescanBtn', 'dupSelectRecommendedBtn', 'dupSelectNoneBtn', 'dupSelectFolderBtn', 'dupPresetDownloads', 'dupPresetDocuments', 'dupPresetDesktop', 'dupSortSelect'].forEach((id) => {
+    ['dupScanBtn', 'dupRescanBtn', 'dupSelectRecommendedBtn', 'dupSelectFolderBtn', 'dupPresetDownloads', 'dupPresetDocuments', 'dupPresetDesktop', 'dupSortSelect'].forEach((id) => {
       const el = document.getElementById(id);
       if (el) el.disabled = busy;
     });
@@ -3236,10 +3236,6 @@
 
     document.getElementById('dupSelectRecommendedBtn')?.addEventListener('click', () => {
       dupView.groups = dupInitGroups(dupView.groups.map((g) => ({ files: g.files, keep: g.recommended })));
-      renderDupResults();
-    });
-    document.getElementById('dupSelectNoneBtn')?.addEventListener('click', () => {
-      dupView.groups.forEach((g) => { g.included = false; });
       renderDupResults();
     });
     document.getElementById('dupSelectAllBtn')?.addEventListener('click', () => {
@@ -3426,6 +3422,7 @@
       const totalBytes = currentPhotos.reduce((acc, p) => acc + (p.sizeBytes ?? p.size_bytes ?? 0), 0);
       const similarCount = currentPhotoSimilarGroups.reduce((acc, g) => acc + (Array.isArray(g) ? g.length : 0), 0);
       const blurryCount = currentPhotos.filter((p) => p.blurry).length;
+      const darkCount = currentPhotos.filter((p) => p.dark).length;
       const screenshotCount = currentPhotos.filter((p) => isScreenshotPhoto(p)).length;
 
       // Taranmayan HEIC/HEIF ve okunamayan öğeler sessizce kaybolmaz: ilk üç satır yazılır, kalanı sayılır.
@@ -3442,6 +3439,7 @@
       setText('photosSimilarCount', `${currentPhotoSimilarGroups.length} grup · ${similarCount} fotoğraf`);
       setText('photosScreenshotCount', `${screenshotCount} dosya`);
       setText('photosBlurryCount', `${blurryCount} bulanık fotoğraf`);
+      setText('photosDarkCount', `${darkCount} karanlık fotoğraf`);
       const unreadableCount = currentPhotos.filter((p) => p.error).length;
       setText('photosScanSummary', currentPhotos.length === 0 ? 'Seçili konumda fotoğraf bulunamadı; başka bir klasör seçebilirsiniz.' : `${currentPhotos.length.toLocaleString('tr-TR')} fotoğraf · ${formatBytes(totalBytes)}${unreadableCount ? ` · ${unreadableCount} okunamadı` : ''}`);
 
@@ -4181,8 +4179,9 @@
   let startupItems = [];
   let startupScanIssues = [];
   let startupSearchQuery = '';
+  let startupReadonlyWasOpen = null;
   let startupBusy = false;
-  const { friendlyStartupName } = window.MacCareStartupLogic;
+  const { friendlyStartupName, matchesStartupItem } = window.MacCareStartupLogic;
 
   function startupStateText(item) {
     if (item.keepAlive) return 'Sürekli çalışır';
@@ -4217,25 +4216,42 @@
     if (!container) return;
     const active = document.activeElement;
     const focusIndex = active && container.contains(active) ? active.dataset.startupIndex : null;
-    const query = startupSearchQuery.trim().toLowerCase();
-    const matches = (item) => !query
-      || item.label.toLowerCase().includes(query)
-      || friendlyStartupName(item.label).toLowerCase().includes(query);
+    const query = startupSearchQuery.trim();
+    const clearBtn = document.getElementById('startupSearchClearBtn');
+    if (clearBtn) clearBtn.hidden = !query;
+    const matches = (item) => matchesStartupItem(item, query);
     const indexed = startupItems.map((item, index) => ({ item, index }));
     const visible = indexed.filter(({ item }) => !String(item.path || '').startsWith('/System/'));
     const toggleable = visible.filter(({ item }) => item.toggleable && matches(item));
     const readonly = visible.filter(({ item }) => !item.toggleable && matches(item));
 
+    const emptyToggleableText = !query
+      ? 'Aç/kapatılabilir başlangıç öğesi bulunamadı.'
+      : (readonly.length > 0
+        ? `Aç/kapatılabilir öğelerde eşleşme yok; aşağıdaki salt okunur arka plan hizmetlerinde ${readonly.length} eşleşme bulundu.`
+        : 'Aramayla eşleşen öğe yok.');
     container.innerHTML = toggleable.length
       ? `<ul class="flex flex-col gap-3">${toggleable.map(({ item, index }) => startupToggleRow(item, index)).join('')}</ul>`
-      : `<p class="p-4 rounded-xl bg-[#FFF8EC] border border-[#2C3442]/20 font-body-md text-body-md text-on-surface-variant">${query ? 'Aramayla eşleşen öğe yok.' : 'Aç/kapatılabilir başlangıç öğesi bulunamadı.'}</p>`;
+      : `<p class="p-4 rounded-xl bg-[#FFF8EC] border border-[#2C3442]/20 font-body-md text-body-md text-on-surface-variant">${emptyToggleableText}</p>`;
     const badge = document.getElementById('startupCountBadge');
     if (badge) badge.textContent = `${toggleable.length} öğe`;
     const readonlyList = document.getElementById('startupReadonlyList');
     if (readonlyList) {
-      readonlyList.innerHTML = readonly
-        .map(({ item }) => `<li class="truncate" title="${escapeAttr(item.path)}">${escapeHtml(friendlyStartupName(item.label))} <span class="text-on-surface-variant">· ${escapeHtml(item.label)}</span></li>`)
-        .join('');
+      readonlyList.innerHTML = readonly.length
+        ? readonly
+          .map(({ item }) => `<li class="truncate" title="${escapeAttr(item.path)}">${escapeHtml(friendlyStartupName(item.label))} <span class="text-on-surface-variant">· ${escapeHtml(item.label)}</span></li>`)
+          .join('')
+        : `<li class="text-on-surface-variant">${query ? 'Aramayla eşleşen salt okunur hizmet yok.' : 'Salt okunur arka plan hizmeti bulunamadı.'}</li>`;
+    }
+    const details = document.getElementById('startupReadonlyDetails');
+    if (details) {
+      if (query) {
+        if (startupReadonlyWasOpen === null) startupReadonlyWasOpen = details.open;
+        if (readonly.length > 0) details.open = true;
+      } else if (startupReadonlyWasOpen !== null) {
+        details.open = startupReadonlyWasOpen;
+        startupReadonlyWasOpen = null;
+      }
     }
     const summary = document.querySelector('#startupReadonlyDetails summary');
     if (summary) summary.textContent = `Arka plan hizmetleri (salt okunur) — ${readonly.length}`;
@@ -4307,11 +4323,26 @@
     const scanBtn = document.getElementById('startupScanBtn');
     const container = document.getElementById('startupListContainer');
     const searchInput = document.getElementById('startupSearchInput');
+    const clearBtn = document.getElementById('startupSearchClearBtn');
+
+    const clearSearch = (focusInput) => {
+      startupSearchQuery = '';
+      if (searchInput) searchInput.value = '';
+      renderStartupList();
+      if (focusInput && searchInput) searchInput.focus();
+    };
 
     searchInput?.addEventListener('input', () => {
       startupSearchQuery = searchInput.value || '';
       renderStartupList();
     });
+    searchInput?.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && (searchInput.value || startupSearchQuery)) {
+        event.preventDefault();
+        clearSearch(false);
+      }
+    });
+    clearBtn?.addEventListener('click', () => clearSearch(true));
 
     scanBtn?.addEventListener('click', async () => {
       if (startupBusy) return;
@@ -4327,6 +4358,7 @@
         startupItems = Array.isArray(result.items) ? result.items : [];
         startupScanIssues = Array.isArray(result.issues) ? result.issues : [];
         startupSearchQuery = '';
+        startupReadonlyWasOpen = null;
         if (searchInput) searchInput.value = '';
         startupBusy = false;
         renderStartupList();
@@ -4339,7 +4371,11 @@
     });
 
     document.getElementById('startupRescanBtn')?.addEventListener('click', () => {
-      if (!startupBusy) resetScanFlow('view-baslangic');
+      if (startupBusy) return;
+      startupSearchQuery = '';
+      startupReadonlyWasOpen = null;
+      if (searchInput) searchInput.value = '';
+      resetScanFlow('view-baslangic');
     });
 
     // Anahtarlar: liste her çizimde yenilenir, dinleyici bir kez bağlanır.
@@ -4659,7 +4695,8 @@
     if (trashedNote) trashedNote.textContent = trashedNoteText(split.trashed, formatBytes);
     const filterSummary = document.getElementById('statsFilterSummary');
     if (filterSummary) {
-      filterSummary.textContent = statsFilterRange === '30' ? 'Son 30 günlük veriler filtrelendi' : 'Tüm geçmiş görüntüleniyor';
+      const catLabel = statsActiveCategory === 'all' ? '' : statsCategoryName(statsActiveCategory);
+      filterSummary.textContent = statsFilterSummaryText(statsFilterRange, statsActiveCategory, catLabel);
     }
 
     const eqEl = document.getElementById('statsEquivalence');

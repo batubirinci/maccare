@@ -469,6 +469,7 @@ fn startup_is_a_simple_toggle_list() {
     let pane = pane_body(INDEX_HTML, "view-baslangic");
     for id in [
         "startupSearchInput",
+        "startupSearchClearBtn",
         "startupListContainer",
         "startupCountBadge",
         "startupReadonlyDetails",
@@ -537,6 +538,7 @@ fn browser_filter_chip_contract() {
 fn stats_category_filter_contract() {
     let pane = pane_body(INDEX_HTML, "view-istatistikler");
     require_id(pane, "statsCategoryFilter");
+    require_id(pane, "statsCategoryScopeNote");
     require_id(pane, "statsCatAll");
     for category in [
         "Önbellek",
@@ -1020,6 +1022,7 @@ fn duplicate_results_are_plain_language_single_renderer() {
         "dupOrigCard",
         "dupCopiesList",
         "dupSmartHint",
+        "dupSelectNoneBtn",
     ] {
         assert!(
             !pane.contains(&format!("id=\"{gone}\"")),
@@ -1030,7 +1033,7 @@ fn duplicate_results_are_plain_language_single_renderer() {
         "dupScanBtn",
         "dupGroupsList",
         "dupSelectRecommendedBtn",
-        "dupSelectNoneBtn",
+        "dupSelectAllBtn",
         "dupIssuesNote",
         "dupRescanBtn",
     ] {
@@ -1184,6 +1187,7 @@ fn remaining_scan_screens_reveal_results_after_scan() {
                 "photosReviewPanel",
                 "photosStickyBar",
                 "photosSimilarCount",
+                "photosDarkCount",
             ]
             .as_slice(),
         ),

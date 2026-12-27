@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const { splitByDisposal, freesSpace, disposalLabel, trashedNoteText, countOperations } = require('../../ui/stats-logic.js');
+const { splitByDisposal, freesSpace, disposalLabel, trashedNoteText, countOperations, statsFilterSummaryText } = require('../../ui/stats-logic.js');
 
 const row = (bytes, disposal, kind = 'QuickClean') => ({ bytes, disposal, kind });
 
@@ -72,4 +72,22 @@ test('işlem sayısı aynı eylemin kategori satırlarını tek sayar; numarası
   // İki ayrı işlem + iki numarasız eski satır.
   assert.equal(countOperations([{ operationId: 7 }, { operationId: 7 }, { operationId: 8 }, { operationId: 0 }, {}]), 4);
   assert.equal(countOperations([null, { operationId: 3 }]), 1);
+});
+
+test('E5.1: filtre özeti zaman aralığı ile günlük kategori filtresini birlikte yansıtır', () => {
+  assert.equal(typeof statsFilterSummaryText, 'function', 'statsFilterSummaryText dışa açılmalı');
+  assert.equal(statsFilterSummaryText('all', 'all'), 'Tüm geçmiş görüntüleniyor');
+  assert.equal(statsFilterSummaryText('30', 'all'), 'Son 30 günlük veriler filtrelendi');
+  assert.equal(
+    statsFilterSummaryText('all', 'Önbellek', 'Uygulama önbellekleri'),
+    'Tüm zamanlar · Günlük: Uygulama önbellekleri',
+  );
+  assert.equal(
+    statsFilterSummaryText('30', 'Önbellek', 'Uygulama önbellekleri'),
+    'Son 30 gün · Günlük: Uygulama önbellekleri',
+  );
+  assert.equal(
+    statsFilterSummaryText('all', 'Tarayıcı'),
+    'Tüm zamanlar · Günlük: Tarayıcı',
+  );
 });
