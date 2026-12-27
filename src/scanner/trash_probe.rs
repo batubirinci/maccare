@@ -1,6 +1,13 @@
-use std::{io, path::Path};
+use std::{
+    ffi::CString,
+    io,
+    os::{fd::AsRawFd, unix::ffi::OsStrExt},
+    path::{Component, Path, PathBuf},
+};
 
 use cap_std::fs::{Dir, MetadataExt};
+
+use super::selected::SelectedRoot;
 
 pub const TRASH_ACCESS_GUIDANCE: &str = "MacCare Çöp Sepeti'ne erişemiyor. Sistem Ayarları → Gizlilik ve Güvenlik → Tam Disk Erişimi'nden MacCare'i açın ve yeniden deneyin.";
 
@@ -10,6 +17,209 @@ pub const TRASH_MISSING: &str = "Çöp Sepeti klasörü (~/.Trash) bulunamadı. 
 
 pub const TRASH_NOT_VERIFIED: &str =
     "Çöp Sepeti doğrulanmış bir klasör değil ya da başka bir diskte";
+
+pub const EXTERNAL_ANALYSIS_ONLY: &str = "selected folder is on another device; analysis only";
+
+/// Doğrulanmış Çöp Sepeti hedefi: ev klasöründeki `~/.Trash` ya da harici birimin
+/// kendi `/Volumes/<ad>/.Trashes/<uid>` klasörü. Hedef aygıt her zaman kaynakla aynıdır.
+#[allow(dead_code)]
+pub struct VerifiedTrash {
+    /// Göreli `rename_exclusive` taban dizini (`home` veya doğrulanmış birim kökü).
+    pub base: Dir,
+    /// `base` altında Çöp klasörünün göreli yolu (`.Trash` veya `.Trashes/<uid>`).
+    pub rel_dir: PathBuf,
+    /// Doğrulanmış `(dev, ino)` kimliği (`.Trash` veya `.Trashes/<uid>`).
+    pub identity: (u64, u64),
+    /// Harici birimse `.Trashes` üst klasörünün `(dev, ino)` kimliği.
+    pub parent_identity: Option<(u64, u64)>,
+}
+
+/// Yalnız `/Volumes/<tek-ad>` biçimindeki harici birim bağlama noktalarını kabul eder.
+#[allow(dead_code)]
+pub fn is_safe_external_mount_point(path: &Path) -> bool {
+    let mut parts = path.components();
+    matches!(parts.next(), Some(Component::RootDir))
+        && matches!(parts.next(), Some(Component::Normal(v)) if v == "Volumes")
+        && matches!(
+            parts.next(),
+            Some(Component::Normal(name))
+                if !name.is_empty()
+                    && name != "."
+                    && name != ".."
+                    && !name.as_bytes().contains(&0)
+        )
+        && parts.next().is_none()
+}
+
+/// `~/.Trash` için doğrulanmış `VerifiedTrash` üretir; aygıt `expected_device` ile aynı olmalıdır.
+#[allow(dead_code)]
+pub fn verify_home_trash(home: &Dir, expected_device: u64) -> io::Result<VerifiedTrash> {
+    let meta = check_trash(home)?;
+    if meta.dev() != expected_device {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            TRASH_NOT_VERIFIED,
+        ));
+    }
+    Ok(VerifiedTrash {
+        base: home.try_clone()?,
+        rel_dir: PathBuf::from(".Trash"),
+        identity: (meta.dev(), meta.ino()),
+        parent_identity: None,
+    })
+}
+
+/// Bir birim kökü altındaki `.Trashes/<uid>` klasörünü listelemeden (`fstatat` + `faccessat`)
+/// doğrular: gerçek klasör (symlink değil), aynı aygıt, sahibi `uid`, yazılabilir.
+#[allow(dead_code)]
+pub fn verify_volume_trash_at(
+    volume_root: &Dir,
+    uid: u32,
+    expected_device: u64,
+) -> io::Result<VerifiedTrash> {
+    let root_meta = volume_root.metadata(".")?;
+    if root_meta.dev() != expected_device {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            TRASH_NOT_VERIFIED,
+        ));
+    }
+    let trashes_meta = volume_root
+        .symlink_metadata(".Trashes")
+        .map_err(|_| io::Error::new(io::ErrorKind::Unsupported, EXTERNAL_ANALYSIS_ONLY))?;
+    if trashes_meta.file_type().is_symlink()
+        || !trashes_meta.is_dir()
+        || trashes_meta.dev() != expected_device
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            TRASH_NOT_VERIFIED,
+        ));
+    }
+    let rel = format!(".Trashes/{uid}");
+    let c_rel = CString::new(rel.as_bytes())
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "path contains NUL"))?;
+    let mut stat = std::mem::MaybeUninit::<libc::stat>::uninit();
+    // SAFETY: `volume_root` canlı dizin tanıtıcısı, `c_rel` NUL sonlandırmalı, `stat` yazılabilir.
+    let rc = unsafe {
+        libc::fstatat(
+            volume_root.as_raw_fd(),
+            c_rel.as_ptr(),
+            stat.as_mut_ptr(),
+            libc::AT_SYMLINK_NOFOLLOW,
+        )
+    };
+    if rc != 0 {
+        let err = io::Error::last_os_error();
+        return Err(match err.kind() {
+            io::ErrorKind::NotFound => {
+                io::Error::new(io::ErrorKind::Unsupported, EXTERNAL_ANALYSIS_ONLY)
+            }
+            _ => err,
+        });
+    }
+    // SAFETY: `fstatat` başarılı oldu ve `stat` alanlarını doldurdu.
+    let stat = unsafe { stat.assume_init() };
+    let is_dir = (stat.st_mode & libc::S_IFMT) == libc::S_IFDIR;
+    #[allow(clippy::unnecessary_cast)]
+    let uid_dev = stat.st_dev as u64;
+    #[allow(clippy::unnecessary_cast)]
+    let uid_ino = stat.st_ino as u64;
+    if !is_dir || uid_dev != expected_device || stat.st_uid != uid {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            TRASH_NOT_VERIFIED,
+        ));
+    }
+    // SAFETY: `volume_root` canlı dizin tanıtıcısı ve `c_rel` NUL sonlandırmalıdır.
+    let access = unsafe {
+        libc::faccessat(
+            volume_root.as_raw_fd(),
+            c_rel.as_ptr(),
+            libc::W_OK | libc::X_OK,
+            libc::AT_SYMLINK_NOFOLLOW,
+        )
+    };
+    if access != 0 {
+        let err = io::Error::last_os_error();
+        return Err(match err.kind() {
+            io::ErrorKind::PermissionDenied => {
+                io::Error::new(io::ErrorKind::PermissionDenied, TRASH_WRITE_DENIED)
+            }
+            _ => err,
+        });
+    }
+    Ok(VerifiedTrash {
+        base: volume_root.try_clone()?,
+        rel_dir: PathBuf::from(rel),
+        identity: (uid_dev, uid_ino),
+        parent_identity: Some((trashes_meta.dev(), trashes_meta.ino())),
+    })
+}
+
+#[cfg(target_os = "macos")]
+fn resolve_external_volume_root(root: &SelectedRoot) -> io::Result<Dir> {
+    use std::ffi::OsString;
+    use std::os::unix::ffi::OsStringExt;
+
+    let mut statfs = std::mem::MaybeUninit::<libc::statfs>::uninit();
+    // SAFETY: `root.dir` canlı dizin tanıtıcısı ve `statfs` geçerli çıktı işaretçisidir.
+    if unsafe { libc::fstatfs(root.dir.as_raw_fd(), statfs.as_mut_ptr()) } != 0 {
+        return Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            EXTERNAL_ANALYSIS_ONLY,
+        ));
+    }
+    // SAFETY: `fstatfs` başarılı oldu.
+    let statfs = unsafe { statfs.assume_init() };
+    let bytes: Vec<u8> = statfs
+        .f_mntonname
+        .iter()
+        .take_while(|&&c| c != 0)
+        .map(|&c| c as u8)
+        .collect();
+    let mount_path = PathBuf::from(OsString::from_vec(bytes));
+    if !is_safe_external_mount_point(&mount_path) {
+        return Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            EXTERNAL_ANALYSIS_ONLY,
+        ));
+    }
+    let vol_dir = super::open_verified_home(&mount_path)
+        .map_err(|_| io::Error::new(io::ErrorKind::Unsupported, EXTERNAL_ANALYSIS_ONLY))?;
+    if vol_dir.metadata(".")?.dev() != root.device {
+        return Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            EXTERNAL_ANALYSIS_ONLY,
+        ));
+    }
+    Ok(vol_dir)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn resolve_external_volume_root(_root: &SelectedRoot) -> io::Result<Dir> {
+    Err(io::Error::new(
+        io::ErrorKind::Unsupported,
+        EXTERNAL_ANALYSIS_ONLY,
+    ))
+}
+
+/// Seçili kök için doğrulanmış Çöp Sepeti hedefini çözer:
+/// - Ev diskiyle aynı aygıttaysa `~/.Trash`
+/// - Harici birimdeyse çekirdekçe doğrulanmış `/Volumes/<ad>/.Trashes/<uid>`
+/// - Doğrulanamazsa kapalı kalır (`Unsupported`: yalnız analiz).
+#[allow(dead_code)]
+pub fn resolve_trash_for_root(home: &Dir, root: &SelectedRoot) -> io::Result<VerifiedTrash> {
+    let home_device = home.metadata(".")?.dev();
+    if root.device == home_device {
+        return verify_home_trash(home, root.device);
+    }
+    let volume_root = resolve_external_volume_root(root)?;
+    // SAFETY: `geteuid` her zaman geçerli etkin kullanıcı kimliğini döndürür.
+    let uid = unsafe { libc::geteuid() };
+    verify_volume_trash_at(&volume_root, uid, root.device)
+        .map_err(|_| io::Error::new(io::ErrorKind::Unsupported, EXTERNAL_ANALYSIS_ONLY))
+}
 
 /// `.Trash` aygıtı ev klasörüyle aynı olmalı; değilse okuma ve silme reddedilir.
 pub fn require_same_device(trash_device: u64, home_device: u64) -> io::Result<()> {

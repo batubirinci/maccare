@@ -454,28 +454,32 @@ pub(crate) fn trash_disk_map_items_with_mode(
     mode: DisposalMode,
 ) -> io::Result<DiskTrashReportDto> {
     let home_dir = scanner::open_verified_home(home)?;
-    if mode == DisposalMode::Trash {
-        scanner::trash_probe::check_trash(&home_dir)?;
-    }
-    let home_device = home_dir.metadata(".")?.dev();
     // ponytail: STATES kilidi taşıma/silme (ön tarama + güvenli sıfırlama
     // dahil) boyunca tutulur; büyük klasörde diğer Disk Haritası komutları
     // bekler. Durumu çıkarıp sonra geri koymak gerekirse kilit daraltılır.
     let mut states = STATES
         .lock()
         .map_err(|_| io::Error::other("tarama durumu okunamadı; yeniden tarayın"))?;
-    let state = states
-        .as_mut()
-        .and_then(|m| m.get_mut(&scan_id))
-        .ok_or_else(not_found)?;
-    if state.root.device != home_device {
-        return Err(io::Error::new(
-            io::ErrorKind::Unsupported,
-            "Bu klasör başka bir diskte; yalnız analiz yapılabilir",
-        ));
-    }
+    let state = match states.as_mut().and_then(|m| m.get_mut(&scan_id)) {
+        Some(state) => state,
+        None => {
+            if mode == DisposalMode::Trash {
+                scanner::trash_probe::check_trash(&home_dir)?;
+            }
+            return Err(not_found());
+        }
+    };
+    let mut backend = SystemTrash::for_root(&home_dir, &state.root, mode).map_err(|err| {
+        if err.kind() == io::ErrorKind::Unsupported {
+            io::Error::new(
+                io::ErrorKind::Unsupported,
+                "Bu klasör başka bir diskte; yalnız analiz yapılabilir",
+            )
+        } else {
+            err
+        }
+    })?;
     state.root.revalidate_identity()?;
-    let mut backend = SystemTrash::with_mode(mode);
     let mut report = DiskTrashReportDto::default();
     let mut moved_sizes = Vec::new();
     for segments in paths {

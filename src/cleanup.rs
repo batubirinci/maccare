@@ -13,6 +13,7 @@ use crate::{
         self, FileCandidate, FileIdentity,
         apps::{self, AppBundle},
         selected::{SelectedFile, SelectedRoot},
+        trash_probe::VerifiedTrash,
     },
 };
 use cap_std::fs::{Dir, MetadataExt};
@@ -25,6 +26,9 @@ pub trait TrashBackend {
 pub struct SystemTrash {
     next_name: AtomicU64,
     mode: DisposalMode,
+    /// Harici birimde doğrulanmış birim-başına Çöp Sepeti (`/Volumes/<ad>/.Trashes/<uid>`)
+    /// ya da testlerde geçici birim kökü hedefi. `None` iken `~/.Trash` kullanılır.
+    trash_target: Option<VerifiedTrash>,
 }
 
 impl TrashBackend for SystemTrash {
@@ -40,6 +44,39 @@ impl SystemTrash {
             mode,
             ..Self::default()
         }
+    }
+
+    /// Önceden doğrulanmış birim-başına Çöp Sepeti hedefiyle yalnız `Trash` biçiminde kurar.
+    #[allow(dead_code)]
+    pub fn with_verified_trash(target: VerifiedTrash) -> Self {
+        Self {
+            mode: DisposalMode::Trash,
+            trash_target: Some(target),
+            ..Self::default()
+        }
+    }
+
+    /// Seçili kök için güvenli taşıma/silme arka ucu oluşturur:
+    /// - Ev diskiyle aynı aygıttaysa tüm biçimler çalışır (`Trash` -> `~/.Trash`).
+    /// - Farklı aygıttaysa yalnız `Trash` biçimi VE doğrulanmış `/Volumes/<ad>/.Trashes/<uid>`
+    ///   varsa kabul edilir; aksi halde analiz-only (`Unsupported`) olarak reddedilir.
+    #[allow(dead_code)]
+    pub fn for_root(home: &Dir, root: &SelectedRoot, mode: DisposalMode) -> io::Result<Self> {
+        let home_device = home.metadata(".")?.dev();
+        if root.device == home_device {
+            if mode == DisposalMode::Trash {
+                scanner::trash_probe::check_trash(home)?;
+            }
+            return Ok(Self::with_mode(mode));
+        }
+        if mode != DisposalMode::Trash {
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                scanner::trash_probe::EXTERNAL_ANALYSIS_ONLY,
+            ));
+        }
+        let target = scanner::trash_probe::resolve_trash_for_root(home, root)?;
+        Ok(Self::with_verified_trash(target))
     }
 
     pub fn move_to_trash_with_hook(
@@ -176,18 +213,27 @@ impl SystemTrash {
             )
             .map(|_| ());
         }
-        // `~/.Trash` is never opened: macOS TCC blocks reading it without Full
-        // Disk Access but allows renaming into it. The destination is resolved
-        // relative to the verified home descriptor and checked with lstat-style
-        // `fstatat` before and after the exclusive rename.
-        let trash_meta = scanner::trash_probe::check_trash(home)?;
-        if trash_meta.dev() != source_device {
+        // `~/.Trash` veya harici birimin `/Volumes/<ad>/.Trashes/<uid>` klasörü asla
+        // açılıp listelenmez: göreli `rename_exclusive` öncesinde ve sonrasında
+        // `fstatat(AT_SYMLINK_NOFOLLOW)` ile kimlik ve aygıt sabitliği doğrulanır.
+        let owned_home_target;
+        let trash = match &self.trash_target {
+            Some(target) => target,
+            None => {
+                owned_home_target = scanner::trash_probe::verify_home_trash(home, source_device)?;
+                &owned_home_target
+            }
+        };
+        if trash.identity.0 != source_device {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
                 scanner::trash_probe::TRASH_NOT_VERIFIED,
             ));
         }
-        let trash_identity = (trash_meta.dev(), trash_meta.ino());
+        let trash_identity = trash.identity;
+        let parent_identity = trash.parent_identity;
+        let trash_rel = trash.rel_dir.clone();
+        let trash_base = trash.base.try_clone()?;
         after_revalidation();
         verify(parent, name)?;
         let leaf = Path::new(&name)
@@ -202,15 +248,13 @@ impl SystemTrash {
                 std::process::id(),
                 self.next_name.fetch_add(1, Ordering::Relaxed),
             );
-            let unique = format!(
-                ".Trash/{prefix}{}",
-                fit_leaf(&leaf, NAME_MAX - prefix.len())
-            );
+            let unique_name = format!("{prefix}{}", fit_leaf(&leaf, NAME_MAX - prefix.len()));
+            let unique = trash_rel.join(unique_name);
             verify(parent, name)?;
             let source = parent.symlink_metadata(name)?;
             source_identity = (source.dev(), source.ino());
             before_rename();
-            match rename_exclusive(parent, name, home, unique.as_ref()) {
+            match rename_exclusive(parent, name, &trash_base, unique.as_os_str()) {
                 Ok(()) => {
                     destination = Some(unique);
                     break;
@@ -225,17 +269,22 @@ impl SystemTrash {
                 "could not reserve a unique Trash name",
             )
         })?;
-        let destination = std::ffi::OsStr::new(&destination);
-        let trash_unchanged = lstat_identity(home, std::ffi::OsStr::new(".Trash"))
-            .is_ok_and(|(identity, is_dir)| is_dir && identity == trash_identity);
-        let moved_identity = lstat_identity(home, destination).map(|(identity, _)| identity);
+        let destination = destination.as_os_str();
+        let parent_unchanged = parent_identity.is_none_or(|expected| {
+            lstat_identity(&trash_base, std::ffi::OsStr::new(".Trashes"))
+                .is_ok_and(|(identity, is_dir)| is_dir && identity == expected)
+        });
+        let trash_unchanged = parent_unchanged
+            && lstat_identity(&trash_base, trash_rel.as_os_str())
+                .is_ok_and(|(identity, is_dir)| is_dir && identity == trash_identity);
+        let moved_identity = lstat_identity(&trash_base, destination).map(|(identity, _)| identity);
         if !trash_unchanged || moved_identity.as_ref().ok() != Some(&source_identity) {
             let reason = if trash_unchanged {
                 "moved item identity mismatch"
             } else {
                 "Trash changed during move"
             };
-            return match rename_exclusive(home, destination, parent, name) {
+            return match rename_exclusive(&trash_base, destination, parent, name) {
                 Ok(()) => Err(io::Error::other(format!("{reason}; restored to source"))),
                 Err(restore_error) => Err(io::Error::other(format!(
                     "{reason}; restore failed; item remains at {}: {restore_error}",
@@ -244,6 +293,27 @@ impl SystemTrash {
             };
         }
         Ok(())
+    }
+
+    /// Test kancasıyla seçili dosya taşıma (birim-başına Çöp Sepeti TOCTOU geri alma testi için).
+    #[allow(dead_code)]
+    pub fn move_selected_with_hooks(
+        &mut self,
+        home: &Dir,
+        root: &SelectedRoot,
+        file: &SelectedFile,
+        after_revalidation: impl FnOnce(),
+        mut before_rename: impl FnMut(),
+    ) -> io::Result<()> {
+        let (parent, name) = root.open_parent(file)?;
+        self.move_verified(
+            home,
+            &parent,
+            &name,
+            file.identity.device,
+            |directory, leaf| scanner::selected::verify_leaf(directory, leaf, file),
+            (after_revalidation, &mut before_rename),
+        )
     }
 }
 
@@ -276,6 +346,11 @@ pub trait SelectedTrashBackend {
         root: &SelectedRoot,
         file: &SelectedFile,
     ) -> io::Result<()>;
+
+    /// Yalnız aynı aygıtta doğrulanmış birim-başına Çöp Sepeti taşıyan arka uçlar için `true`.
+    fn supports_external_trash(&self, _root: &SelectedRoot) -> bool {
+        false
+    }
 }
 
 /// A frozen cleanup operation, grouped by duplicate keeper.
@@ -298,15 +373,15 @@ impl SelectedTrashBackend for SystemTrash {
         root: &SelectedRoot,
         file: &SelectedFile,
     ) -> io::Result<()> {
-        let (parent, name) = root.open_parent(file)?;
-        self.move_verified(
-            home,
-            &parent,
-            &name,
-            file.identity.device,
-            |directory, leaf| scanner::selected::verify_leaf(directory, leaf, file),
-            (|| {}, &mut || {}),
-        )
+        self.move_selected_with_hooks(home, root, file, || {}, || {})
+    }
+
+    fn supports_external_trash(&self, root: &SelectedRoot) -> bool {
+        self.mode == DisposalMode::Trash
+            && self
+                .trash_target
+                .as_ref()
+                .is_some_and(|target| target.identity.0 == root.device)
     }
 }
 
@@ -477,7 +552,7 @@ pub fn move_selected_plan(
         ));
     }
     let home_device = home.metadata(".")?.dev();
-    if root.device != home_device {
+    if root.device != home_device && !backend.supports_external_trash(root) {
         return Err(io::Error::new(
             io::ErrorKind::Unsupported,
             "selected folder is on another device; analysis only",
