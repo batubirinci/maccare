@@ -4,7 +4,25 @@
 
 use std::collections::HashSet;
 
-const APP_JS: &str = include_str!("../ui/app.js");
+const APP_JS: &str = concat!(
+    include_str!("../ui/app.js"),
+    "\n",
+    include_str!("../ui/views-browser.js"),
+    "\n",
+    include_str!("../ui/views-duplicates.js"),
+    "\n",
+    include_str!("../ui/views-photos.js"),
+    "\n",
+    include_str!("../ui/views-apps.js"),
+    "\n",
+    include_str!("../ui/views-startup.js"),
+    "\n",
+    include_str!("../ui/views-system.js"),
+    "\n",
+    include_str!("../ui/views-stats.js"),
+    "\n",
+    include_str!("../ui/views-settings.js"),
+);
 const DISKMAP_JS: &str = include_str!("../ui/diskmap.js");
 const DISKMAP_LOGIC_JS: &str = include_str!("../ui/diskmap-logic.js");
 const TAILWIND_CSS: &str = include_str!("../ui/assets/vendor/tailwind.css");
@@ -1132,10 +1150,10 @@ fn csp_script_src_forbids_inline_scripts() {
     // Satır içi betik ve olay işleyici özniteliği olmadan CSP sıkı kalabilir.
     assert_eq!(
         INDEX_HTML.matches("<script").count(),
-        11,
-        "theme-boot.js + permission-logic.js + band-logic.js + scan-logic.js + stats-logic.js + format-logic.js + startup-logic.js + settings-logic.js + app.js + diskmap-logic.js + diskmap.js"
+        19,
+        "theme-boot.js + permission-logic.js + band-logic.js + scan-logic.js + stats-logic.js + format-logic.js + startup-logic.js + settings-logic.js + app.js + 8x views-*.js + diskmap-logic.js + diskmap.js"
     );
-    assert_eq!(INDEX_HTML.matches("<script src=").count(), 11);
+    assert_eq!(INDEX_HTML.matches("<script src=").count(), 19);
     assert!(INDEX_HTML.contains("<script src=\"permission-logic.js\"></script>"));
     assert!(INDEX_HTML.contains("<script src=\"band-logic.js\"></script>"));
     assert!(INDEX_HTML.contains("<script src=\"scan-logic.js\"></script>"));
@@ -1144,6 +1162,21 @@ fn csp_script_src_forbids_inline_scripts() {
     assert!(INDEX_HTML.contains("<script src=\"startup-logic.js\"></script>"));
     assert!(INDEX_HTML.contains("<script src=\"settings-logic.js\"></script>"));
     assert!(INDEX_HTML.contains("<script src=\"app.js\"></script>"));
+    for view_script in [
+        "views-browser.js",
+        "views-duplicates.js",
+        "views-photos.js",
+        "views-apps.js",
+        "views-startup.js",
+        "views-system.js",
+        "views-stats.js",
+        "views-settings.js",
+    ] {
+        assert!(
+            INDEX_HTML.contains(&format!("<script src=\"{view_script}\"></script>")),
+            "index.html {view_script} betiğini yüklemeli"
+        );
+    }
     assert!(INDEX_HTML.contains("<script src=\"diskmap-logic.js\"></script>"));
     assert!(INDEX_HTML.contains("<script src=\"diskmap.js\"></script>"));
     for handler in ["onclick=", "onerror=", "onload=", "onchange=", "oninput="] {

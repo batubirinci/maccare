@@ -16,7 +16,21 @@ const require = createRequire(import.meta.url);
 const format = require('../../ui/format-logic.js');
 
 const indexHtml = readFileSync(new URL('../../ui/index.html', import.meta.url), 'utf8');
-const appJs = readFileSync(new URL('../../ui/app.js', import.meta.url), 'utf8');
+const SCREEN_MODULES = [
+  'views-browser.js',
+  'views-duplicates.js',
+  'views-photos.js',
+  'views-apps.js',
+  'views-startup.js',
+  'views-system.js',
+  'views-stats.js',
+  'views-settings.js',
+];
+const appCoreJs = readFileSync(new URL('../../ui/app.js', import.meta.url), 'utf8');
+const appJs = [
+  appCoreJs,
+  ...SCREEN_MODULES.map((file) => readFileSync(new URL(`../../ui/${file}`, import.meta.url), 'utf8')),
+].join('\n');
 const auditJs = readFileSync(new URL('../../tools/ui-layout-audit.js', import.meta.url), 'utf8');
 const stubJs = readFileSync(new URL('../../tools/ui-preview-stub.js', import.meta.url), 'utf8');
 
@@ -110,9 +124,8 @@ test('R4.2 & R2.2: Ayarlar Büyük dosya eşiği HTML max="10000" ile settings-l
   const pos = indexHtml.indexOf('id="prefClutterMinimumMb"');
   const tag = indexHtml.slice(indexHtml.lastIndexOf('<input', pos), indexHtml.indexOf('>', pos) + 1);
   assert.ok(tag.includes('max="10000"'), `prefClutterMinimumMb max="10000" olmalı: ${tag}`);
-  const initStart = appJs.indexOf('async function initSettingsControls(');
-  const initBody = appJs.slice(initStart, appJs.indexOf('window.MacCare =', initStart));
-  assert.ok(initBody.includes("control.removeAttribute('aria-invalid')"), 'sayı kutusu düzenlenirken aria-invalid temizlenmeli');
+  const settingsView = readFileSync(new URL('../../ui/views-settings.js', import.meta.url), 'utf8');
+  assert.ok(settingsView.includes("control.removeAttribute('aria-invalid')"), 'sayı kutusu düzenlenirken aria-invalid temizlenmeli');
 });
 
 test('R5.2: görünür HTML metninde eski "güvenli silme" ifadesi kalmamalı', () => {
@@ -244,4 +257,26 @@ test('F3A.3: koyu tema belirteç tamamlaması (P15-E9) maccare-dark bloğunu ≤
   const importantCount = (block.match(/!important/g) || []).length;
   assert.ok(darkCount <= 6, `html.dark seçici sayısı ≤6 olmalı, gelen: ${darkCount}`);
   assert.equal(importantCount, 0, `maccare-dark içinde !important kalmamalı, gelen: ${importantCount}`);
+});
+
+// --- Faz 3B-3 EDD Rubriği (legacy-egui + ui/app.js modülerleştirme) ---
+
+test('F3B.3a: eski egui katmanı Cargo.toml içinde varsayılan kapalı legacy-egui feature arkasındadır', () => {
+  const cargo = readFileSync(new URL('../../Cargo.toml', import.meta.url), 'utf8');
+  assert.ok(cargo.includes('default = []'), 'default feature boş olmalı');
+  assert.ok(cargo.includes('legacy-egui = ["dep:eframe", "dep:usvg", "dep:lyon_tessellation", "dep:egui_kittest"]'), 'legacy-egui tüm egui bağımlılıklarını kapsamalı');
+  assert.ok(cargo.includes('required-features = ["legacy-egui"]'), 'egui test hedefleri required-features ile korunmalı');
+  assert.ok(existsSync(new URL('../../docs/adr-legacy-egui.md', import.meta.url)), 'legacy-egui değerlendirme ADR belgesi olmalı');
+});
+
+test('F3B.3b: ui/app.js ekran bazlı modüllere ayrılmıştır ve tüm modüller index.html ile tw.config.js içinde kayıtlıdır', () => {
+  const coreLines = appCoreJs.split('\n').length;
+  assert.ok(coreLines < 3000, `ui/app.js çekirdek boyutu 3000 satırın altında olmalı, gelen: ${coreLines}`);
+  const twConfig = readFileSync(new URL('../../ui/tw.config.js', import.meta.url), 'utf8');
+  assert.ok(twConfig.includes('"ui/*.js"'), 'tw.config.js tüm ui/*.js modüllerini taramalı');
+  for (const mod of SCREEN_MODULES) {
+    assert.ok(indexHtml.includes(`<script src="${mod}"></script>`), `index.html ${mod} yüklemeli`);
+    const body = readFileSync(new URL(`../../ui/${mod}`, import.meta.url), 'utf8');
+    assert.ok(body.includes('window.MacCareUI'), `${mod} window.MacCareUI köprüsünü kullanmalı`);
+  }
 });

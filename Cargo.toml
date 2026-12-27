@@ -8,10 +8,17 @@ description = "An open-source macOS maintenance app"
 # src/bin/maccare-helper.rs ikinci ikilidir; `cargo run` uygulamayı başlatır.
 default-run = "maccare"
 
+[features]
+default = []
+# Eski egui arayüzü (`src/app.rs`, `src/views/`, `src/charts.rs`, `src/illustration/`) ve
+# ilgili kittest paketleri; varsayılan Tauri 2 derlemesinde ve hızlı CI yolunda derlenmez.
+legacy-egui = ["dep:eframe", "dep:usvg", "dep:lyon_tessellation", "dep:egui_kittest"]
+
 [dependencies]
 blake3 = "=1.8.7"
 cap-std = "=4.0.3"
-eframe = { version = "=0.36.2", default-features = false, features = ["default_fonts", "glow", "accesskit"] }
+eframe = { version = "=0.36.2", default-features = false, features = ["default_fonts", "glow", "accesskit"], optional = true }
+egui_kittest = { version = "=0.36.2", features = ["eframe"], optional = true }
 image = { version = "=0.25.10", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "tiff"] }
 libc = "=0.2.190"
 rfd = "=0.17.2"
@@ -19,8 +26,8 @@ plist = "=1.10.1"
 serde = { version = "=1.0.229", features = ["derive"] }
 sysinfo = "=0.39.6"
 toml = "=1.1.6"
-usvg = { version = "=0.48.1", default-features = false }
-lyon_tessellation = "=1.0.22"
+usvg = { version = "=0.48.1", default-features = false, optional = true }
+lyon_tessellation = { version = "=1.0.22", optional = true }
 serde_json = "1.0"
 # protocol-asset: tauri.conf.json assetProtocol ayarının zorunlu kıldığı özellik
 # (fotoğraf lightbox'ı yalnızca salt-okunur asset protocol üzerinden okur).
@@ -40,6 +47,38 @@ objc2-foundation = { version = "=0.3.2", default-features = false, features = ["
 tauri-build = { version = "2", features = [] }
 
 [dev-dependencies]
-egui_kittest = { version = "=0.36.2", features = ["eframe"] }
 roxmltree = "=0.21.1"
 tempfile = "=3.27.0"
+
+# Eski egui katmanına bağlı entegrasyon testleri yalnız `--features legacy-egui` ile derlenir.
+[[test]]
+name = "charts"
+required-features = ["legacy-egui"]
+
+[[test]]
+name = "illustration_compile"
+required-features = ["legacy-egui"]
+
+[[test]]
+name = "illustration_rig"
+required-features = ["legacy-egui"]
+
+[[test]]
+name = "illustration_ui"
+required-features = ["legacy-egui"]
+
+[[test]]
+name = "parity_stats"
+required-features = ["legacy-egui"]
+
+[[test]]
+name = "ui"
+required-features = ["legacy-egui"]
+
+[[test]]
+name = "ui_parity"
+required-features = ["legacy-egui"]
+
+[[test]]
+name = "ui_redesign"
+required-features = ["legacy-egui"]

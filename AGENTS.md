@@ -8,7 +8,7 @@
 
 ## Product scope
 
-MacCare is an open-source Rust + Tauri 2 macOS maintenance app (HTML/CSS/JS UI in `ui/`; the old egui views in `src/views` and `src/app.rs` still compile but the window does not use them) inspired by the user's CCleaner reference. It is the application itself, not a pricing page or plan selector. Use Turkish UI copy, descriptive accessibility labels, and a local-only design. Do not add network APIs, cloud account login, telemetry, Windows-only updaters, Recuva, or Speccy screens.
+MacCare is an open-source Rust + Tauri 2 macOS maintenance app (HTML/CSS/JS UI in `ui/`, with shared core in `ui/app.js` plus screen modules `ui/diskmap.js` and `ui/views-*.js` wired through `window.MacCareUI`; the old egui views in `src/views` and `src/app.rs` are gated behind the optional off-by-default Cargo feature `legacy-egui`) inspired by the user's CCleaner reference. It is the application itself, not a pricing page or plan selector. Use Turkish UI copy, descriptive accessibility labels, and a local-only design. Do not add network APIs, cloud account login, telemetry, Windows-only updaters, Recuva, or Speccy screens.
 
 ## Safety rules
 

@@ -4,7 +4,7 @@
 // değişkenleridir; koyu tema bu renkler için bir değişken takasıdır, ayrı `!important` yaması yoktur.
 module.exports = {
   darkMode: "class",
-  content: ["ui/index.html", "ui/app.js", "ui/diskmap.js"],
+  content: ["ui/index.html", "ui/*.js"],
   theme: {
     extend: {
       colors: {

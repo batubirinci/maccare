@@ -1,5 +1,7 @@
+#[cfg(feature = "legacy-egui")]
 #[allow(dead_code)]
 mod app;
+#[cfg(feature = "legacy-egui")]
 #[allow(dead_code)]
 mod charts;
 mod cleanup;
@@ -8,11 +10,14 @@ mod eraser;
 // kullanılır; uygulama istemci tiplerini ve sabitleri kullanır.
 #[allow(dead_code)]
 mod helper_protocol;
+#[cfg(feature = "legacy-egui")]
 #[allow(dead_code)]
 mod icons;
+#[cfg(feature = "legacy-egui")]
 #[allow(dead_code)]
 mod illustration;
 mod model;
+#[cfg(feature = "legacy-egui")]
 #[allow(dead_code)]
 mod motion;
 mod persistence;
@@ -22,8 +27,10 @@ mod system_metrics;
 mod tauri_commands;
 #[allow(dead_code)]
 mod theme;
+#[cfg(feature = "legacy-egui")]
 #[allow(dead_code)]
 mod vector;
+#[cfg(feature = "legacy-egui")]
 #[allow(dead_code)]
 mod views;
 
