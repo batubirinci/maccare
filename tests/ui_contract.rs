@@ -1266,11 +1266,25 @@ fn byte_sizes_use_turkish_decimal_format() {
     let start = format
         .find("function splitBytes(")
         .expect("splitBytes olmalı");
-    let body = &format[start..start + 900];
+    let end = format[start..]
+        .find("\n  function ")
+        .map_or(format.len(), |n| start + n);
+    let body = &format[start..end];
     assert!(body.contains("Math.pow(1000"), "{body}");
     assert!(
-        !format.contains("1024"),
-        "boyut biçimi 1024 tabanlı olmamalı"
+        !body.contains("1024"),
+        "disk/dosya boyut biçimi 1024 tabanlı olmamalı"
+    );
+    let settings_conv = &format[format
+        .find("const megabytesToBytes")
+        .expect("megabytesToBytes olmalı")..];
+    assert!(
+        !settings_conv.contains("1024"),
+        "ayar MB/GB dönüşümü 1024 tabanlı olmamalı"
+    );
+    assert!(
+        format.contains("function formatMemoryBytes("),
+        "bellek (RAM) 1024 tabanlı istisnası tek yardımcıda toplanmalı"
     );
     assert!(
         format.contains(".replace('.', ',')"),

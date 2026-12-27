@@ -38,7 +38,7 @@
       if (box.right > viewport + 1 && !el.closest('svg, .maccare-sticky-note')) out.beyond.push({ el: describe(el), right: Math.round(box.right), width: Math.round(box.width) });
       const style = getComputedStyle(el);
       const clips = style.overflowX === 'hidden' || style.textOverflow === 'ellipsis';
-      if (clips && el.scrollWidth > el.clientWidth + 1 && !el.classList.contains('truncate') && !el.classList.contains('maccare-sr-only')) {
+      if (clips && el.scrollWidth > el.clientWidth + 1 && !el.classList.contains('truncate') && !el.classList.contains('maccare-sr-only') && !el.classList.contains('maccare-sticky-note')) {
         out.clipped.push({ el: describe(el), scrollWidth: el.scrollWidth, clientWidth: el.clientWidth });
       }
       if (style.display === 'grid' && el.children.length > 1) {
@@ -131,8 +131,8 @@
       { name: 'Adobe Photoshop 2025', path: '/Applications/Adobe Photoshop 2025/Adobe Photoshop 2025.app', sizeBytes: 4.2e9, lastModifiedUnixSeconds: 1.7e9, complete: true, source: 'Shared' },
       { name: 'Demo', path: '/Users/demo/Applications/Demo.app', sizeBytes: 5e7, lastModifiedUnixSeconds: 1.7e9, complete: true, source: 'User' }], issues: [] }),
     scan_startup: () => ({ items: [
-      { label: 'com.example.helper', path: '/Users/demo/Library/LaunchAgents/com.example.helper.plist', kind: 'LaunchAgent', scope: 'User', runAtLoad: true, keepAlive: false, program: '/Applications/Example.app/Contents/MacOS/helper', enabled: true, canToggle: true },
-      { label: 'com.vendor.updater', path: '/Library/LaunchDaemons/com.vendor.updater.plist', kind: 'LaunchDaemon', scope: 'System', runAtLoad: true, keepAlive: true, program: '/Library/PrivilegedHelperTools/updater', enabled: true, canToggle: false }], issues: [] }),
+      { label: 'com.example.helper', path: '/Users/demo/Library/LaunchAgents/com.example.helper.plist', kind: 'LaunchAgent', scope: 'User', runAtLoad: true, keepAlive: false, program: '/Applications/Example.app/Contents/MacOS/helper', enabled: true, toggleable: true },
+      { label: 'com.vendor.updater', path: '/Library/LaunchDaemons/com.vendor.updater.plist', kind: 'LaunchDaemon', scope: 'System', runAtLoad: true, keepAlive: true, program: '/Library/PrivilegedHelperTools/updater', enabled: true, toggleable: false }], issues: [] }),
   };
 
   async function scanScreens() {

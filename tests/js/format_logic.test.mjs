@@ -7,6 +7,7 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const {
   formatBytes,
+  formatMemoryBytes,
   formatDecimal,
   formatPercent,
   splitBytes,
@@ -23,6 +24,15 @@ test('boyutlar Finder gibi 1000 tabanında yazılır', () => {
   assert.equal(formatBytes(494_000_000_000), '494 GB');
   assert.equal(formatBytes(8_200_000_000), '8,2 GB');
   assert.equal(formatBytes(40_000_000), '40 MB');
+});
+
+test('bellek (RAM) macOS gibi 1024 tabanında yazılır', () => {
+  assert.equal(formatMemoryBytes(0), '0 B');
+  assert.equal(formatMemoryBytes(8 * 1024 ** 3), '8 GB');
+  assert.equal(formatMemoryBytes(16 * 1024 ** 3), '16 GB');
+  assert.equal(formatMemoryBytes(18 * 1024 ** 3), '18 GB');
+  assert.equal(formatMemoryBytes(512 * 1024 ** 2), '512 MB');
+  assert.equal(formatMemoryBytes(NaN), '0 B');
 });
 
 test('boyutta gereksiz ",0" yazılmaz, ondalık virgüldür', () => {

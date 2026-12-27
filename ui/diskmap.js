@@ -413,7 +413,7 @@
       const active = tab.dataset.tab === state.tab;
       tab.setAttribute('aria-selected', active ? 'true' : 'false');
       tab.classList.toggle('bg-primary-container', active);
-      tab.classList.toggle('border', active);
+      tab.classList.add('border');
       tab.classList.toggle('border-[#2C3442]', active);
       tab.classList.toggle('bg-surface-container-lowest', !active);
       // Seçili sekmede soluk kenarlık ve hover zemini kalmaz (üzerine gelince seçili görünüm bozulmasın).

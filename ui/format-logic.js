@@ -5,7 +5,7 @@
  *
  * Disk ve dosya boyutları Finder gibi 1000 tabanlıdır (1 GB = 1.000.000.000 bayt; 494 GB'lık disk "494 GB" görünür).
  * Ondalık ayracı virgüldür, gereksiz ",0" yazılmaz; `toLocaleString`a bağlı değildir.
- * Bellek (RAM) istisnadır: macOS onu ikili tabanda (GiB) gösterir, o hesap arka uçta kalır.
+ * Bellek (RAM) istisnadır: macOS onu ikili tabanda (1024) gösterir (`formatMemoryBytes`).
  */
 (function (root, factory) {
   const api = factory();
@@ -45,6 +45,17 @@
     return `${value} ${unit}`;
   }
 
+  /** Bellek (RAM): macOS gibi 1024 tabanlı (16 GiB → "16 GB", 512 MiB → "512 MB"). */
+  function formatMemoryBytes(bytes) {
+    const size = Number.isFinite(bytes) && bytes > 0 ? bytes : 0;
+    if (size === 0) return '0 B';
+    let index = 0;
+    while (index < UNITS.length - 1 && size / Math.pow(1024, index + 1) >= 1) index += 1;
+    if (index === 0) return `${Math.round(size)} B`;
+    if (index < UNITS.length - 1 && Math.round((size / Math.pow(1024, index)) * 10) / 10 >= 1024) index += 1;
+    return `${number(size / Math.pow(1024, index))} ${UNITS[index]}`;
+  }
+
   /** Tek ondalıklı Türkçe sayı: 9,2 · 18 */
   function formatDecimal(value) {
     return number(Number(value));
@@ -66,6 +77,7 @@
 
   return {
     formatBytes,
+    formatMemoryBytes,
     formatDecimal,
     formatPercent,
     splitBytes,

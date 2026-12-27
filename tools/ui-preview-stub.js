@@ -287,10 +287,16 @@
   const helperReady = () => helper.registration === 'enabled' && helper.reachable;
   const autoGrant = (grant) => { if (options.autoGrantMs != null) setTimeout(grant, options.autoGrantMs); };
 
+  const STARTUP_ITEMS = [
+    { label: 'com.spotify.client.startuphelper', path: '/Users/demo/Library/LaunchAgents/com.spotify.client.startuphelper.plist', kind: 'LaunchAgent', runAtLoad: true, keepAlive: false, enabled: true, toggleable: true },
+    { label: 'com.docker.helper', path: '/Library/LaunchDaemons/com.docker.helper.plist', kind: 'LaunchDaemon', runAtLoad: true, keepAlive: true, enabled: true, toggleable: false },
+    { label: 'com.adobe.GC.Invoker-1.0', path: '/Library/LaunchAgents/com.adobe.GC.Invoker-1.0.plist', kind: 'LaunchAgent', runAtLoad: false, keepAlive: false, enabled: false, toggleable: true },
+  ];
+
   /* ---- taklit komutlar ---- */
   const handlers = {
-    get_battery: () => null,
-    get_system_info: () => null,
+    get_battery: () => ({ levelPercent: 82, cycleCount: 114, healthPercent: 96, temperatureC: 34.6 }),
+    get_system_info: () => ({ model: 'MacBook Pro (14 inç, 2024)', processor: 'Apple M4 Pro', memoryBytes: 16 * (1024 ** 3) }),
     get_preferences: () => (options.corruptPrefs ? { ...prefs, issue: options.corruptPrefs } : { ...prefs }),
     save_preferences({ preferences }) { prefs = { ...preferences }; return { ok: true }; },
     open_system_settings({ pane }) {
@@ -321,6 +327,14 @@
         issues: [],
       }));
     },
+    async scan_startup() {
+      return scanning(() => ({ items: STARTUP_ITEMS.map((item) => ({ ...item })), issues: [] }));
+    },
+    async set_startup_item_enabled({ label, enabled }) {
+      await delay(150);
+      STARTUP_ITEMS.forEach((item) => { if (item.label === label) item.enabled = !!enabled; });
+      return { enabled: !!enabled };
+    },
     get_statistics: () => {
       if (options.corruptLedger) {
         throw new Error('İstatistik dosyası (statistics.toml) bozuk; kayıtlar okunamıyor. İstatistikler ekranındaki "Kayıtları sil" düğmesiyle sıfırlayabilirsiniz (bozuk kayıtlar da silinir).');
@@ -341,7 +355,7 @@
         freedBytes: Math.round((2.1 + 1.2) * GB), trashedBytes: Math.round((3.9 + 4.2) * GB),
       };
     },
-    get_system_metrics: () => ({ diskUsedGb: 412, diskTotalGb: 494 }),
+    get_system_metrics: () => ({ cpuPercent: 24.5, ramUsedGb: 10.4, ramTotalGb: 16, diskUsedGb: 412, diskTotalGb: 494 }),
     pick_folder: () => null,
     open_in_finder: () => ({ ok: true }),
     cancel_disk_map_scan: () => { state.cancelled = true; },
