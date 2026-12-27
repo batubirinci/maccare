@@ -118,6 +118,18 @@ fn store_state(state: FolderState) -> u64 {
     id
 }
 
+fn peek_root(state_id: u64) -> Option<SelectedRoot> {
+    STATES.lock().ok().and_then(|states| {
+        states.as_ref().and_then(|map| {
+            map.get(&state_id).map(|state| match state {
+                FolderState::Duplicates { root, .. } | FolderState::Photos { root, .. } => {
+                    root.clone()
+                }
+            })
+        })
+    })
+}
+
 fn take_state(state_id: u64) -> Option<FolderState> {
     STATES
         .lock()
@@ -321,9 +333,15 @@ pub(crate) fn clean_duplicates_with_mode(
     mode: DisposalMode,
 ) -> std::io::Result<FolderCleanReportDto> {
     let home_dir = scanner::open_verified_home(home)?;
-    if mode == DisposalMode::Trash {
-        scanner::trash_probe::check_trash(&home_dir)?;
-    }
+    let mut backend = match peek_root(state_id) {
+        Some(ref root) => SystemTrash::for_root(&home_dir, root, mode)?,
+        None => {
+            if mode == DisposalMode::Trash {
+                scanner::trash_probe::check_trash(&home_dir)?;
+            }
+            SystemTrash::with_mode(mode)
+        }
+    };
     let FolderState::Duplicates { root, mut groups } = take_state(state_id).ok_or_else(|| {
         std::io::Error::new(std::io::ErrorKind::NotFound, "Tarama durumu bulunamadı")
     })?
@@ -379,14 +397,8 @@ pub(crate) fn clean_duplicates_with_mode(
     };
     let cancelled = AtomicBool::new(false);
     let root = root.clone();
-    let outcome = cleanup::move_selected_plan(
-        &home_dir,
-        &root,
-        &plan,
-        &cancelled,
-        |_| {},
-        &mut SystemTrash::with_mode(mode),
-    );
+    let outcome =
+        cleanup::move_selected_plan(&home_dir, &root, &plan, &cancelled, |_| {}, &mut backend);
     finish_folder_report(
         home,
         outcome,
@@ -486,9 +498,15 @@ pub(crate) fn clean_photos_with_mode(
     mode: DisposalMode,
 ) -> std::io::Result<FolderCleanReportDto> {
     let home_dir = scanner::open_verified_home(home)?;
-    if mode == DisposalMode::Trash {
-        scanner::trash_probe::check_trash(&home_dir)?;
-    }
+    let mut backend = match peek_root(state_id) {
+        Some(ref root) => SystemTrash::for_root(&home_dir, root, mode)?,
+        None => {
+            if mode == DisposalMode::Trash {
+                scanner::trash_probe::check_trash(&home_dir)?;
+            }
+            SystemTrash::with_mode(mode)
+        }
+    };
     let FolderState::Photos { root, files } = take_state(state_id).ok_or_else(|| {
         std::io::Error::new(std::io::ErrorKind::NotFound, "Tarama durumu bulunamadı")
     })?
@@ -524,14 +542,8 @@ pub(crate) fn clean_photos_with_mode(
     };
     let cancelled = AtomicBool::new(false);
     let root = root.clone();
-    let outcome = cleanup::move_selected_plan(
-        &home_dir,
-        &root,
-        &plan,
-        &cancelled,
-        |_| {},
-        &mut SystemTrash::with_mode(mode),
-    );
+    let outcome =
+        cleanup::move_selected_plan(&home_dir, &root, &plan, &cancelled, |_| {}, &mut backend);
     finish_folder_report(home, outcome, &planned_sizes, StatsCategory::Photo, mode)
 }
 
