@@ -185,6 +185,10 @@
       applyBrowserVisibilityFilters();
     }
 
+    window.addEventListener('maccare:excluded-paths-changed', () => {
+      if (!browserBusy && !lastScannedBrowserEntries.length) return;
+      renderBrowserResults([]); resetScanFlow('view-tarayici-temizligi', {focus:false});
+    });
     browserBoxes().forEach((cb) => cb.addEventListener('change', updateBrowserSelection));
     // Satırlar zaten <label>: dokunuş yereldir; yardımcı Enter tuşunu ekler.
     bindRowSelect(document.getElementById('view-tarayici-temizligi'), 'label', 'input[data-browser][data-category]');
@@ -193,7 +197,9 @@
       if (browserBusy) return;
       setBrowserBusy(true);
       try {
+        const signal = window.MacCareUI.exclusionSignal();
         const res = await runScanFlow('view-tarayici-temizligi', () => invokeTauriDetailed('scan_browser'));
+        if (signal.aborted) { resetScanFlow('view-tarayici-temizligi', {focus:false}); return; }
         if (!res || !res.ok) {
           showInvokeError(scanBtn, res);
           return;
@@ -213,6 +219,7 @@
 
     cleanBtn?.addEventListener('click', async () => {
       if (browserBusy) return;
+      const signal = window.MacCareUI.exclusionSignal();
       const selectedFilters = browserBoxes()
         .filter((cb) => cb.checked)
         .map((cb) => ({ browser: cb.getAttribute('data-browser'), category: cb.getAttribute('data-category') }));
@@ -242,7 +249,8 @@
         }
       }
 
-      const confirmed = await showConfirmModal({
+      if (signal.aborted) return;
+      const confirmed = await showConfirmModal({ signal,
         title: 'Seçilen tarayıcı verileri temizlensin mi?',
         description: `Seçili tarayıcı verileri (${selection.length} dosya) temizlenecek. Tarayıcıyı kapatmanız önerilir.`,
         warningText: [warningText, bookmarkWarning].filter(Boolean).join(' ') || null,
@@ -259,7 +267,7 @@
         cancelText: 'Vazgeç',
         disposal: true
       });
-      if (!confirmed) return;
+      if (!confirmed || signal.aborted) return;
       const mode = confirmed;
 
       MacCareMotion.setButtonBusy(cleanBtn, true, busyText(mode));
@@ -292,7 +300,9 @@
       }
 
       // Tarayıcı taraması durumsuzdur: sonuçlar görünür kalır ve sessizce tazelenir.
+      if (signal.aborted) return;
       const postScanRes = await invokeTauriDetailed('scan_browser');
+      if (signal.aborted) return;
       if (postScanRes.ok && Array.isArray(postScanRes.data?.entries)) {
         renderBrowserResults(postScanRes.data.entries);
         renderScanNotice('browserNotice', postScanRes.data.issues);

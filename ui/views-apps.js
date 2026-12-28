@@ -273,6 +273,7 @@
             <div class="flex items-center gap-2 shrink-0">
               ${app.large ? '<span class="px-2.5 py-1 rounded-lg bg-surface-container-high text-on-surface font-label-sm text-label-sm uppercase font-bold border border-ink/30 whitespace-nowrap" title="Ayarlar\'daki büyük uygulama eşiğine ulaşıyor">Büyük</span>' : ''}
               <span class="px-2.5 py-1 rounded-lg ${shared ? 'bg-surface-container-high text-on-surface' : 'bg-secondary-fixed text-on-surface'} font-label-sm text-label-sm uppercase font-bold border border-ink/30">${shared ? 'Uygulamalar klasörü' : 'Kişisel'}</span>
+              <button type="button" data-app-reset data-path="${escapeAttr(app.path)}" aria-label="${escapeAttr(app.name)} için sıfırlama önizlemesi" class="px-4 py-1.5 rounded-lg bg-surface-container-lowest border-2 border-ink font-label-md text-label-md cursor-pointer">Sıfırla</button>
               <button type="button" class="app-uninstall-btn flex items-center gap-1 px-4 py-1.5 rounded-lg bg-surface-container-lowest text-primary border-2 border-ink shadow-[2px_2px_0px_var(--c-shadow)] font-label-md text-label-md uppercase font-bold hover:bg-error-container cursor-pointer" data-path="${escapeAttr(app.path)}" aria-label="${escapeAttr(app.name)} uygulamasını kaldır">
                 <span class="material-symbols-outlined text-[16px]" aria-hidden="true">delete</span>
                 <span>Kaldır</span>

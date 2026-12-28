@@ -293,12 +293,12 @@
   }
 
   /** Back to idle (after a clean, or "Yeniden tara"). */
-  function resetScanFlow(paneId) {
+  function resetScanFlow(paneId, { focus = true } = {}) {
     const parts = scanParts(paneId);
     parts.results?.setAttribute('hidden', '');
     parts.progress?.setAttribute('hidden', '');
     parts.idle?.removeAttribute('hidden');
-    parts.idle?.querySelector('button:not([disabled])')?.focus();
+    if (focus) parts.idle?.querySelector('button:not([disabled])')?.focus();
   }
 
   /** Göstergedeki büyük sayı + küçük birim: boyuta göre MB/GB seçilir ("0,0 GB" olmaz). */
@@ -1050,6 +1050,7 @@
    * Standalone Neo-Brutalist confirmation modal controller
    */
   let modalResolveCallback = null;
+  let dismissOwnedModal = null;
   let modalDisposalActive = false;
   // Pencere kapanınca klavye odağı onu açan düğmeye döner.
   let modalReturnFocus = null;
@@ -1258,7 +1259,8 @@
    * `disposal: true` → pencere biçim menüsünü gösterir ve onayda seçilen biçimi
    * ('Trash' | 'Delete' | 'SecureDelete') döndürür; vazgeçte false. Tek onay (K4).
    */
-  function showConfirmModal({ title, description, warningText = null, details = [], confirmText = 'Onayla ve Çöp Sepeti\'ne Taşı', cancelText = 'Vazgeç', disposal = false, allowTrash = true, irreversibleText = IRREVERSIBLE_TEXT }) {
+  function showConfirmModal({ title, description, warningText = null, details = [], confirmText = 'Onayla ve Çöp Sepeti\'ne Taşı', cancelText = 'Vazgeç', disposal = false, allowTrash = true, irreversibleText = IRREVERSIBLE_TEXT, signal = null }) {
+    if (signal?.aborted || modalResolveCallback) return Promise.resolve(false);
     const modal = document.getElementById('confirmModal');
     const titleEl = document.getElementById('modalTitle');
     const descEl = document.getElementById('modalDesc');
@@ -1272,8 +1274,12 @@
     const secureNoteEl = document.getElementById('modalSecureNote');
     const card = document.getElementById('modalCard');
 
-    // Pencere yoksa kalıcı biçim asla sessizce seçilmez: yalnız Çöp Sepeti varsayılanı geçer.
-    if (!modal) return Promise.resolve(disposal ? (allowTrash && defaultDisposal === 'Trash' ? 'Trash' : false) : true);
+    // Görülmeyen bir onay, onay değildir. Eksik öğede hiçbir biçime düşme.
+    if (!modal || !card || !titleEl || !descEl || !confirmBtn || !cancelBtn
+      || (details.length > 0 && !detailsEl) || (warningText && !warnEl)
+      || (disposal && (!disposalRow || !disposalSelect || !irreversibleEl || !secureNoteEl))) {
+      return Promise.resolve(false);
+    }
 
     // Pencerenin tanımı: açıklama + O AN GÖRÜNEN uyarılar ("geri alınamaz", güvenli silme notu,
     // kişisel dosya uyarısı); ekran okuyucu pencere açılınca hepsini okur.
@@ -1343,7 +1349,10 @@
     if (cancelBtn) cancelBtn.focus();
 
     return new Promise((resolve) => {
-      modalResolveCallback = resolve;
+      const complete = (value) => { signal?.removeEventListener('abort', abort); resolve(value); };
+      const abort = () => { if (modalResolveCallback === complete) dismissOwnedModal?.(); };
+      modalResolveCallback = complete;
+      signal?.addEventListener('abort', abort, {once:true});
     });
   }
 
@@ -1368,6 +1377,7 @@
       }
     }
 
+    dismissOwnedModal = () => closeModal(false);
     if (confirmBtn) confirmBtn.addEventListener('click', () => closeModal(true));
     if (cancelBtn) cancelBtn.addEventListener('click', () => closeModal(false));
 
@@ -2014,6 +2024,11 @@
   const STALE_SCAN_PREFIX = 'Tarama sonuçları güncel değil';
   let overviewScanStateId = null;
   let qcScanStateId = null;
+  let reviewPolicy = new AbortController();
+  const exclusionSignal = () => reviewPolicy.signal;
+  window.addEventListener('maccare:excluded-paths-changed', () => {
+    const old = reviewPolicy; reviewPolicy = new AbortController(); old.abort();
+  });
 
   /** Tarama durumu yok ya da başka bir ekranın taramasıyla değişti. */
   function isScanGone(res) {
@@ -2042,8 +2057,10 @@
       largeFiles: !!document.getElementById('deepIncludeLarge')?.checked,
     };
     setOverviewHero({ quote: '"Taranıyor, lütfen bekleyin…"', subtitle: 'Seçili alanlar taranıyor; hiçbir dosyaya dokunulmuyor.' });
+    const signal = exclusionSignal();
     const result = await runScanFlow('view-genel-bakis', () =>
       deep ? invokeTauriDetailed('start_deep_scan', { options }) : invokeTauriDetailed('start_quick_scan'));
+    if (signal.aborted) { resetScanFlow('view-genel-bakis', {focus:false}); setOverviewHero(OVERVIEW_IDLE_HERO); return; }
     if (!result || !result.ok) {
       setOverviewHero(OVERVIEW_IDLE_HERO);
       showInvokeError(trigger, result);
@@ -2075,7 +2092,8 @@
 
     const personal = categories.some((c) => PERSONAL_CATEGORIES.includes(c));
     const summary = confirmDetails(categories, overviewCategoryTotals, (c) => (CATEGORY_INFO[c] ? CATEGORY_INFO[c].title : c));
-    const confirmed = await showConfirmModal({
+    const signal = exclusionSignal();
+    const confirmed = await showConfirmModal({ signal,
       title: 'Seçilen gruplar temizlensin mi?',
       description: `Seçili ${categories.length} grup (${summary.items.toLocaleString('tr-TR')} öğe, ${formatBytes(summary.bytes)}) temizlenecek.`,
       warningText: personal ? 'Seçiminizde kişisel dosyalar var.' : null,
@@ -2084,7 +2102,7 @@
       cancelText: 'Vazgeç',
       disposal: true
     });
-    if (!confirmed) return;
+    if (!confirmed || signal.aborted) return;
     const mode = confirmed;
 
     MacCareMotion.setButtonBusy(cleanBtn, true, busyText(mode));
@@ -2319,9 +2337,13 @@
 
   function initQuickCleanControls() {
     window.addEventListener('maccare:excluded-paths-changed', () => {
+      overviewScanStateId = null; qcScanStateId = null;
+      document.getElementById('overviewResultList')?.replaceChildren();
+      for (const c of QC_CARDS) { const box=document.getElementById(c.check); if (box) box.checked=false; }
+      updateOverviewSelection(); updateQcSelection(); setOverviewHero(OVERVIEW_IDLE_HERO);
       for (const pane of ['view-genel-bakis', 'view-hizli-temizlik']) {
         const result = document.querySelector(`#${pane} [data-scan-results]`);
-        if (result && !result.hidden) resetScanFlow(pane);
+        if (result && !result.hidden) resetScanFlow(pane, {focus:false});
       }
     });
     const scanBtn = document.getElementById('qcScanBtn');
@@ -2560,7 +2582,9 @@
       if (qcBusy) return;
       setQcBusy(true);
       try {
+        const signal = exclusionSignal();
         const res = await runScanFlow('view-hizli-temizlik', () => invokeTauriDetailed('start_quick_scan'));
+        if (signal.aborted) { resetScanFlow('view-hizli-temizlik', {focus:false}); return; }
         if (!res || !res.ok) {
           showInvokeError(scanBtn, res);
           return;
@@ -2585,7 +2609,8 @@
       if (selected.length === 0) return;
       const titleOf = (category) => QC_CARDS.find((c) => c.category === category)?.title ?? category;
       const summary = confirmDetails(selected, qcCategoryTotals, titleOf);
-      const confirmed = await showConfirmModal({
+      const signal = exclusionSignal();
+      const confirmed = await showConfirmModal({ signal,
         title: 'Seçilen kategoriler temizlensin mi?',
         description: `Seçili ${selected.length} kategori (${summary.items.toLocaleString('tr-TR')} öğe, ${formatBytes(summary.bytes)}) temizlenecek.`,
         details: summary.lines,
@@ -2593,7 +2618,7 @@
         cancelText: 'Vazgeç',
         disposal: true
       });
-      if (!confirmed) return;
+      if (!confirmed || signal.aborted) return;
       const mode = confirmed;
 
       MacCareMotion.setButtonBusy(cleanBtn, true, busyText(mode));
@@ -2678,6 +2703,7 @@
     lockBackground,
     trapFocus,
     runScanFlow,
+    exclusionSignal,
     resetScanFlow,
     renderScanNotice,
     readCleanReport,

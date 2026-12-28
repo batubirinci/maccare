@@ -173,13 +173,21 @@
     bindRowSelect(listEl, '[data-dev-row]', 'input[type="checkbox"][data-dev-idx]');
     refreshSelectAll = bindSelectAll('devProjectsSelectAllBtn', selectableBoxes);
 
+    window.addEventListener('maccare:excluded-paths-changed', () => {
+      if (!busy && stateId == null) return;
+      stateId = null; currentRootPath = ''; items = []; listEl.replaceChildren();
+      resultsBox.hidden = true; if (summaryEl) summaryEl.textContent = '';
+      updateSelection(); if (selectAllBtn) selectAllBtn.disabled = true;
+    });
     scanBtn.addEventListener('click', async () => {
       if (busy) return;
       setBusy(true);
       MacCareMotion.setButtonBusy(scanBtn, true, 'Klasör seçiliyor…');
+      const signal = UI.exclusionSignal();
       let folderPath = null;
       try {
         const picked = await invokeTauriDetailed('pick_folder');
+        if (signal.aborted) return;
         if (!picked.ok) {
           showInvokeError(scanBtn, picked);
           return;
@@ -189,6 +197,7 @@
 
         MacCareMotion.setButtonBusy(scanBtn, true, 'Taranıyor…');
         const res = await invokeTauriDetailed('scan_dev_projects', { path: folderPath });
+        if (signal.aborted) return;
         if (!res.ok) {
           showInvokeError(scanBtn, res);
           return;
@@ -216,7 +225,8 @@
       const chosen = selectedItems();
       if (chosen.length === 0) return;
       const totalBytes = chosen.reduce((sum, it) => sum + (Number(it.sizeBytes) || 0), 0);
-      const confirmed = await showConfirmModal({
+      const signal = UI.exclusionSignal();
+      const confirmed = await showConfirmModal({ signal,
         title: 'Seçilen atıl proje klasörleri temizlensin mi?',
         description: `Seçili ${chosen.length.toLocaleString('tr-TR')} derleme klasörü (${formatBytes(totalBytes)}) temizlenecek. Paket yöneticisiyle yeniden kurulabilir.`,
         details: chosen.map((it) => `${it.displayPath} (${formatBytes(it.sizeBytes ?? 0)})`),
@@ -224,7 +234,7 @@
         cancelText: 'Vazgeç',
         disposal: true,
       });
-      if (!confirmed) return;
+      if (!confirmed || signal.aborted) return;
       const mode = confirmed;
 
       setBusy(true);
@@ -245,6 +255,7 @@
         return;
       }
 
+      if (signal.aborted) return;
       const removedKeys = new Set(chosen.map((it) => it.displayPath));
       const { moved, freed, failed, issues, notes } = readCleanReport(res.data || {});
       if (failed === 0) {

@@ -4,6 +4,7 @@ pub mod dev_projects;
 pub mod disk_map;
 pub mod duplicates;
 pub mod leftovers;
+pub mod orphans;
 pub mod photos;
 pub mod roots;
 pub mod selected;

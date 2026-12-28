@@ -382,3 +382,66 @@ fn app_paths_outside_a_root_or_nested_are_rejected() {
         assert!(scan(&home, &path).is_err(), "{path} kabul edilmemeli");
     }
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+fn lifecycle_reset_uses_real_exclusive_trash_and_revalidates_before_writing() {
+    use scanner::orphans::{Activity, Mode};
+    use std::sync::atomic::AtomicBool;
+    use tauri_commands::lifecycle::{Context, preview_at, trash_at};
+    let _guard = serial();
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path().canonicalize().unwrap();
+    let roots = [
+        home.join("Fixture Shared"),
+        home.join("Applications"),
+        home.join("Fixture System"),
+    ];
+    for p in &roots {
+        std::fs::create_dir(p).unwrap();
+    }
+    std::fs::create_dir(home.join(".Trash")).unwrap();
+    let target = roots[1].join("Editor.app");
+    app_at(&target, "io.example.editor", "Editor");
+    let pref = home.join("Library/Preferences/io.example.editor.plist");
+    write(&pref, b"fixture preference");
+    let cat = home.join("Library/Application Support/io.example.editor/document");
+    write(&cat, b"user document");
+    let flag = AtomicBool::new(false);
+    let process = std::cell::Cell::new(Activity::Stopped);
+    let activity = |_: &std::path::Path| process.get();
+    let ctx = Context {
+        home: &home,
+        roots,
+        activity: &activity,
+    };
+    let preview = || preview_at(&ctx, Mode::Reset(target.clone()), &flag, &|_| {}).unwrap();
+    let transfer = |id, yes| trash_at(&ctx, id, &[0], "reset", yes, &flag, &|_| {});
+    let r = preview();
+    assert_eq!(r.items.len(), 1);
+    assert!(transfer(r.state_id, false).is_err());
+    process.set(Activity::Running);
+    assert!(transfer(r.state_id, true).is_err());
+    assert!(pref.exists());
+    process.set(Activity::Stopped);
+    // The user protects an item after previewing it. Newly added protection wins.
+    let r = preview();
+    let store = persistence::LocalStore::for_home(&home).unwrap();
+    let mut settings = persistence::Preferences {
+        excluded_paths: vec!["~/Library/Preferences/io.example.editor.plist".into()],
+        ..Default::default()
+    };
+    store.save_preferences(&settings).unwrap();
+    assert!(transfer(r.state_id, true).is_err());
+    assert!(pref.exists());
+    settings.excluded_paths.clear();
+    store.save_preferences(&settings).unwrap();
+    let r = preview();
+    let report = transfer(r.state_id, true).unwrap();
+    assert_eq!((report.moved_count, report.failed_count), (1, 0));
+    assert!(transfer(r.state_id, true).is_err());
+    assert!(!pref.exists());
+    assert!(cat.exists());
+    assert!(target.join("Contents/Info.plist").exists());
+    assert_eq!(std::fs::read_dir(home.join(".Trash")).unwrap().count(), 1);
+}

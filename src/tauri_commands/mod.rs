@@ -10,6 +10,7 @@ pub mod dev;
 pub mod disk_map;
 pub mod folders;
 pub mod helper;
+pub mod lifecycle;
 pub mod prefs;
 pub mod quick;
 pub mod scan_control;

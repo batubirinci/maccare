@@ -15,6 +15,8 @@ const APP_JS: &str = concat!(
     "\n",
     include_str!("../ui/views-apps.js"),
     "\n",
+    include_str!("../ui/views-lifecycle.js"),
+    "\n",
     include_str!("../ui/views-startup.js"),
     "\n",
     include_str!("../ui/views-system.js"),
@@ -119,6 +121,9 @@ fn parity_command_surface_is_fully_registered() {
         "scan_photos",
         "clean_photos",
         "pick_folder",
+        "scan_orphan_leftovers",
+        "preview_app_reset",
+        "trash_lifecycle_selection",
         "scan_apps",
         "uninstall_apps",
         "scan_startup",
@@ -1150,12 +1155,31 @@ fn csp_script_src_forbids_inline_scripts() {
         "script-src 'unsafe-inline' içermemeli: {directive}"
     );
     // Satır içi betik ve olay işleyici özniteliği olmadan CSP sıkı kalabilir.
-    assert_eq!(
-        INDEX_HTML.matches("<script").count(),
-        20,
-        "theme-boot.js + permission-logic.js + band-logic.js + scan-logic.js + stats-logic.js + format-logic.js + startup-logic.js + settings-logic.js + app.js + 9x views-*.js + diskmap-logic.js + diskmap.js"
-    );
-    assert_eq!(INDEX_HTML.matches("<script src=").count(), 20);
+    // Verify actual script tags: a magic count can match even after a local module is
+    // replaced with inline code or a remote URL. Every source must be a real local JS file.
+    let ui = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("ui");
+    let mut seen = std::collections::HashSet::new();
+    for tag in INDEX_HTML.split("<script").skip(1) {
+        let (attrs, body) = tag.split_once('>').expect("betik açılışı");
+        let name = attrs
+            .strip_prefix(" src=\"")
+            .and_then(|s| s.strip_suffix('"'))
+            .expect("yalnız src özniteliğine izin verilir");
+        assert!(
+            name.ends_with(".js")
+                && name
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+                && ui.join(name).is_file(),
+            "yerel bir UI modülü olmalı: {name}"
+        );
+        assert!(
+            body.starts_with("</script>"),
+            "satır içi betik gövdesi olamaz"
+        );
+        assert!(seen.insert(name), "yinelenen UI betiği: {name}");
+    }
+    assert!(seen.contains("views-lifecycle.js"));
     assert!(INDEX_HTML.contains("<script src=\"permission-logic.js\"></script>"));
     assert!(INDEX_HTML.contains("<script src=\"band-logic.js\"></script>"));
     assert!(INDEX_HTML.contains("<script src=\"scan-logic.js\"></script>"));
