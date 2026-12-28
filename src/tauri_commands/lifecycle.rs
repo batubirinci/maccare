@@ -253,6 +253,7 @@ pub(crate) fn trash_at(
             trash.move_leftover(
                 &dir,
                 &Leftover {
+                    by_name: false, // Phase 5A uses independent bundle-ID ownership checks.
                     location: item.location,
                     name: item.name.clone(),
                     category: item.category,

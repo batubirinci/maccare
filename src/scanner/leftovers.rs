@@ -5,7 +5,7 @@
 #![allow(dead_code)]
 
 use std::{
-    ffi::OsString,
+    ffi::{OsStr, OsString},
     io,
     path::{Path, PathBuf},
     sync::atomic::AtomicBool,
@@ -13,6 +13,7 @@ use std::{
 };
 
 use cap_std::fs::{Dir, MetadataExt};
+use icu_normalizer::ComposingNormalizer;
 
 use super::open_components;
 #[path = "bundle_identity.rs"]
@@ -106,6 +107,8 @@ const MAX_HELPERS: usize = 16;
 
 #[derive(Clone, Debug)]
 pub struct Leftover {
+    /// Weak evidence only; an ID/path-identified row is never marked name-only.
+    pub by_name: bool,
     pub location: &'static [&'static str],
     pub name: OsString,
     pub category: &'static str,
@@ -118,11 +121,18 @@ pub struct Leftover {
 
 impl Leftover {
     pub fn display_path(&self) -> String {
-        let mut path = PathBuf::from("~");
-        path.extend(self.location.iter());
-        path.push(&self.name);
-        path.display().to_string()
+        location_path(Path::new("~"), self.location, &self.name)
+            .display()
+            .to_string()
     }
+}
+
+/// location consists only of fixed scanner components, name is the original directory entry.
+pub(crate) fn location_path(root: &Path, location: &[&str], name: &OsStr) -> PathBuf {
+    let mut path = root.to_owned();
+    path.extend(location.iter());
+    path.push(name);
+    path
 }
 
 /// Read the bundle id, display name and embedded login-item helper ids.
@@ -154,7 +164,12 @@ fn read_info(bundle: &Dir) -> io::Result<(String, String)> {
 }
 
 /// A bounded, non-symlink plist file parsed into its root dictionary.
-fn read_plist_dictionary(directory: &Dir, name: &std::ffi::OsStr) -> io::Result<plist::Dictionary> {
+pub(crate) fn read_plist_dictionary(
+    directory: &Dir,
+    name: &std::ffi::OsStr,
+) -> io::Result<plist::Dictionary> {
+    use cap_std::fs::{OpenOptions, OpenOptionsExt};
+    let stamp = |m: &cap_std::fs::Metadata| (m.dev(), m.ino(), m.ctime(), m.ctime_nsec(), m.len());
     let meta = directory.symlink_metadata(name)?;
     if meta.file_type().is_symlink() || !meta.is_file() {
         return Err(invalid("plist gerçek bir dosya değil"));
@@ -165,8 +180,20 @@ fn read_plist_dictionary(directory: &Dir, name: &std::ffi::OsStr) -> io::Result<
     // Sınırlı okuma bellekte tutulur: ikili (bplist) biçim sonluğu dosya sonundan okur ve
     // `Take` sarmalayıcısı `End` aramasını sınıra göre yapıp sonluğu bulamıyordu.
     let mut bytes = Vec::new();
-    let mut limited = io::Read::take(directory.open(name)?.into_std(), MAX_INFO_PLIST_BYTES + 1);
+    let mut options = OpenOptions::new();
+    options
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    let handle = directory.open_with(name, &options)?;
+    let opened = handle.metadata()?;
+    if !opened.is_file() || stamp(&opened) != stamp(&meta) {
+        return Err(invalid("plist kimliği değişti"));
+    }
+    let mut limited = io::Read::take(handle.into_std(), MAX_INFO_PLIST_BYTES + 1);
     io::Read::read_to_end(&mut limited, &mut bytes)?;
+    if stamp(&directory.symlink_metadata(name)?) != stamp(&opened) {
+        return Err(invalid("plist okuma sırasında değişti"));
+    }
     if bytes.len() as u64 > MAX_INFO_PLIST_BYTES {
         return Err(invalid("plist çok büyük"));
     }
@@ -209,10 +236,42 @@ fn is_apple_entry(entry: &str) -> bool {
     entry.starts_with("com.apple.") || entry.contains(".com.apple.")
 }
 
+/// Human names only: canonical spelling and Unicode lowercase, never transliteration,
+/// compatibility folding, whitespace stripping, or identifier normalization.
+fn display_name_key(raw: &str) -> Option<String> {
+    if raw.is_ascii() {
+        return Some(raw.to_ascii_lowercase());
+    }
+    // A non-ASCII symbol that lowercases to plain ASCII is not evidence of ownership.
+    if raw
+        .chars()
+        .any(|c| !c.is_ascii() && c.to_lowercase().all(|v| v.is_ascii()))
+    {
+        return None;
+    }
+    let nfc = ComposingNormalizer::new_nfc();
+    Some(
+        nfc.normalize(&nfc.normalize(raw).to_lowercase())
+            .into_owned(),
+    )
+}
+
 /// List leftovers for `identity`, whose bundle lives at `app_path`. Apple and
 /// malformed bundle ids yield nothing; helper ids follow the same rules.
-pub fn find(home: &Dir, identity: &AppIdentity, app_path: &Path) -> (Vec<Leftover>, Vec<String>) {
-    let name = identity.name.to_ascii_lowercase();
+pub fn find(
+    home: &Dir,
+    identity: &AppIdentity,
+    app_path: &Path,
+    allowed: &dyn Fn(&[&str], &OsStr) -> bool,
+) -> (Vec<Leftover>, Vec<String>) {
+    let display_name = display_name_key(&identity.name).filter(|key| {
+        ComposingNormalizer::new_nfc()
+            .normalize(&identity.name)
+            .chars()
+            .count()
+            >= 4
+            && !NAME_BLOCKLIST.contains(&key.as_str())
+    });
     let mut found = Vec::new();
     let mut issues = Vec::new();
     let Some(bundle_id) = normalize_bundle_id(&identity.bundle_id) else {
@@ -245,14 +304,37 @@ pub fn find(home: &Dir, identity: &AppIdentity, app_path: &Path) -> (Vec<Leftove
                 continue;
             }
         };
-        for entry in entries.flatten() {
+        // An exact display-name match is weaker than a bundle id. If this volume
+        // contains more than one matching spelling (or listing was incomplete), offer none by name.
+        let mut name_hits = 0usize;
+        let mut name_item = None;
+        let mut complete = true;
+        for entry in entries {
+            let entry = match entry {
+                Ok(entry) => entry,
+                Err(error) => {
+                    complete = false;
+                    issues.push(format!("~/{}: {error}", location.join("/")));
+                    continue;
+                }
+            };
             let file_name = entry.file_name();
             let lowered = file_name.to_string_lossy().to_ascii_lowercase();
-            let matched = ids.iter().any(|id| matches(rule, &lowered, id, &name))
+            let by_name = matches!(rule, Rule::BundleOrName)
+                && display_name.as_ref().is_some_and(|key| {
+                    file_name.to_str().and_then(display_name_key).as_ref() == Some(key)
+                });
+            if by_name {
+                name_hits += 1;
+            }
+            if !allowed(location, &file_name) {
+                continue;
+            }
+            let identified = ids.iter().any(|id| matches_bundle_id(rule, &lowered, id))
                 || (matches!(rule, Rule::PlistPrefix)
                     && lowered.ends_with(".plist")
                     && launch_agent_runs_from(&directory, &file_name, app_path));
-            if is_apple_entry(&lowered) || !matched {
+            if is_apple_entry(&lowered) || !(identified || by_name) {
                 continue;
             }
             let Ok(meta) = directory.symlink_metadata(&file_name) else {
@@ -276,7 +358,8 @@ pub fn find(home: &Dir, identity: &AppIdentity, app_path: &Path) -> (Vec<Leftove
             } else {
                 meta.len()
             };
-            found.push(Leftover {
+            let item = Leftover {
+                by_name: !identified,
                 location,
                 name: file_name,
                 category,
@@ -285,7 +368,15 @@ pub fn find(home: &Dir, identity: &AppIdentity, app_path: &Path) -> (Vec<Leftove
                 modified,
                 is_dir: meta.is_dir(),
                 bytes,
-            });
+            };
+            if identified {
+                found.push(item);
+            } else {
+                name_item = Some(item);
+            }
+        }
+        if complete && name_hits == 1 {
+            found.extend(name_item);
         }
     }
     (found, issues)
@@ -316,13 +407,9 @@ fn launch_agent_runs_from(directory: &Dir, name: &std::ffi::OsStr, app_path: &Pa
     })
 }
 
-fn matches(rule: Rule, entry: &str, bundle_id: &str, name: &str) -> bool {
+fn matches_bundle_id(rule: Rule, entry: &str, bundle_id: &str) -> bool {
     match rule {
-        Rule::BundleId => entry == bundle_id,
-        Rule::BundleOrName => {
-            entry == bundle_id
-                || (name.chars().count() >= 4 && entry == name && !NAME_BLOCKLIST.contains(&name))
-        }
+        Rule::BundleId | Rule::BundleOrName => entry == bundle_id,
         Rule::PlistExact => entry == format!("{bundle_id}.plist"),
         Rule::PlistPrefix => {
             entry.starts_with(&format!("{bundle_id}.")) && entry.ends_with(".plist")

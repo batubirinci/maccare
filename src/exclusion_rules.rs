@@ -53,10 +53,10 @@ impl ExclusionRules {
             let path = clean
                 .strip_prefix("~/")
                 .map_or_else(|| PathBuf::from(&clean), |rest| home.join(rest));
-            // Read-only APFS system volume and writable data volume expose the same home tree
+            // Read-only APFS system volume and writable data volume expose the same home and shared Applications trees
             // at these two locations. Conservatively protect both whenever either is named.
             // No symlink lookup or new access to the user's filesystem is needed.
-            if let Some(alias) = home_volume_alias(&path) {
+            if let Some(alias) = data_volume_alias(&path) {
                 roots.push(alias);
             }
             roots.push(path);
@@ -84,6 +84,22 @@ impl ExclusionRules {
         !self.unreadable && self.roots.is_empty()
     }
 
+    pub(crate) fn require_app(&self, app: &Path) -> std::io::Result<()> {
+        if let Some(issue) = self.integrity_issue() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                issue,
+            ));
+        }
+        if self.protects_selection(app) {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                "Bu uygulama hariç tutuluyor.",
+            ));
+        }
+        Ok(())
+    }
+
     /// An ordinary container above an exclusion is still traversable.
     pub(crate) fn excludes(&self, target: &Path) -> bool {
         self.unreadable || self.roots.iter().any(|rule| within(target, rule))
@@ -99,10 +115,12 @@ impl ExclusionRules {
     }
 }
 
-fn home_volume_alias(path: &Path) -> Option<PathBuf> {
+fn data_volume_alias(path: &Path) -> Option<PathBuf> {
     for (from, to) in [
         ("/Users", "/System/Volumes/Data/Users"),
         ("/System/Volumes/Data/Users", "/Users"),
+        ("/Applications", "/System/Volumes/Data/Applications"),
+        ("/System/Volumes/Data/Applications", "/Applications"),
     ] {
         if !within(path, Path::new(from)) {
             continue;
@@ -154,6 +172,30 @@ fn within(candidate: &Path, ancestor: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn shared_app_bundle_and_data_alias_protect_the_same_selection_in_both_directions() {
+        for (a, b) in [
+            ("/Applications", "/System/Volumes/Data/Applications"),
+            ("/System/Volumes/Data/Applications", "/Applications"),
+        ] {
+            let rules = ExclusionRules::new(
+                Path::new("/Users/fixture"),
+                &[format!("{a}/Fixture.app/Contents")],
+            );
+            assert!(
+                rules
+                    .require_app(&Path::new(b).join("Fixture.app"))
+                    .is_err()
+            );
+            assert!(rules.require_app(&Path::new(b).join("Other.app")).is_ok());
+            assert!(
+                rules
+                    .require_app(Path::new("/ApplicationsOther/Fixture.app"))
+                    .is_ok()
+            );
+        }
+    }
+
     #[test]
     fn unavailable_preferences_never_enable_a_cleanup() {
         let rules = ExclusionRules::unavailable();
