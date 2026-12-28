@@ -37,28 +37,40 @@
     return box?.closest('label')?.querySelector('span')?.textContent.trim() || category;
   }
 
+  const ALL_BROWSERS = ['Safari', 'Chrome', 'Firefox', 'Arc', 'Brave', 'Edge', 'Vivaldi'];
+  const OPTIONAL_BROWSERS = new Set(['Arc', 'Brave', 'Edge', 'Vivaldi']);
+  const BROWSER_CARDS = [
+    { id: 'browserSafariCard', badgeId: 'safariTotalBadge', browser: 'Safari' },
+    { id: 'browserChromeCard', badgeId: 'chromeTotalBadge', browser: 'Chrome' },
+    { id: 'browserFirefoxCard', badgeId: 'firefoxTotalBadge', browser: 'Firefox' },
+    { id: 'browserArcCard', badgeId: 'arcTotalBadge', browser: 'Arc' },
+    { id: 'browserBraveCard', badgeId: 'braveTotalBadge', browser: 'Brave' },
+    { id: 'browserEdgeCard', badgeId: 'edgeTotalBadge', browser: 'Edge' },
+    { id: 'browserVivaldiCard', badgeId: 'vivaldiTotalBadge', browser: 'Vivaldi' },
+  ];
+
   function initBrowserControls() {
     const scanBtn = document.getElementById('browserScanBtn');
     const cleanBtn = document.getElementById('browserCleanBtn');
+    const presentBrowsers = new Set();
 
     /**
-     * Tarayıcı + kategori çiplerinin görünürlük etkisi (W2-6):
+     * Tarayıcı + kategori çiplerinin görünürlük etkisi (W2-6 + Faz 4B):
      * - Tarayıcı çipi: seçili olmayan kart soluklaşır (opacity-40), seçili
      *   kart nane (mint) ring ile vurgulanır; 'all' → hiçbir efekt yok.
+     * - Modern tarayıcı kartları (Arc/Brave/Edge/Vivaldi) taramada veri bulunmadıysa
+     *   'all' görünümünde gizlenir; ilgili çipe tıklanınca görünür olur.
      * - Kategori çipi: kartlardaki data-category etiketli satırlar (label)
      *   seçili kategori dışında gizlenir; null → tümü görünür.
-     * Yalnız sınıf değişimi — scan_browser/clean_browser akışları değişmez.
      */
     function applyBrowserVisibilityFilters() {
-      const browserCards = [
-        { id: 'browserSafariCard', browser: 'Safari' },
-        { id: 'browserChromeCard', browser: 'Chrome' },
-        { id: 'browserFirefoxCard', browser: 'Firefox' }
-      ];
       const hasBrowserPick = activeBrowserFilter !== 'all';
-      browserCards.forEach(({ id, browser }) => {
+      BROWSER_CARDS.forEach(({ id, browser }) => {
         const card = document.getElementById(id);
         if (!card) return;
+        const isOptional = OPTIONAL_BROWSERS.has(browser);
+        const shouldShow = !isOptional || presentBrowsers.has(browser) || activeBrowserFilter === browser;
+        card.classList.toggle('hidden', !shouldShow);
         const selected = !hasBrowserPick || activeBrowserFilter === browser;
         card.classList.toggle('opacity-40', hasBrowserPick && !selected);
         card.classList.toggle('ring-2', hasBrowserPick && selected);
@@ -127,13 +139,15 @@
     /** Tarama sonucunu kartlara yazar (tarama ve temizlik sonrası tazeleme ortak). */
     function renderBrowserResults(entries) {
       lastScannedBrowserEntries = entries;
-      const totals = { Safari: { bytes: 0, count: 0 }, Chrome: { bytes: 0, count: 0 }, Firefox: { bytes: 0, count: 0 } };
+      const totals = Object.fromEntries(ALL_BROWSERS.map((b) => [b, { bytes: 0, count: 0 }]));
+      presentBrowsers.clear();
       const categoryMap = {};
       entries.forEach((e) => {
         const size = e.sizeBytes ?? e.size_bytes ?? 0;
         if (totals[e.browser]) {
           totals[e.browser].bytes += size;
           totals[e.browser].count += 1;
+          presentBrowsers.add(e.browser);
         }
         const key = `${e.browser}:${e.category}`;
         if (!categoryMap[key]) categoryMap[key] = { bytes: 0, count: 0, locked: false };
@@ -141,9 +155,9 @@
         categoryMap[key].count += 1;
         if (e.lockedHint ?? e.locked_hint) categoryMap[key].locked = true;
       });
-      [['safariTotalBadge', 'Safari'], ['chromeTotalBadge', 'Chrome'], ['firefoxTotalBadge', 'Firefox']].forEach(([id, b]) => {
-        const badge = document.getElementById(id);
-        if (badge) badge.textContent = `${formatBytes(totals[b].bytes)} (${totals[b].count} dosya)`;
+      BROWSER_CARDS.forEach(({ badgeId, browser }) => {
+        const badge = document.getElementById(badgeId);
+        if (badge) badge.textContent = `${formatBytes(totals[browser].bytes)} (${totals[browser].count} dosya)`;
       });
       document.querySelectorAll('.browser-size-label').forEach((el) => {
         const data = categoryMap[`${el.getAttribute('data-browser')}:${el.getAttribute('data-category')}`];
@@ -168,7 +182,7 @@
           ? 'Temizlenecek tarayıcı verisi bulunamadı: tarayıcı kurulu olmayabilir ya da veri zaten temiz. Başka bir yeri incelemek için Disk Haritası\'nı kullanabilirsiniz.'
           : `${entries.length.toLocaleString('tr-TR')} dosya · ${formatBytes(totalBytes)}`;
       }
-      updateBrowserSelection();
+      applyBrowserVisibilityFilters();
     }
 
     browserBoxes().forEach((cb) => cb.addEventListener('change', updateBrowserSelection));

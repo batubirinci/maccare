@@ -293,6 +293,7 @@
     const lockBadge = node.protected ? '<span class="material-symbols-outlined text-[16px] text-on-surface-variant" aria-label="Korunan konum" title="Korunan konum: hiçbir biçimde silinmez">lock</span>' : '';
     const checkbox = `<input type="checkbox" data-select="${index}" aria-label="${esc(node.name)} seç" class="w-6 h-6 accent-[#4ECDC4] border border-ink shrink-0" ${checked ? 'checked' : ''} ${canSelect ? '' : 'disabled'}>`;
     const drill = isDir ? `<button type="button" data-drill="${index}" aria-label="${esc(node.name)} klasörüne gir" class="w-7 h-7 rounded-lg border border-ink/30 hover:bg-canvas-soft flex items-center justify-center cursor-pointer shrink-0"><span class="material-symbols-outlined text-[16px]" aria-hidden="true">chevron_right</span></button>` : '';
+    const exclude = (node.kind === 'folded' || node.protected) ? '' : `<button type="button" data-exclude="${index}" aria-label="${esc(node.name)} öğesini hariç tut" title="Hariç tut" class="w-7 h-7 rounded-lg border border-ink/30 hover:bg-canvas-soft flex items-center justify-center cursor-pointer shrink-0"><span class="material-symbols-outlined text-[16px]" aria-hidden="true">block</span></button>`;
     const reveal = node.kind === 'folded' ? '' : `<button type="button" data-reveal="${index}" aria-label="${esc(node.name)} öğesini Finder'da göster" class="w-7 h-7 rounded-lg border border-ink/30 hover:bg-canvas-soft flex items-center justify-center cursor-pointer shrink-0"><span class="material-symbols-outlined text-[16px]" aria-hidden="true">folder_open</span></button>`;
     return [
       `<div role="listitem" data-row="${index}" class="dm-row${checked ? ' is-selected' : ''} flex items-center gap-2 p-2 rounded-xl border border-ink/15 bg-surface-container-lowest">`,
@@ -303,6 +304,7 @@
       `<div class="flex items-center gap-2 mt-0.5 min-w-0 overflow-hidden"><span class="dm-bar shrink-0" style="width:${percent.toFixed(1)}%"></span><span class="font-label-sm text-label-sm text-on-surface-variant uppercase whitespace-nowrap truncate">${percentText(percent)} · ${esc(meta)}</span></div>`,
       '</div>',
       drill,
+      exclude,
       reveal,
       '</div>',
     ].join('');
@@ -744,6 +746,24 @@
     }
   }
 
+  async function excludeEntry(segments, trigger) {
+    const cleanRoot = (state.rootPath || '').replace(/\/+$/, '');
+    const path = state.rootIsHome && segments.length
+      ? `~/${segments.join('/')}`
+      : (segments.length ? `${cleanRoot}/${segments.join('/')}` : cleanRoot);
+    if (!path) return;
+    const res = await ui().invokeTauriDetailed('add_excluded_path', { path });
+    if (!res.ok) {
+      ui().showInvokeError(trigger, res);
+      return;
+    }
+    const list = res.data?.excludedPaths ?? res.data?.excluded_paths;
+    if (Array.isArray(list)) {
+      window.dispatchEvent(new CustomEvent('maccare:excluded-paths-changed', { detail: { excludedPaths: list } }));
+    }
+    ui().showResultMotion(trigger, true, `Hariç tutulanlara eklendi: ${path}`);
+  }
+
   async function updateDiskRing() {
     const metrics = await ui().invokeTauri('get_system_metrics');
     const fill = $('dmDiskRingFill');
@@ -833,6 +853,12 @@
     list?.addEventListener('click', async (event) => {
       const drillBtn = event.target.closest('[data-drill]');
       if (drillBtn) { await drill(state.path.concat(state.node.children[Number(drillBtn.dataset.drill)].name)); return; }
+      const excludeBtn = event.target.closest('[data-exclude]');
+      if (excludeBtn) {
+        const entry = currentChildren()[Number(excludeBtn.dataset.exclude)];
+        if (entry) await excludeEntry(entry.segments, excludeBtn);
+        return;
+      }
       const revealBtn = event.target.closest('[data-reveal]');
       if (revealBtn) {
         const entry = currentChildren()[Number(revealBtn.dataset.reveal)];

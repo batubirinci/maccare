@@ -480,6 +480,9 @@ pub(crate) fn trash_disk_map_items_with_mode(
         }
     })?;
     state.root.revalidate_identity()?;
+    let excluded = crate::persistence::LocalStore::read_preferences(home)
+        .value
+        .excluded_paths;
     let mut report = DiskTrashReportDto::default();
     let mut moved_sizes = Vec::new();
     for segments in paths {
@@ -492,6 +495,16 @@ pub(crate) fn trash_disk_map_items_with_mode(
             report
                 .issues
                 .push(format!("{display}: korunan konum, taşınmadı"));
+            continue;
+        }
+        let abs_path = segments
+            .iter()
+            .fold(state.root.path.clone(), |acc, seg| acc.join(seg));
+        if !excluded.is_empty() && crate::persistence::is_path_excluded(home, &abs_path, &excluded)
+        {
+            report
+                .issues
+                .push(format!("{display}: hariç tutma listesinde, taşınmadı"));
             continue;
         }
         let Some(node) = state.tree.root.find(segments) else {

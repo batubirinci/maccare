@@ -1625,6 +1625,10 @@
                 <button id="browserFilterSafari" type="button" data-browser="Safari" aria-pressed="false" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border border-ink/30 hover:bg-canvas-soft cursor-pointer" lang="en">Safari</button>
                 <button id="browserFilterChrome" type="button" data-browser="Chrome" aria-pressed="false" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border border-ink/30 hover:bg-canvas-soft cursor-pointer">Chrome</button>
                 <button id="browserFilterFirefox" type="button" data-browser="Firefox" aria-pressed="false" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border border-ink/30 hover:bg-canvas-soft cursor-pointer" lang="en">Firefox</button>
+                <button id="browserFilterArc" type="button" data-browser="Arc" aria-pressed="false" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border border-ink/30 hover:bg-canvas-soft cursor-pointer" lang="en">Arc</button>
+                <button id="browserFilterBrave" type="button" data-browser="Brave" aria-pressed="false" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border border-ink/30 hover:bg-canvas-soft cursor-pointer" lang="en">Brave</button>
+                <button id="browserFilterEdge" type="button" data-browser="Edge" aria-pressed="false" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border border-ink/30 hover:bg-canvas-soft cursor-pointer" lang="en">Edge</button>
+                <button id="browserFilterVivaldi" type="button" data-browser="Vivaldi" aria-pressed="false" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest font-label-sm text-label-sm uppercase font-bold border border-ink/30 hover:bg-canvas-soft cursor-pointer" lang="en">Vivaldi</button>
               </div>
             </div>
             <div class="flex items-center gap-2 flex-wrap">
@@ -1646,7 +1650,7 @@
             Parolalar, otomatik doldurma ve kredi kartı bilgileri hiçbir zaman silinmez. Firefox geçmişi ile yer imlerini aynı dosyada tutar; o satır yer imlerini de Çöp Sepeti'ne taşır, bu yüzden işaretsiz gelir.
           </p>
 
-          <!-- 3 Browser Cards -->
+          <!-- Browser Cards (Safari, Chrome, Firefox, Arc, Brave, Edge, Vivaldi) -->
           <section class="grid maccare-cards maccare-cards-dense gap-5">
             <!-- Safari Card -->
             <div id="browserSafariCard" class="bg-surface-container-lowest border-2 border-ink rounded-2xl p-5 shadow-[3px_3px_0px_var(--c-shadow)] flex flex-col gap-4">
@@ -1772,6 +1776,178 @@
                   <div class="flex items-center gap-2 ml-auto">
                     <span class="browser-size-label font-bold text-on-surface" data-browser="Firefox" data-category="History">0 B</span>
                     <span class="browser-locked-badge hidden px-1.5 py-0.5 rounded bg-tertiary-fixed text-on-surface text-[11px] font-bold border border-ink uppercase" data-browser="Firefox" data-category="History" title="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez." aria-label="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez.">Açılamadı</span>
+                  </div>
+                </label>
+              </div>
+            </div>
+
+            <!-- Arc Card -->
+            <div id="browserArcCard" data-optional-browser="1" class="hidden bg-surface-container-lowest border-2 border-ink rounded-2xl p-5 shadow-[3px_3px_0px_var(--c-shadow)] flex flex-col gap-4">
+              <div class="flex flex-wrap items-center justify-between gap-2 border-b-2 border-ink/10 pb-3">
+                <div class="flex items-center gap-2.5">
+                  <span class="material-symbols-outlined text-secondary text-[24px]" aria-hidden="true">public</span>
+                  <span class="font-headline-sm text-headline-sm text-on-surface">Arc</span>
+                </div>
+                <span id="arcTotalBadge" class="whitespace-nowrap px-2 py-0.5 rounded-full bg-secondary-fixed text-on-surface font-label-sm text-label-sm uppercase border border-ink">0 B</span>
+              </div>
+              <div class="flex flex-col gap-2.5 font-body-sm text-body-sm">
+                <label for="arcCheckCache" class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 p-2.5 rounded-lg bg-canvas border border-ink/20 cursor-pointer hover:bg-canvas-hover transition-colors">
+                  <div class="flex items-center gap-2.5">
+                    <input type="checkbox" id="arcCheckCache" data-browser="Arc" data-category="Cache" checked class="shrink-0 w-6 h-6 accent-[#4ECDC4] border border-ink cursor-pointer">
+                    <span>Medya ve Sayfa Önbelleği</span>
+                  </div>
+                  <div class="flex items-center gap-2 ml-auto">
+                    <span class="browser-size-label font-bold text-on-surface" data-browser="Arc" data-category="Cache">0 B</span>
+                    <span class="browser-locked-badge hidden px-1.5 py-0.5 rounded bg-tertiary-fixed text-on-surface text-[11px] font-bold border border-ink uppercase" data-browser="Arc" data-category="Cache" title="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez." aria-label="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez.">Açılamadı</span>
+                  </div>
+                </label>
+                <label for="protectArcCookies" class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 p-2.5 rounded-lg bg-canvas border border-ink/20 cursor-pointer hover:bg-canvas-hover transition-colors">
+                  <div class="flex items-center gap-2.5">
+                    <input type="checkbox" id="protectArcCookies" data-browser="Arc" data-category="Cookies" class="shrink-0 w-6 h-6 accent-[#4ECDC4] border border-ink cursor-pointer">
+                    <span>Çerezler (giriş oturumları dahil)</span>
+                  </div>
+                  <div class="flex items-center gap-2 ml-auto">
+                    <span class="browser-size-label font-bold text-on-surface" data-browser="Arc" data-category="Cookies">0 B</span>
+                    <span class="browser-locked-badge hidden px-1.5 py-0.5 rounded bg-tertiary-fixed text-on-surface text-[11px] font-bold border border-ink uppercase" data-browser="Arc" data-category="Cookies" title="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez." aria-label="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez.">Açılamadı</span>
+                  </div>
+                </label>
+                <label for="arcCheckHistory" class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 p-2.5 rounded-lg bg-canvas border border-ink/20 cursor-pointer hover:bg-canvas-hover transition-colors">
+                  <div class="flex items-center gap-2.5">
+                    <input type="checkbox" id="arcCheckHistory" data-browser="Arc" data-category="History" checked class="shrink-0 w-6 h-6 accent-[#4ECDC4] border border-ink cursor-pointer">
+                    <span>Gezinti ve İndirme Geçmişi</span>
+                  </div>
+                  <div class="flex items-center gap-2 ml-auto">
+                    <span class="browser-size-label font-bold text-on-surface" data-browser="Arc" data-category="History">0 B</span>
+                    <span class="browser-locked-badge hidden px-1.5 py-0.5 rounded bg-tertiary-fixed text-on-surface text-[11px] font-bold border border-ink uppercase" data-browser="Arc" data-category="History" title="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez." aria-label="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez.">Açılamadı</span>
+                  </div>
+                </label>
+              </div>
+            </div>
+
+            <!-- Brave Card -->
+            <div id="browserBraveCard" data-optional-browser="1" class="hidden bg-surface-container-lowest border-2 border-ink rounded-2xl p-5 shadow-[3px_3px_0px_var(--c-shadow)] flex flex-col gap-4">
+              <div class="flex flex-wrap items-center justify-between gap-2 border-b-2 border-ink/10 pb-3">
+                <div class="flex items-center gap-2.5">
+                  <span class="material-symbols-outlined text-tertiary-container text-[24px]" aria-hidden="true">shield</span>
+                  <span class="font-headline-sm text-headline-sm text-on-surface">Brave</span>
+                </div>
+                <span id="braveTotalBadge" class="whitespace-nowrap px-2 py-0.5 rounded-full bg-secondary-fixed text-on-surface font-label-sm text-label-sm uppercase border border-ink">0 B</span>
+              </div>
+              <div class="flex flex-col gap-2.5 font-body-sm text-body-sm">
+                <label for="braveCheckCache" class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 p-2.5 rounded-lg bg-canvas border border-ink/20 cursor-pointer hover:bg-canvas-hover transition-colors">
+                  <div class="flex items-center gap-2.5">
+                    <input type="checkbox" id="braveCheckCache" data-browser="Brave" data-category="Cache" checked class="shrink-0 w-6 h-6 accent-[#4ECDC4] border border-ink cursor-pointer">
+                    <span>Medya ve Sayfa Önbelleği</span>
+                  </div>
+                  <div class="flex items-center gap-2 ml-auto">
+                    <span class="browser-size-label font-bold text-on-surface" data-browser="Brave" data-category="Cache">0 B</span>
+                    <span class="browser-locked-badge hidden px-1.5 py-0.5 rounded bg-tertiary-fixed text-on-surface text-[11px] font-bold border border-ink uppercase" data-browser="Brave" data-category="Cache" title="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez." aria-label="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez.">Açılamadı</span>
+                  </div>
+                </label>
+                <label for="protectBraveCookies" class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 p-2.5 rounded-lg bg-canvas border border-ink/20 cursor-pointer hover:bg-canvas-hover transition-colors">
+                  <div class="flex items-center gap-2.5">
+                    <input type="checkbox" id="protectBraveCookies" data-browser="Brave" data-category="Cookies" class="shrink-0 w-6 h-6 accent-[#4ECDC4] border border-ink cursor-pointer">
+                    <span>Çerezler (giriş oturumları dahil)</span>
+                  </div>
+                  <div class="flex items-center gap-2 ml-auto">
+                    <span class="browser-size-label font-bold text-on-surface" data-browser="Brave" data-category="Cookies">0 B</span>
+                    <span class="browser-locked-badge hidden px-1.5 py-0.5 rounded bg-tertiary-fixed text-on-surface text-[11px] font-bold border border-ink uppercase" data-browser="Brave" data-category="Cookies" title="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez." aria-label="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez.">Açılamadı</span>
+                  </div>
+                </label>
+                <label for="braveCheckHistory" class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 p-2.5 rounded-lg bg-canvas border border-ink/20 cursor-pointer hover:bg-canvas-hover transition-colors">
+                  <div class="flex items-center gap-2.5">
+                    <input type="checkbox" id="braveCheckHistory" data-browser="Brave" data-category="History" checked class="shrink-0 w-6 h-6 accent-[#4ECDC4] border border-ink cursor-pointer">
+                    <span>Gezinti ve İndirme Geçmişi</span>
+                  </div>
+                  <div class="flex items-center gap-2 ml-auto">
+                    <span class="browser-size-label font-bold text-on-surface" data-browser="Brave" data-category="History">0 B</span>
+                    <span class="browser-locked-badge hidden px-1.5 py-0.5 rounded bg-tertiary-fixed text-on-surface text-[11px] font-bold border border-ink uppercase" data-browser="Brave" data-category="History" title="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez." aria-label="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez.">Açılamadı</span>
+                  </div>
+                </label>
+              </div>
+            </div>
+
+            <!-- Microsoft Edge Card -->
+            <div id="browserEdgeCard" data-optional-browser="1" class="hidden bg-surface-container-lowest border-2 border-ink rounded-2xl p-5 shadow-[3px_3px_0px_var(--c-shadow)] flex flex-col gap-4">
+              <div class="flex flex-wrap items-center justify-between gap-2 border-b-2 border-ink/10 pb-3">
+                <div class="flex items-center gap-2.5">
+                  <span class="material-symbols-outlined text-secondary text-[24px]" aria-hidden="true">language</span>
+                  <span class="font-headline-sm text-headline-sm text-on-surface">Microsoft Edge</span>
+                </div>
+                <span id="edgeTotalBadge" class="whitespace-nowrap px-2 py-0.5 rounded-full bg-secondary-fixed text-on-surface font-label-sm text-label-sm uppercase border border-ink">0 B</span>
+              </div>
+              <div class="flex flex-col gap-2.5 font-body-sm text-body-sm">
+                <label for="edgeCheckCache" class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 p-2.5 rounded-lg bg-canvas border border-ink/20 cursor-pointer hover:bg-canvas-hover transition-colors">
+                  <div class="flex items-center gap-2.5">
+                    <input type="checkbox" id="edgeCheckCache" data-browser="Edge" data-category="Cache" checked class="shrink-0 w-6 h-6 accent-[#4ECDC4] border border-ink cursor-pointer">
+                    <span>Medya ve Sayfa Önbelleği</span>
+                  </div>
+                  <div class="flex items-center gap-2 ml-auto">
+                    <span class="browser-size-label font-bold text-on-surface" data-browser="Edge" data-category="Cache">0 B</span>
+                    <span class="browser-locked-badge hidden px-1.5 py-0.5 rounded bg-tertiary-fixed text-on-surface text-[11px] font-bold border border-ink uppercase" data-browser="Edge" data-category="Cache" title="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez." aria-label="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez.">Açılamadı</span>
+                  </div>
+                </label>
+                <label for="protectEdgeCookies" class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 p-2.5 rounded-lg bg-canvas border border-ink/20 cursor-pointer hover:bg-canvas-hover transition-colors">
+                  <div class="flex items-center gap-2.5">
+                    <input type="checkbox" id="protectEdgeCookies" data-browser="Edge" data-category="Cookies" class="shrink-0 w-6 h-6 accent-[#4ECDC4] border border-ink cursor-pointer">
+                    <span>Çerezler (giriş oturumları dahil)</span>
+                  </div>
+                  <div class="flex items-center gap-2 ml-auto">
+                    <span class="browser-size-label font-bold text-on-surface" data-browser="Edge" data-category="Cookies">0 B</span>
+                    <span class="browser-locked-badge hidden px-1.5 py-0.5 rounded bg-tertiary-fixed text-on-surface text-[11px] font-bold border border-ink uppercase" data-browser="Edge" data-category="Cookies" title="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez." aria-label="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez.">Açılamadı</span>
+                  </div>
+                </label>
+                <label for="edgeCheckHistory" class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 p-2.5 rounded-lg bg-canvas border border-ink/20 cursor-pointer hover:bg-canvas-hover transition-colors">
+                  <div class="flex items-center gap-2.5">
+                    <input type="checkbox" id="edgeCheckHistory" data-browser="Edge" data-category="History" checked class="shrink-0 w-6 h-6 accent-[#4ECDC4] border border-ink cursor-pointer">
+                    <span>Gezinti ve İndirme Geçmişi</span>
+                  </div>
+                  <div class="flex items-center gap-2 ml-auto">
+                    <span class="browser-size-label font-bold text-on-surface" data-browser="Edge" data-category="History">0 B</span>
+                    <span class="browser-locked-badge hidden px-1.5 py-0.5 rounded bg-tertiary-fixed text-on-surface text-[11px] font-bold border border-ink uppercase" data-browser="Edge" data-category="History" title="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez." aria-label="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez.">Açılamadı</span>
+                  </div>
+                </label>
+              </div>
+            </div>
+
+            <!-- Vivaldi Card -->
+            <div id="browserVivaldiCard" data-optional-browser="1" class="hidden bg-surface-container-lowest border-2 border-ink rounded-2xl p-5 shadow-[3px_3px_0px_var(--c-shadow)] flex flex-col gap-4">
+              <div class="flex flex-wrap items-center justify-between gap-2 border-b-2 border-ink/10 pb-3">
+                <div class="flex items-center gap-2.5">
+                  <span class="material-symbols-outlined text-tertiary-container text-[24px]" aria-hidden="true">explore</span>
+                  <span class="font-headline-sm text-headline-sm text-on-surface">Vivaldi</span>
+                </div>
+                <span id="vivaldiTotalBadge" class="whitespace-nowrap px-2 py-0.5 rounded-full bg-secondary-fixed text-on-surface font-label-sm text-label-sm uppercase border border-ink">0 B</span>
+              </div>
+              <div class="flex flex-col gap-2.5 font-body-sm text-body-sm">
+                <label for="vivaldiCheckCache" class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 p-2.5 rounded-lg bg-canvas border border-ink/20 cursor-pointer hover:bg-canvas-hover transition-colors">
+                  <div class="flex items-center gap-2.5">
+                    <input type="checkbox" id="vivaldiCheckCache" data-browser="Vivaldi" data-category="Cache" checked class="shrink-0 w-6 h-6 accent-[#4ECDC4] border border-ink cursor-pointer">
+                    <span>Medya ve Sayfa Önbelleği</span>
+                  </div>
+                  <div class="flex items-center gap-2 ml-auto">
+                    <span class="browser-size-label font-bold text-on-surface" data-browser="Vivaldi" data-category="Cache">0 B</span>
+                    <span class="browser-locked-badge hidden px-1.5 py-0.5 rounded bg-tertiary-fixed text-on-surface text-[11px] font-bold border border-ink uppercase" data-browser="Vivaldi" data-category="Cache" title="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez." aria-label="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez.">Açılamadı</span>
+                  </div>
+                </label>
+                <label for="protectVivaldiCookies" class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 p-2.5 rounded-lg bg-canvas border border-ink/20 cursor-pointer hover:bg-canvas-hover transition-colors">
+                  <div class="flex items-center gap-2.5">
+                    <input type="checkbox" id="protectVivaldiCookies" data-browser="Vivaldi" data-category="Cookies" class="shrink-0 w-6 h-6 accent-[#4ECDC4] border border-ink cursor-pointer">
+                    <span>Çerezler (giriş oturumları dahil)</span>
+                  </div>
+                  <div class="flex items-center gap-2 ml-auto">
+                    <span class="browser-size-label font-bold text-on-surface" data-browser="Vivaldi" data-category="Cookies">0 B</span>
+                    <span class="browser-locked-badge hidden px-1.5 py-0.5 rounded bg-tertiary-fixed text-on-surface text-[11px] font-bold border border-ink uppercase" data-browser="Vivaldi" data-category="Cookies" title="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez." aria-label="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez.">Açılamadı</span>
+                  </div>
+                </label>
+                <label for="vivaldiCheckHistory" class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 p-2.5 rounded-lg bg-canvas border border-ink/20 cursor-pointer hover:bg-canvas-hover transition-colors">
+                  <div class="flex items-center gap-2.5">
+                    <input type="checkbox" id="vivaldiCheckHistory" data-browser="Vivaldi" data-category="History" checked class="shrink-0 w-6 h-6 accent-[#4ECDC4] border border-ink cursor-pointer">
+                    <span>Gezinti ve İndirme Geçmişi</span>
+                  </div>
+                  <div class="flex items-center gap-2 ml-auto">
+                    <span class="browser-size-label font-bold text-on-surface" data-browser="Vivaldi" data-category="History">0 B</span>
+                    <span class="browser-locked-badge hidden px-1.5 py-0.5 rounded bg-tertiary-fixed text-on-surface text-[11px] font-bold border border-ink uppercase" data-browser="Vivaldi" data-category="History" title="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez." aria-label="Dosya açılamadı: tarayıcı açık olabilir ya da Tam Disk Erişimi gerekebilir. Bu kategori varsayılan olarak seçilmez.">Açılamadı</span>
                   </div>
                 </label>
               </div>
@@ -2810,6 +2986,21 @@
                 </div>
               </div>
             </div>
+          </div>
+
+          <!-- Hariç Tutulan Klasörler ve Dosyalar (Faz 4B) -->
+          <div id="prefExcludedPathsCard" class="bg-surface-container-lowest border-2 border-ink rounded-2xl p-6 shadow-[4px_4px_0px_var(--c-shadow)] flex flex-col gap-4">
+            <span class="font-headline-sm text-headline-sm text-on-surface flex items-center gap-2 border-b-2 border-ink/10 pb-3">
+              <span class="material-symbols-outlined text-secondary text-[22px]" aria-hidden="true">block</span>
+              Hariç Tutulan Klasörler
+            </span>
+            <p class="font-body-sm text-body-sm text-on-surface-variant leading-snug">Buraya eklenen klasörler ve dosyalar Hızlı Temizlik, Geliştirici Önbellekleri ve Disk Haritası işlemlerinde atlanır.</p>
+            <div class="flex flex-wrap items-center gap-2">
+              <input id="prefExcludedPathInput" type="text" aria-label="Hariç tutulacak yol" placeholder="~/Projeler/gizli" class="flex-1 min-w-[12rem] px-3 py-2 rounded-xl bg-canvas border-2 border-ink font-body-sm text-body-sm text-on-surface normal-case">
+              <button id="prefExcludedPathAddBtn" type="button" class="px-4 py-2 rounded-xl bg-primary-container text-on-surface font-label-sm text-label-sm uppercase font-bold border-2 border-ink shadow-[2px_2px_0px_var(--c-shadow)] cursor-pointer whitespace-nowrap shrink-0">Ekle</button>
+            </div>
+            <p id="prefExcludedPathsNotice" hidden role="status" aria-live="polite" class="font-body-sm text-body-sm text-on-surface-variant"></p>
+            <ul id="prefExcludedPathsList" class="flex flex-col gap-2 max-h-56 overflow-y-auto"></ul>
           </div>
         </section>
       </div>

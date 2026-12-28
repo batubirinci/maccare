@@ -125,6 +125,7 @@ fn custom_dto() -> PreferencesDto {
         ui_scale_percent: 115,
         ignore_hidden_files: true,
         protected_cookie_domains: vec!["ornek.com".into(), "mail.ornek.org".into()],
+        excluded_paths: Vec::new(),
         appearance: "Koyu".into(),
         default_disposal: DisposalMode::SecureDelete,
         issue: None,

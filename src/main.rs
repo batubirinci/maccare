@@ -101,6 +101,8 @@ fn main() {
             tauri_commands::system::get_system_info,
             tauri_commands::prefs::get_preferences,
             tauri_commands::prefs::save_preferences,
+            tauri_commands::prefs::add_excluded_path,
+            tauri_commands::prefs::remove_excluded_path,
             tauri_commands::disk_map::start_disk_map_scan,
             tauri_commands::disk_map::cancel_disk_map_scan,
             tauri_commands::disk_map::get_disk_map_children,

@@ -345,11 +345,32 @@ pub async fn start_deep_scan(options: DeepScanOptions) -> Result<QuickScanResult
 }
 
 /// Category totals + review items; caches candidates for `perform_quick_clean`.
+fn candidate_absolute_path(home: &Path, candidate: &FileCandidate) -> PathBuf {
+    let mut path = home.to_path_buf();
+    for component in candidate.root.components() {
+        path.push(component);
+    }
+    path.push(&candidate.relative_path);
+    path
+}
+
 fn summarize_and_store(
     home: &Path,
-    candidates: Vec<FileCandidate>,
+    mut candidates: Vec<FileCandidate>,
     issues: Vec<String>,
 ) -> QuickScanResultDto {
+    let excluded = crate::persistence::LocalStore::read_preferences(home)
+        .value
+        .excluded_paths;
+    if !excluded.is_empty() {
+        candidates.retain(|candidate| {
+            !crate::persistence::is_path_excluded(
+                home,
+                &candidate_absolute_path(home, candidate),
+                &excluded,
+            )
+        });
+    }
     let mut category_map = std::collections::BTreeMap::<String, (usize, u64)>::new();
     let mut dev_root_map = std::collections::HashMap::<RootKind, (usize, u64)>::new();
     let mut total_bytes = 0u64;
@@ -557,9 +578,21 @@ pub(crate) fn perform_quick_clean_for(
     let mut issues = Vec::new();
     let mut notes = Vec::new();
 
+    let excluded = crate::persistence::LocalStore::read_preferences(&home_path)
+        .value
+        .excluded_paths;
     let mut recorded_categories = std::collections::BTreeMap::<StatsCategory, Vec<u64>>::new();
 
     for candidate in &candidates {
+        if !excluded.is_empty()
+            && crate::persistence::is_path_excluded(
+                &home_path,
+                &candidate_absolute_path(&home_path, candidate),
+                &excluded,
+            )
+        {
+            continue;
+        }
         // Taşımadan önce ölç: geri gelen alan hard link ve seyrek dosyada boyuttan azdır.
         let reclaimed = scanner::candidate_reclaimable(&home_dir, candidate);
         let moved = match scanner::revalidate(&home_dir, candidate) {
