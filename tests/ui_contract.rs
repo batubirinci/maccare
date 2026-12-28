@@ -22,6 +22,8 @@ const APP_JS: &str = concat!(
     include_str!("../ui/views-stats.js"),
     "\n",
     include_str!("../ui/views-settings.js"),
+    "\n",
+    include_str!("../ui/views-dev.js"),
 );
 const DISKMAP_JS: &str = include_str!("../ui/diskmap.js");
 const DISKMAP_LOGIC_JS: &str = include_str!("../ui/diskmap-logic.js");
@@ -1150,10 +1152,10 @@ fn csp_script_src_forbids_inline_scripts() {
     // Satır içi betik ve olay işleyici özniteliği olmadan CSP sıkı kalabilir.
     assert_eq!(
         INDEX_HTML.matches("<script").count(),
-        19,
-        "theme-boot.js + permission-logic.js + band-logic.js + scan-logic.js + stats-logic.js + format-logic.js + startup-logic.js + settings-logic.js + app.js + 8x views-*.js + diskmap-logic.js + diskmap.js"
+        20,
+        "theme-boot.js + permission-logic.js + band-logic.js + scan-logic.js + stats-logic.js + format-logic.js + startup-logic.js + settings-logic.js + app.js + 9x views-*.js + diskmap-logic.js + diskmap.js"
     );
-    assert_eq!(INDEX_HTML.matches("<script src=").count(), 19);
+    assert_eq!(INDEX_HTML.matches("<script src=").count(), 20);
     assert!(INDEX_HTML.contains("<script src=\"permission-logic.js\"></script>"));
     assert!(INDEX_HTML.contains("<script src=\"band-logic.js\"></script>"));
     assert!(INDEX_HTML.contains("<script src=\"scan-logic.js\"></script>"));
@@ -1171,6 +1173,7 @@ fn csp_script_src_forbids_inline_scripts() {
         "views-system.js",
         "views-stats.js",
         "views-settings.js",
+        "views-dev.js",
     ] {
         assert!(
             INDEX_HTML.contains(&format!("<script src=\"{view_script}\"></script>")),
@@ -2534,6 +2537,10 @@ fn every_clean_flow_sends_the_chosen_mode() {
     assert!(
         after("('clean_app_leftovers'").contains("mode,"),
         "kalıntı temizliği biçimi iletmeli"
+    );
+    assert!(
+        after("('clean_dev_projects'").contains("mode"),
+        "atıl proje temizliği biçimi iletmeli"
     );
     assert!(DISKMAP_JS.contains("entries.map((entry) => entry.segments), mode }"));
 }

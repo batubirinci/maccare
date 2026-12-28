@@ -717,26 +717,9 @@ pub fn move_selected(
 }
 
 fn full_display_path(candidate: &FileCandidate) -> std::path::PathBuf {
-    let root = match candidate.root {
-        scanner::roots::RootKind::Caches => "~/Library/Caches",
-        scanner::roots::RootKind::Logs => "~/Library/Logs",
-        scanner::roots::RootKind::DevelopmentDerivedData => "~/Library/Developer/Xcode/DerivedData",
-        scanner::roots::RootKind::DevelopmentDeviceSupport => {
-            "~/Library/Developer/Xcode/iOS DeviceSupport"
-        }
-        scanner::roots::RootKind::SimulatorCaches => "~/Library/Developer/CoreSimulator/Caches",
-        scanner::roots::RootKind::SafariData => "~/Library/Safari",
-        scanner::roots::RootKind::SafariCache => "~/Library/Caches/com.apple.Safari",
-        scanner::roots::RootKind::ChromeProfiles => "~/Library/Application Support/Google/Chrome",
-        scanner::roots::RootKind::ChromeCacheProfiles => "~/Library/Caches/Google/Chrome",
-        scanner::roots::RootKind::FirefoxProfiles => {
-            "~/Library/Application Support/Firefox/Profiles"
-        }
-        scanner::roots::RootKind::FirefoxCacheProfiles => "~/Library/Caches/Firefox/Profiles",
-        scanner::roots::RootKind::Downloads => "~/Downloads",
-        scanner::roots::RootKind::LargeDesktop => "~/Desktop",
-        scanner::roots::RootKind::LargeDocuments => "~/Documents",
-        scanner::roots::RootKind::LargeMovies => "~/Movies",
-    };
-    std::path::PathBuf::from(root).join(&candidate.relative_path)
+    let mut path = std::path::PathBuf::from("~");
+    for component in candidate.root.components() {
+        path.push(component);
+    }
+    path.join(&candidate.relative_path)
 }

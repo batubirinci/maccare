@@ -748,32 +748,11 @@ impl QuickCleanView {
         root_kind: scanner::roots::RootKind,
         relative_path: &std::path::Path,
     ) -> PathBuf {
-        let root = match root_kind {
-            scanner::roots::RootKind::Caches => "~/Library/Caches",
-            scanner::roots::RootKind::Logs => "~/Library/Logs",
-            scanner::roots::RootKind::DevelopmentDerivedData => {
-                "~/Library/Developer/Xcode/DerivedData"
-            }
-            scanner::roots::RootKind::DevelopmentDeviceSupport => {
-                "~/Library/Developer/Xcode/iOS DeviceSupport"
-            }
-            scanner::roots::RootKind::SimulatorCaches => "~/Library/Developer/CoreSimulator/Caches",
-            scanner::roots::RootKind::SafariData => "~/Library/Safari",
-            scanner::roots::RootKind::SafariCache => "~/Library/Caches/com.apple.Safari",
-            scanner::roots::RootKind::ChromeProfiles => {
-                "~/Library/Application Support/Google/Chrome"
-            }
-            scanner::roots::RootKind::ChromeCacheProfiles => "~/Library/Caches/Google/Chrome",
-            scanner::roots::RootKind::FirefoxProfiles => {
-                "~/Library/Application Support/Firefox/Profiles"
-            }
-            scanner::roots::RootKind::FirefoxCacheProfiles => "~/Library/Caches/Firefox/Profiles",
-            scanner::roots::RootKind::Downloads => "~/Downloads",
-            scanner::roots::RootKind::LargeDesktop => "~/Desktop",
-            scanner::roots::RootKind::LargeDocuments => "~/Documents",
-            scanner::roots::RootKind::LargeMovies => "~/Movies",
-        };
-        PathBuf::from(root).join(relative_path)
+        let mut path = PathBuf::from("~");
+        for component in root_kind.components() {
+            path.push(component);
+        }
+        path.join(relative_path)
     }
 
     fn draw_scene(

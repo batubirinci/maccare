@@ -6,6 +6,7 @@
 pub mod apps;
 pub mod boot;
 pub mod browser;
+pub mod dev;
 pub mod disk_map;
 pub mod folders;
 pub mod helper;

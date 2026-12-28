@@ -1276,17 +1276,20 @@
           </section>
 
           <!-- Geliştirme Artıkları Bilgi Kartı (start_quick_scan sonrası gösterilir) -->
-          <section id="qcDevInfoCard" hidden class="bg-surface-container-lowest border-2 border-ink rounded-2xl p-5 shadow-[3px_3px_0px_var(--c-shadow)] flex items-center gap-4">
-            <div class="w-11 h-11 rounded-xl bg-tertiary-tint/60 border-2 border-ink flex items-center justify-center text-on-surface shrink-0 shadow-[2px_2px_0px_var(--c-shadow)]">
-              <span class="material-symbols-outlined text-[24px]" aria-hidden="true">terminal</span>
-            </div>
-            <div class="flex-1 min-w-0">
-              <div class="flex items-center gap-2">
-                <span class="font-label-md text-label-md text-on-surface font-bold uppercase">Geliştirme artıkları özeti:</span>
-                <span id="qcDevStatusBadge" class="px-2 py-0.5 rounded-full bg-secondary-fixed text-on-surface font-label-sm uppercase border border-ink">Tespit Edildi</span>
+          <section id="qcDevInfoCard" hidden class="bg-surface-container-lowest border-2 border-ink rounded-2xl p-5 shadow-[3px_3px_0px_var(--c-shadow)] flex flex-col gap-3">
+            <div class="flex items-start gap-4">
+              <div class="w-11 h-11 rounded-xl bg-tertiary-tint/60 border-2 border-ink flex items-center justify-center text-on-surface shrink-0 shadow-[2px_2px_0px_var(--c-shadow)]">
+                <span class="material-symbols-outlined text-[24px]" aria-hidden="true">terminal</span>
               </div>
-              <p id="qcDevDescText" class="maccare-measure font-body-sm text-body-sm text-on-surface-variant mt-0.5">Xcode DerivedData, Gradle, Cargo ve önbellek dizinlerinde temizlenebilir dosyalar bulundu.</p>
+              <div class="flex-1 min-w-0">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="font-label-md text-label-md text-on-surface font-bold uppercase">Geliştirme artıkları özeti:</span>
+                  <span id="qcDevStatusBadge" class="px-2 py-0.5 rounded-full bg-secondary-fixed text-on-surface font-label-sm uppercase border border-ink whitespace-nowrap">Tespit Edildi</span>
+                </div>
+                <p id="qcDevDescText" class="maccare-measure font-body-sm text-body-sm text-on-surface-variant mt-0.5">Homebrew, npm, pnpm, Yarn, Bun, pip, uv, Cargo, Gradle ve Xcode önbellekleri taranır.</p>
+              </div>
             </div>
+            <ul id="qcDevRootsList" hidden class="flex flex-col gap-2"></ul>
           </section>
 
 
@@ -1305,6 +1308,39 @@
             <ul id="systemRootsList" class="flex flex-col gap-3"></ul>
           </section>
         </div>
+
+        <!-- Atıl Proje Derleme Klasörleri (node_modules, target, .next, .venv): yalnız seçilen klasörde çalışır -->
+        <section id="devProjectsCard" class="bg-surface-container-lowest border-2 border-ink rounded-2xl p-6 shadow-[3px_3px_0px_var(--c-shadow)] flex flex-col gap-4">
+          <div class="flex flex-wrap items-center justify-between gap-3 border-b-2 border-ink/10 pb-3">
+            <div class="flex items-center gap-3 min-w-0 flex-1">
+              <div class="w-11 h-11 rounded-xl bg-tertiary-tint/60 border-2 border-ink flex items-center justify-center text-on-surface shrink-0 shadow-[2px_2px_0px_var(--c-shadow)]">
+                <span class="material-symbols-outlined text-[24px]" aria-hidden="true">folder_code</span>
+              </div>
+              <div class="min-w-0">
+                <span class="font-headline-sm text-headline-sm text-on-surface">Atıl proje derleme klasörleri</span>
+                <span class="font-body-sm text-body-sm text-on-surface-variant block">Seçtiğiniz proje klasöründe son 30 gündür değişmemiş node_modules, target, .next ve .venv dizinlerini bulur; aktif projeler ve korunan klasörler atlanır.</span>
+              </div>
+            </div>
+            <button id="devProjectsScanBtn" type="button" aria-label="Proje Klasörü Tara: seçeceğiniz klasördeki atıl derleme dizinlerini tarar" class="maccare-disableable flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-surface-container-lowest text-on-surface font-label-md text-label-md uppercase font-bold border-2 border-ink shadow-[2px_2px_0px_var(--c-shadow)] hover:bg-canvas-soft cursor-pointer whitespace-nowrap shrink-0">
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">folder_open</span>
+              <span>Proje Klasörü Tara</span>
+            </button>
+          </div>
+          <div id="devProjectsNotice" hidden role="status" class="flex flex-col gap-1 p-3 rounded-xl bg-canvas border border-ink/20 font-body-sm text-body-sm text-on-surface-variant"></div>
+          <div id="devProjectsResults" hidden class="flex flex-col gap-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <p id="devProjectsSummary" class="font-body-sm text-body-sm text-on-surface-variant min-w-0 flex-1">—</p>
+              <div class="flex flex-wrap items-center gap-2">
+                <button id="devProjectsSelectAllBtn" type="button" disabled class="maccare-disableable px-3 py-2 rounded-xl bg-surface-container-lowest text-on-surface border-2 border-ink shadow-[2px_2px_0px_var(--c-shadow)] font-label-md text-label-md uppercase font-bold cursor-pointer">Tümünü seç (0)</button>
+                <button id="devProjectsCleanBtn" type="button" disabled aria-label="Seçilenleri Temizle: seçili atıl proje klasörlerini onaydan sonra temizler" class="maccare-disableable flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary-container text-on-surface font-label-md text-label-md uppercase font-bold border-2 border-ink shadow-[2px_2px_0px_var(--c-shadow)] cursor-pointer whitespace-nowrap">
+                  <span class="material-symbols-outlined text-[18px]" aria-hidden="true">delete_sweep</span>
+                  <span>Seçilenleri Temizle</span>
+                </button>
+              </div>
+            </div>
+            <ul id="devProjectsList" class="flex flex-col gap-2"></ul>
+          </div>
+        </section>
 
         <!-- Çöp Sepeti Kartı: tarama sonuçlarının DIŞINDA (sonuçlar gizlense de erişilebilir) -->
           <section id="trashCard" class="bg-surface-container-lowest border-2 border-ink rounded-2xl p-6 shadow-[3px_3px_0px_var(--c-shadow)] flex flex-col gap-4">
@@ -2910,6 +2946,7 @@
   <script src="views-system.js"></script>
   <script src="views-stats.js"></script>
   <script src="views-settings.js"></script>
+  <script src="views-dev.js"></script>
   <script src="diskmap-logic.js"></script>
   <script src="diskmap.js"></script>
 

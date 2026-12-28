@@ -111,6 +111,8 @@ fn main() {
             tauri_commands::helper::unregister_helper,
             tauri_commands::helper::scan_system_roots,
             tauri_commands::helper::clean_system_root,
+            tauri_commands::dev::scan_dev_projects,
+            tauri_commands::dev::clean_dev_projects,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

@@ -2281,7 +2281,8 @@
     if (devInfoCard) {
       devInfoCard.hidden = !dev || !dev.itemCount;
       const desc = document.getElementById('qcDevDescText');
-      if (desc && dev) desc.textContent = `Geliştirme ortamında ${dev.itemCount} öğe (${formatBytes(dev.totalBytes)}) tespit edildi. Xcode DerivedData ve derleme önbelleklerini kapsar.`;
+      if (desc && dev) desc.textContent = `Geliştirme ortamında ${dev.itemCount} öğe (${formatBytes(dev.totalBytes)}) tespit edildi. Paket önbellekleri ve derleme artıklarını kapsar.`;
+      window.MacCareUI?.renderDevRoots?.(scan.devRoots || []);
     }
     const status = document.getElementById('qcScanStatusText');
     if (status) status.textContent = `${(scan.totalItems ?? 0).toLocaleString('tr-TR')} öğe · ${formatBytes(scan.totalBytes ?? 0)}`;

@@ -20,6 +20,8 @@ const APP_JS: &str = concat!(
     include_str!("../ui/views-stats.js"),
     "\n",
     include_str!("../ui/views-settings.js"),
+    "\n",
+    include_str!("../ui/views-dev.js"),
 );
 const DISKMAP_JS: &str = include_str!("../ui/diskmap.js");
 const SETTINGS_LOGIC_JS: &str = include_str!("../ui/settings-logic.js");

@@ -1,0 +1,315 @@
+//! Atıl geliştirici proje derleme klasörleri (`node_modules`, `target`, `.next`, `.venv`)
+//! için Tauri IPC komutları.
+
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+    sync::{Mutex, atomic::AtomicBool},
+    time::{Duration, SystemTime},
+};
+
+use serde::{Deserialize, Serialize};
+
+use super::{disk_map::Scope, quick::CleanReportDto};
+use crate::{
+    cleanup::SystemTrash,
+    model::DisposalMode,
+    persistence::{OperationKind, StatsCategory},
+    scanner::{
+        self,
+        dev_projects::{self, StaleDevArtifact},
+        selected::SelectedRoot,
+    },
+};
+
+const KEEP_STATES: usize = 4;
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StaleDevProjectDto {
+    pub segments: Vec<String>,
+    pub display_path: String,
+    pub project_name: String,
+    pub artifact_kind: String,
+    pub safety_tier: String,
+    pub safety_label: String,
+    pub size_bytes: u64,
+    pub file_count: u64,
+    pub inactive_days: u64,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DevProjectsScanDto {
+    pub state_id: u64,
+    pub root_path: String,
+    pub minimum_age_days: u32,
+    pub total_bytes: u64,
+    pub items: Vec<StaleDevProjectDto>,
+    pub issues: Vec<String>,
+}
+
+struct DevProjectState {
+    home_path: PathBuf,
+    root: SelectedRoot,
+    scope: Scope,
+    artifacts: Vec<StaleDevArtifact>,
+}
+
+static STATES: Mutex<Option<HashMap<u64, DevProjectState>>> = Mutex::new(None);
+
+fn store_state(state: DevProjectState) -> u64 {
+    let id = super::next_state_id();
+    if let Ok(mut guard) = STATES.lock() {
+        let map = guard.get_or_insert_with(HashMap::new);
+        map.insert(id, state);
+        while map.len() > KEEP_STATES {
+            let Some(oldest) = map.keys().copied().min() else {
+                break;
+            };
+            map.remove(&oldest);
+        }
+    }
+    id
+}
+
+fn root_is_in_protected_tree(scope: &Scope) -> bool {
+    match scope {
+        Scope::InsideHome(prefix) => {
+            !prefix.is_empty() && scanner::disk_map::is_protected(true, prefix)
+        }
+        Scope::Unknown => true,
+        Scope::AboveHome(_) | Scope::Outside => false,
+    }
+}
+
+#[allow(dead_code)]
+pub(crate) fn scan_dev_projects_at(
+    home: &Path,
+    root_path: &Path,
+    minimum_age_days: u32,
+    now: SystemTime,
+) -> Result<DevProjectsScanDto, String> {
+    scan_dev_projects_with(
+        home,
+        root_path,
+        minimum_age_days,
+        now,
+        &AtomicBool::new(false),
+        |_| {},
+    )
+    .map_err(|error| super::describe_error(&error))
+}
+
+fn scan_dev_projects_with(
+    home: &Path,
+    root_path: &Path,
+    minimum_age_days: u32,
+    now: SystemTime,
+    cancelled: &AtomicBool,
+    progress: impl FnMut(usize),
+) -> std::io::Result<DevProjectsScanDto> {
+    let (_, home_chain) = scanner::open_verified_chain(home)?;
+    let root = SelectedRoot::open(root_path)?;
+    let scope = Scope::locate(&home_chain, &root);
+    if root_is_in_protected_tree(&scope) {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            "Seçilen klasör korunan sistem veya kullanıcı verileri içinde; proje taraması yapılamaz.",
+        ));
+    }
+
+    let minimum_age = Duration::from_secs(u64::from(minimum_age_days) * 24 * 60 * 60);
+    let scan = dev_projects::scan_stale_projects(
+        &root,
+        minimum_age,
+        now,
+        cancelled,
+        |segments| scope.is_protected(segments),
+        progress,
+    )?;
+    if scan.cancelled {
+        return Err(super::scan_control::cancelled_error());
+    }
+
+    let total_bytes = scan
+        .artifacts
+        .iter()
+        .fold(0u64, |acc, item| acc.saturating_add(item.size_bytes));
+    let items = scan
+        .artifacts
+        .iter()
+        .map(|item| StaleDevProjectDto {
+            segments: item.segments.clone(),
+            display_path: item.segments.join("/"),
+            project_name: item.project_name.clone(),
+            artifact_kind: item.kind.label().to_owned(),
+            safety_tier: item.kind.safety_tier().key().to_owned(),
+            safety_label: item.kind.safety_tier().label().to_owned(),
+            size_bytes: item.size_bytes,
+            file_count: item.file_count,
+            inactive_days: item.inactive_days,
+        })
+        .collect();
+    let issues = scan
+        .issues
+        .iter()
+        .map(|issue| super::describe_text(issue))
+        .collect();
+
+    let state_id = store_state(DevProjectState {
+        home_path: home.to_path_buf(),
+        root,
+        scope,
+        artifacts: scan.artifacts,
+    });
+
+    Ok(DevProjectsScanDto {
+        state_id,
+        root_path: root_path.display().to_string(),
+        minimum_age_days,
+        total_bytes,
+        items,
+        issues,
+    })
+}
+
+pub(crate) fn clean_dev_projects_at(
+    state_id: u64,
+    paths: Vec<Vec<String>>,
+    mode: Option<DisposalMode>,
+) -> Result<CleanReportDto, String> {
+    let (home_path, home_dir, root, scope, selected, mode) = {
+        let mut guard = STATES
+            .lock()
+            .map_err(|_| "Tarama durumu okunamadı; yeniden tarayın.".to_string())?;
+        let map = guard
+            .as_mut()
+            .ok_or_else(|| "Önce proje klasörü taraması yapılmalıdır.".to_string())?;
+        let state = map
+            .get_mut(&state_id)
+            .ok_or_else(|| "Proje taraması güncel değil; klasörü yeniden tarayın.".to_string())?;
+
+        if root_is_in_protected_tree(&state.scope) {
+            return Err("Korunan klasörler temizlenemez.".to_string());
+        }
+
+        let home_path = state.home_path.clone();
+        let mode = super::resolve_mode(&home_path, mode);
+        let home_dir = scanner::open_verified_home(&home_path)
+            .map_err(|e| format!("Kullanıcı klasörü açılamadı: {}", super::describe_error(&e)))?;
+
+        // Ön kontrol: harici disk veya Çöp Sepeti uygunluğu doğrulanmadan durum tüketilmez.
+        SystemTrash::for_root(&home_dir, &state.root, mode)
+            .map_err(|e| super::describe_error(&e))?;
+
+        let mut chosen = Vec::new();
+        let mut remaining = Vec::new();
+        for artifact in std::mem::take(&mut state.artifacts) {
+            if paths.contains(&artifact.segments) {
+                chosen.push(artifact);
+            } else {
+                remaining.push(artifact);
+            }
+        }
+        state.artifacts = remaining;
+
+        (
+            home_path,
+            home_dir,
+            state.root.clone(),
+            state.scope.clone(),
+            chosen,
+            mode,
+        )
+    };
+
+    let mut trash =
+        SystemTrash::for_root(&home_dir, &root, mode).map_err(|e| super::describe_error(&e))?;
+    let mut moved_count = 0usize;
+    let mut failed_count = 0usize;
+    let mut freed_bytes = 0u64;
+    let mut issues = Vec::new();
+    let mut notes = Vec::new();
+    let mut recorded_sizes = Vec::new();
+
+    for artifact in &selected {
+        if scope.is_protected(&artifact.segments) {
+            failed_count += 1;
+            issues.push(super::issue_line(
+                &artifact.relative_path,
+                "korunan klasör temizlenemez",
+            ));
+            continue;
+        }
+        match trash.move_directory(
+            &home_dir,
+            &root,
+            &artifact.relative_path,
+            artifact.device,
+            artifact.inode,
+        ) {
+            Ok(()) => {
+                moved_count += 1;
+                freed_bytes = freed_bytes.saturating_add(artifact.size_bytes);
+                recorded_sizes.push(artifact.size_bytes);
+            }
+            Err(err) => {
+                failed_count += 1;
+                issues.push(super::issue_line(
+                    &artifact.relative_path,
+                    &super::describe_error(&err),
+                ));
+            }
+        }
+    }
+
+    super::record_stats_or_issue(
+        &home_path,
+        OperationKind::QuickClean,
+        StatsCategory::Development,
+        mode,
+        &recorded_sizes,
+        &mut notes,
+    );
+
+    Ok(CleanReportDto {
+        moved_count,
+        failed_count,
+        cancelled_count: 0,
+        freed_bytes,
+        issues,
+        notes,
+    })
+}
+
+#[tauri::command]
+pub async fn scan_dev_projects(path: String) -> Result<DevProjectsScanDto, String> {
+    let home = super::get_verified_home()?;
+    let target = PathBuf::from(&path);
+    if !target.is_absolute() {
+        return Err("Geçerli bir klasör yolu seçin.".to_string());
+    }
+    let min_days = crate::persistence::LocalStore::read_preferences(&home)
+        .value
+        .clutter_minimum_age_days;
+    super::scan_control::run(|cancelled, progress| {
+        scan_dev_projects_with(
+            &home,
+            &target,
+            min_days,
+            SystemTime::now(),
+            cancelled,
+            progress,
+        )
+    })
+}
+
+#[tauri::command]
+pub async fn clean_dev_projects(
+    state_id: u64,
+    paths: Vec<Vec<String>>,
+    mode: Option<DisposalMode>,
+) -> Result<CleanReportDto, String> {
+    clean_dev_projects_at(state_id, paths, mode)
+}

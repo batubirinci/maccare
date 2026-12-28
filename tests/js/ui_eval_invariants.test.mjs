@@ -25,6 +25,7 @@ const SCREEN_MODULES = [
   'views-system.js',
   'views-stats.js',
   'views-settings.js',
+  'views-dev.js',
 ];
 const appCoreJs = readFileSync(new URL('../../ui/app.js', import.meta.url), 'utf8');
 const appJs = [
@@ -317,4 +318,20 @@ test('F3B.4b: docs/macos-release-checklist.md gerçek macOS penceresinde doğrul
   for (const [a, b] of requiredTopics) {
     assert.ok(md.includes(a) && md.includes(b), `kontrol listesi "${a}" ve "${b}" adımlarını içermeli`);
   }
+});
+
+// --- Faz 4A EDD Rubriği (Geliştirici & Paket Önbelleği Merkezi + Atıl Proje Tarayıcısı) ---
+
+test('F4A.1: views-dev.js ekran modülü kayıtlıdır, güven rozetlerini ve atıl proje tarayıcısını sunar', () => {
+  const devViewUrl = new URL('../../ui/views-dev.js', import.meta.url);
+  assert.ok(existsSync(devViewUrl), 'ui/views-dev.js modülü oluşturulmalı');
+  assert.ok(indexHtml.includes('<script src="views-dev.js"></script>'), 'index.html views-dev.js yüklemeli');
+  const devViewJs = readFileSync(devViewUrl, 'utf8');
+  assert.ok(devViewJs.includes('window.MacCareUI'), 'views-dev.js window.MacCareUI köprüsünü kullanmalı');
+  assert.ok(devViewJs.includes('scan_dev_projects') && devViewJs.includes('clean_dev_projects'), 'views-dev.js atıl proje komutlarını çağırmalı');
+  assert.ok(devViewJs.includes('disposal: true') && devViewJs.includes('mode'), 'atıl proje temizliği onay penceresinden seçilen mode değerini göndermeli');
+  assert.ok(indexHtml.includes('id="qcDevRootsList"'), 'Hızlı Temizlik geliştirici kaynak kırılımı #qcDevRootsList içermeli');
+  assert.ok(indexHtml.includes('id="devProjectsCard"') && indexHtml.includes('id="devProjectsScanBtn"'), 'Atıl proje tarayıcı kartı ve düğmesi tanımlı olmalı');
+  assert.ok(indexHtml.includes('id="devProjectsCleanBtn"') && indexHtml.includes('id="devProjectsSelectAllBtn"'), 'Atıl proje seçim ve temizleme düğmeleri tanımlı olmalı');
+  assert.ok(stubJs.includes('scan_dev_projects') && stubJs.includes('clean_dev_projects'), 'ui-preview-stub.js atıl proje komutlarını taklit etmeli');
 });

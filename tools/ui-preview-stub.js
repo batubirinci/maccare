@@ -192,9 +192,33 @@
   const QUICK_ITEMS = [
     review('Caches', '~/Library/Caches/com.spotify.client', 1.2 * GB),
     review('Caches', '~/Library/Caches/com.tinyspeck.slackmacgap', 640 * MB),
-    review('Caches', '~/Library/Caches/Homebrew', 2.1 * GB),
+    review('Development', '~/Library/Caches/Homebrew/downloads/node.bottle.tar.gz', 2.1 * GB),
     review('Development', '~/Library/Developer/Xcode/DerivedData/MacCare-abc', 3.4 * GB),
     review('Development', '~/Library/Developer/CoreSimulator/Caches', 900 * MB),
+    review('Development', '~/.cargo/registry/cache/serde.crate', 450 * MB),
+    review('Development', '~/Library/Developer/Xcode/Archives/2026-01-01/App.xcarchive', 1.6 * GB),
+  ];
+  const DEV_ROOTS = [
+    {
+      key: 'xcode_derived_data', label: 'Geliştirme: DerivedData', path: '~/Library/Developer/Xcode/DerivedData',
+      safetyTier: 'safe', safetyLabel: 'Güvenli · Yeniden indirilebilir',
+      description: 'Xcode ara derleme dosyaları; bir sonraki derlemede yeniden üretilir.', itemCount: 1, totalBytes: 3.4 * GB,
+    },
+    {
+      key: 'homebrew', label: 'Homebrew Önbelleği', path: '~/Library/Caches/Homebrew',
+      safetyTier: 'safe', safetyLabel: 'Güvenli · Yeniden indirilebilir',
+      description: 'İndirilen Homebrew şişe ve formül arşivleri; brew gerektiğinde yeniden indirir.', itemCount: 1, totalBytes: 2.1 * GB,
+    },
+    {
+      key: 'xcode_archives', label: 'Xcode Arşivleri', path: '~/Library/Developer/Xcode/Archives',
+      safetyTier: 'review', safetyLabel: 'İncele · Yeniden derleme/indirme gerekir',
+      description: 'Uygulama dağıtım ve dSYM arşivleri; eski sürümlerin sembolleri burada saklanır.', itemCount: 1, totalBytes: 1.6 * GB,
+    },
+    {
+      key: 'cargo_registry', label: 'Cargo Kayıt Önbelleği', path: '~/.cargo/registry/cache',
+      safetyTier: 'safe', safetyLabel: 'Güvenli · Yeniden indirilebilir',
+      description: 'Sıkıştırılmış .crate arşivleri; Cargo gerektiğinde yeniden indirir.', itemCount: 1, totalBytes: 450 * MB,
+    },
   ];
   const PERSONAL_ITEMS = {
     downloads: [review('Downloads', '~/Downloads/eski-kurulum.dmg', 1.8 * GB), review('Downloads', '~/Downloads/fatura-2024.pdf', 2 * MB)],
@@ -209,7 +233,7 @@
       .filter((c) => c.itemCount > 0 || c.category === 'Logs');
     return {
       totalItems: items.length, totalBytes: items.reduce((sum, item) => sum + item.sizeBytes, 0),
-      categories, issues: [], items,
+      categories, issues: [], items, devRoots: DEV_ROOTS,
     };
   }
   const cleanReport = (movedCount, freedBytes) => ({ movedCount, failedCount: 0, cancelledCount: 0, freedBytes, issues: [] });
@@ -356,7 +380,7 @@
       };
     },
     get_system_metrics: () => ({ cpuPercent: 24.5, ramUsedGb: 10.4, ramTotalGb: 16, diskUsedGb: 412, diskTotalGb: 494 }),
-    pick_folder: () => null,
+    pick_folder: () => options.pickedFolder ?? null,
     open_in_finder: () => ({ ok: true }),
     cancel_disk_map_scan: () => { state.cancelled = true; },
 
@@ -470,6 +494,35 @@
       });
       recount(state.root);
       return Object.assign(report, { root: toDto(state.root, 1, 60), kinds: summary().kinds });
+    },
+
+    async scan_dev_projects({ path }) {
+      return scanning(() => ({
+        stateId: ++folderStateId,
+        rootPath: path || '/Users/demo/Projeler',
+        minimumAgeDays: prefs.clutterMinimumAgeDays || 30,
+        totalBytes: 3.1 * GB,
+        issues: [],
+        items: [
+          {
+            segments: ['eski-web', 'node_modules'], displayPath: 'eski-web/node_modules',
+            projectName: 'eski-web', artifactKind: 'node_modules',
+            safetyTier: 'review', safetyLabel: 'İncele · Yeniden derleme/indirme gerekir',
+            sizeBytes: 1.4 * GB, fileCount: 18240, inactiveDays: 64,
+          },
+          {
+            segments: ['eski-rust', 'target'], displayPath: 'eski-rust/target',
+            projectName: 'eski-rust', artifactKind: 'Rust target',
+            safetyTier: 'review', safetyLabel: 'İncele · Yeniden derleme/indirme gerekir',
+            sizeBytes: 1.7 * GB, fileCount: 3420, inactiveDays: 47,
+          },
+        ],
+      }));
+    },
+    async clean_dev_projects({ paths }) {
+      await delay(200);
+      const count = Array.isArray(paths) ? paths.length : 0;
+      return cleanReport(count, count * 1.4 * GB);
     },
   };
 
