@@ -285,7 +285,7 @@ fn rt05_disk_map_protection_blocks_case_variants_and_protected_ancestors() {
         .to_string_lossy()
         .into_owned();
     assert!(
-        scope.is_protected(&[home_name.clone()]),
+        scope.is_protected(std::slice::from_ref(&home_name)),
         "ev klasörü üst kökten tarandığında kilitli kalmalı"
     );
     assert!(
