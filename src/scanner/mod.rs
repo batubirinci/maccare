@@ -175,15 +175,23 @@ pub fn scan_kinds_with_opener(
     };
     let mut candidates = Vec::new();
     let mut issues = Vec::new();
+    let mut failed_prefixes: Vec<&'static [&'static str]> = Vec::new();
     let mut inspected = 0;
     for &kind in kinds {
         if cancelled.load(Ordering::Relaxed) {
             break;
         }
+        if failed_prefixes
+            .iter()
+            .any(|prefix| kind.components().starts_with(prefix))
+        {
+            continue;
+        }
         let root_dir = match root_opener(&home, kind) {
             Ok(Some(dir)) => dir,
             Ok(None) => continue,
             Err(error) => {
+                failed_prefixes.push(kind.components());
                 issues.push(format!("{}: {error}", kind.label()));
                 continue;
             }
