@@ -1,0 +1,20 @@
+/* macOS security snapshot: all colors come from the active palette. */
+.maccare-security{background:rgb(var(--c-surface-lowest));color:rgb(var(--c-on-surface));border:2px solid rgb(var(--c-ink));border-radius:1rem;padding:clamp(1rem,3vw,1.5rem);display:grid;gap:1rem}
+.maccare-security [hidden]{display:none!important}
+.maccare-security-heading,.maccare-security-actions{display:flex;align-items:center;justify-content:space-between;gap:.75rem;flex-wrap:wrap}
+.maccare-security-heading>div:first-child{flex:1 1 18rem}
+.maccare-security-kicker{font-size:.75rem;font-weight:700;letter-spacing:.08em}
+.maccare-security-primary,.maccare-security-button{min-height:2rem;max-width:100%;padding:.35rem .8rem;border:2px solid rgb(var(--c-ink));border-radius:.65rem;font-size:.875rem;font-weight:600;background:rgb(var(--c-surface-lowest));color:rgb(var(--c-on-surface));cursor:pointer}
+.maccare-security-primary{background:rgb(var(--c-primary-container));color:rgb(var(--c-on-accent));padding:.55rem 1rem}
+.maccare-security-primary:disabled,.maccare-security-button:disabled{cursor:wait}
+.maccare-security-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr));gap:.6rem;margin-bottom:1rem}
+.maccare-security-card{border:1px solid rgb(var(--c-ink));border-radius:.7rem;padding:.7rem;display:grid;gap:.3rem;background:rgb(var(--c-canvas-soft))}
+.maccare-security h3,.maccare-security summary{font-weight:700}
+.maccare-security p,.maccare-security li{overflow-wrap:anywhere}
+.maccare-security-details{border-top:1px solid rgb(var(--c-ink));padding:.45rem 0}
+.maccare-security-details summary{cursor:pointer;min-height:2rem;padding:.25rem 0}
+.maccare-security-details p,.maccare-security-details li,.maccare-security-details label,.maccare-security-card p{font-size:.875rem}
+.maccare-security-details ul{margin:.5rem 0;display:grid;gap:.5rem}
+.maccare-security-details li{padding:.45rem 0;border-bottom:1px solid rgb(var(--c-ink)/.25)}
+.maccare-security-details label{display:inline-block;margin:.6rem .45rem .6rem 0}
+.maccare-security-details li button{margin-top:.3rem}

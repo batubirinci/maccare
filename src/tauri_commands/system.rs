@@ -176,7 +176,7 @@ pub(crate) fn open_in_finder_at(path: &str) -> FinderOpenDto {
         path.to_string()
     };
     FinderOpenDto {
-        ok: std::process::Command::new("open")
+        ok: std::process::Command::new("/usr/bin/open")
             .arg("-R")
             .arg(&expanded)
             .stdout(std::process::Stdio::null())

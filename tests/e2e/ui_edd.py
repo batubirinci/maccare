@@ -713,6 +713,8 @@ def main() -> int:
                 f3 = run_interaction_evals(browser, base_url)
                 print(f"  -> {len(f3)} bulgu", flush=True)
                 failures.extend(f3)
+                from security_matrix import run_security_matrix
+                failures.extend(run_security_matrix(browser, base_url, STUB_JS))
             finally:
                 browser.close()
     finally:

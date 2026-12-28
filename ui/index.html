@@ -797,6 +797,7 @@
     /* "tnum": rakamlar eşit genişlikte; sayaç ara etiketi (aynı birim, en çok aynı rakam sayısı) son etiketten geniş olamaz */
     .maccare-btn-label { display: inline-block; animation: btnLabelIn 150ms var(--ease-smooth) both; font-feature-settings: "tnum"; }
   </style>
+  <link rel="stylesheet" href="assets/security.css">
 </head>
 <body class="bg-canvas font-body-md text-body-md text-on-surface antialiased min-h-screen">
   <!-- Disk Haritası tür ikonları (SVG sprite): liste satırı, Türler sekmesi ve treemap karoları tek kaynaktan kullanır -->
@@ -2583,6 +2584,34 @@
           </button>
         </section>
 
+        <section id="securityAuditPanel" class="maccare-security" aria-labelledby="securityAuditTitle">
+          <header class="maccare-security-heading">
+            <div>
+              <p class="maccare-security-kicker">YEREL DENETİM</p>
+              <h2 id="securityAuditTitle" class="font-headline-md text-headline-md">Güvenlik duruşu</h2>
+              <p class="text-on-surface-variant text-body-sm maccare-measure">Mac’in korumalarını, açılışta çalışabilecek öğeleri ve dinleyen süreçleri inceleyin. Hiçbir ayar değiştirilmez.</p>
+            </div>
+            <div class="maccare-security-actions">
+              <button id="securityInspect" class="maccare-security-primary" type="button">Denetle</button>
+              <button id="securityCancel" class="maccare-security-button" type="button" hidden>İptal et</button>
+            </div>
+          </header>
+          <p id="securityStatus" role="status" aria-live="polite" class="text-on-surface-variant text-body-sm">Henüz denetlenmedi.</p>
+          <div id="securityResults" hidden>
+            <div id="securityCards" class="maccare-security-grid"></div>
+            <details class="maccare-security-details"><summary>MacCare izinleri ve zamanlanmış işler</summary><ul id="securityHealth"></ul></details>
+            <details class="maccare-security-details"><summary>Dinleyen süreçler</summary><p id="securityListenerNote"></p><ul id="securityListeners"></ul></details>
+            <details class="maccare-security-details"><summary>Açılış öğeleri, eklentiler ve kabuk profilleri</summary>
+              <p id="securityCoverage"></p>
+              <label for="securityFilter">Öğe filtresi</label>
+              <select id="securityFilter" class="maccare-security-button">
+                <option value="all">Tümü</option><option value="attention">Yüksek dikkat</option><option value="review">İncelenecek</option><option value="unknown">Doğrulanamadı</option><option value="notApple">Apple imzalıları gizle</option>
+              </select>
+              <ul id="securityEntries"></ul><button type="button" id="securityMore" class="maccare-security-button" hidden>Daha fazla göster</button>
+            </details>
+          </div>
+        </section>
+
         <!-- 4-Card Hardware Telemetry Grid -->
         <div class="maccare-quad-host w-full">
         <section class="grid maccare-cards maccare-cards-quad gap-5">
@@ -3176,6 +3205,7 @@
   <script src="views-lifecycle.js"></script>
   <script src="views-startup.js"></script>
   <script src="views-system.js"></script>
+  <script src="views-security.js"></script>
   <script src="views-stats.js"></script>
   <script src="views-settings.js"></script>
   <script src="views-dev.js"></script>

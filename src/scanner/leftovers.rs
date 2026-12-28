@@ -15,6 +15,9 @@ use std::{
 use cap_std::fs::{Dir, MetadataExt};
 
 use super::open_components;
+#[path = "bundle_identity.rs"]
+mod bundle_identity;
+use bundle_identity::normalize_bundle_id;
 
 const MAX_INFO_PLIST_BYTES: u64 = 1024 * 1024;
 
@@ -201,19 +204,6 @@ fn read_helper_ids(app: &Dir) -> Vec<String> {
         .collect()
 }
 
-/// A reverse-DNS id worth matching on: ASCII `[A-Za-z0-9.-]`, 2+ non-empty
-/// dot segments, 5+ characters, and not Apple's.
-fn is_matchable_bundle_id(bundle_id: &str) -> bool {
-    bundle_id.len() >= 5
-        && bundle_id
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'.' || byte == b'-')
-        && bundle_id.split('.').count() >= 2
-        && bundle_id.split('.').all(|segment| !segment.is_empty())
-        && bundle_id != "com.apple"
-        && !bundle_id.starts_with("com.apple.")
-}
-
 /// Apple-owned entries are never leftovers, whatever rule matched them.
 fn is_apple_entry(entry: &str) -> bool {
     entry.starts_with("com.apple.") || entry.contains(".com.apple.")
@@ -222,18 +212,16 @@ fn is_apple_entry(entry: &str) -> bool {
 /// List leftovers for `identity`, whose bundle lives at `app_path`. Apple and
 /// malformed bundle ids yield nothing; helper ids follow the same rules.
 pub fn find(home: &Dir, identity: &AppIdentity, app_path: &Path) -> (Vec<Leftover>, Vec<String>) {
-    let bundle_id = identity.bundle_id.to_lowercase();
-    let name = identity.name.to_lowercase();
+    let name = identity.name.to_ascii_lowercase();
     let mut found = Vec::new();
     let mut issues = Vec::new();
-    if !is_matchable_bundle_id(&bundle_id) {
+    let Some(bundle_id) = normalize_bundle_id(&identity.bundle_id) else {
         return (found, issues);
-    }
+    };
     let mut ids: Vec<String> = identity
         .helper_ids
         .iter()
-        .map(|id| id.to_lowercase())
-        .filter(|id| is_matchable_bundle_id(id))
+        .filter_map(|id| normalize_bundle_id(id))
         .chain(std::iter::once(bundle_id))
         .collect();
     ids.sort();
@@ -259,7 +247,7 @@ pub fn find(home: &Dir, identity: &AppIdentity, app_path: &Path) -> (Vec<Leftove
         };
         for entry in entries.flatten() {
             let file_name = entry.file_name();
-            let lowered = file_name.to_string_lossy().to_lowercase();
+            let lowered = file_name.to_string_lossy().to_ascii_lowercase();
             let matched = ids.iter().any(|id| matches(rule, &lowered, id, &name))
                 || (matches!(rule, Rule::PlistPrefix)
                     && lowered.ends_with(".plist")
