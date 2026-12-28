@@ -40,6 +40,9 @@ mod vector;
 mod views;
 
 fn main() {
+    if tauri_commands::security::signature_worker() {
+        return;
+    }
     tauri::Builder::default()
         // Pencere `tauri.conf.json`'da `create: false` ile tanımlıdır ve burada kurulur: kayıtlı görünüm
         // seçimi web görünümü ilk boyanmadan önce sayfaya veri olarak verilir ve pencere zemini sayfa
@@ -103,6 +106,8 @@ fn main() {
             tauri_commands::system::open_system_settings,
             tauri_commands::system::get_battery,
             tauri_commands::system::get_system_info,
+            tauri_commands::security::inspect_security,
+            tauri_commands::security::cancel_security,
             tauri_commands::prefs::get_preferences,
             tauri_commands::prefs::save_preferences,
             tauri_commands::prefs::add_excluded_path,

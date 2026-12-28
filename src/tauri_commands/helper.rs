@@ -605,6 +605,16 @@ fn with_daemon<T>(action: impl FnOnce(&SMAppService) -> T) -> T {
     action(&service)
 }
 
+/// Salt okunur kayıt durumu. Soketi açmaz, hizmeti uyandırmaz ve yetki kuralını değiştirmez.
+pub(crate) fn registration_observation() -> &'static str {
+    match SmDaemon.status() {
+        REGISTRATION_ENABLED => "Etkin olarak kayıtlı.",
+        REGISTRATION_REQUIRES_APPROVAL => "Kullanıcı onayı bekleniyor.",
+        REGISTRATION_NOT_REGISTERED => "Kayıtlı değil.",
+        _ => "Kayıt bulunamadı veya doğrulanamadı.",
+    }
+}
+
 /// Ayarlar'daki düğmeler ve izin penceresi çağırır; açılışta çağrılmaz.
 #[tauri::command(async)]
 pub fn helper_status() -> HelperStatusDto {

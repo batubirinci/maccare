@@ -54,6 +54,7 @@ jobs:
           python3 -u tests/e2e/lifecycle_edd.py
           python3 -u tests/e2e/exclusion_handoff_edd.py
           python3 -u tests/e2e/confirmation_edd.py
+          python3 tools/audit-security-contracts.py
 
   build-macos-release:
     name: Build macOS .app & .dmg

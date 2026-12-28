@@ -445,6 +445,15 @@
       if (!fullDiskAccess) throw new Error(FDA_ERROR);
       return { removedCount: 12, freedBytes: 3 * GB, issues: [] };
     },
+    // TEST FIXTURE ONLY: local UI schema, never reads the preview machine.
+    inspect_security: () => ({
+      checks: [{ name: 'FileVault', state: 'on', note: 'Örnek sonuç.' }, { name: 'Gatekeeper', state: 'unknown', note: 'Örnek sonuç.' }],
+      inventory: { entries: [{ group: 'Quick Look', name: 'Örnek eklenti', risk: 'review', note: 'İmza bulunamadı.', path: '/Applications/Örnek.app' }], skipped: 1, excluded: 1, limited: false, inspected: 4 },
+      listeners: [{ pid: 42, name: 'Örnek süreç', port: 8123, scope: 'loopback', signature: { risk: 'unknown', note: 'İmza doğrulanamadı.' } }],
+      listenerNote: 'Örnek kullanıcı görünümü.', listenerSkipped: 0, cron: null, cronSkipped: 0, at: 0,
+      diskAccess: 'Örnek klasör açılamadı.', helperRegistration: 'Kayıtlı değil.', helperRunning: 'Bağlantı denenmedi.', helperRule: 'Okunamadı.',
+    }),
+    cancel_security: () => null,
     helper_status: () => ({ ...helper }),
     async register_helper() {
       await delay(300);

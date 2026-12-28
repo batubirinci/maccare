@@ -14,6 +14,7 @@ pub mod lifecycle;
 pub mod prefs;
 pub mod quick;
 pub mod scan_control;
+pub mod security;
 pub mod system;
 pub mod volumes;
 
