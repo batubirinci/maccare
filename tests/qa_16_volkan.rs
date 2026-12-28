@@ -1220,10 +1220,7 @@ fn s07_unreadable_whitelist_blocks_all_modes_until_explicit_repair() {
                 assert_eq!(fs::read(&ordinary).unwrap(), vec![4u8; 50]);
                 assert_eq!(fs::read(&keep).unwrap(), vec![9u8; 40]);
                 assert!(trash_names(&home).is_empty());
-                assert!(
-                    stats(&home).history.is_empty(),
-                    "temizlik kaydı oluşmamalı"
-                );
+                assert!(stats(&home).history.is_empty(), "temizlik kaydı oluşmamalı");
                 assert_eq!(fs::read(&file).unwrap().as_slice(), *bad);
             }
 
