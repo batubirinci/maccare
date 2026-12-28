@@ -45,6 +45,12 @@ jobs:
       - name: Run Playwright UI-EDD suite (800x600 / 1080x800 / 1440x900, light+dark, 125%/150% scale)
         run: python3 -u tests/e2e/ui_edd.py
 
+      - name: Verify app lifecycle preview and confirmation
+        run: |
+          python3 -u tests/e2e/lifecycle_edd.py
+          python3 -u tests/e2e/exclusion_handoff_edd.py
+          python3 -u tests/e2e/confirmation_edd.py
+
   macos:
     name: macOS check & test
     runs-on: macos-15

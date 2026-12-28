@@ -2379,6 +2379,24 @@
           </section>
         </div>
 
+        <!-- İkinci giriş kurulu uygulama taramasından bağımsızdır. Açılışta IPC yoktur. -->
+        <section aria-labelledby="orphanCardTitle" class="bg-surface-container-lowest border-2 border-ink rounded-2xl p-6 flex flex-col gap-3">
+          <h3 id="orphanCardTitle" class="font-headline-sm text-headline-sm text-on-surface">Sahipsiz kalıntılar</h3>
+          <p class="font-body-md text-body-md text-on-surface-variant">Üç Uygulamalar klasöründe sahibi bulunamayan dosyaları inceleyin. Başka bir konumda kurulu uygulamanız bunları hâlâ kullanabilir.</p>
+          <button id="orphanScanBtn" type="button" class="px-4 py-2 rounded-xl border-2 border-ink font-label-md text-label-md cursor-pointer">Kalıntı adaylarını tara</button>
+          <p id="lifecycleStatus" role="status" aria-live="polite" class="font-body-sm text-body-sm text-on-surface-variant"></p>
+          <div id="lifecycleReview" hidden>
+            <h3 id="lifecycleHeading" tabindex="-1" class="font-headline-sm text-headline-sm text-on-surface"></h3>
+            <p id="lifecycleHint" class="font-body-sm text-body-sm text-on-surface-variant"></p>
+            <ul id="lifecycleItems" class="flex flex-col gap-2"></ul>
+            <ul id="lifecycleIssues" class="font-body-sm text-body-sm text-on-surface-variant"></ul>
+            <div class="flex flex-wrap gap-3 mt-3">
+              <button type="button" id="lifecycleConfirm" disabled class="maccare-disableable px-4 py-2 rounded-xl border-2 border-ink font-label-md text-label-md cursor-pointer">Seçimi incele</button>
+              <button type="button" id="lifecycleDismiss" class="px-4 py-2 rounded-xl border-2 border-ink font-label-md text-label-md cursor-pointer">Önizlemeyi kapat</button>
+            </div>
+          </div>
+        </section>
+
         <!-- Tarama ilerlemesi (runScanFlow yönetir) -->
         <div data-scan-progress hidden role="status" aria-live="polite"
              class="flex flex-col items-center justify-center gap-4 p-6 rounded-2xl border-2 border-ink bg-surface-container-lowest shadow-[4px_4px_0px_var(--c-shadow)]">
@@ -3133,6 +3151,7 @@
   <script src="views-duplicates.js"></script>
   <script src="views-photos.js"></script>
   <script src="views-apps.js"></script>
+  <script src="views-lifecycle.js"></script>
   <script src="views-startup.js"></script>
   <script src="views-system.js"></script>
   <script src="views-stats.js"></script>

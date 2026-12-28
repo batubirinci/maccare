@@ -13,6 +13,8 @@ const APP_JS: &str = concat!(
     "\n",
     include_str!("../ui/views-apps.js"),
     "\n",
+    include_str!("../ui/views-lifecycle.js"),
+    "\n",
     include_str!("../ui/views-startup.js"),
     "\n",
     include_str!("../ui/views-system.js"),

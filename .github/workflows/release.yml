@@ -48,7 +48,11 @@ jobs:
           fi
 
       - name: Run Playwright UI-EDD suite
-        run: python3 -u tests/e2e/ui_edd.py
+        run: |
+          python3 -u tests/e2e/ui_edd.py
+          python3 -u tests/e2e/lifecycle_edd.py
+          python3 -u tests/e2e/exclusion_handoff_edd.py
+          python3 -u tests/e2e/confirmation_edd.py
 
   build-macos-release:
     name: Build macOS .app & .dmg
