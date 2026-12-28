@@ -1167,25 +1167,140 @@ fn s07_missing_mode_with_default_trash_or_no_prefs_moves_to_trash() {
 }
 
 #[test]
-fn s07_corrupt_or_out_of_range_preferences_fall_back_to_trash() {
+fn s07_unreadable_whitelist_blocks_all_modes_until_explicit_repair() {
     let _s = serial();
-    for bad in [
-        "bu geçerli toml değil [[[",
-        "default_disposal = \"Delete\"\nquick_clean_age_days = 0\n",
-    ] {
-        let (_g, home) = standard_home();
-        let dir = home.join("Library/Application Support/MacCare");
-        fs::create_dir_all(&dir).unwrap();
-        fs::write(dir.join("preferences.toml"), bad).unwrap();
-        quick::start_quick_scan_at(&home).unwrap();
-        let report = clean(&["Logs"], None).unwrap();
-        assert_eq!(report.moved_count, 1, "{bad}: {:?}", report.issues);
-        assert_eq!(
-            trash_names(&home).len(),
-            1,
-            "{bad}: bozuk tercih kalıcı silmeye düşmemeli"
-        );
+    let corrupted: &[&[u8]] = &[
+        "bu geçerli toml değil [[[".as_bytes(),
+        b"excluded_paths = 42\n",
+        b"excluded_paths = [\"~/Library/Logs/keep.log\"]\n\xff",
+    ];
+    for bad in corrupted {
+        for before_scan in [true, false] {
+            let (_g, home) = standard_home();
+            let keep = home.join("Library/Logs/keep.log");
+            let ordinary = home.join("Library/Logs/x.log");
+            old(&keep, &[9u8; 40], 30);
+            let prefs = Preferences {
+                excluded_paths: vec!["~/Library/Logs/keep.log".into()],
+                ..Preferences::default()
+            };
+            save_prefs(&home, &prefs);
+            let dir = home.join("Library/Application Support/MacCare");
+            let file = dir.join("preferences.toml");
+            if before_scan {
+                fs::write(&file, bad).unwrap();
+            }
+            let scan = quick::start_quick_scan_at(&home).unwrap();
+            if before_scan {
+                assert_eq!(scan.total_items, 0);
+                assert!(
+                    scan.issues
+                        .iter()
+                        .any(|s| s.contains("Hariç tutma listesi okunamadı")),
+                    "{:?}",
+                    scan.issues
+                );
+            } else {
+                assert_eq!(count(&scan, "Logs"), 1);
+                fs::write(&file, bad).unwrap();
+            }
+
+            // Explicit disposal only selects the cleanup mode; it cannot override protection.
+            for mode in [
+                None,
+                Some(DisposalMode::Trash),
+                Some(DisposalMode::Delete),
+                Some(DisposalMode::SecureDelete),
+            ] {
+                let error = clean(&["Logs"], mode).unwrap_err();
+                assert!(
+                    error.contains("Hariç tutma listesi okunamadı"),
+                    "{mode:?}: {error}"
+                );
+                assert_eq!(fs::read(&ordinary).unwrap(), vec![4u8; 50]);
+                assert_eq!(fs::read(&keep).unwrap(), vec![9u8; 40]);
+                assert!(trash_names(&home).is_empty());
+                assert!(
+                    stats(&home).history.is_empty(),
+                    "temizlik kaydı oluşmamalı"
+                );
+                assert_eq!(fs::read(&file).unwrap().as_slice(), *bad);
+            }
+
+            // Repair is an explicit settings save, with the original damaged bytes retained.
+            save_prefs(&home, &prefs);
+            assert!(fs::read_dir(&dir).unwrap().any(|entry| {
+                let entry = entry.unwrap();
+                entry
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with("preferences.toml.bozuk-")
+                    && fs::read(entry.path()).unwrap().as_slice() == *bad
+            }));
+            let repaired = quick::start_quick_scan_at(&home).unwrap();
+            assert_eq!(count(&repaired, "Logs"), 1);
+            let report = clean(&["Logs"], None).unwrap();
+            assert_eq!(report.moved_count, 1, "{:?}", report.issues);
+            assert_eq!(report.failed_count, 0, "{:?}", report.issues);
+            assert!(!ordinary.exists());
+            assert_eq!(fs::read(keep).unwrap(), vec![9u8; 40]);
+            assert_eq!(trash_names(&home).len(), 1);
+            assert_eq!(stats(&home).history[0].disposal, DisposalMode::Trash);
+        }
     }
+}
+
+#[test]
+fn s07_non_regular_preferences_file_is_unreadable_not_a_missing_whitelist() {
+    let _s = serial();
+    let (_g, home) = standard_home();
+    let log = home.join("Library/Logs/x.log");
+    let preferences = home.join("Library/Application Support/MacCare/preferences.toml");
+    // Portable fixture: a directory cannot be read as a preference file even as an admin.
+    fs::create_dir_all(&preferences).unwrap();
+    let scan = quick::start_quick_scan_at(&home).unwrap();
+    assert_eq!(scan.total_items, 0);
+    assert!(
+        scan.issues
+            .iter()
+            .any(|s| s.contains("Hariç tutma listesi okunamadı")),
+        "{:?}",
+        scan.issues
+    );
+    let error = clean(&["Logs"], Some(DisposalMode::Trash)).unwrap_err();
+    assert!(error.contains("Hariç tutma listesi okunamadı"), "{error}");
+    assert_eq!(fs::read(log).unwrap(), vec![4u8; 50]);
+    assert!(preferences.is_dir());
+    assert!(trash_names(&home).is_empty());
+    assert!(stats(&home).history.is_empty());
+}
+
+#[test]
+fn s07_valid_toml_with_an_out_of_range_non_exclusion_field_falls_back_to_trash() {
+    let _s = serial();
+    let (_g, home) = standard_home();
+    let keep = home.join("Library/Logs/keep.log");
+    let ordinary = home.join("Library/Logs/x.log");
+    old(&keep, &[9u8; 40], 30);
+    let file = home.join("Library/Application Support/MacCare/preferences.toml");
+    let bad = br#"default_disposal = "Delete"
+quick_clean_age_days = 0
+excluded_paths = ["~/Library/Logs/keep.log"]
+"#;
+    put(&file, bad);
+    let loaded = LocalStore::read_preferences(&home);
+    assert!(loaded.issue.is_some(), "aralık dışı ayar raporlanmalı");
+    assert_eq!(loaded.value.excluded_paths, vec!["~/Library/Logs/keep.log"]);
+    let scan = quick::start_quick_scan_at(&home).unwrap();
+    assert_eq!(count(&scan, "Logs"), 1);
+    let report = clean(&["Logs"], None).unwrap();
+    assert_eq!(report.moved_count, 1, "{:?}", report.issues);
+    assert_eq!(report.failed_count, 0, "{:?}", report.issues);
+    assert!(!ordinary.exists());
+    assert_eq!(fs::read(keep).unwrap(), vec![9u8; 40]);
+    assert_eq!(fs::read(file).unwrap().as_slice(), bad);
+    assert_eq!(trash_names(&home).len(), 1);
+    assert_eq!(stats(&home).history[0].disposal, DisposalMode::Trash);
 }
 
 #[test]

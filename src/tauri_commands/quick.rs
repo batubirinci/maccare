@@ -585,6 +585,14 @@ pub(crate) fn perform_quick_clean_for(
         }
         let scan_id = state.id;
         let home_path = state.home_path.clone();
+        // Disposal choice cannot override an unreadable protection list. This also makes a
+        // zero-candidate scan caused by corrupt preferences an explicit refusal, not Ok(0).
+        // Reject before consuming the reviewed state or opening Trash.
+        if let Some(issue) =
+            crate::persistence::LocalStore::exclusion_rules(&home_path).integrity_issue()
+        {
+            return Err(issue.to_owned());
+        }
         let mode = super::resolve_mode(&home_path, mode);
         let home_dir = scanner::open_verified_home(&home_path)
             .map_err(|e| format!("Kullanıcı klasörü açılamadı: {e}"))?;
@@ -623,6 +631,11 @@ pub(crate) fn perform_quick_clean_for(
     let mut notes = Vec::new();
 
     let excluded = crate::persistence::LocalStore::exclusion_rules(&home_path);
+    // Re-read after obtaining the selected candidates, before any filesystem mutation. The
+    // previously valid file may have become unreadable since the preflight.
+    if let Some(issue) = excluded.integrity_issue() {
+        return Err(issue.to_owned());
+    }
     let mut recorded_categories = std::collections::BTreeMap::<StatsCategory, Vec<u64>>::new();
 
     for candidate in &candidates {
