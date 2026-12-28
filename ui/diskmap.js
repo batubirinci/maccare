@@ -80,6 +80,8 @@
     anchorKey: '',
     tapUndo: null,
     busy: false,
+    exclusionRevision: 0,
+    invalidated: false,
     showAll: false,
     listLimit: LIST_PAGE,
   };
@@ -568,7 +570,11 @@
    * IPC: tarama, çocuklar, taşıma, Finder
    * ---------------------------------------------------------------------- */
   async function loadNode(segments, limit, animate = false) {
-    const res = await ui().invokeTauriDetailed('get_disk_map_children', { scanId: state.scanId, path: segments, depth: CHILD_DEPTH, limit });
+    const scanId = state.scanId;
+    const revision = state.exclusionRevision;
+    if (!scanId || state.invalidated) return false;
+    const res = await ui().invokeTauriDetailed('get_disk_map_children', { scanId, path: segments, depth: CHILD_DEPTH, limit });
+    if (scanId !== state.scanId || revision !== state.exclusionRevision) return false;
     if (!res.ok) {
       ui().showInvokeError($('dmRescanBtn'), res);
       return false;
@@ -609,8 +615,24 @@
     announce(`Klasöre girildi: ${name}, ${currentChildren().length} öğe`);
   }
 
+  function resetResults() {
+    state.selection = new Map();
+    state.anchorKey = '';
+    state.tapUndo = null;
+    state.node = null;
+    state.root = null;
+    state.scanId = null;
+    state.path = [];
+    state.topFiles = [];
+    state.kinds = [];
+    state.hover = -1;
+    ui().resetScanFlow(PANE);
+    state.invalidated = false;
+  }
+
   function setBusy(busy) {
     state.busy = busy;
+    if (!busy && state.invalidated) resetResults();
     ['dmScanBtn', 'dmSelectFolderBtn', 'dmTrashBtn', 'dmRescanBtn'].forEach((id) => {
       const el = $(id);
       if (el) el.disabled = busy || (id === 'dmTrashBtn' && (!state.writable || state.selection.size === 0));
@@ -642,6 +664,7 @@
         ui().showInvokeError(trigger, result);
         return;
       }
+      if (state.invalidated) return;
       const data = result.data;
       state.scanId = data.scanId;
       state.rootPath = data.rootPath;
@@ -686,6 +709,7 @@
     if (entries.length >= BULK_WARN_COUNT) warnings.push(`Çok sayıda öğe seçili (${entries.length}). Listeyi gözden geçirdiğinizden emin olun.`);
     const details = entries.slice(0, 20).map((entry) => `${state.displayRoot}/${entry.segments.join('/')}`);
     if (entries.length > 20) details.push(`… ve ${entries.length - 20} öğe daha`);
+    const revision = state.exclusionRevision;
     const confirmed = await ui().showConfirmModal({
       title: 'Seçilen öğeler temizlensin mi?',
       irreversibleText: 'Bu işlem geri alınamaz. Seçilen öğeler Çöp Sepeti\'ne gitmeden silinir. Klasör seçiliyse taramadan sonra klasöre eklenen dosyalar da silinir.',
@@ -695,7 +719,7 @@
       confirmText: 'Onayla ve Çöp Sepeti\'ne Taşı',
       disposal: true,
     });
-    if (!confirmed) return;
+    if (!confirmed || revision !== state.exclusionRevision) return;
     const mode = confirmed;
     ui().motion.setButtonBusy(button, true, ui().busyText(mode));
     setBusy(true);
@@ -810,21 +834,18 @@
       if (scopeLabel) scopeLabel.textContent = picked;
       ui().syncChipGroupActive(chips, () => false);
     });
+    window.addEventListener('maccare:excluded-paths-changed', () => {
+      state.exclusionRevision++;
+      if (!state.scanId && !state.busy) return;
+      state.invalidated = true;
+      if (!state.busy) resetResults();
+      announce('Hariç tutulan yollar değişti. Güncel sonuçlar için yeniden tarayın.');
+    });
     $('dmScanBtn')?.addEventListener('click', () => startScan($('dmScanBtn')));
     $('dmCancelBtn')?.addEventListener('click', () => { ui().invokeTauri('cancel_disk_map_scan'); });
     $('dmRescanBtn')?.addEventListener('click', () => {
       if (state.busy) return;
-      state.selection = new Map();
-      state.anchorKey = '';
-      state.tapUndo = null;
-      state.node = null;
-      state.root = null;
-      state.scanId = null;
-      state.path = [];
-      state.topFiles = [];
-      state.kinds = [];
-      state.hover = -1;
-      ui().resetScanFlow(PANE);
+      resetResults();
     });
     $('dmRevealBtn')?.addEventListener('click', () => reveal(state.path, $('dmRevealBtn')));
     $('dmTrashBtn')?.addEventListener('click', () => trashSelected($('dmTrashBtn')));

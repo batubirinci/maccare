@@ -42,26 +42,25 @@
 
   const pick = (source, camel, snake) => (source ? source[camel] ?? source[snake] : undefined);
   const number = (value, fallback) => (value === undefined || value === null || value === '' ? fallback : Number(value));
-  const normalizePaths = (list) => (Array.isArray(list) ? list.map((s) => String(s || '').trim()).filter(Boolean) : []);
+  const normalizePaths = (list) => (Array.isArray(list) ? list.map((s) => String(s || '')).filter(Boolean) : []);
 
   function validateExcludedPath(raw) {
-    const trimmed = String(raw ?? '').trim();
+    const trimmed = String(raw ?? '');
     if (!trimmed) return { ok: false, message: 'Hariç tutulan yol boş olamaz.' };
     if (trimmed.includes('\0')) return { ok: false, message: 'Hariç tutulan yol geçersiz karakter içeriyor.' };
     if (!(trimmed === '/' || trimmed.startsWith('/') || trimmed.startsWith('~/'))) {
       return { ok: false, message: 'Hariç tutulan yol `/` veya `~/` ile başlamalıdır.' };
     }
-    const rest = trimmed.startsWith('~/') ? trimmed.slice(2) : trimmed;
-    if (trimmed.startsWith('~/') && !rest) {
-      return { ok: false, message: 'Ev klasörünün tamamı yerine alt bir klasör seçin.' };
-    }
-    if (rest.split('/').some((seg) => seg === '..')) {
+    const homeRelative = trimmed.startsWith('~/');
+    const rest = homeRelative ? trimmed.slice(2) : trimmed;
+    const parts = rest.split('/').filter((seg) => seg !== '' && seg !== '.');
+    if (parts.some((seg) => seg === '..')) {
       return { ok: false, message: 'Hariç tutulan yol `..` üst dizin bileşeni içeremez.' };
     }
-    const normalized = trimmed === '/' ? '/' : trimmed.replace(/\/+$/, '');
-    if (normalized === '~') {
+    if (homeRelative && parts.length === 0) {
       return { ok: false, message: 'Ev klasörünün tamamı yerine alt bir klasör seçin.' };
     }
+    const normalized = (homeRelative ? '~/' : '/') + parts.join('/');
     return { ok: true, value: normalized };
   }
 

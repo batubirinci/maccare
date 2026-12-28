@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     cleanup::{SelectedTrashBackend, SystemTrash},
     model::DisposalMode,
-    persistence::{OperationKind, StatsCategory},
+    persistence::{ExclusionRules, LocalStore, OperationKind, StatsCategory},
     scanner::{
         self, FileIdentity,
         disk_map::{self, DiskKind, DiskNode, DiskTree, NodeKind},
@@ -235,6 +235,7 @@ fn identity_at(dir: &Dir, names: &[String]) -> Option<(u64, u64)> {
 }
 
 struct DiskState {
+    home: PathBuf,
     root: SelectedRoot,
     tree: DiskTree,
     scope: Scope,
@@ -312,9 +313,46 @@ fn kind_totals(root: &DiskNode) -> Vec<KindTotalDto> {
         .collect()
 }
 
+/// Same selection guard for the tree, top-files list, paginated children and clean command.
+struct NodeProtection<'a> {
+    scope: &'a Scope,
+    root: &'a Path,
+    exclusions: ExclusionRules,
+}
+
+impl<'a> NodeProtection<'a> {
+    fn new(home: &Path, root: &'a Path, scope: &'a Scope) -> Self {
+        Self {
+            scope,
+            root,
+            exclusions: LocalStore::exclusion_rules(home),
+        }
+    }
+
+    fn excluded(&self, segments: &[String]) -> bool {
+        if self.exclusions.is_empty() {
+            return false;
+        }
+        let target = segments
+            .iter()
+            .fold(self.root.to_path_buf(), |p, seg| p.join(seg));
+        self.exclusions.protects_selection(&target)
+    }
+
+    fn protected(&self, segments: &[String]) -> bool {
+        self.scope.is_protected(segments) || self.excluded(segments)
+    }
+}
+
 /// Depth-limited DTO; children sorted largest first, folded beyond `limit`
 /// (`limit == 0` → hepsi).
-fn to_dto(node: &DiskNode, scope: &Scope, path: &[String], depth: u8, limit: usize) -> DiskNodeDto {
+fn to_dto(
+    node: &DiskNode,
+    guard: &NodeProtection,
+    path: &[String],
+    depth: u8,
+    limit: usize,
+) -> DiskNodeDto {
     let mut children = Vec::new();
     if depth > 0 {
         let mut rest = DiskNode::new(String::new(), NodeKind::Folded, node.device, 0);
@@ -322,7 +360,7 @@ fn to_dto(node: &DiskNode, scope: &Scope, path: &[String], depth: u8, limit: usi
             if limit == 0 || index < limit {
                 let mut child_path = path.to_vec();
                 child_path.push(child.name.clone());
-                children.push(to_dto(child, scope, &child_path, depth - 1, MAX_CHILDREN));
+                children.push(to_dto(child, guard, &child_path, depth - 1, MAX_CHILDREN));
             } else {
                 rest.logical += child.logical;
                 rest.allocated += child.allocated;
@@ -338,7 +376,7 @@ fn to_dto(node: &DiskNode, scope: &Scope, path: &[String], depth: u8, limit: usi
         }
         if rest.folded_count > 0 {
             rest.name = format!("… diğer {} öğe", rest.folded_count);
-            children.push(to_dto(&rest, scope, path, 0, limit));
+            children.push(to_dto(&rest, guard, path, 0, limit));
         }
     }
     DiskNodeDto {
@@ -349,8 +387,8 @@ fn to_dto(node: &DiskNode, scope: &Scope, path: &[String], depth: u8, limit: usi
         files: node.files,
         dirs: node.dirs,
         modified_unix_seconds: unix_seconds(node.modified),
-        protected: node.kind != NodeKind::Folded && scope.is_protected(path),
-        personal: node.kind != NodeKind::Folded && scope.is_personal(path),
+        protected: node.kind != NodeKind::Folded && guard.protected(path),
+        personal: node.kind != NodeKind::Folded && guard.scope.is_personal(path),
         child_count: node.children.len(),
         children,
     }
@@ -379,10 +417,11 @@ pub(crate) fn scan_disk_map_at(
     // Identity, not spelling: `~` reached through any path form is still home.
     let root_is_home = root.device == home_device && root.inode == home_inode;
     let scope = Scope::locate(&home_chain, &root);
+    let guard = NodeProtection::new(home, &root.path, &scope);
     let top_files = disk_map::top_files(&tree.root, TOP_FILES)
         .into_iter()
         .map(|(segments, node)| TopFileDto {
-            protected: scope.is_protected(&segments),
+            protected: guard.protected(&segments),
             kind: if node.kind == NodeKind::Package {
                 DiskKind::Package
             } else {
@@ -394,12 +433,20 @@ pub(crate) fn scan_disk_map_at(
         })
         .collect();
     let kinds = kind_totals(&tree.root);
-    let dto_root = to_dto(&tree.root, &scope, &[], 1, MAX_CHILDREN);
-    let issues = tree.issues.clone();
+    let dto_root = to_dto(&tree.root, &guard, &[], 1, MAX_CHILDREN);
+    let mut issues = tree.issues.clone();
+    if let Some(issue) = guard.exclusions.integrity_issue() {
+        issues.push(issue.to_owned());
+    }
     let entries = tree.entries;
     // Kimlikle konum belirlenemeyen kök yalnız analiz edilir.
     let writable = root.device == home_device && !matches!(scope, Scope::Unknown);
-    let scan_id = store_state(DiskState { root, tree, scope });
+    let scan_id = store_state(DiskState {
+        home: home.to_path_buf(),
+        root,
+        tree,
+        scope,
+    });
     Ok(DiskMapScanDto {
         scan_id,
         root_path: path.display().to_string(),
@@ -433,7 +480,8 @@ pub(crate) fn get_disk_map_children_at(
         .root
         .find(path)
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "klasör ağaçta yok"))?;
-    Ok(to_dto(node, &state.scope, path, depth.clamp(1, 2), limit))
+    let guard = NodeProtection::new(&state.home, &state.root.path, &state.scope);
+    Ok(to_dto(node, &guard, path, depth.clamp(1, 2), limit))
 }
 
 // Mevcut testlerin çağırdığı Çöp Sepeti yolu; uygulama `_with_mode` kullanır.
@@ -480,9 +528,7 @@ pub(crate) fn trash_disk_map_items_with_mode(
         }
     })?;
     state.root.revalidate_identity()?;
-    let excluded = crate::persistence::LocalStore::read_preferences(home)
-        .value
-        .excluded_paths;
+    let guard = NodeProtection::new(&state.home, &state.root.path, &state.scope);
     let mut report = DiskTrashReportDto::default();
     let mut moved_sizes = Vec::new();
     for segments in paths {
@@ -497,14 +543,14 @@ pub(crate) fn trash_disk_map_items_with_mode(
                 .push(format!("{display}: korunan konum, taşınmadı"));
             continue;
         }
-        let abs_path = segments
-            .iter()
-            .fold(state.root.path.clone(), |acc, seg| acc.join(seg));
-        if !excluded.is_empty() && crate::persistence::is_path_excluded(home, &abs_path, &excluded)
-        {
-            report
-                .issues
-                .push(format!("{display}: hariç tutma listesinde, taşınmadı"));
+        if guard.excluded(segments) {
+            report.issues.push(format!(
+                "{display}: {}",
+                guard
+                    .exclusions
+                    .integrity_issue()
+                    .unwrap_or("hariç tutma listesinde, taşınmadı")
+            ));
             continue;
         }
         let Some(node) = state.tree.root.find(segments) else {
@@ -561,7 +607,7 @@ pub(crate) fn trash_disk_map_items_with_mode(
         &moved_sizes,
         &mut report.notes,
     );
-    report.root = Some(to_dto(&state.tree.root, &state.scope, &[], 1, MAX_CHILDREN));
+    report.root = Some(to_dto(&state.tree.root, &guard, &[], 1, MAX_CHILDREN));
     report.kinds = kind_totals(&state.tree.root);
     Ok(report)
 }

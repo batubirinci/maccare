@@ -650,6 +650,33 @@ def run_interaction_evals(browser: Any, base_url: str) -> list[str]:
     page.locator("#settingsSaveBtn").click()
     page.wait_for_timeout(100)
 
+    # Saving a changed exclusion invalidates the existing Disk Map scan (no implicit new scan).
+    navigate_to(page, "view-disk-haritasi", "Disk Haritası")
+    results = page.locator("#view-disk-haritasi [data-scan-results]")
+    if not results.is_hidden():
+        failures.append("[I9 Exclusions] ayar değişmesine rağmen eski Disk Haritası seçilebilir")
+    ensure_scanned(page, "view-disk-haritasi", "dmScanBtn")
+    page.locator("#dmList input[type='checkbox']:not(:disabled)").first.click()
+    page.locator("#dmList [data-exclude]").first.click()
+    page.wait_for_timeout(100)
+    if not results.is_hidden():
+        failures.append("[I9 Exclusions] satır hariç tutulunca önceki seçim bırakıldı")
+
+    # The real Quick IPC sends category totals first; rows are loaded only after expansion.
+    navigate_to(page, "view-hizli-temizlik", "Hızlı Temizlik")
+    ensure_scanned(page, "view-hizli-temizlik", "qcScanBtn")
+    cache_rows = page.locator("details[data-qc-files='Caches']")
+    cache_rows.locator("summary").click()
+    target = cache_rows.locator("[data-quick-exclude]").first
+    chosen = target.get_attribute("data-quick-exclude")
+    target.click()
+    page.wait_for_timeout(100)
+    if not page.locator("#view-hizli-temizlik [data-scan-results]").is_hidden():
+        failures.append("[I9 Quick] satır hariç tutulunca önceki tarama seçilebilir kaldı")
+    navigate_to(page, "view-ayarlar", "Ayarlar")
+    if not chosen or chosen not in (page.locator("#prefExcludedPathsList").text_content() or ""):
+        failures.append("[I9 Quick] sıradan önbellek satırı kalıcı ayarlar listesine eklenmedi")
+
     if errors:
         failures.append(f"[Interactions] Sayfa/konsol hataları: {errors[:4]}")
     context.close()

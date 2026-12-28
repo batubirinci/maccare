@@ -122,13 +122,13 @@ fn scan_dev_projects_with(
         ));
     }
 
-    let excluded = crate::persistence::LocalStore::read_preferences(home)
-        .value
-        .excluded_paths;
-    if !excluded.is_empty() && crate::persistence::is_path_excluded(home, root_path, &excluded) {
+    let excluded = crate::persistence::LocalStore::exclusion_rules(home);
+    if excluded.excludes(root_path) {
         return Err(std::io::Error::new(
             std::io::ErrorKind::PermissionDenied,
-            "Seçilen klasör hariç tutma listesinde; taranmadı.",
+            excluded
+                .integrity_issue()
+                .unwrap_or("Seçilen klasör hariç tutma listesinde; taranmadı."),
         ));
     }
 
@@ -142,16 +142,21 @@ fn scan_dev_projects_with(
             if scope.is_protected(segments) {
                 return true;
             }
-            if !excluded.is_empty() {
-                let mut candidate_path = root.path.clone();
-                for seg in segments {
-                    candidate_path.push(seg);
-                }
-                if crate::persistence::is_path_excluded(home, &candidate_path, &excluded) {
-                    return true;
-                }
+            if excluded.is_empty() {
+                return false;
             }
-            false
+            let candidate: PathBuf = segments
+                .iter()
+                .fold(root.path.clone(), |p, part| p.join(part));
+            let artifact = segments
+                .last()
+                .and_then(|name| dev_projects::DevArtifactKind::from_dir_name(name))
+                .is_some();
+            if artifact {
+                excluded.protects_selection(&candidate)
+            } else {
+                excluded.excludes(&candidate)
+            }
         },
         progress,
     )?;
@@ -260,19 +265,16 @@ pub(crate) fn clean_dev_projects_at(
     let mut notes = Vec::new();
     let mut recorded_sizes = Vec::new();
 
-    let excluded = crate::persistence::LocalStore::read_preferences(&home_path)
-        .value
-        .excluded_paths;
+    let excluded = crate::persistence::LocalStore::exclusion_rules(&home_path);
     for artifact in &selected {
         let abs_path = root.path.join(&artifact.relative_path);
-        if scope.is_protected(&artifact.segments)
-            || (!excluded.is_empty()
-                && crate::persistence::is_path_excluded(&home_path, &abs_path, &excluded))
-        {
+        if scope.is_protected(&artifact.segments) || excluded.protects_selection(&abs_path) {
             failed_count += 1;
             issues.push(super::issue_line(
                 &artifact.relative_path,
-                "korunan veya hariç tutulan klasör temizlenemez",
+                excluded
+                    .integrity_issue()
+                    .unwrap_or("korunan veya hariç tutulan klasör temizlenemez"),
             ));
             continue;
         }

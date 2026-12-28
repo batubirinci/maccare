@@ -4668,7 +4668,8 @@ fn clearing_a_bulk_selection_clears_every_checked_box() {
 fn quick_clean_cards_list_their_files() {
     let render = js_function_body(APP_JS, "function renderQcResults(");
     assert!(render.contains("scan.items"), "{render}");
-    assert!(render.contains("overviewItemListHtml("), "{render}");
+    assert!(render.contains("bindQuickFiles("), "{render}");
+    assert!(js_function_body(APP_JS, "function bindQuickFiles(").contains("overviewItemListHtml("));
     assert!(render.contains("data-qc-files"), "{render}");
 }
 

@@ -1893,7 +1893,42 @@
   }
 
   function overviewItemListHtml(items) {
-    return `<ul class="mt-1.5 flex flex-col gap-1">${items.map((item) => `<li class="flex justify-between gap-3 font-body-sm text-body-sm text-on-surface"><span class="truncate" title="${escapeAttr(item.path)}">${escapeHtml(item.path)}</span><span class="shrink-0">${formatBytes(item.sizeBytes)}</span></li>`).join('')}</ul>`;
+    return `<ul class="mt-1.5 flex flex-col gap-1">${items.map((item) => `<li class="flex justify-between gap-3 font-body-sm text-body-sm text-on-surface"><span class="truncate" title="${escapeAttr(item.path)}">${escapeHtml(item.path)}</span><span class="shrink-0">${formatBytes(item.sizeBytes)}</span><button type="button" data-quick-exclude="${escapeAttr(item.path)}" aria-label="Hariç tut: ${escapeAttr(item.path)}" class="shrink-0 underline">Hariç tut</button></li>`).join('')}</ul>`;
+  }
+
+  function bindQuickFiles(details, category, scanId, initialRows) {
+    let cursor = 0;
+    let loading = false;
+    let built = false;
+    const render = async () => {
+      if (loading) return;
+      if (!built && initialRows.length) {
+        details.insertAdjacentHTML('beforeend', overviewItemListHtml(initialRows));
+        built = true;
+        return;
+      }
+      if (cursor === null) return;
+      loading = true;
+      try {
+        const res = await invokeTauriDetailed('quick_files_page', {stateId: scanId, category, cursor});
+        if (!details.isConnected) return;
+        if (!res.ok) { showInvokeError(details, res); return; }
+        details.querySelector('[data-next-files]')?.remove();
+        details.insertAdjacentHTML('beforeend', overviewItemListHtml(res.data.items || []));
+        cursor = res.data.nextCursor ?? null;
+        if (cursor !== null) details.insertAdjacentHTML('beforeend', '<button type="button" data-next-files class="underline">Sonraki dosyaları göster</button>');
+        built = true;
+      } finally { loading = false; }
+    };
+    details.addEventListener('toggle', () => { if (details.open && !built) render(); });
+    details.addEventListener('click', async (event) => {
+      if (event.target.closest('[data-next-files]')) { await render(); return; }
+      const button = event.target.closest('[data-quick-exclude]');
+      if (button) {
+        event.stopPropagation();
+        await window.MacCareUI.excludePath(button.dataset.quickExclude, button);
+      }
+    });
   }
 
   // Kategori → { count, bytes }: onay penceresi neyin ne kadar gideceğini buradan söyler.
@@ -1931,7 +1966,7 @@
     list.innerHTML = categories.map((c) => {
       const info = CATEGORY_INFO[c.category] || { title: c.category, hint: '', preselect: false };
       const key = escapeAttr(c.category);
-      const itemCount = (overviewItemsByCategory.get(c.category) || []).length;
+      const itemCount = c.itemCount ?? 0;
       const details = itemCount
         ? `<details class="mt-1.5" data-overview-files="${key}"><summary class="maccare-target cursor-pointer py-1.5 font-label-md text-label-md uppercase text-secondary">Dosyaları gör (${itemCount.toLocaleString('tr-TR')})</summary></details>`
         : '';
@@ -1945,11 +1980,7 @@
     list.querySelectorAll('input[data-category]').forEach((input) => input.addEventListener('change', updateOverviewSelection));
     // Dosya listesi ilk açılışta kurulur (her taramada binlerce <li> önceden oluşmaz); tümü gösterilir.
     list.querySelectorAll('details[data-overview-files]').forEach((details) => {
-      details.addEventListener('toggle', () => {
-        if (!details.open || details.dataset.built) return;
-        details.dataset.built = '1';
-        details.insertAdjacentHTML('beforeend', overviewItemListHtml(overviewItemsByCategory.get(details.dataset.overviewFiles) || []));
-      });
+      bindQuickFiles(details, details.dataset.overviewFiles, scan.stateId, overviewItemsByCategory.get(details.dataset.overviewFiles) || []);
     });
     updateOverviewSelection();
   }
@@ -2264,16 +2295,13 @@
       if (!card) return;
       card.querySelector('details[data-qc-files]')?.remove();
       const items = itemsByCategory.get(c.category) || [];
-      if (items.length === 0) return;
+      const count = byCategory[c.category]?.itemCount ?? 0;
+      if (!count) return;
       const details = document.createElement('details');
       details.className = 'mt-1';
       details.dataset.qcFiles = c.category;
-      details.innerHTML = `<summary class="maccare-target cursor-pointer py-1.5 font-label-md text-label-md uppercase text-secondary">Dosyaları gör (${items.length.toLocaleString('tr-TR')})</summary>`;
-      details.addEventListener('toggle', () => {
-        if (!details.open || details.dataset.built) return;
-        details.dataset.built = '1';
-        details.insertAdjacentHTML('beforeend', overviewItemListHtml(items));
-      });
+      details.innerHTML = `<summary class="maccare-target cursor-pointer py-1.5 font-label-md text-label-md uppercase text-secondary">Dosyaları gör (${count.toLocaleString('tr-TR')})</summary>`;
+      bindQuickFiles(details, c.category, scan.stateId, items);
       card.appendChild(details);
     });
     const dev = byCategory.Development;
@@ -2290,6 +2318,12 @@
   }
 
   function initQuickCleanControls() {
+    window.addEventListener('maccare:excluded-paths-changed', () => {
+      for (const pane of ['view-genel-bakis', 'view-hizli-temizlik']) {
+        const result = document.querySelector(`#${pane} [data-scan-results]`);
+        if (result && !result.hidden) resetScanFlow(pane);
+      }
+    });
     const scanBtn = document.getElementById('qcScanBtn');
     const cleanBtn = document.getElementById('qcCleanBtn');
     const trashMeasureBtn = document.getElementById('trashMeasureBtn');

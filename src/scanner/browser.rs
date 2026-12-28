@@ -4,7 +4,10 @@
 //! `FileCandidate` values that reuse the verified move machinery.
 #![allow(dead_code)]
 
+use std::os::fd::AsFd;
 use std::sync::atomic::{AtomicBool, Ordering};
+#[path = "browser_busy.rs"]
+mod browser_busy;
 use std::{
     io,
     path::{Path, PathBuf},
@@ -84,8 +87,8 @@ pub struct BrowserEntry {
     pub modified: SystemTime,
     pub device: u64,
     pub inode: u64,
-    /// True when the file exists but could not be opened for reading
-    /// (permission denied or held by a running browser).
+    /// True when a conflicting advisory lock was observed, or file identity/access could not
+    /// be checked. False is not proof that the browser process is closed.
     pub locked_hint: bool,
 }
 
@@ -218,7 +221,14 @@ pub fn scan_cancellable(
 /// Re-check an entry right before the confirmed move: same file, unchanged.
 pub fn revalidate(home: &Path, entry: &BrowserEntry) -> io::Result<()> {
     let root = open_verified_home(home)?;
-    super::revalidate(&root, &entry.to_candidate())
+    let (parent, name) = super::open_candidate_parent(&root, &entry.to_candidate())?;
+    if browser_busy::unavailable(parent.as_fd(), &name, entry.device, entry.inode)? {
+        return Err(io::Error::new(
+            io::ErrorKind::WouldBlock,
+            "Tarayıcı dosyası kullanımda; tarayıcıyı kapatıp yeniden tarayın.",
+        ));
+    }
+    Ok(())
 }
 
 /// Cookie protection matching: exact or dot-suffix match, case-insensitive.
@@ -283,7 +293,9 @@ fn root_ctx(home: &Dir, kind: RootKind, result: &mut BrowserScanResult) -> Optio
 /// A profile folder that is listed but cannot be opened is reported by name; its files would
 /// otherwise just be missing from the totals.
 fn profile_opens(home: &Dir, ctx: &RootCtx, profile: &str, result: &mut BrowserScanResult) -> bool {
-    match open_root_dir(home, ctx.kind).and_then(|root| root.open_dir(profile)) {
+    match open_root_dir(home, ctx)
+        .and_then(|root| verified_child(&root, profile.as_ref(), ctx.device))
+    {
         Ok(_) => true,
         Err(error) => {
             result
@@ -445,7 +457,7 @@ fn is_chrome_profile(name: &str) -> bool {
 /// symlinked entries and anything on a different device.
 fn profile_dirs(home: &Dir, ctx: &RootCtx, accept: impl Fn(&str) -> bool) -> Vec<String> {
     let mut names = Vec::new();
-    let Ok(root_dir) = open_root_dir(home, ctx.kind) else {
+    let Ok(root_dir) = open_root_dir(home, ctx) else {
         return names;
     };
     let Ok(entries) = root_dir.read_dir(".") else {
@@ -469,12 +481,27 @@ fn profile_dirs(home: &Dir, ctx: &RootCtx, accept: impl Fn(&str) -> bool) -> Vec
     names
 }
 
-fn open_root_dir(home: &Dir, kind: RootKind) -> io::Result<Dir> {
-    let mut current = home.try_clone()?;
-    for component in kind.components() {
-        current = current.open_dir(component)?;
+fn open_root_dir(home: &Dir, ctx: &RootCtx) -> io::Result<Dir> {
+    let root = super::open_root(home, ctx.kind)?
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "Tarayıcı kökü yok"))?;
+    let metadata = root.metadata(".")?;
+    if metadata.dev() != ctx.device || metadata.ino() != ctx.inode {
+        return Err(io::Error::other("Tarayıcı kökü değişti"));
     }
-    Ok(current)
+    Ok(root)
+}
+
+fn verified_child(parent: &Dir, name: &std::ffi::OsStr, device: u64) -> io::Result<Dir> {
+    let before = parent.symlink_metadata(name)?;
+    if before.file_type().is_symlink() || !before.is_dir() || before.dev() != device {
+        return Err(io::Error::other("Tarayıcı klasörü geçersiz"));
+    }
+    let child = parent.open_dir(name)?;
+    let after = child.metadata(".")?;
+    if after.dev() != device || after.ino() != before.ino() {
+        return Err(io::Error::other("Tarayıcı klasörü değişti"));
+    }
+    Ok(child)
 }
 
 // Tarama bağlamı (`ctl`) ve sonuç ayrı durur: ikisi de her çağrıda değişir.
@@ -489,7 +516,7 @@ fn add_leaf(
     result: &mut BrowserScanResult,
     ctl: &mut Ctl,
 ) {
-    let Some((directory, name)) = open_parent(home, ctx.kind, relative) else {
+    let Some((directory, name)) = open_parent(home, ctx, relative) else {
         return;
     };
     result.inspected += 1;
@@ -499,10 +526,16 @@ fn add_leaf(
     let Ok(metadata) = directory.symlink_metadata(name.as_os_str()) else {
         return;
     };
-    if metadata.file_type().is_symlink() || !metadata.is_file() {
+    if metadata.file_type().is_symlink() || !metadata.is_file() || metadata.dev() != ctx.device {
         return;
     }
-    let locked_hint = directory.open(name.as_os_str()).is_err();
+    let locked_hint = browser_busy::unavailable(
+        directory.as_fd(),
+        name.as_os_str(),
+        metadata.dev(),
+        metadata.ino(),
+    )
+    .unwrap_or(true);
     result.entries.push(BrowserEntry {
         browser,
         profile: profile.to_string(),
@@ -557,7 +590,7 @@ fn walk_cache(
             }
             let relative = relative_dir.join(name);
             if metadata.is_dir() {
-                if let Ok(child) = directory.open_dir(name) {
+                if let Ok(child) = verified_child(&directory, name.as_ref(), ctx.device) {
                     pending.push((child, relative));
                 }
                 continue;
@@ -565,7 +598,13 @@ fn walk_cache(
             if !metadata.is_file() {
                 continue;
             }
-            let locked_hint = directory.open(name).is_err();
+            let locked_hint = browser_busy::unavailable(
+                directory.as_fd(),
+                name.as_ref(),
+                metadata.dev(),
+                metadata.ino(),
+            )
+            .unwrap_or(true);
             result.entries.push(BrowserEntry {
                 browser,
                 profile: profile.to_string(),
@@ -584,29 +623,18 @@ fn walk_cache(
     }
 }
 
-fn open_parent(home: &Dir, kind: RootKind, relative: &Path) -> Option<(Dir, PathBuf)> {
-    let mut current = open_root_dir(home, kind).ok()?;
-    let mut components: Vec<_> = relative.iter().collect();
-    let leaf = components.pop()?;
-    for component in &components {
-        let before = current.symlink_metadata(component).ok()?;
-        if before.file_type().is_symlink() || !before.is_dir() {
-            return None;
-        }
-        current = current.open_dir(component).ok()?;
-    }
-    Some((current, PathBuf::from(leaf)))
+fn open_parent(home: &Dir, ctx: &RootCtx, relative: &Path) -> Option<(Dir, PathBuf)> {
+    let parent = open_rel_from_root(home, ctx, relative.parent()?)?;
+    Some((parent, PathBuf::from(relative.file_name()?)))
 }
 
 fn open_rel_from_root(home: &Dir, ctx: &RootCtx, relative: &Path) -> Option<Dir> {
-    let mut current = open_root_dir(home, ctx.kind).ok()?;
+    let mut current = open_root_dir(home, ctx).ok()?;
     for component in relative.components() {
-        let name = component.as_os_str();
-        let before = current.symlink_metadata(name).ok()?;
-        if before.file_type().is_symlink() || !before.is_dir() || before.dev() != ctx.device {
+        let std::path::Component::Normal(name) = component else {
             return None;
-        }
-        current = current.open_dir(name).ok()?;
+        };
+        current = verified_child(&current, name, ctx.device).ok()?;
     }
     Some(current)
 }

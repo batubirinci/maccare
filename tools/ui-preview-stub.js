@@ -224,7 +224,12 @@
     downloads: [review('Downloads', '~/Downloads/eski-kurulum.dmg', 1.8 * GB), review('Downloads', '~/Downloads/fatura-2024.pdf', 2 * MB)],
     largeFiles: [review('LargeFiles', '~/Movies/tatil-2025.mov', 6 * GB)],
   };
+  let quickStateId = 0;
+  let lastQuickItems = [];
   function quickScanResult(items) {
+    quickStateId++;
+    items = items.filter((item) => !(prefs.excludedPaths || []).some((p) => item.path === p || item.path.startsWith(p + '/')));
+    lastQuickItems = items;
     const categories = ['Caches', 'Logs', 'Development', 'Downloads', 'LargeFiles']
       .map((category) => {
         const own = items.filter((item) => item.category === category);
@@ -233,7 +238,7 @@
       .filter((c) => c.itemCount > 0 || c.category === 'Logs');
     return {
       totalItems: items.length, totalBytes: items.reduce((sum, item) => sum + item.sizeBytes, 0),
-      categories, issues: [], items, devRoots: DEV_ROOTS,
+      stateId: quickStateId, categories, issues: [], items: items.filter((i) => ['Downloads', 'LargeFiles'].includes(i.category)), devRoots: DEV_ROOTS,
     };
   }
   const cleanReport = (movedCount, freedBytes) => ({ movedCount, failedCount: 0, cancelledCount: 0, freedBytes, issues: [] });
@@ -408,6 +413,11 @@
       : { active: false, inspected: 0, elapsedMs: 0 }),
 
     async start_quick_scan() { return scanning(() => quickScanResult(QUICK_ITEMS)); },
+    async quick_files_page({ stateId, category, cursor }) {
+      if (stateId !== quickStateId) throw new Error('Tarama sonuçları güncel değil');
+      const rows = lastQuickItems.filter((i) => i.category === category);
+      return { items: rows.slice(cursor, cursor + 100), nextCursor: cursor + 100 < rows.length ? cursor + 100 : null };
+    },
     async start_deep_scan({ options }) {
       const opts = options || {};
       return scanning(() => quickScanResult(QUICK_ITEMS

@@ -149,3 +149,10 @@ test('hariç tutulan yollar .., NUL ve göreli yolları reddeder; geçerlileri n
   }
   assert.equal(validateForm({ ...form, excludedPaths: ['~/../etc'] }).length, 1);
 });
+
+test('hariç tutma: eşdeğer yollar aynı kurala dönüşür; kök kuralı kaybolmaz', () => {
+  assert.deepEqual(validateExcludedPath('~//Projects/./keep///'), { ok: true, value: '~/Projects/keep' });
+  assert.deepEqual(validateExcludedPath('///'), { ok: true, value: '/' });
+  assert.equal(validateExcludedPath('~///./').ok, false);
+  assert.equal(validateExcludedPath('~/archive ').value, '~/archive ');
+});
