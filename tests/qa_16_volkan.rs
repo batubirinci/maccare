@@ -1294,10 +1294,47 @@ excluded_paths = ["~/Library/Logs/keep.log"]
     assert_eq!(report.moved_count, 1, "{:?}", report.issues);
     assert_eq!(report.failed_count, 0, "{:?}", report.issues);
     assert!(!ordinary.exists());
+    assert_eq!(fs::read(&keep).unwrap(), vec![9u8; 40]);
+    assert_eq!(fs::read(&file).unwrap().as_slice(), bad);
+    let trashed = trash_names(&home);
+    assert_eq!(trashed.len(), 1);
+    assert_eq!(
+        fs::read(home.join(".Trash").join(&trashed[0])).unwrap(),
+        vec![4u8; 50]
+    );
+
+    // An invalid setting must not silently opt the user into writing history.
+    assert_eq!(stats(&home).operations, 0);
+    assert!(stats(&home).history.is_empty());
+    assert!(!file.with_file_name("statistics.toml").exists());
+    assert!(
+        report.notes.iter().any(|note| {
+            note.contains("İstatistik kaydı yapılamadı")
+                && note.contains("preferences.toml")
+                && note.contains("Ayarlar ekranından")
+        }),
+        "{:?}",
+        report.notes
+    );
+
+    // Explicit repair restores recording for subsequent operations only.
+    save_prefs(&home, &loaded.value);
+    assert!(LocalStore::read_preferences(&home).issue.is_none());
+    let after_repair = home.join("Library/Logs/after-repair.log");
+    old(&after_repair, &[7u8; 25], 30);
+    let repaired_scan = quick::start_quick_scan_at(&home).unwrap();
+    assert_eq!(count(&repaired_scan, "Logs"), 1);
+    let repaired = clean(&["Logs"], Some(DisposalMode::Trash)).unwrap();
+    assert_eq!(repaired.moved_count, 1, "{:?}", repaired.issues);
+    assert_eq!(repaired.failed_count, 0, "{:?}", repaired.issues);
+    assert!(!after_repair.exists());
     assert_eq!(fs::read(keep).unwrap(), vec![9u8; 40]);
-    assert_eq!(fs::read(file).unwrap().as_slice(), bad);
-    assert_eq!(trash_names(&home).len(), 1);
-    assert_eq!(stats(&home).history[0].disposal, DisposalMode::Trash);
+    assert_eq!(trash_names(&home).len(), 2);
+    let ledger = stats(&home);
+    assert_eq!(ledger.operations, 1);
+    assert_eq!(ledger.history.len(), 1);
+    assert_eq!(ledger.history[0].disposal, DisposalMode::Trash);
+    assert_eq!(ledger.history[0].logical_bytes, 25);
 }
 
 #[test]
