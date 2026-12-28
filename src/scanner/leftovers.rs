@@ -212,7 +212,9 @@ fn is_apple_entry(entry: &str) -> bool {
 /// List leftovers for `identity`, whose bundle lives at `app_path`. Apple and
 /// malformed bundle ids yield nothing; helper ids follow the same rules.
 pub fn find(home: &Dir, identity: &AppIdentity, app_path: &Path) -> (Vec<Leftover>, Vec<String>) {
-    let name = identity.name.to_ascii_lowercase();
+    // Uygulama adı Unicode büyük/küçük harf katlanır ("Çalışma Alanı" = "çalışma alanı");
+    // paket kimlikleri ve Apple denetimi yalnız ASCII katlanır (RT-02).
+    let name = identity.name.to_lowercase();
     let mut found = Vec::new();
     let mut issues = Vec::new();
     let Some(bundle_id) = normalize_bundle_id(&identity.bundle_id) else {
@@ -248,7 +250,10 @@ pub fn find(home: &Dir, identity: &AppIdentity, app_path: &Path) -> (Vec<Leftove
         for entry in entries.flatten() {
             let file_name = entry.file_name();
             let lowered = file_name.to_string_lossy().to_ascii_lowercase();
-            let matched = ids.iter().any(|id| matches(rule, &lowered, id, &name))
+            let lowered_name = file_name.to_string_lossy().to_lowercase();
+            let matched = ids
+                .iter()
+                .any(|id| matches(rule, &lowered, &lowered_name, id, &name))
                 || (matches!(rule, Rule::PlistPrefix)
                     && lowered.ends_with(".plist")
                     && launch_agent_runs_from(&directory, &file_name, app_path));
@@ -316,12 +321,14 @@ fn launch_agent_runs_from(directory: &Dir, name: &std::ffi::OsStr, app_path: &Pa
     })
 }
 
-fn matches(rule: Rule, entry: &str, bundle_id: &str, name: &str) -> bool {
+fn matches(rule: Rule, entry: &str, entry_name: &str, bundle_id: &str, name: &str) -> bool {
     match rule {
         Rule::BundleId => entry == bundle_id,
         Rule::BundleOrName => {
             entry == bundle_id
-                || (name.chars().count() >= 4 && entry == name && !NAME_BLOCKLIST.contains(&name))
+                || (name.chars().count() >= 4
+                    && entry_name == name
+                    && !NAME_BLOCKLIST.contains(&name))
         }
         Rule::PlistExact => entry == format!("{bundle_id}.plist"),
         Rule::PlistPrefix => {
