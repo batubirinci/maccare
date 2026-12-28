@@ -1876,19 +1876,19 @@ fn clean_flows_report_item_and_byte_metrics() {
     assert!(APP_JS.contains("function showResultMotion(triggerButton, ok, message, opts = {})"));
     assert_eq!(
         APP_JS.matches("{ metrics: { items:").count(),
-        8,
-        "6 temizleme akışı + Çöp'ü boşalt + sistem konumu sayaç verir"
+        9,
+        "7 temizleme akışı (atıl proje dahil) + Çöp'ü boşalt + sistem konumu sayaç verir"
     );
     assert_eq!(
         APP_JS
             .matches("{ metrics: { items: moved, bytes: freed } }")
             .count(),
-        6,
-        "beş akış + sistem konumu taşınan öğe sayısını verir"
+        7,
+        "altı akış (atıl proje dahil) + sistem konumu taşınan öğe sayısını verir"
     );
     assert_eq!(
         APP_JS.matches("bytes: freed } }").count(),
-        8,
+        9,
         "sayaç bayt değeri serbest kalan alandır"
     );
     assert!(
