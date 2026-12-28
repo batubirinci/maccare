@@ -795,6 +795,7 @@ fn quick_scan_dto_uses_camel_case_field_names() {
         }],
         issues: Vec::new(),
         items: Vec::new(),
+        dev_roots: Vec::new(),
         state_id: 7,
     };
     let json = serde_json::to_string(&sample).unwrap();
