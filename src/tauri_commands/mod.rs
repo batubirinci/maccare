@@ -15,6 +15,7 @@ pub mod prefs;
 pub mod quick;
 pub mod scan_control;
 pub mod system;
+pub mod volumes;
 
 use std::path::{Path, PathBuf};
 

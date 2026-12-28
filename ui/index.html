@@ -15,6 +15,13 @@
   <link href="assets/vendor/fonts/material-symbols.css" rel="stylesheet">
 
   <style>
+    .dm-volume-action {min-height: 32px; min-width: 32px; max-width: 100%; white-space: normal; overflow-wrap: anywhere; text-align: start;}
+    #dmScopeLabel, #dmExternalVolumes, #dmSpacePanel {overflow-wrap:anywhere; min-width:0;}
+    #dmExternalVolumes button[aria-pressed=true] {background: rgb(var(--c-primary-container)); outline: 2px solid currentColor;}
+    #dmSpaceMetrics {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr));gap:.65rem;}
+    #dmSpaceMetrics dt {font-size:.83em;} #dmSpaceMetrics dd {font-weight:700;}
+    #dmSnapshotDetails summary {cursor:pointer; min-height:32px; padding:.35rem 0;}
+
     @font-face {
       font-family: 'Plus Jakarta Sans';
       src: url('assets/fonts/PlusJakartaSans.ttf') format('truetype');
@@ -1415,6 +1422,11 @@
                 <button type="button" data-folder="Pictures" aria-pressed="false" class="flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-surface-container-lowest border-2 border-ink shadow-[2px_2px_0px_var(--c-shadow)] font-label-sm text-label-sm uppercase text-on-surface hover:bg-surface-container-low cursor-pointer whitespace-nowrap"><span class="material-symbols-outlined text-[16px]" aria-hidden="true">photo_library</span><span>Resimler</span></button>
               </div>
             </div>
+            <div aria-label="Bağlı yerel birimler" class="flex flex-col items-start gap-2">
+              <button id="dmVolumesBtn" type="button" class="dm-volume-action rounded-xl border-2 border-ink px-3 py-1.5 bg-surface-container-lowest text-on-surface font-label-sm font-bold">Bağlı birimleri göster</button>
+              <p id="dmVolumesStatus" role="status" class="font-body-sm text-on-surface-variant"></p>
+              <div id="dmExternalVolumes" role="group" aria-label="Haritalanacak bağlı birim" class="flex flex-wrap gap-2"></div>
+            </div>
             <div class="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-ink/10">
               <p class="font-body-md text-body-md text-on-surface">Seçili konum: <strong id="dmScopeLabel">~</strong></p>
               <div class="flex items-center gap-2 flex-wrap">
@@ -1470,6 +1482,16 @@
 
         <!-- Tarama sonuçları: yalnız tarama tamamlanınca görünür -->
         <div data-scan-results hidden class="flex flex-col gap-4">
+          <section id="dmSpacePanel" aria-label="Birim alan özeti" class="bg-surface-container-lowest border-2 border-ink rounded-2xl p-4 flex flex-col items-start gap-2 text-on-surface">
+            <h2 class="font-label-lg font-bold">Birimdeki alan</h2>
+            <button id="dmSpaceBtn" type="button" class="dm-volume-action rounded-xl border-2 border-ink px-3 py-1.5 bg-secondary-fixed font-label-sm font-bold">Alan özetini göster</button>
+            <p id="dmSpaceStatus" role="status" class="font-body-sm"></p>
+            <div id="dmSpaceDetails" hidden class="w-full">
+              <dl id="dmSpaceMetrics"></dl>
+              <p class="font-body-sm text-on-surface-variant mt-3">Tarama dışında kalan fark, seçmediğin konumları ve APFS paylaşımlarını da kapsayabilir. Bu, silinebilecek alan değildir. Geri kazanılabilir alan tahminidir; farka eklenmez.</p>
+              <div id="dmSnapshotDetails"></div>
+            </div>
+          </section>
           <p id="dmAnnouncer" class="maccare-sr-only" role="status" aria-live="polite"></p>
           <div class="flex flex-wrap items-center justify-between gap-3">
             <nav id="dmBreadcrumb" aria-label="Klasör yolu" class="flex items-center gap-1 flex-wrap font-label-md text-label-md text-on-surface min-w-0"></nav>

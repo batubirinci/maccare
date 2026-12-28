@@ -109,6 +109,8 @@ fn main() {
             tauri_commands::prefs::remove_excluded_path,
             tauri_commands::disk_map::start_disk_map_scan,
             tauri_commands::disk_map::cancel_disk_map_scan,
+            tauri_commands::volumes::list_disk_volumes,
+            tauri_commands::volumes::get_disk_volume_space,
             tauri_commands::disk_map::get_disk_map_children,
             tauri_commands::disk_map::trash_disk_map_items,
             tauri_commands::helper::helper_status,

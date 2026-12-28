@@ -259,6 +259,18 @@ fn store_state(state: DiskState) -> u64 {
     id
 }
 
+/// Clone the retained capability and scan measurement, then release STATES before any IO.
+pub(super) fn space_source(scan_id: u64) -> io::Result<(SelectedRoot, u64)> {
+    let states = STATES
+        .lock()
+        .map_err(|_| io::Error::other("Tarama durumu okunamadı"))?;
+    let state = states
+        .as_ref()
+        .and_then(|m| m.get(&scan_id))
+        .ok_or_else(not_found)?;
+    Ok((state.root.clone(), state.tree.root.allocated))
+}
+
 fn not_found() -> io::Error {
     io::Error::new(
         io::ErrorKind::NotFound,
@@ -400,8 +412,23 @@ pub(crate) fn scan_disk_map_at(
     cancelled: &AtomicBool,
     progress: impl FnMut(&disk_map::Progress),
 ) -> io::Result<DiskMapScanDto> {
+    scan_disk_map_with_volume(home, folder, None, cancelled, progress)
+}
+
+fn scan_disk_map_with_volume(
+    home: &Path,
+    folder: &Path,
+    volume: Option<&super::volumes::VolumeIdentity>,
+    cancelled: &AtomicBool,
+    progress: impl FnMut(&disk_map::Progress),
+) -> io::Result<DiskMapScanDto> {
     let path = resolve_folder(home, folder)?;
     let root = SelectedRoot::open(&path)?;
+    if volume.is_some_and(|v| !super::volumes::verify_choice(&root, v)) {
+        return Err(io::Error::other(
+            "Seçilen birim değişti; birimleri yeniden listeleyin.",
+        ));
+    }
     let (home_dir, home_chain) = scanner::open_verified_chain(home)?;
     let home_meta = home_dir.metadata(".")?;
     let home_device = home_meta.dev();
@@ -615,6 +642,7 @@ pub(crate) fn trash_disk_map_items_with_mode(
 #[tauri::command(async)]
 pub fn start_disk_map_scan(
     folder: Option<String>,
+    volume: Option<super::volumes::VolumeIdentity>,
     on_progress: tauri::ipc::Channel<DiskMapProgressDto>,
 ) -> Result<DiskMapScanDto, String> {
     let home = super::get_verified_home()?;
@@ -624,18 +652,21 @@ pub fn start_disk_map_scan(
     {
         previous.store(true, Ordering::Relaxed);
     }
-    let result = scan_disk_map_at(
-        &home,
-        Path::new(&folder.unwrap_or_default()),
-        &cancelled,
-        |p| {
-            let _ = on_progress.send(DiskMapProgressDto {
-                entries: p.entries,
-                bytes: p.bytes,
-                current: p.current.clone(),
-            });
-        },
-    );
+    let folder = folder.unwrap_or_default();
+    let folder = Path::new(&folder);
+    let progress = |p: &disk_map::Progress| {
+        let _ = on_progress.send(DiskMapProgressDto {
+            entries: p.entries,
+            bytes: p.bytes,
+            current: p.current.clone(),
+        });
+    };
+    // A selected volume always uses its pinned identity. An invalid identity
+    // returns an error; there is deliberately no retry via the ordinary folder route.
+    let result = match volume.as_ref() {
+        Some(v) => scan_disk_map_with_volume(&home, folder, Some(v), &cancelled, progress),
+        None => scan_disk_map_at(&home, folder, &cancelled, progress),
+    };
     if let Ok(mut slot) = CANCEL.lock()
         && slot
             .as_ref()
