@@ -140,7 +140,8 @@ fn rt02_leftovers_rejects_non_ascii_short_dotdot_and_vendor_umbrella() {
     )
     .unwrap();
 
-    let home_dir = open_verified_home(home.path()).unwrap();
+    let home_path = home.path().canonicalize().unwrap();
+    let home_dir = open_verified_home(&home_path).unwrap();
 
     // Non-ASCII homoglyph (Kiril 'і') bundle id -> sıfır eşleşme
     let (homoglyph, _) = leftovers::find(
@@ -316,7 +317,8 @@ fn rt06_photos_scanner_handles_corrupt_files_and_skips_symlinks() {
     )
     .unwrap();
 
-    let selected = SelectedRoot::open(root_tmp.path()).unwrap();
+    let root_path = root_tmp.path().canonicalize().unwrap();
+    let selected = SelectedRoot::open(&root_path).unwrap();
     let result = photos::scan(selected, &AtomicBool::new(false), |_| {});
 
     // Symlink atlanmalı
@@ -341,10 +343,10 @@ fn rt06_photos_scanner_handles_corrupt_files_and_skips_symlinks() {
 // =========================================================================
 #[test]
 fn rt07_webview_csp_and_security_view_escape_html_audit() {
-    let index_html = include_str!("../ui/index.html");
+    let tauri_conf = include_str!("../tauri.conf.json");
     let security_js = include_str!("../ui/views-security.js");
 
-    assert!(index_html.contains("script-src 'self'"));
+    assert!(tauri_conf.contains("script-src 'self'"));
     for bad in ["onclick=", "onerror=", "onload=", "javascript:"] {
         assert!(
             !security_js.contains(bad),
