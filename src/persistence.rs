@@ -66,78 +66,65 @@ impl Default for Preferences {
     }
 }
 
-/// Tek bir hariç tutma yolunu doğrular ve sondaki gereksiz `/` karakterlerini normalize eder.
-/// Yalnız mutlak (`/…`) veya ev-göreli (`~/…`) yolları kabul eder; `..` ve NUL baytını reddeder.
-pub fn validate_excluded_path(raw: &str) -> Result<String, &'static str> {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
-        return Err("Hariç tutulan yol boş olamaz.");
-    }
-    if trimmed.contains('\0') {
-        return Err("Hariç tutulan yol geçersiz karakter içeriyor.");
-    }
-    let valid_prefix = trimmed == "/" || trimmed.starts_with('/') || trimmed.starts_with("~/");
-    if !valid_prefix {
-        return Err("Hariç tutulan yol `/` veya `~/` ile başlamalıdır.");
-    }
-    let check_part = trimmed.strip_prefix("~/").unwrap_or(trimmed);
-    if check_part.is_empty() && trimmed.starts_with("~/") {
-        return Err("Ev klasörünün tamamı yerine alt bir klasör seçin.");
-    }
-    if Path::new(check_part)
-        .components()
-        .any(|c| matches!(c, std::path::Component::ParentDir))
-    {
-        return Err("Hariç tutulan yol `..` üst dizin bileşeni içeremez.");
-    }
-    let normalized = if trimmed == "/" {
-        "/".to_owned()
-    } else {
-        trimmed.trim_end_matches('/').to_owned()
-    };
-    if normalized == "~" {
-        return Err("Ev klasörünün tamamı yerine alt bir klasör seçin.");
-    }
-    Ok(normalized)
-}
+#[path = "exclusion_rules.rs"]
+mod exclusion_rules;
+pub(crate) use exclusion_rules::{ExclusionRules, validate_excluded_path};
 
-/// `target` yolunun `excluded_paths` kurallarından biriyle (tam eşleşme veya alt yol;
-/// APFS varsayılanına uygun ASCII harf-duyarsız) örtüşüp örtüşmediğini kontrol eder.
-pub fn is_path_excluded(home: &Path, target: &Path, excluded_paths: &[String]) -> bool {
-    let target_parts: Vec<String> = target
-        .components()
-        .filter_map(|c| match c {
-            std::path::Component::Normal(s) => Some(s.to_string_lossy().to_ascii_lowercase()),
-            _ => None,
-        })
-        .collect();
-    if target_parts.is_empty() {
-        return false;
-    }
-    for raw in excluded_paths {
-        let Ok(clean) = validate_excluded_path(raw) else {
-            continue;
-        };
-        let resolved = if let Some(rest) = clean.strip_prefix("~/") {
-            home.join(rest)
-        } else {
-            std::path::PathBuf::from(&clean)
-        };
-        let rule_parts: Vec<String> = resolved
-            .components()
-            .filter_map(|c| match c {
-                std::path::Component::Normal(s) => Some(s.to_string_lossy().to_ascii_lowercase()),
-                _ => None,
-            })
-            .collect();
-        if !rule_parts.is_empty()
-            && target_parts.len() >= rule_parts.len()
-            && target_parts[..rule_parts.len()] == rule_parts[..]
-        {
-            return true;
+impl LocalStore {
+    pub(crate) fn exclusion_rules(home: &Path) -> ExclusionRules {
+        // An absent file is normal on first use. Any other read/parse failure must not turn
+        // a saved protection into an empty list when a pending clean is confirmed.
+        let loaded = (|| -> io::Result<Vec<String>> {
+            let Some(store) = Self::open_existing(home)? else {
+                return Ok(Vec::new());
+            };
+            let text = match store.read_text("preferences.toml") {
+                Ok(text) => text,
+                Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+                Err(err) => return Err(err),
+            };
+            let table: toml::Table = text.parse().map_err(io::Error::other)?;
+            let Some(raw) = table.get("excluded_paths") else {
+                return Ok(Vec::new());
+            };
+            let entries = raw
+                .as_array()
+                .ok_or_else(|| io::Error::other("hariç tutma listesi geçersiz"))?;
+            Ok(recover_excluded_paths(entries).0)
+        })();
+        match loaded {
+            Ok(paths) => ExclusionRules::new(home, &paths),
+            Err(_) => ExclusionRules::unavailable(),
         }
     }
-    false
+}
+
+/// Salvage valid entries individually rather than dropping every protection for one bad item.
+fn recover_excluded_paths(entries: &[toml::Value]) -> (Vec<String>, bool) {
+    let mut valid = Vec::new();
+    let mut dropped = false;
+    for entry in entries {
+        if valid.len() >= MAX_EXCLUDED_PATHS {
+            dropped = true;
+            break;
+        }
+        let Some(entry) = entry.as_str() else {
+            dropped = true;
+            continue;
+        };
+        match validate_excluded_path(entry) {
+            Ok(clean) => {
+                if !valid
+                    .iter()
+                    .any(|existing: &String| existing.eq_ignore_ascii_case(&clean))
+                {
+                    valid.push(clean);
+                }
+            }
+            Err(_) => dropped = true,
+        }
+    }
+    (valid, dropped)
 }
 
 /// One range check of `Preferences::validate`: the sentence the Settings screen shows when a
@@ -268,33 +255,15 @@ impl Preferences {
         );
         // Bozuk hariç tutma girdisi varsa yalnız geçersiz girdiler düşürülür, geçerliler korunur.
         if let Some(raw) = table.get("excluded_paths") {
-            match raw.clone().try_into::<Vec<String>>() {
-                Ok(entries) => {
-                    let mut valid = Vec::new();
-                    let mut dropped = false;
-                    for entry in entries {
-                        if valid.len() >= MAX_EXCLUDED_PATHS {
-                            dropped = true;
-                            break;
-                        }
-                        match validate_excluded_path(&entry) {
-                            Ok(clean) => {
-                                if !valid
-                                    .iter()
-                                    .any(|existing: &String| existing.eq_ignore_ascii_case(&clean))
-                                {
-                                    valid.push(clean);
-                                }
-                            }
-                            Err(_) => dropped = true,
-                        }
-                    }
+            match raw.as_array() {
+                Some(entries) => {
+                    let (valid, dropped) = recover_excluded_paths(entries);
                     value.excluded_paths = valid;
                     if dropped {
                         broken.push("Hariç tutulan yollar".to_owned());
                     }
                 }
-                Err(_) => broken.push("Hariç tutulan yollar".to_owned()),
+                None => broken.push("Hariç tutulan yollar".to_owned()),
             }
         }
         for bound in BOUNDS {
@@ -508,6 +477,29 @@ impl LocalStore {
                 issue: Some(format!("Ayar dosyası açılamadı: {error}")),
             },
         }
+    }
+
+    /// Add/remove a single rule under the existing process + file lock. A row action must
+    /// never silently replace an unreadable saved whitelist with defaults.
+    pub(crate) fn edit_exclusions(
+        &self,
+        change: impl FnOnce(&mut Vec<String>),
+    ) -> io::Result<Preferences> {
+        self.with_transaction(|| {
+            let loaded = self.load_preferences();
+            if let Some(issue) = loaded.issue {
+                return Err(io::Error::new(io::ErrorKind::InvalidData, issue));
+            }
+            let mut prefs = loaded.value;
+            let previous = prefs.excluded_paths.clone();
+            change(&mut prefs.excluded_paths);
+            if prefs.excluded_paths != previous {
+                prefs.validate()?;
+                let text = toml::to_string(&prefs).map_err(io::Error::other)?;
+                self.atomic_write("preferences.toml", text.as_bytes())?;
+            }
+            Ok(prefs)
+        })
     }
 
     /// Atomically save validated preferences after an explicit change.

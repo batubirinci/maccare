@@ -73,6 +73,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             tauri_commands::quick::get_system_metrics,
             tauri_commands::quick::start_quick_scan,
+            tauri_commands::quick::quick_files_page,
             tauri_commands::quick::start_deep_scan,
             tauri_commands::quick::perform_quick_clean,
             tauri_commands::quick::get_statistics,

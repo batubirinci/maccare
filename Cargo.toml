@@ -42,6 +42,8 @@ core-foundation-sys = "=0.8.7"
 # Cargo.lock'ta zaten var; bu yalnız ServiceManagement bağlarını ekler.
 objc2-service-management = { version = "=0.3.2", default-features = false, features = ["std", "SMAppService", "objc2", "objc2-foundation"] }
 objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "NSString", "NSError"] }
+icu_normalizer = "=2.3.0"
+icu_casemap = "=2.3.0"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

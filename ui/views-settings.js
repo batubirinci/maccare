@@ -357,7 +357,13 @@
         MacCareMotion.setButtonBusy(saveBtn, false);
 
         if (saveRes.ok && saveRes.data?.ok) {
+          const oldPaths = currentPrefs.excludedPaths ?? currentPrefs.excluded_paths ?? [];
           currentPrefs = { ...updatedPrefs, issue: undefined };
+          if (JSON.stringify(oldPaths) !== JSON.stringify(updatedPrefs.excludedPaths)) {
+            window.dispatchEvent(new CustomEvent('maccare:excluded-paths-changed', {
+              detail: { excludedPaths: updatedPrefs.excludedPaths.slice() }
+            }));
+          }
           const fileIssue = document.getElementById('settingsFileIssue');
           if (fileIssue) fileIssue.hidden = true;
           showExcludedNotice('');

@@ -357,18 +357,15 @@ fn candidate_absolute_path(home: &Path, candidate: &FileCandidate) -> PathBuf {
 fn summarize_and_store(
     home: &Path,
     mut candidates: Vec<FileCandidate>,
-    issues: Vec<String>,
+    mut issues: Vec<String>,
 ) -> QuickScanResultDto {
-    let excluded = crate::persistence::LocalStore::read_preferences(home)
-        .value
-        .excluded_paths;
+    let excluded = crate::persistence::LocalStore::exclusion_rules(home);
+    if let Some(issue) = excluded.integrity_issue() {
+        issues.push(issue.to_owned());
+    }
     if !excluded.is_empty() {
         candidates.retain(|candidate| {
-            !crate::persistence::is_path_excluded(
-                home,
-                &candidate_absolute_path(home, candidate),
-                &excluded,
-            )
+            !excluded.protects_selection(&candidate_absolute_path(home, candidate))
         });
     }
     let mut category_map = std::collections::BTreeMap::<String, (usize, u64)>::new();
@@ -482,6 +479,53 @@ pub async fn start_quick_scan() -> Result<QuickScanResultDto, String> {
     })
 }
 
+/// Fetch an explicitly opened category, not the user's whole cache inventory in the initial IPC.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QuickFilesPageDto {
+    pub items: Vec<ReviewItemDto>,
+    pub next_cursor: Option<usize>,
+}
+
+#[tauri::command(async)]
+pub fn quick_files_page(
+    state_id: u64,
+    category: String,
+    cursor: usize,
+) -> Result<QuickFilesPageDto, String> {
+    const PAGE: usize = 100;
+    let guard = LAST_SCAN.lock().map_err(|_| STALE_SCAN.to_owned())?;
+    let state = guard
+        .as_ref()
+        .filter(|s| s.id == state_id)
+        .ok_or_else(|| STALE_SCAN.to_owned())?;
+    let excluded = crate::persistence::LocalStore::exclusion_rules(&state.home_path);
+    if let Some(issue) = excluded.integrity_issue() {
+        return Err(issue.to_owned());
+    }
+    let mut items = Vec::new();
+    let mut next_cursor = None;
+    for (index, candidate) in state.candidates.iter().enumerate().skip(cursor) {
+        if category_key(candidate.category) != category
+            || (!excluded.is_empty()
+                && excluded
+                    .protects_selection(&candidate_absolute_path(&state.home_path, candidate)))
+        {
+            continue;
+        }
+        if items.len() == PAGE {
+            next_cursor = Some(index);
+            break;
+        }
+        items.push(ReviewItemDto {
+            category: category.clone(),
+            path: display_path(candidate),
+            size_bytes: candidate.identity.size,
+        });
+    }
+    Ok(QuickFilesPageDto { items, next_cursor })
+}
+
 /// Moves selected candidates to macOS Trash using existing `cleanup::move_to_trash_with_hook`.
 /// Seçilen kategorilerin aday durumunu tüketir; seçilmeyenler sonraki temizlik için korunur.
 #[tauri::command]
@@ -578,19 +622,20 @@ pub(crate) fn perform_quick_clean_for(
     let mut issues = Vec::new();
     let mut notes = Vec::new();
 
-    let excluded = crate::persistence::LocalStore::read_preferences(&home_path)
-        .value
-        .excluded_paths;
+    let excluded = crate::persistence::LocalStore::exclusion_rules(&home_path);
     let mut recorded_categories = std::collections::BTreeMap::<StatsCategory, Vec<u64>>::new();
 
     for candidate in &candidates {
         if !excluded.is_empty()
-            && crate::persistence::is_path_excluded(
-                &home_path,
-                &candidate_absolute_path(&home_path, candidate),
-                &excluded,
-            )
+            && excluded.protects_selection(&candidate_absolute_path(&home_path, candidate))
         {
+            failed_count += 1;
+            issues.push(super::issue_line(
+                &candidate.relative_path,
+                excluded
+                    .integrity_issue()
+                    .unwrap_or("hariç tutma listesinde, temizlenmedi"),
+            ));
             continue;
         }
         // Taşımadan önce ölç: geri gelen alan hard link ve seyrek dosyada boyuttan azdır.

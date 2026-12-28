@@ -90,6 +90,15 @@ fn relative_display(entry: &BrowserEntry) -> String {
         .into_owned()
 }
 
+fn absolute_entry(home: &Path, entry: &BrowserEntry) -> PathBuf {
+    entry
+        .root
+        .components()
+        .iter()
+        .fold(home.to_path_buf(), |path, part| path.join(part))
+        .join(&entry.relative_path)
+}
+
 /// Inventory browser data files (read-only) and cache them for the clean step.
 // Mevcut testlerin çağırdığı iptalsiz yol; uygulama `scan_browser_with` kullanır.
 #[allow(dead_code)]
@@ -110,9 +119,14 @@ pub(crate) fn scan_browser_with(
     }
     // Parola ve otomatik doldurma dosyaları (Login Data, key4.db, logins.json, Form Values …)
     // ne listelenir, ne toplama katılır, ne de seçilebilir: MacCare bunları silmez.
-    result
-        .entries
-        .retain(|entry| entry.category != BrowserCategory::Autofill);
+    let excluded = crate::persistence::LocalStore::exclusion_rules(home);
+    if let Some(issue) = excluded.integrity_issue() {
+        return Err(std::io::Error::other(issue));
+    }
+    result.entries.retain(|entry| {
+        entry.category != BrowserCategory::Autofill
+            && (excluded.is_empty() || !excluded.protects_selection(&absolute_entry(home, entry)))
+    });
     let entries = result
         .entries
         .iter()
@@ -168,6 +182,7 @@ pub(crate) fn clean_browser_with_mode(
     let mut report = CleanReportDto::default();
     let mut recorded: std::collections::BTreeMap<StatsCategory, Vec<u64>> = Default::default();
 
+    let excluded = crate::persistence::LocalStore::exclusion_rules(home);
     for chosen in selection {
         if chosen.category == category_title(BrowserCategory::Autofill) {
             report.failed_count += 1;
@@ -189,6 +204,16 @@ pub(crate) fn clean_browser_with_mode(
             continue;
         };
         let display = relative_display(entry);
+        if !excluded.is_empty() && excluded.protects_selection(&absolute_entry(home, entry)) {
+            report.failed_count += 1;
+            report.issues.push(super::issue_line(
+                Path::new(&display),
+                excluded
+                    .integrity_issue()
+                    .unwrap_or("hariç tutma listesinde, temizlenmedi"),
+            ));
+            continue;
+        }
         match browser::revalidate(home, entry)
             .and_then(|()| trash.move_to_trash_with_hook(&home_dir, &entry.to_candidate(), || {}))
         {

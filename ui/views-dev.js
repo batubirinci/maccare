@@ -266,5 +266,6 @@
   }
 
   UI.renderDevRoots = renderDevRoots;
+  UI.excludePath = excludePath;
   window.addEventListener('DOMContentLoaded', () => { initDevProjectControls(); });
 })();

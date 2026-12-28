@@ -89,12 +89,7 @@ fn to_preferences(dto: &PreferencesDto) -> Preferences {
             .map(|domain| domain.trim().to_string())
             .filter(|domain| !domain.is_empty())
             .collect(),
-        excluded_paths: dto
-            .excluded_paths
-            .iter()
-            .map(|p| p.trim().to_string())
-            .filter(|p| !p.is_empty())
-            .collect(),
+        excluded_paths: dto.excluded_paths.clone(),
         appearance: appearance_from(&dto.appearance),
         reduce_motion: dto.reduce_motion,
         default_disposal: dto.default_disposal,
@@ -120,28 +115,27 @@ pub(crate) fn add_excluded_path_at(home: &Path, raw: &str) -> std::io::Result<Pr
     let normalized = crate::persistence::validate_excluded_path(raw)
         .map_err(|msg| std::io::Error::new(std::io::ErrorKind::InvalidInput, msg))?;
     let store = LocalStore::for_home(home)?;
-    let mut prefs = store.load_preferences().value;
-    if !prefs
-        .excluded_paths
-        .iter()
-        .any(|existing| existing.eq_ignore_ascii_case(&normalized))
-    {
-        prefs.excluded_paths.push(normalized);
-        prefs.validate()?;
-        store.save_preferences(&prefs)?;
-    }
+    let prefs = store.edit_exclusions(|paths| {
+        if !paths
+            .iter()
+            .any(|entry| entry.eq_ignore_ascii_case(&normalized))
+        {
+            paths.push(normalized);
+        }
+    })?;
     Ok(PreferencesDto::from(&prefs))
 }
 
 pub(crate) fn remove_excluded_path_at(home: &Path, raw: &str) -> std::io::Result<PreferencesDto> {
-    let needle = raw.trim().trim_end_matches('/');
+    let needle = crate::persistence::validate_excluded_path(raw)
+        .map_err(|msg| std::io::Error::new(std::io::ErrorKind::InvalidInput, msg))?;
     let store = LocalStore::for_home(home)?;
-    let mut prefs = store.load_preferences().value;
-    prefs
-        .excluded_paths
-        .retain(|existing| !existing.trim_end_matches('/').eq_ignore_ascii_case(needle));
-    prefs.validate()?;
-    store.save_preferences(&prefs)?;
+    let prefs = store.edit_exclusions(|paths| {
+        paths.retain(|entry| {
+            !crate::persistence::validate_excluded_path(entry)
+                .is_ok_and(|p| p.eq_ignore_ascii_case(&needle))
+        });
+    })?;
     Ok(PreferencesDto::from(&prefs))
 }
 

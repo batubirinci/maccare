@@ -257,3 +257,86 @@ fn modern_chromium_browsers_are_scanned_with_cookie_and_autofill_protection() {
         scan.issues
     );
 }
+
+#[test]
+fn browser_scan_and_cached_selection_respect_current_exclusions() {
+    let _serial = serial();
+    let (_guard, home) = profiles();
+    let first = browser_cmd::scan_browser_at(&home).unwrap();
+    let chrome = first
+        .entries
+        .iter()
+        .find(|e| e.browser == "Chrome" && e.category == "History")
+        .unwrap();
+    let selection = BrowserSelectionDto {
+        browser: chrome.browser.clone(),
+        profile: chrome.profile.clone(),
+        category: chrome.category.clone(),
+        path: chrome.path.clone(),
+    };
+    tauri_commands::prefs::add_excluded_path_at(
+        &home,
+        "~/Library/Application Support/Google/Chrome/Default",
+    )
+    .unwrap();
+    let report =
+        browser_cmd::clean_browser_with_mode(&home, &[selection], DisposalMode::Delete).unwrap();
+    assert_eq!((report.moved_count, report.failed_count), (0, 1));
+    assert!(
+        home.join("Library/Application Support/Google/Chrome/Default/History")
+            .exists()
+    );
+    let second = browser_cmd::scan_browser_at(&home).unwrap();
+    assert!(
+        !second
+            .entries
+            .iter()
+            .any(|e| e.browser == "Chrome" && e.category == "History")
+    );
+    assert!(
+        second
+            .entries
+            .iter()
+            .any(|e| e.browser == "Firefox" && e.category == "History")
+    );
+}
+
+/// A foreign process owns a SQLite-style POSIX byte-range lock; ordinary reads still succeed.
+#[test]
+fn open_readable_but_busy_history_is_marked_and_cannot_be_removed() {
+    use std::io::{BufRead, BufReader};
+    use std::process::{Command, Stdio};
+    let _serial = serial();
+    let (_guard, home) = profiles();
+    let path = home.join("Library/Application Support/Google/Chrome/Default/History");
+    let first = browser_cmd::scan_browser_at(&home).unwrap();
+    let h = first
+        .entries
+        .iter()
+        .find(|e| e.browser == "Chrome" && e.category == "History")
+        .unwrap();
+    assert!(!h.locked_hint);
+    let mut owner = Command::new("python3").args(["-c", "import fcntl,sys; f=open(sys.argv[1],'r+'); fcntl.lockf(f,fcntl.LOCK_EX,1,32); print('locked',flush=True); sys.stdin.read()"]).arg(&path).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+    let mut ready = String::new();
+    BufReader::new(owner.stdout.take().unwrap())
+        .read_line(&mut ready)
+        .unwrap();
+    assert_eq!(ready.trim(), "locked");
+    let choice = BrowserSelectionDto {
+        browser: h.browser.clone(),
+        profile: h.profile.clone(),
+        category: h.category.clone(),
+        path: h.path.clone(),
+    };
+    let r = browser_cmd::clean_browser_with_mode(&home, &[choice], DisposalMode::Delete).unwrap();
+    assert_eq!((r.moved_count, r.failed_count), (0, 1));
+    let busy = browser_cmd::scan_browser_at(&home).unwrap();
+    assert!(
+        busy.entries
+            .iter()
+            .any(|e| e.browser == "Chrome" && e.category == "History" && e.locked_hint)
+    );
+    assert!(path.is_file());
+    drop(owner.stdin.take());
+    assert!(owner.wait().unwrap().success());
+}
