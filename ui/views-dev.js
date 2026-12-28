@@ -179,6 +179,17 @@
       resultsBox.hidden = true; if (summaryEl) summaryEl.textContent = '';
       updateSelection(); if (selectAllBtn) selectAllBtn.disabled = true;
     });
+    window.addEventListener('maccare:show-dev-review', (e) => {
+      const scan = e.detail;
+      if (busy || !scan || scan.stateId == null || !Array.isArray(scan.items)) return;
+      stateId = scan.stateId;
+      items = scan.items;
+      renderScanNotice('devProjectsNotice', scan.issues);
+      renderList(scan.rootPath, scan.minimumAgeDays ?? 30);
+      document.getElementById('devProjectsCard')?.scrollIntoView({block:'center'});
+      e.preventDefault();
+    });
+
     scanBtn.addEventListener('click', async () => {
       if (busy) return;
       setBusy(true);

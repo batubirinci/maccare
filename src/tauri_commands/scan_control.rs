@@ -23,11 +23,15 @@ pub struct ScanProgressDto {
 
 struct Slot {
     id: u64,
+    guide_id: Option<u64>,
     cancel: Arc<AtomicBool>,
     inspected: Arc<AtomicUsize>,
     started: Instant,
 }
 
+// If both are needed, always lock GUIDE before ACTIVE.
+static GUIDE: Mutex<super::guide_owner::GuideOwner> =
+    Mutex::new(super::guide_owner::GuideOwner::new());
 static ACTIVE: Mutex<Option<Slot>> = Mutex::new(None);
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 
@@ -40,6 +44,14 @@ pub(crate) struct ScanGuard {
 
 /// Yeni tarama başlatır; başka bir tarama sürüyorsa reddeder.
 pub(crate) fn begin() -> io::Result<ScanGuard> {
+    begin_owned(None)
+}
+
+fn begin_owned(guide_id: Option<u64>) -> io::Result<ScanGuard> {
+    let guide = GUIDE.lock().unwrap_or_else(PoisonError::into_inner);
+    if !guide.permits(guide_id) {
+        return Err(cancelled_error());
+    }
     let mut active = ACTIVE.lock().unwrap_or_else(PoisonError::into_inner);
     if active.is_some() {
         return Err(io::Error::new(
@@ -52,6 +64,7 @@ pub(crate) fn begin() -> io::Result<ScanGuard> {
     let inspected = Arc::new(AtomicUsize::new(0));
     *active = Some(Slot {
         id,
+        guide_id,
         cancel: Arc::clone(&cancel),
         inspected: Arc::clone(&inspected),
         started: Instant::now(),
@@ -110,9 +123,45 @@ pub(crate) fn cancelled_error() -> io::Error {
 pub(crate) fn run<T>(
     scan: impl FnOnce(&AtomicBool, &dyn Fn(usize)) -> io::Result<T>,
 ) -> Result<T, String> {
-    let guard = begin().map_err(|error| super::describe_error(&error))?;
+    run_scoped(None, scan)
+}
+
+pub(crate) fn run_scoped<T>(
+    guide_id: Option<u64>,
+    scan: impl FnOnce(&AtomicBool, &dyn Fn(usize)) -> io::Result<T>,
+) -> Result<T, String> {
+    let guard = match guide_id {
+        Some(owner) => begin_owned(Some(owner)),
+        None => begin(),
+    }
+    .map_err(|error| super::describe_error(&error))?;
     let report = |inspected| guard.report(inspected);
     scan(guard.cancelled(), &report).map_err(|error| super::describe_error(&error))
+}
+
+/// Starting a new tour invalidates an abandoned owner (e.g. after a webview reload),
+/// but is explicitly refused if a scan from any window is already in flight.
+#[tauri::command]
+pub fn begin_guided_scan() -> Result<u64, String> {
+    let mut guide = GUIDE.lock().unwrap_or_else(PoisonError::into_inner);
+    let active = ACTIVE.lock().unwrap_or_else(PoisonError::into_inner);
+    if active.is_some() {
+        return Err("Başka bir tarama sürüyor.".into());
+    }
+    guide
+        .issue()
+        .ok_or_else(|| "Yeni tur başlatılamadı.".into())
+}
+
+#[tauri::command]
+pub fn stop_guided_scan(guide_id: u64) {
+    let mut guide = GUIDE.lock().unwrap_or_else(PoisonError::into_inner);
+    let active = ACTIVE.lock().unwrap_or_else(PoisonError::into_inner);
+    if guide.stop(guide_id, active.as_ref().and_then(|slot| slot.guide_id))
+        && let Some(slot) = active.as_ref()
+    {
+        slot.cancel.store(true, Ordering::Relaxed);
+    }
 }
 
 #[tauri::command]

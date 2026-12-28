@@ -320,7 +320,10 @@ pub(crate) fn clean_dev_projects_at(
 }
 
 #[tauri::command]
-pub async fn scan_dev_projects(path: String) -> Result<DevProjectsScanDto, String> {
+pub async fn scan_dev_projects(
+    path: String,
+    guide_id: Option<u64>,
+) -> Result<DevProjectsScanDto, String> {
     let home = super::get_verified_home()?;
     let target = PathBuf::from(&path);
     if !target.is_absolute() {
@@ -329,7 +332,7 @@ pub async fn scan_dev_projects(path: String) -> Result<DevProjectsScanDto, Strin
     let min_days = crate::persistence::LocalStore::read_preferences(&home)
         .value
         .clutter_minimum_age_days;
-    super::scan_control::run(|cancelled, progress| {
+    super::scan_control::run_scoped(guide_id, |cancelled, progress| {
         scan_dev_projects_with(
             &home,
             &target,

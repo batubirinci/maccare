@@ -48,11 +48,15 @@ jobs:
           python3 -u tests/e2e/apfs_space.py
 
       - name: Verify app lifecycle preview and confirmation
+        run: python3 -u tests/e2e/lifecycle_edd.py
+
+      - name: Verify guided handoffs and package metadata using fixtures
         run: |
-          python3 -u tests/e2e/lifecycle_edd.py
+          python3 -u tests/e2e/maintenance_edd.py
           python3 -u tests/e2e/exclusion_handoff_edd.py
           python3 -u tests/e2e/confirmation_edd.py
           python3 tools/audit-security-contracts.py
+          python3 -m unittest discover -s tests -p test_render_cask.py
 
   macos:
     name: macOS check & test

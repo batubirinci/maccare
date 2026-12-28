@@ -265,9 +265,11 @@ fn cached_entries() -> Option<Vec<BrowserEntry>> {
 
 /// FE entry point: scan browsers under the current HOME.
 #[tauri::command(async)]
-pub fn scan_browser() -> Result<BrowserScanDto, String> {
+pub fn scan_browser(guide_id: Option<u64>) -> Result<BrowserScanDto, String> {
     let home = super::get_verified_home()?;
-    super::scan_control::run(|cancelled, progress| scan_browser_with(&home, cancelled, progress))
+    super::scan_control::run_scoped(guide_id, |cancelled, progress| {
+        scan_browser_with(&home, cancelled, progress)
+    })
 }
 
 /// FE entry point: move the confirmed browser selection to Trash.

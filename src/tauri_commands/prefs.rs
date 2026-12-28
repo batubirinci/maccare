@@ -18,6 +18,8 @@ pub struct PreferencesDto {
     pub clutter_minimum_age_days: u32,
     pub keep_local_statistics: bool,
     pub reduce_motion: bool,
+    #[serde(default)]
+    pub tray_enabled: bool,
     pub duplicate_minimum_bytes: u64,
     pub large_app_bytes: u64,
     pub disk_warning_percent: u8,
@@ -50,6 +52,7 @@ impl From<&Preferences> for PreferencesDto {
             clutter_minimum_age_days: value.clutter_minimum_age_days,
             keep_local_statistics: value.keep_local_statistics,
             reduce_motion: value.reduce_motion,
+            tray_enabled: value.tray_enabled,
             duplicate_minimum_bytes: value.duplicate_minimum_bytes,
             large_app_bytes: value.large_app_bytes,
             disk_warning_percent: value.disk_warning_percent,
@@ -92,6 +95,7 @@ fn to_preferences(dto: &PreferencesDto) -> Preferences {
         excluded_paths: dto.excluded_paths.clone(),
         appearance: appearance_from(&dto.appearance),
         reduce_motion: dto.reduce_motion,
+        tray_enabled: dto.tray_enabled,
         default_disposal: dto.default_disposal,
     }
 }

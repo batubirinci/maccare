@@ -978,3 +978,24 @@ fn erase_debug_output_hides_the_external_form() {
     assert!(!text.contains(auth.as_str()), "{text}");
     assert!(text.contains("<redacted>"));
 }
+
+#[test]
+fn reserved_maintenance_is_not_an_executable_helper_request() {
+    // No socket, identity, helper process or Authorization Services in this test.
+    for op in [
+        "dns",
+        "dns-flush",
+        "snapshots",
+        "thin",
+        "icons",
+        "maintenance",
+    ] {
+        let payload = serde_json::json!({"op": op});
+        assert!(serde_json::from_value::<Request>(payload).is_err());
+    }
+    for key in ["action", "maintenance", "program", "snapshot"] {
+        let mut payload = serde_json::json!({"op": "ping"});
+        payload[key] = serde_json::json!("dns");
+        assert!(serde_json::from_value::<Request>(payload).is_err());
+    }
+}

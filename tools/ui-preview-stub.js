@@ -331,6 +331,10 @@
     get_system_info: () => ({ model: 'MacBook Pro (14 inç, 2024)', processor: 'Apple M4 Pro', memoryBytes: 16 * (1024 ** 3) }),
     get_preferences: () => (options.corruptPrefs ? { ...prefs, issue: options.corruptPrefs } : { ...prefs }),
     save_preferences({ preferences }) { prefs = { ...preferences }; return { ok: true }; },
+    begin_guided_scan() { return ++folderStateId; },
+    stop_guided_scan() { return null; }, // Stage ownership is covered by native fake tests.
+    apply_tray_preference() { return null; }, // browser fixture cannot create a native tray
+    request_fixed_maintenance() { return false; }, // no native affirmative dialog in a preview
     add_excluded_path({ path }) {
       const normalized = String(path || '').trim().replace(/\/+$/, '');
       if (!normalized || (!normalized.startsWith('/') && !normalized.startsWith('~/')) || normalized.includes('..')) {

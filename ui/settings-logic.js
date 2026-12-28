@@ -17,7 +17,7 @@
   const MAX_EXCLUDED_PATHS = 200;
   const APPEARANCE = { Light: 'Açık', Dark: 'Koyu', System: 'Sistem', 'Açık': 'Açık', Koyu: 'Koyu', Sistem: 'Sistem' };
   const DEFAULTS = {
-    appearance: 'Açık', reduceMotion: false, keepLocalStatistics: true, ignoreHiddenFiles: true,
+    appearance: 'Açık', reduceMotion: false, trayEnabled: false, keepLocalStatistics: true, ignoreHiddenFiles: true,
     quickCleanAgeDays: 30, clutterMinimumMb: 500, clutterMinimumAgeDays: 30, largeAppGb: 1,
     uiScalePercent: 100, defaultDisposal: 'Trash', excludedPaths: [],
   };
@@ -35,6 +35,7 @@
     { key: 'clutterMinimumMb', label: 'Büyük dosya eşiği', instant: false },
     { key: 'clutterMinimumAgeDays', label: 'Eski indirilenler eşiği', instant: false },
     { key: 'largeAppGb', label: 'Büyük uygulama eşiği', instant: false },
+    { key: 'trayEnabled', label: 'Menü çubuğu', instant: false },
     { key: 'keepLocalStatistics', label: 'Yerel istatistik', instant: false },
     { key: 'defaultDisposal', label: 'Varsayılan temizleme biçimi', instant: false },
     { key: 'excludedPaths', label: 'Hariç tutulan yollar', instant: false },
@@ -71,6 +72,7 @@
     return {
       appearance: APPEARANCE[pick(prefs, 'appearance', 'appearance')] ?? DEFAULTS.appearance,
       reduceMotion: !!(pick(prefs, 'reduceMotion', 'reduce_motion') ?? DEFAULTS.reduceMotion),
+      trayEnabled: !!(pick(prefs, 'trayEnabled', 'tray_enabled') ?? DEFAULTS.trayEnabled),
       keepLocalStatistics: !!(pick(prefs, 'keepLocalStatistics', 'keep_local_statistics') ?? DEFAULTS.keepLocalStatistics),
       ignoreHiddenFiles: !!(pick(prefs, 'ignoreHiddenFiles', 'ignore_hidden_files') ?? DEFAULTS.ignoreHiddenFiles),
       quickCleanAgeDays: number(pick(prefs, 'quickCleanAgeDays', 'quick_clean_age_days'), DEFAULTS.quickCleanAgeDays),
@@ -89,6 +91,7 @@
     return {
       appearance: APPEARANCE[form && form.appearance] ?? DEFAULTS.appearance,
       reduceMotion: !!(form && form.reduceMotion),
+      trayEnabled: !!(form && form.trayEnabled),
       keepLocalStatistics: !!(form && form.keepLocalStatistics),
       ignoreHiddenFiles: !!(form && form.ignoreHiddenFiles),
       quickCleanAgeDays: number(form && form.quickCleanAgeDays, NaN),

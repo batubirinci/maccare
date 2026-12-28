@@ -9,13 +9,17 @@ pub mod browser;
 pub mod dev;
 pub mod disk_map;
 pub mod folders;
+mod guide_owner;
 pub mod helper;
 pub mod lifecycle;
+pub mod maintenance;
+mod maintenance_plan;
 pub mod prefs;
 pub mod quick;
 pub mod scan_control;
 pub mod security;
 pub mod system;
+pub mod tray_summary;
 pub mod volumes;
 
 use std::path::{Path, PathBuf};
