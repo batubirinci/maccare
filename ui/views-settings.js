@@ -29,7 +29,8 @@
     bytesToMegabytes,
     bytesToGigabytes,
   } = window.MacCareFormat;
-  const { changedFields, unsavedNote, validateForm } = window.MacCareSettingsLogic;
+  const { changedFields, unsavedNote, validateForm, validateExcludedPath, MAX_EXCLUDED_PATHS } = window.MacCareSettingsLogic;
+  const { escapeHtml, escapeAttr } = window.MacCareUI;
 
   /**
    * EKRAN 10: Ayarlar (view-ayarlar)
@@ -50,6 +51,29 @@
     const clutterAgeDaysInput = document.getElementById('prefClutterAgeDays');
     const largeAppGbInput = document.getElementById('prefLargeAppGb');
     const unsavedEl = document.getElementById('settingsUnsavedNote');
+    const excludedInput = document.getElementById('prefExcludedPathInput');
+    const excludedAddBtn = document.getElementById('prefExcludedPathAddBtn');
+    const excludedListEl = document.getElementById('prefExcludedPathsList');
+    const excludedNoticeEl = document.getElementById('prefExcludedPathsNotice');
+    let draftExcludedPaths = [];
+
+    function showExcludedNotice(message) {
+      if (!excludedNoticeEl) return;
+      excludedNoticeEl.textContent = message || '';
+      excludedNoticeEl.hidden = !message;
+    }
+
+    function renderExcludedPaths() {
+      if (!excludedListEl) return;
+      if (draftExcludedPaths.length === 0) {
+        excludedListEl.innerHTML = '<li class="p-3 rounded-xl bg-canvas border border-ink/15 text-on-surface-variant font-body-sm text-body-sm">Henüz hariç tutulan klasör ya da dosya yok.</li>';
+        return;
+      }
+      excludedListEl.innerHTML = draftExcludedPaths.map((path, idx) => `<li class="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl bg-canvas border border-ink/20">
+        <span class="font-body-sm text-body-sm text-on-surface normal-case break-all min-w-0 flex-1" title="${escapeAttr(path)}">${escapeHtml(path)}</span>
+        <button type="button" data-remove-excluded="${idx}" aria-label="Kaldır: ${escapeAttr(path)}" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest text-on-surface font-label-sm text-label-sm uppercase border border-ink hover:bg-canvas-soft cursor-pointer shrink-0">Kaldır</button>
+      </li>`).join('');
+    }
 
     // Form kayıtlı tercihten ayrıldıkça not görünür: tema, yazı boyutu ve hareketi azalt hemen
     // uygulanır ama kalıcı kayıt "Ayarları Kaydet"tedir (kaydetmeden çıkınca eski ayar döner).
@@ -67,6 +91,7 @@
           largeAppGb: largeAppGbInput?.value,
           uiScalePercent: document.getElementById('prefUiScale')?.value,
           defaultDisposal: document.getElementById('prefDefaultDisposal')?.value,
+          excludedPaths: draftExcludedPaths,
         }, currentPrefs))
         : '';
       unsavedEl.textContent = text;
@@ -121,6 +146,9 @@
         const clutterBytes = currentPrefs.clutterMinimumBytes ?? currentPrefs.clutter_minimum_bytes ?? 500_000_000;
         clutterMinMbInput.value = String(bytesToMegabytes(clutterBytes));
       }
+      const savedExcluded = currentPrefs.excludedPaths ?? currentPrefs.excluded_paths ?? [];
+      draftExcludedPaths = Array.isArray(savedExcluded) ? savedExcluded.slice() : [];
+      renderExcludedPaths();
       refreshUnsavedNote();
       // Kayıtlı dosya bozuk ya da aralık dışıysa Ayarlar bunu söyler (Kaydet bozuk dosyayı yedekler).
       const fileIssue = document.getElementById('settingsFileIssue');
@@ -141,12 +169,65 @@
         ? `Ayarlar yüklenemedi: ${ipcErrorMessage(res.error)} — üzerine yazmayı engellemek için Kaydet kapalı`
         : 'Ayarlar yüklenemedi (bağlantı yok) — üzerine yazmayı engellemek için Kaydet kapalı';
       MacCareMotion.showInlineAlert(saveBtn, loadErrorMessage, 'warning', 0);
+      renderExcludedPaths();
 
       // Web önizleme: radyoları o an uygulanan görünüme göre işaretle
       if (themeLightRadio) themeLightRadio.checked = getCurrentAppearanceMode() === 'Açık';
       if (themeDarkRadio) themeDarkRadio.checked = getCurrentAppearanceMode() === 'Koyu';
       if (themeSystemRadio) themeSystemRadio.checked = getCurrentAppearanceMode() === 'Sistem';
     }
+
+    // Başka ekranlardan (Geliştirici Merkezi, Disk Haritası) eklenen hariç tutulan yolları eşzamanla.
+    window.addEventListener('maccare:excluded-paths-changed', (event) => {
+      const next = event?.detail?.excludedPaths;
+      if (!Array.isArray(next)) return;
+      draftExcludedPaths = next.slice();
+      if (currentPrefs) currentPrefs = { ...currentPrefs, excludedPaths: next.slice() };
+      renderExcludedPaths();
+      refreshUnsavedNote();
+    });
+
+    excludedInput?.addEventListener('input', () => {
+      excludedInput.removeAttribute('aria-invalid');
+      showExcludedNotice('');
+    });
+
+    excludedAddBtn?.addEventListener('click', () => {
+      if (!excludedInput) return;
+      const check = validateExcludedPath(excludedInput.value);
+      if (!check.ok) {
+        excludedInput.setAttribute('aria-invalid', 'true');
+        showExcludedNotice(check.message);
+        excludedInput.focus();
+        return;
+      }
+      if (draftExcludedPaths.length >= MAX_EXCLUDED_PATHS) {
+        excludedInput.setAttribute('aria-invalid', 'true');
+        showExcludedNotice(`En fazla ${MAX_EXCLUDED_PATHS} hariç tutulan yol eklenebilir.`);
+        return;
+      }
+      if (draftExcludedPaths.some((item) => item.toLowerCase() === check.value.toLowerCase())) {
+        showExcludedNotice('Bu yol zaten hariç tutulanlar listesinde.');
+        return;
+      }
+      excludedInput.removeAttribute('aria-invalid');
+      draftExcludedPaths = draftExcludedPaths.concat(check.value);
+      excludedInput.value = '';
+      showExcludedNotice('Listeye eklendi; kalıcı olması için "Ayarları Kaydet"e basın.');
+      renderExcludedPaths();
+      refreshUnsavedNote();
+    });
+
+    excludedListEl?.addEventListener('click', (event) => {
+      const removeBtn = event.target.closest('[data-remove-excluded]');
+      if (!removeBtn) return;
+      const idx = Number(removeBtn.dataset.removeExcluded);
+      if (!Number.isInteger(idx) || idx < 0 || idx >= draftExcludedPaths.length) return;
+      draftExcludedPaths = draftExcludedPaths.filter((_, i) => i !== idx);
+      showExcludedNotice('Listeden çıkarıldı; kalıcı olması için "Ayarları Kaydet"e basın.');
+      renderExcludedPaths();
+      refreshUnsavedNote();
+    });
 
     // Görünüm radyoları: seçim ANINDA uygulanır ve web önizlemesi için
     // localStorage'a yazılır. Kalıcı kayıt, kullanıcı Ayarlar'daki
@@ -211,9 +292,12 @@
           clutterMinimumAgeDays: clutterAgeDaysInput,
           largeAppGb: largeAppGbInput,
         };
-        const problems = validateForm(Object.fromEntries(
-          Object.entries(numberInputs).map(([key, input]) => [key, input ? input.value : undefined]),
-        ));
+        const problems = validateForm({
+          ...Object.fromEntries(
+            Object.entries(numberInputs).map(([key, input]) => [key, input ? input.value : undefined]),
+          ),
+          excludedPaths: draftExcludedPaths,
+        });
         Object.values(numberInputs).forEach((input) => input?.removeAttribute('aria-invalid'));
         if (problems.length) {
           problems.forEach((problem) => numberInputs[problem.key]?.setAttribute('aria-invalid', 'true'));
@@ -263,6 +347,7 @@
           largeAppBytes,
           diskWarningPercent: currentPrefs?.diskWarningPercent ?? currentPrefs?.disk_warning_percent ?? 85,
           protectedCookieDomains: currentPrefs?.protectedCookieDomains ?? currentPrefs?.protected_cookie_domains ?? [],
+          excludedPaths: draftExcludedPaths.slice(),
           uiScalePercent: Number(document.getElementById('prefUiScale')?.value) || (currentPrefs?.uiScalePercent ?? currentPrefs?.ui_scale_percent ?? 100),
           defaultDisposal: document.getElementById('prefDefaultDisposal')?.value || getDefaultDisposal()
         };
@@ -275,6 +360,7 @@
           currentPrefs = { ...updatedPrefs, issue: undefined };
           const fileIssue = document.getElementById('settingsFileIssue');
           if (fileIssue) fileIssue.hidden = true;
+          showExcludedNotice('');
           setDefaultDisposal(updatedPrefs.defaultDisposal);
           setLargeFileThreshold(updatedPrefs.clutterMinimumBytes);
           setDownloadsAge(updatedPrefs.clutterMinimumAgeDays);

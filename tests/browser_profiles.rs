@@ -192,3 +192,68 @@ fn autofill_and_password_files_are_never_listed_or_cleaned() {
         assert!(file.is_file(), "{} silinmiş", file.display());
     }
 }
+
+#[test]
+fn modern_chromium_browsers_are_scanned_with_cookie_and_autofill_protection() {
+    let _serial = serial();
+    let guard = tempfile::tempdir().unwrap();
+    let home = guard.path().canonicalize().unwrap();
+
+    let browsers: &[(&str, &str, &str)] = &[
+        (
+            "Arc",
+            "Library/Application Support/Arc/User Data/Default",
+            "Library/Caches/Arc/Default/Cache",
+        ),
+        (
+            "Brave",
+            "Library/Application Support/BraveSoftware/Brave-Browser/Default",
+            "Library/Caches/BraveSoftware/Brave-Browser/Default/Cache",
+        ),
+        (
+            "Edge",
+            "Library/Application Support/Microsoft Edge/Default",
+            "Library/Caches/Microsoft Edge/Default/Cache",
+        ),
+        (
+            "Vivaldi",
+            "Library/Application Support/Vivaldi/Default",
+            "Library/Caches/Vivaldi/Default/Cache",
+        ),
+    ];
+
+    for (_, profile_rel, cache_rel) in browsers {
+        let profile = home.join(profile_rel);
+        let cache = home.join(cache_rel);
+        write(&profile.join("History"), &[1; 1024]);
+        write(&profile.join("Network/Cookies"), &[2; 512]);
+        write(&profile.join("Login Data"), &[3; 256]);
+        write(&cache.join("f_0001"), &[4; 2048]);
+    }
+
+    let scan = browser_cmd::scan_browser_at(&home).unwrap();
+    for (name, _, _) in browsers {
+        for cat in ["Cache", "History", "Cookies"] {
+            assert!(
+                scan.entries
+                    .iter()
+                    .any(|e| e.browser == *name && e.category == cat),
+                "{name} / {cat} bulunmalı: {:?}",
+                scan.entries
+            );
+        }
+        assert!(
+            scan.entries
+                .iter()
+                .all(|e| !(e.browser == *name && e.category == "Autofill")),
+            "{name} parola/otomatik doldurma listelenmemeli"
+        );
+    }
+
+    // Kurulu olmayan tarayıcılar sessizce atlanır (issues boş).
+    assert!(
+        scan.issues.is_empty(),
+        "beklenmeyen sorun: {:?}",
+        scan.issues
+    );
+}

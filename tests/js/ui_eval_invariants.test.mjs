@@ -335,3 +335,32 @@ test('F4A.1: views-dev.js ekran modülü kayıtlıdır, güven rozetlerini ve at
   assert.ok(indexHtml.includes('id="devProjectsCleanBtn"') && indexHtml.includes('id="devProjectsSelectAllBtn"'), 'Atıl proje seçim ve temizleme düğmeleri tanımlı olmalı');
   assert.ok(stubJs.includes('scan_dev_projects') && stubJs.includes('clean_dev_projects'), 'ui-preview-stub.js atıl proje komutlarını taklit etmeli');
 });
+
+// --- Faz 4B EDD Rubriği (Modern Tarayıcılar + Kalıcı Hariç Tutma Listesi) ---
+
+test('F4B.1: Tarayıcı Temizliği Arc, Brave, Edge ve Vivaldi filtre çipleri ile kartlarını sunar', () => {
+  const paneStart = indexHtml.indexOf('id="view-tarayici-temizligi"');
+  const paneEnd = indexHtml.indexOf('id="view-cift-dosyalar"', paneStart);
+  const pane = indexHtml.slice(paneStart, paneEnd);
+  for (const browser of ['Arc', 'Brave', 'Edge', 'Vivaldi']) {
+    assert.ok(pane.includes(`data-browser="${browser}"`), `${browser} filtresi ve satırları tanımlı olmalı`);
+    assert.ok(pane.includes(`id="browser${browser}Card"`), `browser${browser}Card kartı tanımlı olmalı`);
+  }
+  const browserJs = readFileSync(new URL('../../ui/views-browser.js', import.meta.url), 'utf8');
+  for (const browser of ['Arc', 'Brave', 'Edge', 'Vivaldi']) {
+    assert.ok(browserJs.includes(browser), `views-browser.js ${browser} desteğini işlemeli`);
+  }
+});
+
+test('F4B.2: Ayarlar kalıcı hariç tutma listesini yönetir ve geliştirme/disk haritası satırları Hariç tut sunar', () => {
+  const settingsStart = indexHtml.indexOf('id="view-ayarlar"');
+  const settingsPane = indexHtml.slice(settingsStart);
+  for (const id of ['prefExcludedPathsCard', 'prefExcludedPathInput', 'prefExcludedPathAddBtn', 'prefExcludedPathsList']) {
+    assert.ok(settingsPane.includes(`id="${id}"`), `Ayarlar ekranında #${id} tanımlı olmalı`);
+  }
+  const devJs = readFileSync(new URL('../../ui/views-dev.js', import.meta.url), 'utf8');
+  const diskmapJs = readFileSync(new URL('../../ui/diskmap.js', import.meta.url), 'utf8');
+  assert.ok(devJs.includes('add_excluded_path'), 'views-dev.js Hariç tut eylemini desteklemeli');
+  assert.ok(diskmapJs.includes('add_excluded_path'), 'diskmap.js Hariç tut eylemini desteklemeli');
+  assert.ok(stubJs.includes('add_excluded_path'), 'ui-preview-stub.js add_excluded_path komutunu taklit etmeli');
+});

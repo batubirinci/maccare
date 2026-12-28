@@ -56,6 +56,14 @@ pub enum RootKind {
     ChromeCacheProfiles,
     FirefoxProfiles,
     FirefoxCacheProfiles,
+    ArcProfiles,
+    ArcCacheProfiles,
+    BraveProfiles,
+    BraveCacheProfiles,
+    EdgeProfiles,
+    EdgeCacheProfiles,
+    VivaldiProfiles,
+    VivaldiCacheProfiles,
     /// Deep-analysis opt-in roots (absent from `user_roots`). Constructed only
     /// by the Tauri deep scan, hence unused in egui-only test crates.
     #[allow(dead_code)]
@@ -94,7 +102,15 @@ impl RootKind {
             | Self::ChromeProfiles
             | Self::ChromeCacheProfiles
             | Self::FirefoxProfiles
-            | Self::FirefoxCacheProfiles => CleanCategory::BrowserHistory,
+            | Self::FirefoxCacheProfiles
+            | Self::ArcProfiles
+            | Self::ArcCacheProfiles
+            | Self::BraveProfiles
+            | Self::BraveCacheProfiles
+            | Self::EdgeProfiles
+            | Self::EdgeCacheProfiles
+            | Self::VivaldiProfiles
+            | Self::VivaldiCacheProfiles => CleanCategory::BrowserHistory,
             Self::Downloads => CleanCategory::Downloads,
             Self::LargeDesktop | Self::LargeDocuments | Self::LargeMovies => {
                 CleanCategory::LargeFiles
@@ -126,6 +142,14 @@ impl RootKind {
             | Self::ChromeCacheProfiles
             | Self::FirefoxProfiles
             | Self::FirefoxCacheProfiles
+            | Self::ArcProfiles
+            | Self::ArcCacheProfiles
+            | Self::BraveProfiles
+            | Self::BraveCacheProfiles
+            | Self::EdgeProfiles
+            | Self::EdgeCacheProfiles
+            | Self::VivaldiProfiles
+            | Self::VivaldiCacheProfiles
             | Self::Downloads
             | Self::LargeDesktop
             | Self::LargeDocuments
@@ -157,6 +181,14 @@ impl RootKind {
             Self::ChromeCacheProfiles => "chrome_cache",
             Self::FirefoxProfiles => "firefox_profiles",
             Self::FirefoxCacheProfiles => "firefox_cache",
+            Self::ArcProfiles => "arc_profiles",
+            Self::ArcCacheProfiles => "arc_cache",
+            Self::BraveProfiles => "brave_profiles",
+            Self::BraveCacheProfiles => "brave_cache",
+            Self::EdgeProfiles => "edge_profiles",
+            Self::EdgeCacheProfiles => "edge_cache",
+            Self::VivaldiProfiles => "vivaldi_profiles",
+            Self::VivaldiCacheProfiles => "vivaldi_cache",
             Self::Downloads => "downloads",
             Self::LargeDesktop => "desktop",
             Self::LargeDocuments => "documents",
@@ -215,6 +247,10 @@ impl RootKind {
                 "com.apple.Safari",
                 "Google/Chrome",
                 "Firefox",
+                "Arc",
+                "BraveSoftware/Brave-Browser",
+                "Microsoft Edge",
+                "Vivaldi",
                 "Homebrew",
                 "Yarn",
                 "pip",
@@ -266,6 +302,22 @@ impl RootKind {
                 ["Library", "Application Support", "Firefox", "Profiles"].as_slice()
             }
             Self::FirefoxCacheProfiles => ["Library", "Caches", "Firefox", "Profiles"].as_slice(),
+            Self::ArcProfiles => ["Library", "Application Support", "Arc", "User Data"].as_slice(),
+            Self::ArcCacheProfiles => ["Library", "Caches", "Arc"].as_slice(),
+            Self::BraveProfiles => [
+                "Library",
+                "Application Support",
+                "BraveSoftware",
+                "Brave-Browser",
+            ]
+            .as_slice(),
+            Self::BraveCacheProfiles => {
+                ["Library", "Caches", "BraveSoftware", "Brave-Browser"].as_slice()
+            }
+            Self::EdgeProfiles => ["Library", "Application Support", "Microsoft Edge"].as_slice(),
+            Self::EdgeCacheProfiles => ["Library", "Caches", "Microsoft Edge"].as_slice(),
+            Self::VivaldiProfiles => ["Library", "Application Support", "Vivaldi"].as_slice(),
+            Self::VivaldiCacheProfiles => ["Library", "Caches", "Vivaldi"].as_slice(),
             Self::Downloads => ["Downloads"].as_slice(),
             Self::LargeDesktop => ["Desktop"].as_slice(),
             Self::LargeDocuments => ["Documents"].as_slice(),
@@ -297,6 +349,14 @@ impl RootKind {
             Self::ChromeCacheProfiles => "Chrome Önbelleği",
             Self::FirefoxProfiles => "Firefox Profilleri",
             Self::FirefoxCacheProfiles => "Firefox Önbelleği",
+            Self::ArcProfiles => "Arc Profilleri",
+            Self::ArcCacheProfiles => "Arc Önbelleği",
+            Self::BraveProfiles => "Brave Profilleri",
+            Self::BraveCacheProfiles => "Brave Önbelleği",
+            Self::EdgeProfiles => "Edge Profilleri",
+            Self::EdgeCacheProfiles => "Edge Önbelleği",
+            Self::VivaldiProfiles => "Vivaldi Profilleri",
+            Self::VivaldiCacheProfiles => "Vivaldi Önbelleği",
             Self::Downloads => "İndirilenler",
             Self::LargeDesktop => "Masaüstü",
             Self::LargeDocuments => "Belgeler",

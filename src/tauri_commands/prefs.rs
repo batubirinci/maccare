@@ -26,6 +26,9 @@ pub struct PreferencesDto {
     pub ui_scale_percent: u16,
     pub ignore_hidden_files: bool,
     pub protected_cookie_domains: Vec<String>,
+    /// Kalıcı hariç tutulan yollar (eski arayüz göndermezse boş).
+    #[serde(default)]
+    pub excluded_paths: Vec<String>,
     pub appearance: String,
     /// Eski arayüz alanı göndermezse `Trash`.
     #[serde(default)]
@@ -53,6 +56,7 @@ impl From<&Preferences> for PreferencesDto {
             ui_scale_percent: value.ui_scale_percent,
             ignore_hidden_files: value.ignore_hidden_files,
             protected_cookie_domains: value.protected_cookie_domains.clone(),
+            excluded_paths: value.excluded_paths.clone(),
             appearance: value.appearance.title().to_string(),
             default_disposal: value.default_disposal,
             issue: None,
@@ -85,6 +89,12 @@ fn to_preferences(dto: &PreferencesDto) -> Preferences {
             .map(|domain| domain.trim().to_string())
             .filter(|domain| !domain.is_empty())
             .collect(),
+        excluded_paths: dto
+            .excluded_paths
+            .iter()
+            .map(|p| p.trim().to_string())
+            .filter(|p| !p.is_empty())
+            .collect(),
         appearance: appearance_from(&dto.appearance),
         reduce_motion: dto.reduce_motion,
         default_disposal: dto.default_disposal,
@@ -106,6 +116,35 @@ pub(crate) fn save_preferences_at(home: &Path, dto: &PreferencesDto) -> std::io:
     store.save_preferences(&preferences)
 }
 
+pub(crate) fn add_excluded_path_at(home: &Path, raw: &str) -> std::io::Result<PreferencesDto> {
+    let normalized = crate::persistence::validate_excluded_path(raw)
+        .map_err(|msg| std::io::Error::new(std::io::ErrorKind::InvalidInput, msg))?;
+    let store = LocalStore::for_home(home)?;
+    let mut prefs = store.load_preferences().value;
+    if !prefs
+        .excluded_paths
+        .iter()
+        .any(|existing| existing.eq_ignore_ascii_case(&normalized))
+    {
+        prefs.excluded_paths.push(normalized);
+        prefs.validate()?;
+        store.save_preferences(&prefs)?;
+    }
+    Ok(PreferencesDto::from(&prefs))
+}
+
+pub(crate) fn remove_excluded_path_at(home: &Path, raw: &str) -> std::io::Result<PreferencesDto> {
+    let needle = raw.trim().trim_end_matches('/');
+    let store = LocalStore::for_home(home)?;
+    let mut prefs = store.load_preferences().value;
+    prefs
+        .excluded_paths
+        .retain(|existing| !existing.trim_end_matches('/').eq_ignore_ascii_case(needle));
+    prefs.validate()?;
+    store.save_preferences(&prefs)?;
+    Ok(PreferencesDto::from(&prefs))
+}
+
 #[tauri::command(async)]
 pub fn get_preferences() -> Result<PreferencesDto, String> {
     let home = super::get_verified_home()?;
@@ -124,4 +163,16 @@ pub fn save_preferences(preferences: PreferencesDto) -> Result<SaveResultDto, St
     save_preferences_at(&home, &preferences)
         .map(|_| SaveResultDto { ok: true })
         .map_err(|error| super::describe_error(&error))
+}
+
+#[tauri::command(async)]
+pub fn add_excluded_path(path: String) -> Result<PreferencesDto, String> {
+    let home = super::get_verified_home()?;
+    add_excluded_path_at(&home, &path).map_err(|error| super::describe_error(&error))
+}
+
+#[tauri::command(async)]
+pub fn remove_excluded_path(path: String) -> Result<PreferencesDto, String> {
+    let home = super::get_verified_home()?;
+    remove_excluded_path_at(&home, &path).map_err(|error| super::describe_error(&error))
 }

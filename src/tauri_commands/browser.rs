@@ -65,6 +65,10 @@ pub(crate) fn browser_kind_title(kind: BrowserKind) -> String {
         BrowserKind::Safari => "Safari",
         BrowserKind::Chrome => "Chrome",
         BrowserKind::Firefox => "Firefox",
+        BrowserKind::Arc => "Arc",
+        BrowserKind::Brave => "Brave",
+        BrowserKind::Edge => "Edge",
+        BrowserKind::Vivaldi => "Vivaldi",
     }
     .to_string()
 }

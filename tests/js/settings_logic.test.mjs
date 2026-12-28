@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const { changedFields, unsavedNote, validateForm } = require('../../ui/settings-logic.js');
+const { changedFields, unsavedNote, validateForm, validateExcludedPath } = require('../../ui/settings-logic.js');
 
 const saved = {
   appearance: 'Açık',
@@ -17,6 +17,7 @@ const saved = {
   largeAppBytes: 1_000_000_000,
   uiScalePercent: 100,
   defaultDisposal: 'Trash',
+  excludedPaths: [],
 };
 const form = {
   appearance: 'Açık',
@@ -29,6 +30,7 @@ const form = {
   largeAppGb: 1,
   uiScalePercent: 100,
   defaultDisposal: 'Trash',
+  excludedPaths: [],
 };
 const keys = (changes) => changes.map((change) => change.key);
 
@@ -50,9 +52,9 @@ test('tema, hareketi azalt ve yazı boyutu hemen uygulanır; eşikler ve kayıt 
   const all = changedFields({
     appearance: 'Koyu', reduceMotion: true, keepLocalStatistics: false, ignoreHiddenFiles: false,
     quickCleanAgeDays: 7, clutterMinimumMb: 100, clutterMinimumAgeDays: 90, largeAppGb: 2,
-    uiScalePercent: 125, defaultDisposal: 'Delete',
+    uiScalePercent: 125, defaultDisposal: 'Delete', excludedPaths: ['~/Projeler/koru'],
   }, saved);
-  assert.equal(all.length, 10);
+  assert.equal(all.length, 11);
   const instant = all.filter((change) => change.instant).map((change) => change.key).sort();
   assert.deepEqual(instant, ['appearance', 'reduceMotion', 'uiScalePercent']);
 });
@@ -137,4 +139,13 @@ test('eski 1024 tabanlı kayıt en yakın tam MB/GB olarak okunur ve kaydedilmed
   // 500 MiB = 524,3 MB → 524; 1 GiB = 1,07 GB → 1.
   assert.deepEqual(changedFields({ ...form, clutterMinimumMb: 524 }, { ...saved, clutterMinimumBytes: 524_288_000 }), []);
   assert.deepEqual(changedFields({ ...form, largeAppGb: 1 }, { ...saved, largeAppBytes: 1_073_741_824 }), []);
+});
+
+test('hariç tutulan yollar .., NUL ve göreli yolları reddeder; geçerlileri normalize eder', () => {
+  assert.deepEqual(validateExcludedPath('~/Projeler/koru/'), { ok: true, value: '~/Projeler/koru' });
+  assert.deepEqual(validateExcludedPath('/opt/homebrew/var/'), { ok: true, value: '/opt/homebrew/var' });
+  for (const bad of ['', '   ', 'goreli/yol', '~/../etc', '/a/../b', '~/bad\0path', '~/']) {
+    assert.equal(validateExcludedPath(bad).ok, false, `reddedilmeli: ${JSON.stringify(bad)}`);
+  }
+  assert.equal(validateForm({ ...form, excludedPaths: ['~/../etc'] }).length, 1);
 });

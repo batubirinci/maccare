@@ -21,6 +21,10 @@ pub enum BrowserKind {
     Safari,
     Chrome,
     Firefox,
+    Arc,
+    Brave,
+    Edge,
+    Vivaldi,
 }
 
 impl BrowserKind {
@@ -29,6 +33,10 @@ impl BrowserKind {
             Self::Safari => "Safari",
             Self::Chrome => "Google Chrome",
             Self::Firefox => "Mozilla Firefox",
+            Self::Arc => "Arc",
+            Self::Brave => "Brave",
+            Self::Edge => "Microsoft Edge",
+            Self::Vivaldi => "Vivaldi",
         }
     }
 }
@@ -161,7 +169,45 @@ pub fn scan_cancellable(
     };
     if !ctl.stopped {
         scan_safari(&opened, &mut result, &mut ctl);
-        scan_chrome(&opened, &mut result, &mut ctl);
+        for (kind, profiles_root, cache_root) in [
+            (
+                BrowserKind::Chrome,
+                RootKind::ChromeProfiles,
+                RootKind::ChromeCacheProfiles,
+            ),
+            (
+                BrowserKind::Arc,
+                RootKind::ArcProfiles,
+                RootKind::ArcCacheProfiles,
+            ),
+            (
+                BrowserKind::Brave,
+                RootKind::BraveProfiles,
+                RootKind::BraveCacheProfiles,
+            ),
+            (
+                BrowserKind::Edge,
+                RootKind::EdgeProfiles,
+                RootKind::EdgeCacheProfiles,
+            ),
+            (
+                BrowserKind::Vivaldi,
+                RootKind::VivaldiProfiles,
+                RootKind::VivaldiCacheProfiles,
+            ),
+        ] {
+            if ctl.stopped {
+                break;
+            }
+            scan_chromium(
+                &opened,
+                kind,
+                profiles_root,
+                cache_root,
+                &mut result,
+                &mut ctl,
+            );
+        }
         scan_firefox(&opened, &mut result, &mut ctl);
     }
     (ctl.progress)(result.inspected);
@@ -280,12 +326,18 @@ fn scan_safari(home: &Dir, result: &mut BrowserScanResult, ctl: &mut Ctl) {
     }
 }
 
-/// Chrome on macOS (Chromium docs/user_data_dir.md, chrome/common/chrome_constants.h): profiles
-/// live in `~/Library/Application Support/Google/Chrome/<profile>`; the HTTP cache lives in the
-/// user cache dir `~/Library/Caches/Google/Chrome/<profile>/Cache`; since Chrome 96 the cookie
-/// database is `<profile>/Network/Cookies` (older versions: `<profile>/Cookies`, still listed).
-fn scan_chrome(home: &Dir, result: &mut BrowserScanResult, ctl: &mut Ctl) {
-    if let Some(ctx) = root_ctx(home, RootKind::ChromeCacheProfiles, result) {
+/// Chromium-family browsers on macOS (Chrome, Arc, Brave, Edge, Vivaldi): profiles live under
+/// `<profiles_root>/<profile>`; the HTTP cache lives in `<cache_root>/<profile>/Cache`; since
+/// Chromium 96 the cookie database is `<profile>/Network/Cookies` (legacy `<profile>/Cookies` kept).
+fn scan_chromium(
+    home: &Dir,
+    kind: BrowserKind,
+    profiles_root: RootKind,
+    cache_root: RootKind,
+    result: &mut BrowserScanResult,
+    ctl: &mut Ctl,
+) {
+    if let Some(ctx) = root_ctx(home, cache_root, result) {
         for profile in profile_dirs(home, &ctx, is_chrome_profile) {
             if !profile_opens(home, &ctx, &profile, result) {
                 continue;
@@ -294,7 +346,7 @@ fn scan_chrome(home: &Dir, result: &mut BrowserScanResult, ctl: &mut Ctl) {
                 walk_cache(
                     home,
                     &ctx,
-                    BrowserKind::Chrome,
+                    kind,
                     &profile,
                     &Path::new(&profile).join(cache_dir),
                     result,
@@ -303,7 +355,7 @@ fn scan_chrome(home: &Dir, result: &mut BrowserScanResult, ctl: &mut Ctl) {
             }
         }
     }
-    let Some(ctx) = root_ctx(home, RootKind::ChromeProfiles, result) else {
+    let Some(ctx) = root_ctx(home, profiles_root, result) else {
         return;
     };
     for profile in profile_dirs(home, &ctx, is_chrome_profile) {
@@ -320,7 +372,7 @@ fn scan_chrome(home: &Dir, result: &mut BrowserScanResult, ctl: &mut Ctl) {
             add_leaf(
                 home,
                 &ctx,
-                BrowserKind::Chrome,
+                kind,
                 &profile,
                 category,
                 &Path::new(&profile).join(leaf),
@@ -332,7 +384,7 @@ fn scan_chrome(home: &Dir, result: &mut BrowserScanResult, ctl: &mut Ctl) {
             walk_cache(
                 home,
                 &ctx,
-                BrowserKind::Chrome,
+                kind,
                 &profile,
                 &Path::new(&profile).join(cache_dir),
                 result,

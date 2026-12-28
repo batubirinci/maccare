@@ -619,6 +619,37 @@ def run_interaction_evals(browser: Any, base_url: str) -> list[str]:
     page.locator("#modalCancelBtn").click()
     page.wait_for_timeout(60)
 
+    # I9: Modern Tarayıcılar + Kalıcı Hariç Tutma Listesi (Faz 4B)
+    navigate_to(page, "view-tarayici-temizligi", "Tarayıcı Temizliği")
+    ensure_scanned(page, "view-tarayici-temizligi", "browserScanBtn")
+    if page.locator("#browserArcCard").is_hidden() or page.locator("#browserBraveCard").is_hidden():
+        failures.append("[I9 Browsers] veri içeren Arc/Brave kartları tarama sonrası görünür değil")
+    if not page.locator("#browserEdgeCard").is_hidden():
+        failures.append("[I9 Browsers] boş Edge kartı 'Tümü' görünümünde gizlenmedi")
+    page.locator("#browserFilterEdge").click()
+    page.wait_for_timeout(60)
+    if page.locator("#browserEdgeCard").is_hidden():
+        failures.append("[I9 Browsers] Edge çipine tıklayınca #browserEdgeCard görünür olmadı")
+    page.locator("#browserFilterAll").click()
+    page.wait_for_timeout(60)
+
+    navigate_to(page, "view-ayarlar", "Ayarlar")
+    exc_input = page.locator("#prefExcludedPathInput")
+    exc_input.fill("relative/path")
+    page.locator("#prefExcludedPathAddBtn").click()
+    page.wait_for_timeout(60)
+    if exc_input.get_attribute("aria-invalid") != "true":
+        failures.append("[I9 Exclusions] geçersiz yolda aria-invalid='true' konmadı")
+    exc_input.fill("~/Projeler/gizli")
+    page.locator("#prefExcludedPathAddBtn").click()
+    page.wait_for_timeout(60)
+    if exc_input.get_attribute("aria-invalid") is not None:
+        failures.append("[I9 Exclusions] geçerli yol eklenince aria-invalid temizlenmedi")
+    if "~/Projeler/gizli" not in (page.locator("#prefExcludedPathsList").text_content() or ""):
+        failures.append("[I9 Exclusions] eklenen yol #prefExcludedPathsList içinde görünmedi")
+    page.locator("#settingsSaveBtn").click()
+    page.wait_for_timeout(100)
+
     if errors:
         failures.append(f"[Interactions] Sayfa/konsol hataları: {errors[:4]}")
     context.close()

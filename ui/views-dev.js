@@ -36,6 +36,20 @@
     return `<span title="${escapeAttr(label || shortText)}" class="px-2 py-0.5 rounded-full ${bgClass} text-on-surface font-label-sm text-label-sm uppercase font-bold border border-ink whitespace-nowrap shrink-0">${escapeHtml(shortText)}</span>`;
   }
 
+  async function excludePath(path, triggerBtn) {
+    if (!path) return;
+    const res = await invokeTauriDetailed('add_excluded_path', { path });
+    if (!res.ok) {
+      showInvokeError(triggerBtn, res);
+      return;
+    }
+    const list = res.data?.excludedPaths ?? res.data?.excluded_paths;
+    if (Array.isArray(list)) {
+      window.dispatchEvent(new CustomEvent('maccare:excluded-paths-changed', { detail: { excludedPaths: list } }));
+    }
+    showResultMotion(triggerBtn, true, `Hariç tutulanlara eklendi: ${path}`);
+  }
+
   /**
    * Hızlı Temizlik içindeki Geliştirme kaynak kırılımını (Homebrew, npm, Cargo, Xcode…)
    * güven katmanı rozetleriyle birlikte listeler.
@@ -59,9 +73,21 @@
           </div>
           <span class="block font-body-sm text-body-sm text-on-surface-variant break-words">${escapeHtml(root.path || '')} · ${count} öğe · ${escapeHtml(root.description || '')}</span>
         </div>
-        <span class="font-bold text-on-surface whitespace-nowrap shrink-0">${escapeHtml(formatBytes(root.totalBytes ?? 0))}</span>
+        <div class="flex items-center gap-2 shrink-0">
+          <span class="font-bold text-on-surface whitespace-nowrap">${escapeHtml(formatBytes(root.totalBytes ?? 0))}</span>
+          <button type="button" data-dev-exclude="${escapeAttr(root.path || '')}" aria-label="Hariç tut: ${escapeAttr(root.label || root.path || '')}" class="px-2.5 py-1 rounded-lg bg-surface-container-lowest text-on-surface font-label-sm text-label-sm uppercase border border-ink/40 hover:bg-canvas-soft cursor-pointer whitespace-nowrap">Hariç tut</button>
+        </div>
       </li>`;
     }).join('');
+    if (!list.dataset.excludeBound) {
+      list.dataset.excludeBound = '1';
+      list.addEventListener('click', (event) => {
+        const btn = event.target.closest('[data-dev-exclude]');
+        if (!btn) return;
+        event.stopPropagation();
+        excludePath(btn.dataset.devExclude, btn);
+      });
+    }
   }
 
   function initDevProjectControls() {
@@ -74,6 +100,7 @@
     if (!scanBtn || !resultsBox || !listEl) return;
 
     let stateId = null;
+    let currentRootPath = '';
     let items = [];
     let busy = false;
     let refreshSelectAll = () => {};
@@ -95,6 +122,7 @@
     };
 
     const renderList = (rootPath, minAgeDays) => {
+      currentRootPath = rootPath || currentRootPath;
       resultsBox.hidden = false;
       if (summaryEl) {
         const totalBytes = items.reduce((sum, it) => sum + (Number(it.sizeBytes) || 0), 0);
@@ -107,7 +135,10 @@
         updateSelection();
         return;
       }
-      listEl.innerHTML = items.map((item, idx) => `<li data-dev-row class="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl bg-canvas border border-ink/20 cursor-pointer">
+      const cleanRoot = (currentRootPath || '').replace(/\/+$/, '');
+      listEl.innerHTML = items.map((item, idx) => {
+        const fullExcludePath = cleanRoot && item.displayPath ? `${cleanRoot}/${item.displayPath}` : (item.displayPath || '');
+        return `<li data-dev-row class="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl bg-canvas border border-ink/20 cursor-pointer">
         <div class="flex items-start gap-3 min-w-0 flex-1">
           <input type="checkbox" data-dev-idx="${idx}" aria-label="${escapeAttr(item.displayPath)} klasörünü seç" class="w-6 h-6 shrink-0 mt-0.5 rounded accent-[#4ECDC4] border-2 border-ink cursor-pointer">
           <div class="min-w-0 flex-1">
@@ -119,14 +150,25 @@
             <span class="block font-body-sm text-body-sm text-on-surface-variant break-words">${escapeHtml(item.displayPath || '')} · ${(item.fileCount ?? 0).toLocaleString('tr-TR')} dosya · ${item.inactiveDays ?? 0} gündür değişmedi</span>
           </div>
         </div>
-        <span class="font-bold text-on-surface whitespace-nowrap shrink-0">${escapeHtml(formatBytes(item.sizeBytes ?? 0))}</span>
-      </li>`).join('');
+        <div class="flex items-center gap-2 shrink-0">
+          <span class="font-bold text-on-surface whitespace-nowrap">${escapeHtml(formatBytes(item.sizeBytes ?? 0))}</span>
+          <button type="button" data-dev-proj-exclude="${escapeAttr(fullExcludePath)}" aria-label="Hariç tut: ${escapeAttr(item.displayPath || '')}" class="px-2.5 py-1 rounded-lg bg-surface-container-lowest text-on-surface font-label-sm text-label-sm uppercase border border-ink/40 hover:bg-canvas-soft cursor-pointer whitespace-nowrap">Hariç tut</button>
+        </div>
+      </li>`;
+      }).join('');
 
       listEl.querySelectorAll('input[type="checkbox"][data-dev-idx]').forEach((box) => {
         box.addEventListener('change', updateSelection);
       });
       updateSelection();
     };
+
+    listEl.addEventListener('click', (event) => {
+      const btn = event.target.closest('[data-dev-proj-exclude]');
+      if (!btn) return;
+      event.stopPropagation();
+      excludePath(btn.dataset.devProjExclude, btn);
+    });
 
     bindRowSelect(listEl, '[data-dev-row]', 'input[type="checkbox"][data-dev-idx]');
     refreshSelectAll = bindSelectAll('devProjectsSelectAllBtn', selectableBoxes);

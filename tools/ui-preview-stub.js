@@ -250,6 +250,9 @@
     browserEntry('Chrome', 'History', 'History', 40 * MB, true),
     browserEntry('Chrome', 'Cookies', 'Cookies', 6 * MB, true),
     browserEntry('Firefox', 'Cache', 'cache2', 260 * MB),
+    browserEntry('Arc', 'Cache', 'Cache_Data', 310 * MB),
+    browserEntry('Arc', 'History', 'History', 12 * MB),
+    browserEntry('Brave', 'Cache', 'Cache_Data', 180 * MB),
   ];
 
   const dupFile = (path, sizeBytes, kind, daysAgo) => ({
@@ -293,7 +296,7 @@
     quickCleanAgeDays: 30, clutterMinimumBytes: 500 * MB, clutterMinimumAgeDays: 30,
     keepLocalStatistics: true, reduceMotion: false, duplicateMinimumBytes: MB,
     largeAppBytes: GB, diskWarningPercent: 85, ignoreHiddenFiles: true,
-    protectedCookieDomains: [], appearance: 'Açık', defaultDisposal: 'Trash',
+    protectedCookieDomains: [], excludedPaths: [], appearance: 'Açık', defaultDisposal: 'Trash',
   };
   // Bayat kayıt senaryosu: setHelper({ registration: 'enabled', reachable: false, needsRepair: true,
   // issue: 'Yardımcı başlatılamıyor (…)' }) → "İzin ver" repair_helper'ı çağırır.
@@ -323,6 +326,21 @@
     get_system_info: () => ({ model: 'MacBook Pro (14 inç, 2024)', processor: 'Apple M4 Pro', memoryBytes: 16 * (1024 ** 3) }),
     get_preferences: () => (options.corruptPrefs ? { ...prefs, issue: options.corruptPrefs } : { ...prefs }),
     save_preferences({ preferences }) { prefs = { ...preferences }; return { ok: true }; },
+    add_excluded_path({ path }) {
+      const normalized = String(path || '').trim().replace(/\/+$/, '');
+      if (!normalized || (!normalized.startsWith('/') && !normalized.startsWith('~/')) || normalized.includes('..')) {
+        throw new Error('Hariç tutulan yol geçersiz.');
+      }
+      if (!prefs.excludedPaths.some((p) => p.toLowerCase() === normalized.toLowerCase())) {
+        prefs = { ...prefs, excludedPaths: prefs.excludedPaths.concat(normalized) };
+      }
+      return { ok: true, excludedPaths: prefs.excludedPaths.slice() };
+    },
+    remove_excluded_path({ path }) {
+      const target = String(path || '').trim().replace(/\/+$/, '').toLowerCase();
+      prefs = { ...prefs, excludedPaths: prefs.excludedPaths.filter((p) => p.toLowerCase() !== target) };
+      return { ok: true, excludedPaths: prefs.excludedPaths.slice() };
+    },
     open_system_settings({ pane }) {
       if (pane === 'fullDiskAccess') autoGrant(() => { fullDiskAccess = true; });
       return { ok: true };

@@ -14,11 +14,12 @@
   // MB/GB Finder gibi 1000 tabanlı (ui/format-logic.js ile aynı karar).
   const MB = 1_000_000;
   const GB = 1_000_000_000;
+  const MAX_EXCLUDED_PATHS = 200;
   const APPEARANCE = { Light: 'Açık', Dark: 'Koyu', System: 'Sistem', 'Açık': 'Açık', Koyu: 'Koyu', Sistem: 'Sistem' };
   const DEFAULTS = {
     appearance: 'Açık', reduceMotion: false, keepLocalStatistics: true, ignoreHiddenFiles: true,
     quickCleanAgeDays: 30, clutterMinimumMb: 500, clutterMinimumAgeDays: 30, largeAppGb: 1,
-    uiScalePercent: 100, defaultDisposal: 'Trash',
+    uiScalePercent: 100, defaultDisposal: 'Trash', excludedPaths: [],
   };
 
   /**
@@ -36,10 +37,33 @@
     { key: 'largeAppGb', label: 'Büyük uygulama eşiği', instant: false },
     { key: 'keepLocalStatistics', label: 'Yerel istatistik', instant: false },
     { key: 'defaultDisposal', label: 'Varsayılan temizleme biçimi', instant: false },
+    { key: 'excludedPaths', label: 'Hariç tutulan yollar', instant: false },
   ];
 
   const pick = (source, camel, snake) => (source ? source[camel] ?? source[snake] : undefined);
   const number = (value, fallback) => (value === undefined || value === null || value === '' ? fallback : Number(value));
+  const normalizePaths = (list) => (Array.isArray(list) ? list.map((s) => String(s || '').trim()).filter(Boolean) : []);
+
+  function validateExcludedPath(raw) {
+    const trimmed = String(raw ?? '').trim();
+    if (!trimmed) return { ok: false, message: 'Hariç tutulan yol boş olamaz.' };
+    if (trimmed.includes('\0')) return { ok: false, message: 'Hariç tutulan yol geçersiz karakter içeriyor.' };
+    if (!(trimmed === '/' || trimmed.startsWith('/') || trimmed.startsWith('~/'))) {
+      return { ok: false, message: 'Hariç tutulan yol `/` veya `~/` ile başlamalıdır.' };
+    }
+    const rest = trimmed.startsWith('~/') ? trimmed.slice(2) : trimmed;
+    if (trimmed.startsWith('~/') && !rest) {
+      return { ok: false, message: 'Ev klasörünün tamamı yerine alt bir klasör seçin.' };
+    }
+    if (rest.split('/').some((seg) => seg === '..')) {
+      return { ok: false, message: 'Hariç tutulan yol `..` üst dizin bileşeni içeremez.' };
+    }
+    const normalized = trimmed === '/' ? '/' : trimmed.replace(/\/+$/, '');
+    if (normalized === '~') {
+      return { ok: false, message: 'Ev klasörünün tamamı yerine alt bir klasör seçin.' };
+    }
+    return { ok: true, value: normalized };
+  }
 
   /** Kayıtlı tercih (camelCase ya da snake_case) → form şekli; eksik alan güvenli varsayılan. */
   function fromSaved(prefs) {
@@ -58,6 +82,7 @@
       largeAppGb: appBytes === undefined || appBytes === null ? DEFAULTS.largeAppGb : Math.round(Number(appBytes) / GB),
       uiScalePercent: number(pick(prefs, 'uiScalePercent', 'ui_scale_percent'), DEFAULTS.uiScalePercent),
       defaultDisposal: pick(prefs, 'defaultDisposal', 'default_disposal') || DEFAULTS.defaultDisposal,
+      excludedPaths: normalizePaths(pick(prefs, 'excludedPaths', 'excluded_paths')),
     };
   }
 
@@ -73,14 +98,22 @@
       largeAppGb: number(form && form.largeAppGb, NaN),
       uiScalePercent: number(form && form.uiScalePercent, NaN),
       defaultDisposal: (form && form.defaultDisposal) || DEFAULTS.defaultDisposal,
+      excludedPaths: normalizePaths(form && form.excludedPaths),
     };
+  }
+
+  function valuesEqual(a, b) {
+    if (Array.isArray(a) && Array.isArray(b)) {
+      return a.length === b.length && a.every((item, idx) => item === b[idx]);
+    }
+    return a === b;
   }
 
   /** Formun kayıtlı tercihten ayrıldığı alanlar (FIELDS girdileri). */
   function changedFields(form, prefs) {
     const now = fromForm(form);
     const saved = fromSaved(prefs);
-    return FIELDS.filter((field) => now[field.key] !== saved[field.key]);
+    return FIELDS.filter((field) => !valuesEqual(now[field.key], saved[field.key]));
   }
 
   const joinAnd = (items) => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} ve ${items[items.length - 1]}`);
@@ -126,8 +159,21 @@
         problems.push({ key: range.key, message: range.message });
       }
     });
+    if (form && Array.isArray(form.excludedPaths)) {
+      if (form.excludedPaths.length > MAX_EXCLUDED_PATHS) {
+        problems.push({ key: 'excludedPaths', message: `En fazla ${MAX_EXCLUDED_PATHS} hariç tutulan yol eklenebilir.` });
+      } else {
+        for (const item of form.excludedPaths) {
+          const check = validateExcludedPath(item);
+          if (!check.ok) {
+            problems.push({ key: 'excludedPaths', message: check.message });
+            break;
+          }
+        }
+      }
+    }
     return problems;
   }
 
-  return { changedFields, unsavedNote, validateForm };
+  return { changedFields, unsavedNote, validateForm, validateExcludedPath, MAX_EXCLUDED_PATHS };
 });

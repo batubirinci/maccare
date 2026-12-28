@@ -20,6 +20,8 @@ use crate::theme::Appearance;
 static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
 static STATISTICS_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
 
+pub const MAX_EXCLUDED_PATHS: usize = 200;
+
 /// User-editable local thresholds, motion preferences, appearance and statistics privacy choice.
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(default)]
@@ -37,6 +39,8 @@ pub struct Preferences {
     /// Arayüz yazı boyutu: %100 (Normal), %115 (Büyük), %130 (Çok büyük); 100–150 arası geçerli.
     pub ui_scale_percent: u16,
     pub protected_cookie_domains: Vec<String>,
+    /// Kalıcı hariç tutma (beyaz liste) yolları: mutlak (`/…`) veya ev-göreli (`~/…`), en fazla 200.
+    pub excluded_paths: Vec<String>,
     /// Temizlik komutu biçim göndermezse kullanılan biçim; eski dosyalarda yoktur → `Trash`.
     pub default_disposal: DisposalMode,
 }
@@ -56,9 +60,84 @@ impl Default for Preferences {
             disk_warning_percent: 85,
             ui_scale_percent: 100,
             protected_cookie_domains: Vec::new(),
+            excluded_paths: Vec::new(),
             default_disposal: DisposalMode::Trash,
         }
     }
+}
+
+/// Tek bir hariç tutma yolunu doğrular ve sondaki gereksiz `/` karakterlerini normalize eder.
+/// Yalnız mutlak (`/…`) veya ev-göreli (`~/…`) yolları kabul eder; `..` ve NUL baytını reddeder.
+pub fn validate_excluded_path(raw: &str) -> Result<String, &'static str> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("Hariç tutulan yol boş olamaz.");
+    }
+    if trimmed.contains('\0') {
+        return Err("Hariç tutulan yol geçersiz karakter içeriyor.");
+    }
+    let valid_prefix = trimmed == "/" || trimmed.starts_with('/') || trimmed.starts_with("~/");
+    if !valid_prefix {
+        return Err("Hariç tutulan yol `/` veya `~/` ile başlamalıdır.");
+    }
+    let check_part = trimmed.strip_prefix("~/").unwrap_or(trimmed);
+    if check_part.is_empty() && trimmed.starts_with("~/") {
+        return Err("Ev klasörünün tamamı yerine alt bir klasör seçin.");
+    }
+    if Path::new(check_part)
+        .components()
+        .any(|c| matches!(c, std::path::Component::ParentDir))
+    {
+        return Err("Hariç tutulan yol `..` üst dizin bileşeni içeremez.");
+    }
+    let normalized = if trimmed == "/" {
+        "/".to_owned()
+    } else {
+        trimmed.trim_end_matches('/').to_owned()
+    };
+    if normalized == "~" {
+        return Err("Ev klasörünün tamamı yerine alt bir klasör seçin.");
+    }
+    Ok(normalized)
+}
+
+/// `target` yolunun `excluded_paths` kurallarından biriyle (tam eşleşme veya alt yol;
+/// APFS varsayılanına uygun ASCII harf-duyarsız) örtüşüp örtüşmediğini kontrol eder.
+pub fn is_path_excluded(home: &Path, target: &Path, excluded_paths: &[String]) -> bool {
+    let target_parts: Vec<String> = target
+        .components()
+        .filter_map(|c| match c {
+            std::path::Component::Normal(s) => Some(s.to_string_lossy().to_ascii_lowercase()),
+            _ => None,
+        })
+        .collect();
+    if target_parts.is_empty() {
+        return false;
+    }
+    for raw in excluded_paths {
+        let Ok(clean) = validate_excluded_path(raw) else {
+            continue;
+        };
+        let resolved = if let Some(rest) = clean.strip_prefix("~/") {
+            home.join(rest)
+        } else {
+            std::path::PathBuf::from(&clean)
+        };
+        let rule_parts: Vec<String> = resolved
+            .components()
+            .filter_map(|c| match c {
+                std::path::Component::Normal(s) => Some(s.to_string_lossy().to_ascii_lowercase()),
+                _ => None,
+            })
+            .collect();
+        if !rule_parts.is_empty()
+            && target_parts.len() >= rule_parts.len()
+            && target_parts[..rule_parts.len()] == rule_parts[..]
+        {
+            return true;
+        }
+    }
+    false
 }
 
 /// One range check of `Preferences::validate`: the sentence the Settings screen shows when a
@@ -124,10 +203,21 @@ pub const LEDGER_UNREADABLE: &str = "İstatistik dosyası (statistics.toml) bozu
 impl Preferences {
     /// Reject thresholds outside safe, useful bounds; the message is the user-facing sentence.
     pub fn validate(&self) -> io::Result<()> {
-        match BOUNDS.iter().find(|bound| !(bound.holds)(self)) {
-            Some(bound) => Err(io::Error::new(io::ErrorKind::InvalidInput, bound.message)),
-            None => Ok(()),
+        if let Some(bound) = BOUNDS.iter().find(|bound| !(bound.holds)(self)) {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, bound.message));
         }
+        if self.excluded_paths.len() > MAX_EXCLUDED_PATHS {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("En fazla {MAX_EXCLUDED_PATHS} hariç tutulan yol eklenebilir."),
+            ));
+        }
+        for path in &self.excluded_paths {
+            if let Err(msg) = validate_excluded_path(path) {
+                return Err(io::Error::new(io::ErrorKind::InvalidInput, msg));
+            }
+        }
+        Ok(())
     }
 
     /// Read a saved file: a valid one as is; otherwise every readable, in-range field is kept and
@@ -176,6 +266,37 @@ impl Preferences {
             protected_cookie_domains,
             default_disposal,
         );
+        // Bozuk hariç tutma girdisi varsa yalnız geçersiz girdiler düşürülür, geçerliler korunur.
+        if let Some(raw) = table.get("excluded_paths") {
+            match raw.clone().try_into::<Vec<String>>() {
+                Ok(entries) => {
+                    let mut valid = Vec::new();
+                    let mut dropped = false;
+                    for entry in entries {
+                        if valid.len() >= MAX_EXCLUDED_PATHS {
+                            dropped = true;
+                            break;
+                        }
+                        match validate_excluded_path(&entry) {
+                            Ok(clean) => {
+                                if !valid
+                                    .iter()
+                                    .any(|existing: &String| existing.eq_ignore_ascii_case(&clean))
+                                {
+                                    valid.push(clean);
+                                }
+                            }
+                            Err(_) => dropped = true,
+                        }
+                    }
+                    value.excluded_paths = valid;
+                    if dropped {
+                        broken.push("Hariç tutulan yollar".to_owned());
+                    }
+                }
+                Err(_) => broken.push("Hariç tutulan yollar".to_owned()),
+            }
+        }
         for bound in BOUNDS {
             if !(bound.holds)(&value) {
                 (bound.reset)(&mut value, &defaults);
