@@ -2943,12 +2943,17 @@ fn card_headers_and_rows_wrap_instead_of_colliding() {
                 "flex flex-wrap items-center justify-between gap-2 border-b-2 border-ink/10 pb-3"
             )
             .count(),
-        8
+        12,
+        "8 kart + Faz 4B'nin dört modern tarayıcı kartı (Arc, Brave, Edge, Vivaldi)"
     );
     for id in [
         "safariTotalBadge",
         "chromeTotalBadge",
         "firefoxTotalBadge",
+        "arcTotalBadge",
+        "braveTotalBadge",
+        "edgeTotalBadge",
+        "vivaldiTotalBadge",
         "batteryStatusBadge",
     ] {
         assert!(
