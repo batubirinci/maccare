@@ -53,6 +53,19 @@ pub struct CategoryScanDto {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct DevRootSummaryDto {
+    pub key: String,
+    pub label: String,
+    pub path: String,
+    pub safety_tier: String,
+    pub safety_label: String,
+    pub description: String,
+    pub item_count: usize,
+    pub total_bytes: u64,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct QuickScanResultDto {
     pub total_items: usize,
     pub total_bytes: u64,
@@ -61,6 +74,9 @@ pub struct QuickScanResultDto {
     /// Every opt-in (Downloads / LargeFiles) candidate, largest first: the user
     /// sees each personal file before it can be moved.
     pub items: Vec<ReviewItemDto>,
+    /// Geliştirici ve paket önbelleği kaynak kırılımı (en büyükten küçüğe).
+    #[serde(default)]
+    pub dev_roots: Vec<DevRootSummaryDto>,
     /// Taramanın kimliği; `perform_quick_clean` ile geri gönderilir.
     pub state_id: u64,
 }
@@ -335,6 +351,7 @@ fn summarize_and_store(
     issues: Vec<String>,
 ) -> QuickScanResultDto {
     let mut category_map = std::collections::BTreeMap::<String, (usize, u64)>::new();
+    let mut dev_root_map = std::collections::HashMap::<RootKind, (usize, u64)>::new();
     let mut total_bytes = 0u64;
     // Sabit bağlantılı iki yol iki aday ama tek veridir: boyut ilk görüldüğü yerde bir kez sayılır.
     let mut counted = std::collections::HashSet::<(u64, u64)>::new();
@@ -351,7 +368,35 @@ fn summarize_and_store(
         entry.0 += 1;
         entry.1 = entry.1.saturating_add(size);
         total_bytes = total_bytes.saturating_add(size);
+
+        if candidate.category == CleanCategory::Development {
+            let root_entry = dev_root_map.entry(candidate.root).or_insert((0, 0));
+            root_entry.0 += 1;
+            root_entry.1 = root_entry.1.saturating_add(size);
+        }
     }
+
+    let mut dev_roots: Vec<DevRootSummaryDto> = dev_root_map
+        .into_iter()
+        .map(|(root, (item_count, total_bytes))| {
+            let tier = root.safety_tier();
+            DevRootSummaryDto {
+                key: root.key().to_owned(),
+                label: root.label().to_owned(),
+                path: format!("~/{}", root.components().join("/")),
+                safety_tier: tier.key().to_owned(),
+                safety_label: tier.label().to_owned(),
+                description: root.description().to_owned(),
+                item_count,
+                total_bytes,
+            }
+        })
+        .collect();
+    dev_roots.sort_by(|a, b| {
+        b.total_bytes
+            .cmp(&a.total_bytes)
+            .then_with(|| a.label.cmp(&b.label))
+    });
 
     let categories = category_map
         .into_iter()
@@ -403,6 +448,7 @@ fn summarize_and_store(
             .map(|issue| super::describe_text(issue))
             .collect(),
         items,
+        dev_roots,
         state_id,
     }
 }

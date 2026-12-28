@@ -562,6 +562,63 @@ def run_interaction_evals(browser: Any, base_url: str) -> list[str]:
     if dark_styles["irrevBg"] != "rgb(186, 26, 26)" or dark_styles["irrevColor"] != "rgb(255, 255, 255)":
         failures.append(f"[I7 Dark] kırmızı geri alınamaz bandı okunurluğu bozuk: {dark_styles['irrevBg']} / {dark_styles['irrevColor']}")
 
+    # I8: Geliştirici Merkezi (Faz 4A) — güven rozetleri kontrastı (açık/koyu) + atıl proje tarayıcısı
+    navigate_to(page, "view-hizli-temizlik", "Hızlı Temizlik")
+    ensure_scanned(page, "view-hizli-temizlik", "qcScanBtn")
+    for theme_dark in (False, True):
+        page.evaluate("(d) => document.documentElement.classList.toggle('dark', d)", theme_dark)
+        page.wait_for_timeout(40)
+        badge_check = page.evaluate(
+            """() => {
+                const parseRgb = (s) => {
+                    const m = (s || '').match(/rgba?\\((\\d+),\\s*(\\d+),\\s*(\\d+)/);
+                    return m ? [+m[1], +m[2], +m[3]] : null;
+                };
+                const lum = ([r, g, b]) => {
+                    const f = (c) => { const v = c / 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+                    return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+                };
+                const ratio = (a, b) => {
+                    const l1 = lum(a), l2 = lum(b);
+                    return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+                };
+                const items = [...document.querySelectorAll('#qcDevRootsList li')];
+                const badges = [...document.querySelectorAll('#qcDevRootsList span.rounded-full')];
+                const low = [];
+                for (const b of badges) {
+                    const cs = getComputedStyle(b);
+                    const fg = parseRgb(cs.color);
+                    const bg = parseRgb(cs.backgroundColor);
+                    if (fg && bg) {
+                        const r = ratio(fg, bg);
+                        if (r < 4.5) low.push({ text: b.textContent.trim(), ratio: Math.round(r * 100) / 100 });
+                    }
+                }
+                return { count: items.length, badgeCount: badges.length, low };
+            }"""
+        )
+        if badge_check["count"] < 2 or badge_check["badgeCount"] < 2:
+            failures.append(f"[I8 DevHub {'dark' if theme_dark else 'light'}] geliştirici kaynak listesi eksik: {badge_check}")
+        if badge_check["low"]:
+            failures.append(f"[I8 DevHub {'dark' if theme_dark else 'light'}] rozet kontrastı <4.5:1: {badge_check['low']}")
+
+    page.evaluate("""() => {
+        document.documentElement.classList.remove('dark');
+        if (window.__MC_STUB__) window.__MC_STUB__.options.pickedFolder = '/Users/demo/Projeler';
+    }""")
+    page.locator("#devProjectsScanBtn").click()
+    page.wait_for_selector("#devProjectsResults:not([hidden])", timeout=5000)
+    page.wait_for_timeout(80)
+    dev_rows = page.locator("#devProjectsList li").count()
+    if dev_rows < 2:
+        failures.append(f"[I8 DevProjects] atıl proje listesi eksik: {dev_rows}")
+    page.locator("#devProjectsList input[type='checkbox']").first.click()
+    page.wait_for_timeout(60)
+    page.locator("#devProjectsCleanBtn").click()
+    page.wait_for_selector("#confirmModal:not(.hidden)", timeout=3000)
+    page.locator("#modalCancelBtn").click()
+    page.wait_for_timeout(60)
+
     if errors:
         failures.append(f"[Interactions] Sayfa/konsol hataları: {errors[:4]}")
     context.close()
