@@ -472,9 +472,9 @@ fn summarize_and_store(
 }
 
 #[tauri::command]
-pub async fn start_quick_scan() -> Result<QuickScanResultDto, String> {
+pub async fn start_quick_scan(guide_id: Option<u64>) -> Result<QuickScanResultDto, String> {
     let home = super::get_verified_home()?;
-    super::scan_control::run(|cancelled, progress| {
+    super::scan_control::run_scoped(guide_id, |cancelled, progress| {
         start_quick_scan_with(&home, cancelled, progress)
     })
 }

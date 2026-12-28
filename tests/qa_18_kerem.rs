@@ -114,6 +114,7 @@ fn default_dto(home: &Path) -> PreferencesDto {
 
 fn custom_dto() -> PreferencesDto {
     PreferencesDto {
+        tray_enabled: true,
         quick_clean_age_days: 12,
         clutter_minimum_bytes: 2048 * MIB,
         clutter_minimum_age_days: 45,
@@ -204,6 +205,7 @@ fn s01_fresh_home_returns_the_documented_defaults() {
     assert_eq!(dto.large_app_bytes, 1_000_000_000);
     assert_eq!(dto.disk_warning_percent, 85);
     assert!(!dto.ignore_hidden_files);
+    assert!(!dto.tray_enabled);
     assert!(dto.protected_cookie_domains.is_empty());
     assert_eq!(dto.appearance, "Açık");
     assert_eq!(dto.default_disposal, DisposalMode::Trash);

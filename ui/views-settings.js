@@ -43,6 +43,7 @@
     const themeLightRadio = document.getElementById('themeLight');
     const themeDarkRadio = document.getElementById('themeDark');
     const themeSystemRadio = document.getElementById('themeSystem');
+    const trayCb = document.getElementById('prefTrayEnabled');
     const keepStatsCb = document.getElementById('prefKeepStats');
     const ignoreHiddenCb = document.getElementById('prefIgnoreHidden');
     const quickCleanAgeInput = document.getElementById('prefQuickCleanAgeDays');
@@ -83,6 +84,7 @@
         ? unsavedNote(changedFields({
           appearance: themeDarkRadio?.checked ? 'Koyu' : (themeSystemRadio?.checked ? 'Sistem' : 'Açık'),
           reduceMotion: reduceMotionCb?.checked,
+          trayEnabled: trayCb?.checked,
           keepLocalStatistics: keepStatsCb?.checked,
           ignoreHiddenFiles: ignoreHiddenCb?.checked,
           quickCleanAgeDays: quickCleanAgeInput?.value,
@@ -115,6 +117,7 @@
       // Radyo işaretlemenin yanında görsel tema da uygulansın (açılışta geçişsiz)
       applyAppearance(appearance, { immediate: true });
 
+      if (trayCb) trayCb.checked = currentPrefs.trayEnabled === true;
       if (keepStatsCb) {
         keepStatsCb.checked = !!(currentPrefs.keepLocalStatistics ?? currentPrefs.keep_local_statistics);
       }
@@ -255,7 +258,7 @@
     });
 
     // Öteki denetimler de aynı notu günceller (sayı alanları yazarken, öbürleri değişince).
-    [reduceMotionCb, keepStatsCb, ignoreHiddenCb, quickCleanAgeInput, clutterMinMbInput,
+    [trayCb, reduceMotionCb, keepStatsCb, ignoreHiddenCb, quickCleanAgeInput, clutterMinMbInput,
       clutterAgeDaysInput, largeAppGbInput, document.getElementById('prefUiScale'), document.getElementById('prefDefaultDisposal')]
       .forEach((control) => {
         if (!control) return;
@@ -334,6 +337,7 @@
           ...(currentPrefs || {}),
           appearance: appearanceFromForm,
           reduceMotion: reduceMotionCb ? reduceMotionCb.checked : getCachedReduceMotion(),
+          trayEnabled: trayCb ? trayCb.checked : !!currentPrefs?.trayEnabled,
           keepLocalStatistics: keepStatsCb
             ? keepStatsCb.checked
             : (currentPrefs?.keepLocalStatistics ?? currentPrefs?.keep_local_statistics ?? true),
@@ -375,7 +379,12 @@
           setCachedReduceMotion(updatedPrefs.reduceMotion);
           setCachedDiskWarningPercent(updatedPrefs.diskWarningPercent ?? getCachedDiskWarningPercent());
           refreshUnsavedNote();
-          showResultMotion(saveBtn, true, 'Ayarlar başarıyla kaydedildi.');
+          const trayResult = await invokeTauriDetailed('apply_tray_preference');
+          if (!trayResult.ok) {
+            showResultMotion(saveBtn, false, 'Ayarlar kaydedildi ancak menü çubuğu tercihi uygulanamadı.');
+          } else {
+            showResultMotion(saveBtn, true, 'Ayarlar başarıyla kaydedildi.');
+          }
         } else if (saveRes.ok) {
           showResultMotion(saveBtn, false, 'Ayarlar kaydedilemedi.');
         } else {

@@ -292,6 +292,14 @@
     });
   }
 
+  // Show a real, already-completed guided scan; never synthesize progress or rescan.
+  function showReviewPane(paneId) {
+    const parts = scanParts(paneId);
+    parts.idle?.setAttribute('hidden', '');
+    parts.progress?.setAttribute('hidden', '');
+    revealScanResults(parts, true);
+  }
+
   /** Back to idle (after a clean, or "Yeniden tara"). */
   function resetScanFlow(paneId, { focus = true } = {}) {
     const parts = scanParts(paneId);
@@ -2346,6 +2354,19 @@
         if (result && !result.hidden) resetScanFlow(pane, {focus:false});
       }
     });
+    window.addEventListener('maccare:show-quick-review', (e) => {
+      const scan = e.detail;
+      if (qcBusy || !scan || scan.stateId == null) return;
+      qcScanStateId = scan.stateId;
+      renderQcResults(scan);
+      for (const c of QC_CARDS) {
+        const box = document.getElementById(c.check);
+        if (box) box.checked = false;
+      }
+      updateQcSelection();
+      showReviewPane('view-hizli-temizlik');
+      e.preventDefault();
+    });
     const scanBtn = document.getElementById('qcScanBtn');
     const cleanBtn = document.getElementById('qcCleanBtn');
     const trashMeasureBtn = document.getElementById('trashMeasureBtn');
@@ -2703,6 +2724,7 @@
     lockBackground,
     trapFocus,
     runScanFlow,
+    showReviewPane,
     exclusionSignal,
     resetScanFlow,
     renderScanNotice,

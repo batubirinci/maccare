@@ -28,6 +28,8 @@ const APP_JS: &str = concat!(
     include_str!("../ui/views-settings.js"),
     "\n",
     include_str!("../ui/views-dev.js"),
+    "\n",
+    include_str!("../ui/views-maintenance.js"),
 );
 const DISKMAP_JS: &str = include_str!("../ui/diskmap.js");
 const DISKMAP_LOGIC_JS: &str = include_str!("../ui/diskmap-logic.js");
@@ -1182,6 +1184,7 @@ fn csp_script_src_forbids_inline_scripts() {
         assert!(seen.insert(name), "yinelenen UI betiği: {name}");
     }
     assert!(seen.contains("views-lifecycle.js"));
+    assert!(seen.contains("maintenance-logic.js"));
     assert!(INDEX_HTML.contains("<script src=\"permission-logic.js\"></script>"));
     assert!(INDEX_HTML.contains("<script src=\"band-logic.js\"></script>"));
     assert!(INDEX_HTML.contains("<script src=\"scan-logic.js\"></script>"));
@@ -1201,6 +1204,7 @@ fn csp_script_src_forbids_inline_scripts() {
         "views-stats.js",
         "views-settings.js",
         "views-dev.js",
+        "views-maintenance.js",
     ] {
         assert!(
             INDEX_HTML.contains(&format!("<script src=\"{view_script}\"></script>")),

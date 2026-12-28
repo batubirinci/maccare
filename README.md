@@ -13,6 +13,8 @@ CCleaner'ın macOS sürümündeki güvenli iş akışlarını örnek alır; anca
 
 ![MacCare Genel Bakış: tarama sonuçları ve Çöp Sepeti'ne taşıma](docs/screenshots/genel-bakis.jpg)
 
+[Rehberli bakım, Quick Look, isteğe bağlı menü çubuğu ve Cask yayını](docs/phase-6b-maintenance.md).
+
 ## Görseller
 
 Görüntüler web önizlemesinden (örnek verili IPC taslağı) alınmıştır; gerçek dosya

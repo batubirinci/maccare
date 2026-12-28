@@ -98,9 +98,11 @@ impl<'a> Context<'a> {
         Ok((dir, review))
     }
 }
-fn preview(mode: Mode) -> Result<LeftoverScanDto, String> {
+fn preview(mode: Mode, guide_id: Option<u64>) -> Result<LeftoverScanDto, String> {
     let home = super::get_verified_home()?;
-    super::scan_control::run(|c, p| preview_at(&Context::native(&home), mode, c, p))
+    super::scan_control::run_scoped(guide_id, |c, p| {
+        preview_at(&Context::native(&home), mode, c, p)
+    })
 }
 pub(crate) fn preview_at(
     context: &Context,
@@ -152,12 +154,12 @@ pub(crate) fn preview_at(
     Ok(dto)
 }
 #[tauri::command(async)]
-pub fn scan_orphan_leftovers() -> Result<LeftoverScanDto, String> {
-    preview(Mode::Orphans)
+pub fn scan_orphan_leftovers(guide_id: Option<u64>) -> Result<LeftoverScanDto, String> {
+    preview(Mode::Orphans, guide_id)
 }
 #[tauri::command(async)]
 pub fn preview_app_reset(app_path: String) -> Result<LeftoverScanDto, String> {
-    preview(Mode::Reset(app_path.into()))
+    preview(Mode::Reset(app_path.into()), None)
 }
 
 fn take(id: u64) -> io::Result<State> {

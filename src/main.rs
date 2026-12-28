@@ -71,6 +71,8 @@ fn main() {
             );
             window.set_background_color(Some(tauri::window::Color(red, green, blue, alpha)))?;
             window.show()?;
+            // A damaged tray preference must not prevent the main window from opening.
+            let _ = tauri_commands::tray_summary::apply_tray_preference(app.handle().clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -81,6 +83,8 @@ fn main() {
             tauri_commands::quick::perform_quick_clean,
             tauri_commands::quick::get_statistics,
             tauri_commands::quick::reset_statistics,
+            tauri_commands::scan_control::begin_guided_scan,
+            tauri_commands::scan_control::stop_guided_scan,
             tauri_commands::scan_control::cancel_scan,
             tauri_commands::scan_control::scan_progress,
             tauri_commands::browser::scan_browser,
@@ -108,6 +112,8 @@ fn main() {
             tauri_commands::system::get_system_info,
             tauri_commands::security::inspect_security,
             tauri_commands::security::cancel_security,
+            tauri_commands::maintenance::request_fixed_maintenance,
+            tauri_commands::tray_summary::apply_tray_preference,
             tauri_commands::prefs::get_preferences,
             tauri_commands::prefs::save_preferences,
             tauri_commands::prefs::add_excluded_path,

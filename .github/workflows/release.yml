@@ -50,11 +50,13 @@ jobs:
       - name: Run Playwright UI-EDD suite
         run: |
           python3 -u tests/e2e/ui_edd.py
-          python3 -u tests/e2e/apfs_space.py
-          python3 -u tests/e2e/lifecycle_edd.py
+          python3 -u tests/e2e/maintenance_edd.py
           python3 -u tests/e2e/exclusion_handoff_edd.py
           python3 -u tests/e2e/confirmation_edd.py
           python3 tools/audit-security-contracts.py
+          python3 -u tests/e2e/lifecycle_edd.py
+          python3 -u tests/e2e/apfs_space.py
+          python3 -m unittest discover -s tests -p test_render_cask.py
 
   build-macos-release:
     name: Build macOS .app & .dmg
@@ -70,6 +72,8 @@ jobs:
 
       - name: Resolve version and tag
         id: meta
+        env:
+          REQUESTED_TAG: ${{ inputs.release_tag }}
         run: |
           CARGO_VERSION=$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n 1)
           TAURI_VERSION=$(node -e "console.log(JSON.parse(require('fs').readFileSync('tauri.conf.json','utf8')).version)")
@@ -84,8 +88,12 @@ jobs:
               exit 1
             fi
           else
-            TAG="${{ inputs.release_tag }}"
+            TAG="$REQUESTED_TAG"
             [ -n "$TAG" ] || TAG="v${CARGO_VERSION}"
+          fi
+          if [[ "$TAG" != "v$CARGO_VERSION" ]] || ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9][A-Za-z0-9.-]*)?$ ]]; then
+            echo "::error::Geçersiz etiket veya sürüm uyuşmazlığı."
+            exit 1
           fi
           ARCH=$(uname -m)
           echo "version=${CARGO_VERSION}" >> "$GITHUB_OUTPUT"
@@ -218,6 +226,15 @@ jobs:
             xcrun stapler staple "$DMG_PATH"
             (cd dist && shasum -a 256 *.app.zip *.dmg > SHA256SUMS.txt)
           fi
+
+      - name: Generate Cask from final DMG (after optional stapling)
+        env:
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
+          RELEASE_ARCH: ${{ steps.meta.outputs.arch }}
+        run: |
+          python3 -m unittest discover -s tests -p test_render_cask.py
+          python3 tools/render_cask.py --dist dist --tag "$RELEASE_TAG" --arch "$RELEASE_ARCH"
+          ruby -c dist/maccare.rb
 
       - name: Upload release artifacts
         uses: actions/upload-artifact@v4

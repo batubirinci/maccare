@@ -189,6 +189,17 @@
       if (!browserBusy && !lastScannedBrowserEntries.length) return;
       renderBrowserResults([]); resetScanFlow('view-tarayici-temizligi', {focus:false});
     });
+    window.addEventListener('maccare:show-browser-review', (e) => {
+      const scan = e.detail;
+      if (browserBusy || !Array.isArray(scan?.entries)) return;
+      renderBrowserResults(scan.entries);
+      browserBoxes().forEach(cb => { cb.checked = false; });
+      updateBrowserSelection();
+      renderScanNotice('browserNotice', scan.issues);
+      window.MacCareUI.showReviewPane('view-tarayici-temizligi');
+      e.preventDefault();
+    });
+
     browserBoxes().forEach((cb) => cb.addEventListener('change', updateBrowserSelection));
     // Satırlar zaten <label>: dokunuş yereldir; yardımcı Enter tuşunu ekler.
     bindRowSelect(document.getElementById('view-tarayici-temizligi'), 'label', 'input[data-browser][data-category]');

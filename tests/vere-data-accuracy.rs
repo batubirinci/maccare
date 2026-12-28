@@ -616,7 +616,7 @@ fn quick_scan_reports_exact_totals_and_applies_seven_day_age_threshold() {
 
     let _home_lock = lock_home();
     let _home_guard = HomeGuard::install(&home);
-    let result = block_on(quick_cmd::start_quick_scan()).expect("tarama Ok dönmeli");
+    let result = block_on(quick_cmd::start_quick_scan(None)).expect("tarama Ok dönmeli");
 
     let expected_total = 1_500 + 4_103 + 777 + 1_000_000;
     assert_eq!(result.total_items, 4, "yalnızca eski dosyalar sayılmalı");

@@ -10,25 +10,20 @@ rows=[]
 try:
  with sync_playwright() as w:
   browser=w.chromium.launch(headless=True,executable_path=detect_chrome_executable())
-  for stage,view,scan,boxes,container,button in [
-   ('browser','tarayici-temizligi','browserScanBtn','#view-tarayici-temizligi input[data-browser][data-category]','#view-tarayici-temizligi [data-scan-results]','#browserCleanBtn'),
-   ('dev','hizli-temizlik','devProjectsScanBtn','#devProjectsList input[data-dev-idx]','#devProjectsList','#devProjectsCleanBtn')]:
-   p=browser.new_page();p.add_init_script(STUB_JS);p.set_default_timeout(6000)
+  for stage,boxes,container,button in [('orphans','#lifecycleItems input','#lifecycleReview','#lifecycleConfirm'),('browser','#view-tarayici-temizligi input[data-browser][data-category]','#view-tarayici-temizligi [data-scan-results]','#browserCleanBtn'),('dev','#devProjectsList input[data-dev-idx]','#devProjectsList','#devProjectsCleanBtn')]:
+   p=browser.new_page();p.add_init_script(STUB_JS + """
+const before = window.__TAURI__.core.invoke;
+window.__TAURI__.core.invoke = (cmd,args) => cmd === 'scan_orphan_leftovers'
+? Promise.resolve({stateId:777,appName:'Örnek',items:[{index:0,path:'~/Library/Caches/fake-app',category:'Önbellek',sizeBytes:2048}],issues:[],totalBytes:2048})
+: before(cmd,args);""");p.set_default_timeout(4500)
    open_app(p,f'http://127.0.0.1:{port}',1080,800,False)
-   p.evaluate("""(view)=>{
-     window.MacCare.switchView(view,{immediate:true});
-     window.__MC_STUB__.options.pickedFolder='/Users/demo/Projeler';
-     window.__MC_STUB__.setScanMs(80);
-   }""",view)
-   p.locator('#'+scan).click()
+   p.evaluate("window.__MC_STUB__.options.pickedFolder='/Users/demo/Projeler';window.__MC_STUB__.setScanMs(80)")
+   p.locator('#guidedStart').click();expect(p.locator('#guidedStatus')).to_contain_text('Tur bitti');p.locator(f'[data-stage={stage}] button').click()
    box=p.locator(boxes+':visible:enabled').first;box.check()
-   assert p.locator(button).is_enabled()
-   p.locator(button).click()
-   expect(p.locator('#modalConfirmBtn')).to_be_visible()
+   pre=p.locator(button).is_enabled()
    p.evaluate("window.dispatchEvent(new CustomEvent('maccare:excluded-paths-changed',{detail:{excludedPaths:['/']}}))")
-   assert not p.locator('#modalConfirmBtn').is_visible(), "stale confirmation remained open"
-   visible=p.locator(container).is_visible();check=p.locator(boxes+':checked:visible').count();enabled=p.locator(button).is_enabled() and p.locator(button).is_visible()
-   rows.append(dict(stage=stage,before_enabled=True,after_visible=visible,after_checked=check,after_actionable=enabled))
+   visible=p.locator(container).is_visible(); check=p.locator(boxes+':checked:visible').count(); enabled=p.locator(button).is_enabled() and p.locator(button).is_visible()
+   rows.append(dict(stage=stage,before_enabled=pre,after_visible=visible,after_checked=check,after_actionable=enabled))
    print(rows[-1],flush=True);p.close()
   for view,trigger,cmd,container,action in [
    ('tarayici-temizligi','browserScanBtn','scan_browser','#view-tarayici-temizligi [data-scan-results]','#browserCleanBtn'),

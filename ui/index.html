@@ -984,6 +984,26 @@
           </div>
         </section>
 
+        <section aria-labelledby="guidedTitle" id="guidedMaintenance" class="flex flex-col gap-3 p-6 bg-surface-container-lowest border-2 border-ink rounded-2xl">
+          <h2 id="guidedTitle" class="font-headline-sm text-headline-sm">Rehberli bakım</h2>
+          <p class="font-body-sm text-body-sm text-on-surface-variant">Hızlı Temizlik, tarayıcı, seçtiğiniz proje klasörü ve sahipsiz uygulama kalıntıları sırayla taranır. Bu tur hiçbir şeyi temizlemez.</p>
+          <div class="flex flex-wrap gap-2">
+            <button type="button" id="guidedStart" class="maccare-disableable px-4 py-2 rounded-xl bg-primary-container border-2 border-ink cursor-pointer">Bakım turuna başla</button>
+            <button type="button" id="guidedStop" hidden class="maccare-disableable px-4 py-2 rounded-xl border-2 border-ink cursor-pointer">Turu durdur</button>
+          </div>
+          <p id="guidedStatus" role="status" aria-live="polite" class="font-body-sm text-body-sm text-on-surface-variant"></p>
+          <ol id="guidedRows" class="flex flex-col gap-2"></ol>
+          <details class="p-3 rounded-xl bg-canvas border border-ink/20">
+            <summary class="maccare-target font-label-md cursor-pointer">Tek bir bakım işlemi seçin</summary>
+            <div class="flex flex-col gap-2 mt-2">
+              <p class="font-body-sm text-body-sm">Quick Look oluşturucu önbelleği yenilenir. Dosya veya yedek silinmez; yönetici izni gerekmez.</p>
+              <button type="button" id="quickLookMaintenance" class="maccare-disableable px-3 py-1.5 rounded-lg bg-surface-container-lowest border border-ink cursor-pointer">Quick Look yenilemesini gözden geçir</button>
+              <p id="fixedTaskStatus" role="status" aria-live="polite" class="font-body-sm text-body-sm"></p>
+              <p class="font-body-sm text-body-sm text-on-surface-variant">Genel simge ve küçük resim önbelleği temizlenmez. DNS temizleme için ayrı yönetici onayı doğrulanmadı. Time Machine'de hangi yedeğin etkileneceği kesinleşmediği için yedek azaltma da kapalı.</p>
+            </div>
+          </details>
+        </section>
+
         <!-- Tarama ilerlemesi (runScanFlow yönetir) -->
         <div data-scan-progress hidden role="status" aria-live="polite"
              class="flex flex-col items-center justify-center gap-4 p-6 rounded-2xl border-2 border-ink bg-surface-container-lowest shadow-[4px_4px_0px_var(--c-shadow)]">
@@ -2976,6 +2996,10 @@
                 <span class="min-w-0"><span class="block">Hareketi azalt</span><span data-pref-help class="block font-body-sm text-body-sm text-on-surface-variant font-normal leading-snug mt-0.5">Ekran geçişlerindeki ve sayaçlardaki animasyonları kapatır.</span></span>
                 <input id="prefReduceMotion" class="w-6 h-6 shrink-0 accent-[#4ECDC4]" type="checkbox">
               </label>
+              <label for="prefTrayEnabled" class="flex items-center justify-between gap-3 p-3 rounded-xl bg-canvas border border-ink/20 cursor-pointer">
+                <span class="min-w-0"><span class="block">Menü çubuğunda MacCare</span><span data-pref-help class="block font-body-sm text-body-sm text-on-surface-variant">CPU, RAM ve disk özetini yalnızca “Özeti yenile” seçildiğinde ölçer.</span></span>
+                <input id="prefTrayEnabled" class="w-6 h-6 shrink-0 accent-[#4ECDC4]" type="checkbox">
+              </label>
               <label for="prefUiScale" class="flex items-center justify-between p-3 rounded-xl bg-canvas border border-ink/20 cursor-pointer gap-3">
                 <span>Yazı boyutu</span>
                 <select id="prefUiScale" title="Pencere dar ise (800 px) büyütme uygulanmaz; pencereyi genişletin." class="bg-canvas border-2 border-ink rounded-lg py-1.5 pl-2.5 pr-7 font-label-sm text-label-sm uppercase text-on-surface focus:outline-none cursor-pointer">
@@ -3209,6 +3233,8 @@
   <script src="views-stats.js"></script>
   <script src="views-settings.js"></script>
   <script src="views-dev.js"></script>
+  <script src="maintenance-logic.js"></script>
+  <script src="views-maintenance.js"></script>
   <script src="diskmap-logic.js"></script>
   <script src="diskmap.js"></script>
 

@@ -781,7 +781,7 @@ fn broken_home_and_corrupted_store_return_defined_errors() {
     );
     assert!(prefs_cmd::get_preferences().is_err());
     assert!(apps_cmd::scan_apps().is_err());
-    assert!(browser_cmd::scan_browser().is_err());
+    assert!(browser_cmd::scan_browser(None).is_err());
 
     // --- 2) HOME boş string. ---
     set_home(Path::new(""));
