@@ -480,6 +480,15 @@
       return { movedCount: attempted.length, failedCount: 0, skippedCount, freedBytes: 640 * MB, issues: skippedCount ? ['Yetki iptal edildi; kalan öğeler atlandı'] : [], attempted };
     },
 
+    list_disk_volumes() {
+      return [{ name: 'Sentetik Test USB', path: '/Volumes/Sentetik Test USB',
+        identity: { device: '77', inode: '2' }, trashSupported: false }];
+    },
+    get_disk_volume_space({scanId}) {
+      if (scanId !== state.scanId) throw new Error('Tarama durumu bulunamadı');
+      return { total: 160 * GB, used: 100 * GB, scanned: 24 * GB, unaccounted: 76 * GB,
+        purgeableEstimate: 12 * GB, apfs: true, snapshots: ['2026-10-03 01:02:03', '2026-10-02 01:02:03'] };
+    },
     async start_disk_map_scan(args) {
       state.cancelled = false;
       state.root = scenarioBuilder()();
@@ -494,8 +503,8 @@
       }
       const { topFiles, kinds } = summary();
       return {
-        scanId: state.scanId, rootPath: '/Users/demo', displayRoot: '~', rootIsHome: true,
-        writable: state.scenario !== 'readonly',
+        scanId: state.scanId, rootPath: args?.volume ? args.folder : '/Users/demo', displayRoot: args?.volume ? args.folder : '~', rootIsHome: !args?.volume,
+        writable: !args?.volume && state.scenario !== 'readonly',
         root: toDto(state.root, 1, 60), topFiles, kinds, issues: [], entries: 11500, elapsedMs: 800,
       };
     },

@@ -22,6 +22,7 @@
     "macOS": {
       "signingIdentity": "-",
       "files": {
+        "Resources/PrivacyInfo.xcprivacy": "macos/PrivacyInfo.xcprivacy",
         "MacOS/maccare-helper": "target/release/maccare-helper",
         "Library/LaunchDaemons/com.maccare.helper.plist": "macos/com.maccare.helper.plist"
       }

@@ -64,6 +64,8 @@
   const state = {
     scanId: null,
     folder: '',
+    volume: null,
+    unavailableVolume: false,
     rootPath: '',
     displayRoot: '~',
     rootIsHome: true,
@@ -626,22 +628,109 @@
     state.topFiles = [];
     state.kinds = [];
     state.hover = -1;
+    resetSpace();
     ui().resetScanFlow(PANE);
     state.invalidated = false;
+  }
+
+  function clearVolume() {
+    state.volume = null; state.unavailableVolume = false;
+    if (!state.busy) $('dmScanBtn').disabled = false;
+    document.querySelectorAll('#dmExternalVolumes button').forEach(b => b.setAttribute('aria-pressed', 'false'));
+  }
+
+  async function listVolumes(chips) {
+    const button = $('dmVolumesBtn'), group = $('dmExternalVolumes'), status = $('dmVolumesStatus');
+    if (state.busy || button.disabled) return;
+    button.disabled = true;
+    const previous = state.volume;
+    if (previous) { state.unavailableVolume = true; $('dmScanBtn').disabled = true; }
+    group.replaceChildren();
+    status.textContent = 'Bağlı birimler okunuyor…';
+    try {
+      const result = await ui().invokeTauriDetailed('list_disk_volumes');
+      if (!result.ok || !Array.isArray(result.data)) {
+        status.textContent = 'Birim listesi okunamadı. Tekrar deneyebilirsin.'; return;
+      }
+      const rows = result.data.filter(r => r && typeof r.path === 'string' && typeof r.name === 'string'
+        && typeof r.identity?.device === 'string' && typeof r.identity?.inode === 'string');
+      for (const row of rows) {
+        const b = document.createElement('button');
+        b.type = 'button'; b.className = 'dm-volume-action rounded-xl border-2 border-ink bg-surface-container-lowest text-on-surface px-3 py-1.5 font-body-sm';
+        b.textContent = row.name + (row.trashSupported ? ' · Çöp desteği var' : ' · Yalnız analiz');
+        b.setAttribute('aria-pressed', 'false');
+        b.addEventListener('click', () => {
+          if (state.busy) return;
+          clearVolume(); state.folder = row.path; state.volume = row.identity;
+          $('dmScopeLabel').textContent = row.path; b.setAttribute('aria-pressed', 'true');
+          ui().syncChipGroupActive(chips, () => false);
+        });
+        group.append(b);
+        if (previous && previous === state.volume && state.folder === row.path &&
+            previous.device === row.identity.device && previous.inode === row.identity.inode) {
+          state.unavailableVolume = false; $('dmScanBtn').disabled = state.busy;
+          b.setAttribute('aria-pressed', 'true'); $('dmScopeLabel').textContent = row.path;
+        }
+      }
+      if (previous && previous === state.volume && state.unavailableVolume) {
+        $('dmScopeLabel').textContent = state.folder + ' (bağlantı değişti)';
+        status.textContent = 'Seçilen birim artık doğrulanamadı. Başka bir konum seç veya birimleri yeniden listele.'; return;
+      }
+      status.textContent = rows.length ? 'Bir birim seç, ardından Haritayı Çıkar’a bas. Harici diskler Disk Haritası’nda yalnızca analiz edilir.'
+        : 'Haritalanabilecek bağlı yerel birim bulunamadı.';
+    } finally { button.disabled = state.busy; }
+  }
+
+  function resetSpace() {
+    $('dmSpaceDetails').hidden = true; $('dmSpaceMetrics').replaceChildren(); $('dmSnapshotDetails').replaceChildren();
+    $('dmSpaceStatus').textContent = ''; $('dmSpaceBtn').disabled = false;
+  }
+
+  async function showSpace() {
+    const id = state.scanId, button = $('dmSpaceBtn'), status = $('dmSpaceStatus');
+    if (id === null || button.disabled || state.busy) return;
+    resetSpace(); button.disabled = true; status.textContent = 'Birim bilgisi okunuyor…';
+    try {
+      const result = await ui().invokeTauriDetailed('get_disk_volume_space', { scanId: id });
+      if (id !== state.scanId || state.busy) return;
+      if (!result.ok || !result.data) { status.textContent = 'Alan bilgisi okunamadı. Disk değişmiş veya çıkarılmış olabilir.'; return; }
+      const r = result.data, list = $('dmSpaceMetrics');
+      for (const [label, value] of [['Toplam kapasite', r.total], ['Birimde kullanılan', r.used],
+        ['Seçilen konumda taranan', r.scanned], ['Tarama dışında kalan fark', r.unaccounted],
+        ['Geri kazanılabilir (tahmin)', r.purgeableEstimate]]) {
+        const pair = document.createElement('div'), key = document.createElement('dt'), v = document.createElement('dd');
+        key.textContent = label;
+        v.textContent = Number.isSafeInteger(value) && value >= 0 ? bytes(value) : 'Ölçülemedi';
+        pair.append(key, v); list.append(pair);
+      }
+      const wrap = $('dmSnapshotDetails'), dates = r.snapshots;
+      if (Array.isArray(dates) && dates.length) {
+        const details = document.createElement('details'), summary = document.createElement('summary'), items = document.createElement('ul');
+        summary.textContent = 'Yerel Time Machine anlık görüntüleri (' + dates.length + ') · Tarihleri göster';
+        for (const date of dates) { const li = document.createElement('li'); li.textContent = date; items.append(li); }
+        details.append(summary, items); wrap.append(details);
+      } else {
+        wrap.textContent = !r.apfs ? 'Bu birim APFS değil; yerel APFS anlık görüntüleri gösterilmez.'
+          : (Array.isArray(dates) ? 'Yerel Time Machine anlık görüntüsü yok (0).' : 'Yerel Time Machine anlık görüntüleri okunamadı.');
+      }
+      $('dmSpaceDetails').hidden = false;
+      status.textContent = 'Bu bilgiler yalnızca okunur. Anlık görüntülerin boyutu ölçülmez.';
+    } finally { if (id === state.scanId) button.disabled = false; }
   }
 
   function setBusy(busy) {
     state.busy = busy;
     if (!busy && state.invalidated) resetResults();
-    ['dmScanBtn', 'dmSelectFolderBtn', 'dmTrashBtn', 'dmRescanBtn'].forEach((id) => {
+    ['dmScanBtn', 'dmSelectFolderBtn', 'dmVolumesBtn', 'dmTrashBtn', 'dmRescanBtn'].forEach((id) => {
       const el = $(id);
-      if (el) el.disabled = busy || (id === 'dmTrashBtn' && (!state.writable || state.selection.size === 0));
+      if (el) el.disabled = busy || (id === 'dmScanBtn' && state.unavailableVolume) || (id === 'dmTrashBtn' && (!state.writable || state.selection.size === 0));
     });
     updateSelectAllUi();
   }
 
   async function startScan(trigger) {
-    if (state.busy) return;
+    if (state.busy || state.unavailableVolume) return;
+    resetSpace();
     setBusy(true);
     const entriesEl = $('dmProgEntries');
     const bytesEl = $('dmProgBytes');
@@ -659,7 +748,7 @@
       };
     }
     try {
-      const result = await ui().runScanFlow(PANE, () => ui().invokeTauriDetailed('start_disk_map_scan', { folder: state.folder || null, onProgress }));
+      const result = await ui().runScanFlow(PANE, () => ui().invokeTauriDetailed('start_disk_map_scan', { folder: state.folder || null, volume: state.volume, onProgress }));
       if (!result || result.ok === false) {
         ui().showInvokeError(trigger, result);
         return;
@@ -817,9 +906,12 @@
 
     const chips = Array.from(document.querySelectorAll('#dmScopeChips [data-folder]'));
     const scopeLabel = $('dmScopeLabel');
+    $('dmVolumesBtn')?.addEventListener('click', () => listVolumes(chips));
+    $('dmSpaceBtn')?.addEventListener('click', showSpace);
     chips.forEach((chip) => {
       chip.addEventListener('click', () => {
-        state.folder = chip.dataset.folder || '';
+        if (state.busy) return;
+        clearVolume(); state.folder = chip.dataset.folder || '';
         if (scopeLabel) scopeLabel.textContent = state.folder ? `~/${state.folder}` : '~';
         ui().syncChipGroupActive(chips, (c) => c === chip);
         ui().motion.applyOperationMotion('select_folder', chip, { label: 'SEÇİLDİ' });
@@ -830,7 +922,7 @@
       if (!res.ok) { ui().showInvokeError($('dmSelectFolderBtn'), res); return; }
       const picked = typeof res.data === 'string' ? res.data : null;
       if (!picked) { ui().motion.showInlineAlert($('dmSelectFolderBtn'), 'Klasör seçilmedi', 'info', 6000); return; }
-      state.folder = picked;
+      clearVolume(); state.folder = picked;
       if (scopeLabel) scopeLabel.textContent = picked;
       ui().syncChipGroupActive(chips, () => false);
     });
