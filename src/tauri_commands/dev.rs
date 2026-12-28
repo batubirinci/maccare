@@ -76,7 +76,10 @@ fn store_state(state: DevProjectState) -> u64 {
 fn root_is_in_protected_tree(scope: &Scope) -> bool {
     match scope {
         Scope::InsideHome(prefix) => {
-            !prefix.is_empty() && scanner::disk_map::is_protected(true, prefix)
+            !prefix.is_empty()
+                && (scanner::disk_map::is_protected(true, prefix)
+                    || prefix[0].eq_ignore_ascii_case("library")
+                    || prefix[0].starts_with('.'))
         }
         Scope::Unknown => true,
         Scope::AboveHome(_) | Scope::Outside => false,
