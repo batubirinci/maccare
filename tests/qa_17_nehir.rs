@@ -1654,21 +1654,144 @@ fn n16b_home_root_protected_paths_are_refused_in_every_mode_and_nothing_moves() 
         ] {
             assert!(sb.home.join(kept).is_file(), "{mode:?}: {kept}");
         }
-        // Korunmayanlar (Library/Caches, .config içi, Documents) temizlenebilir kalır.
         write(&sb.home.join("Library/Caches/c.bin"), b"CACHE");
+        let allowed = [
+            seg(&["Documents", "ok.txt"]),
+            seg(&[".config", "app"]),
+            seg(&["Library", "Caches", "c.bin"]),
+        ];
+        let allowed_bytes: &[(&str, &[u8])] = &[
+            ("Documents/ok.txt", b"OK"),
+            (".config/app/cache.bin", b"C"),
+            ("Library/Caches/c.bin", b"CACHE"),
+        ];
+        let prefs_file = sb
+            .home
+            .join("Library/Application Support/MacCare/preferences.toml");
+        let state_dir = prefs_file.parent().unwrap();
+        let protected_bytes: &[(&str, &[u8])] = &[
+            (".ssh/id_ed25519", b"KEY"),
+            (".gnupg/pubring.kbx", b"GPG"),
+            ("Library/Keychains/login.keychain-db", b"KC"),
+            (
+                "Library/Mobile Documents/com~apple~CloudDocs/doc.pages",
+                b"D",
+            ),
+            (".Trash/old.bin", b"T"),
+            (".zshrc", b"Z"),
+            ("library/KEYCHAINS/lower.db", b"L"),
+        ];
+
+        // Bozuk TOML, eski bir beyaz listeyi sessizce boş sayamaz.
         let scan = disk_scan(&sb.home, "");
-        let report = dm::trash_disk_map_items_with_mode(
-            &sb.home,
-            scan.scan_id,
-            &[
-                seg(&["Documents", "ok.txt"]),
-                seg(&[".config", "app"]),
-                seg(&["Library", "Caches", "c.bin"]),
-            ],
-            mode,
-        )
-        .unwrap();
+        let report =
+            dm::trash_disk_map_items_with_mode(&sb.home, scan.scan_id, &allowed, mode).unwrap();
+        assert_eq!(report.moved_count, 0, "{mode:?}: {report:?}");
+        assert_eq!(report.issues.len(), allowed.len(), "{mode:?}: {report:?}");
+        assert!(
+            report
+                .issues
+                .iter()
+                .all(|issue| issue.contains("Hariç tutma listesi okunamadı")),
+            "{mode:?}: {:?}",
+            report.issues
+        );
+        assert_eq!(trash_names(&sb.home), vec!["old.bin"]);
+        for (kept, bytes) in allowed_bytes.iter().chain(protected_bytes) {
+            assert_eq!(
+                fs::read(sb.home.join(kept)).unwrap().as_slice(),
+                *bytes,
+                "{mode:?}: {kept}"
+            );
+        }
+        assert_eq!(fs::read(&prefs_file).unwrap(), b"P");
+        assert!(!state_dir.join("statistics.toml").exists());
+
+        // Açık ayar onarımı sonrası sabit koruma kuralları hâlâ geçerlidir.
+        let store = persistence::LocalStore::for_home(&sb.home).unwrap();
+        store
+            .save_preferences(&persistence::Preferences::default())
+            .unwrap();
+        assert!(store.load_preferences().issue.is_none());
+        let repaired_prefs = fs::read(&prefs_file).unwrap();
+        let backup = fs::read_dir(state_dir)
+            .unwrap()
+            .map(|entry| entry.unwrap())
+            .find(|entry| {
+                entry
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with("preferences.toml.bozuk-")
+            })
+            .expect("bozuk ayarların özgün kopyası");
+        assert_eq!(fs::read(backup.path()).unwrap(), b"P");
+
+        let scan = disk_scan(&sb.home, "");
+        let report =
+            dm::trash_disk_map_items_with_mode(&sb.home, scan.scan_id, &targets, mode).unwrap();
+        assert_eq!(report.moved_count, 0, "{mode:?}: {report:?}");
+        assert_eq!(report.issues.len(), targets.len(), "{mode:?}: {report:?}");
+        assert!(
+            report
+                .issues
+                .iter()
+                .all(|issue| issue.contains("korunan konum")),
+            "{mode:?}: {:?}",
+            report.issues
+        );
+        assert_eq!(trash_names(&sb.home), vec!["old.bin"]);
+        assert!(!state_dir.join("statistics.toml").exists());
+
+        // Korunmayanlar, geçerli ayar ve yeni tarama ile temizlenebilir kalır.
+        let scan = disk_scan(&sb.home, "");
+        let report =
+            dm::trash_disk_map_items_with_mode(&sb.home, scan.scan_id, &allowed, mode).unwrap();
         assert_eq!(report.moved_count, 3, "{mode:?}: {report:?}");
+        assert!(report.issues.is_empty(), "{mode:?}: {:?}", report.issues);
+        for (path, _) in allowed_bytes {
+            assert!(!present(&sb.home.join(path)), "{mode:?}: {path}");
+        }
+        for (kept, bytes) in protected_bytes {
+            assert_eq!(
+                fs::read(sb.home.join(kept)).unwrap().as_slice(),
+                *bytes,
+                "{mode:?}: {kept}"
+            );
+        }
+        assert_eq!(fs::read(&prefs_file).unwrap(), repaired_prefs);
+        assert_eq!(fs::read(backup.path()).unwrap(), b"P");
+        let ledger = store.load_statistics();
+        assert!(ledger.issue.is_none());
+        assert_eq!(ledger.value.operations, 1);
+        assert_eq!(ledger.value.history.len(), 1);
+        assert_eq!(ledger.value.history[0].disposal, mode);
+
+        let names = trash_names(&sb.home);
+        if mode == DisposalMode::Trash {
+            assert_eq!(names.len(), 4);
+            for (path, bytes) in allowed_bytes {
+                let leaf = if path.starts_with(".config/") {
+                    "app"
+                } else {
+                    path.rsplit('/').next().unwrap()
+                };
+                let name = names
+                    .iter()
+                    .find(|name| name.ends_with(&format!("-{leaf}")))
+                    .unwrap();
+                let mut moved = sb.home.join(".Trash").join(name);
+                if leaf == "app" {
+                    moved = moved.join("cache.bin");
+                }
+                assert_eq!(
+                    fs::read(moved).unwrap().as_slice(),
+                    *bytes,
+                    "{mode:?}: {path}"
+                );
+            }
+        } else {
+            assert_eq!(names, vec!["old.bin"]);
+        }
     }
 }
 

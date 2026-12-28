@@ -41,7 +41,7 @@ mod theme;
 
 use std::{
     collections::HashSet,
-    os::{fd::AsRawFd, unix::fs::PermissionsExt, unix::fs::symlink},
+    os::{unix::fs::PermissionsExt, unix::fs::symlink},
     path::{Path, PathBuf},
     time::{Duration, SystemTime},
 };
@@ -2271,13 +2271,21 @@ fn s08_delete_secure_and_trash_requirements() {
 // S9 — kilitli / okunamayan tarayıcı dosyaları
 // ---------------------------------------------------------------------------
 
+fn trash_entries(home: &Path) -> Vec<PathBuf> {
+    std::fs::read_dir(home.join(".Trash"))
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .collect()
+}
+
 #[test]
-fn s09_locked_file_is_flagged_and_still_cleanable() {
+fn s09_unreadable_file_is_flagged_and_all_modes_refuse_until_access_returns() {
     let _s = serial();
     let (_g, home) = fake_home();
     let _outside = browser_fixture(&home);
     std::fs::create_dir_all(home.join(".Trash")).unwrap();
     let history = home.join(format!("{CHROME}/Default/History"));
+    let original = std::fs::read(&history).unwrap();
     std::fs::set_permissions(&history, std::fs::Permissions::from_mode(0o000)).unwrap();
 
     let scan = browser_cmd::scan_browser_at(&home).unwrap();
@@ -2287,75 +2295,141 @@ fn s09_locked_file_is_flagged_and_still_cleanable() {
         .filter(|e| e.locked_hint)
         .map(|e| e.path.clone())
         .collect();
-    eprintln!("[s09a] kilitli işaretli: {flagged:?}");
     assert_eq!(flagged, vec!["Chrome Profilleri/Default/History"]);
     assert!(scan.entries.len() > 10, "tarama kilitli dosyada durmadı");
     let selection = pick(&scan.entries, |e| e.locked_hint);
 
-    let secure =
-        browser_cmd::clean_browser_with_mode(&home, &selection, DisposalMode::SecureDelete)
-            .unwrap();
-    eprintln!(
-        "[s09a] güvenli silme: moved={} failed={} issues={:?}",
-        secure.moved_count, secure.failed_count, secure.issues
-    );
-    assert!(history.exists());
+    for mode in [
+        DisposalMode::Trash,
+        DisposalMode::Delete,
+        DisposalMode::SecureDelete,
+    ] {
+        let report = browser_cmd::clean_browser_with_mode(&home, &selection, mode).unwrap();
+        assert_eq!(
+            (report.moved_count, report.failed_count, report.freed_bytes),
+            (0, 1, 0),
+            "{mode:?}: {report:?}"
+        );
+        assert_eq!(report.issues.len(), 1);
+        assert!(
+            report.issues[0].contains("izin yok"),
+            "{mode:?}: {:?}",
+            report.issues
+        );
+        assert_eq!(
+            std::fs::metadata(&history).unwrap().len(),
+            original.len() as u64
+        );
+        assert!(trash_entries(&home).is_empty());
+        assert!(
+            !home
+                .join("Library/Application Support/MacCare/statistics.toml")
+                .exists()
+        );
+    }
 
-    let trash = browser_cmd::clean_browser_with_mode(&home, &selection, DisposalMode::Trash);
-    std::fs::set_permissions(
-        home.join(".Trash")
-            .read_dir()
-            .unwrap()
-            .next()
-            .map(|e| e.unwrap().path())
-            .unwrap_or(history.clone()),
-        std::fs::Permissions::from_mode(0o600),
-    )
-    .ok();
-    let trash = trash.unwrap();
-    eprintln!(
-        "[s09a] Çöp modu: moved={} failed={} issues={:?}",
-        trash.moved_count, trash.failed_count, trash.issues
-    );
+    // Gerçek erişim geri gelince, yeni tarama ve seçimle normal temizlik mümkündür.
+    std::fs::set_permissions(&history, std::fs::Permissions::from_mode(0o600)).unwrap();
+    assert_eq!(std::fs::read(&history).unwrap(), original);
+    let scan = browser_cmd::scan_browser_at(&home).unwrap();
+    let selection = pick(&scan.entries, |e| {
+        e.path.ends_with("Default/History") && !e.locked_hint
+    });
+    assert_eq!(selection.len(), 1);
+    let report =
+        browser_cmd::clean_browser_with_mode(&home, &selection, DisposalMode::Trash).unwrap();
     assert_eq!(
-        trash.moved_count, 1,
-        "kilitli işaretli dosya Çöp modunda taşınabildi"
+        (report.moved_count, report.failed_count),
+        (1, 0),
+        "{report:?}"
     );
+    assert!(report.issues.is_empty());
+    assert!(!history.exists());
+    let items = trash_entries(&home);
+    assert_eq!(items.len(), 1);
+    assert_eq!(std::fs::read(&items[0]).unwrap(), original);
 }
 
 #[test]
-fn s09_running_browser_holds_a_flock_but_is_not_detected() {
+fn s09_running_browser_holds_a_record_lock_and_all_modes_refuse_until_released() {
+    use std::io::{BufRead, BufReader};
+    use std::process::{Command, Stdio};
+
     let _s = serial();
     let (_g, home) = fake_home();
     let _outside = browser_fixture(&home);
     std::fs::create_dir_all(home.join(".Trash")).unwrap();
     let history = home.join(format!("{CHROME}/Default/History"));
-    let held = std::fs::File::open(&history).unwrap();
-    // SAFETY: geçerli açık dosya tanıtıcısı.
-    assert_eq!(unsafe { libc::flock(held.as_raw_fd(), libc::LOCK_EX) }, 0);
+    let original = std::fs::read(&history).unwrap();
+
+    // SQLite uses POSIX byte-range locks; use a separate process because F_GETLK
+    // checks conflicts with other owners, not the caller's own record locks.
+    let first = browser_cmd::scan_browser_at(&home).unwrap();
+    let selection = pick(&first.entries, |e| {
+        e.path.ends_with("Default/History") && !e.locked_hint
+    });
+    assert_eq!(selection.len(), 1);
+    let mut owner = Command::new("python3")
+        .args(["-c", "import fcntl,sys; f=open(sys.argv[1],'r+'); fcntl.lockf(f,fcntl.LOCK_EX,1,32); print('locked',flush=True); sys.stdin.read()"])
+        .arg(&history)
+        .stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+    let mut ready = String::new();
+    BufReader::new(owner.stdout.take().unwrap())
+        .read_line(&mut ready)
+        .unwrap();
+    assert_eq!(ready.trim(), "locked");
+
+    for mode in [
+        DisposalMode::Trash,
+        DisposalMode::Delete,
+        DisposalMode::SecureDelete,
+    ] {
+        let report = browser_cmd::clean_browser_with_mode(&home, &selection, mode).unwrap();
+        assert_eq!(
+            (report.moved_count, report.failed_count, report.freed_bytes),
+            (0, 1, 0),
+            "{mode:?}: {report:?}"
+        );
+        assert_eq!(report.issues.len(), 1);
+        assert!(
+            report.issues[0].contains("Tarayıcı dosyası kullanımda"),
+            "{mode:?}: {:?}",
+            report.issues
+        );
+        assert_eq!(std::fs::read(&history).unwrap(), original);
+        assert!(trash_entries(&home).is_empty());
+        assert!(
+            !home
+                .join("Library/Application Support/MacCare/statistics.toml")
+                .exists()
+        );
+    }
+    let busy = browser_cmd::scan_browser_at(&home).unwrap();
+    assert!(
+        busy.entries
+            .iter()
+            .any(|e| e.path.ends_with("Default/History") && e.locked_hint)
+    );
+    drop(owner.stdin.take());
+    assert!(owner.wait().unwrap().success());
 
     let scan = browser_cmd::scan_browser_at(&home).unwrap();
-    let entry = scan
-        .entries
-        .iter()
-        .find(|e| e.path.ends_with("Default/History"))
-        .unwrap();
-    eprintln!(
-        "[s09b] flock tutulan dosya: locked_hint={}",
-        entry.locked_hint
-    );
-    assert!(
-        !entry.locked_hint,
-        "açık/kilitli dosya KİLİTLİ rozeti almıyor"
-    );
-    let selection = pick(&scan.entries, |e| e.path.ends_with("Default/History"));
+    let selection = pick(&scan.entries, |e| {
+        e.path.ends_with("Default/History") && !e.locked_hint
+    });
+    assert_eq!(selection.len(), 1, "kilit kalkınca yeniden seçilebilir");
     let report =
         browser_cmd::clean_browser_with_mode(&home, &selection, DisposalMode::Trash).unwrap();
     assert_eq!(
-        report.moved_count, 1,
-        "çalışan tarayıcının tuttuğu dosya taşındı"
+        (report.moved_count, report.failed_count),
+        (1, 0),
+        "{report:?}"
     );
-    drop(held);
+    assert!(report.issues.is_empty());
+    assert!(!history.exists());
+    let items = trash_entries(&home);
+    assert_eq!(items.len(), 1);
+    assert_eq!(std::fs::read(&items[0]).unwrap(), original);
 }
 
 // ---------------------------------------------------------------------------
