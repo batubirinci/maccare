@@ -388,10 +388,32 @@ impl SelectedTrashBackend for SystemTrash {
 /// Move only a reviewed whole application bundle.
 pub trait AppTrashBackend {
     fn move_app(&mut self, home: &Dir, root: &SelectedRoot, bundle: &AppBundle) -> io::Result<()>;
+    fn move_app_checked(
+        &mut self,
+        home: &Dir,
+        root: &SelectedRoot,
+        bundle: &AppBundle,
+        check: &dyn Fn(&Path) -> io::Result<()>,
+    ) -> io::Result<()> {
+        check(&root.path.join(&bundle.relative_path))?;
+        self.move_app(home, root, bundle)
+    }
 }
 
 impl AppTrashBackend for SystemTrash {
     fn move_app(&mut self, home: &Dir, root: &SelectedRoot, bundle: &AppBundle) -> io::Result<()> {
+        self.move_app_checked(home, root, bundle, &|_| Ok(()))
+    }
+
+    fn move_app_checked(
+        &mut self,
+        home: &Dir,
+        root: &SelectedRoot,
+        bundle: &AppBundle,
+        check: &dyn Fn(&Path) -> io::Result<()>,
+    ) -> io::Result<()> {
+        let absolute = root.path.join(&bundle.relative_path);
+        check(&absolute)?;
         apps::verify_bundle(root, bundle)?;
         let name = bundle.relative_path.as_os_str();
         self.move_verified(
@@ -400,6 +422,8 @@ impl AppTrashBackend for SystemTrash {
             name,
             bundle.device,
             |parent, leaf| {
+                // The same callback is used immediately before a Trash rename or an erase.
+                check(&absolute)?;
                 let metadata = parent.symlink_metadata(leaf)?;
                 if metadata.file_type().is_symlink()
                     || !metadata.is_dir()
@@ -465,11 +489,43 @@ impl<P: AppTrashBackend, R: RecycleBackend> FallbackAppTrash<P, R> {
 
 impl<P: AppTrashBackend, R: RecycleBackend> AppTrashBackend for FallbackAppTrash<P, R> {
     fn move_app(&mut self, home: &Dir, root: &SelectedRoot, bundle: &AppBundle) -> io::Result<()> {
-        if let Err(error) = self.primary.move_app(home, root, bundle) {
-            if !is_permission_denial(&error) {
+        self.move_app_checked(home, root, bundle, &|_| Ok(()))
+    }
+
+    fn move_app_checked(
+        &mut self,
+        home: &Dir,
+        root: &SelectedRoot,
+        bundle: &AppBundle,
+        check: &dyn Fn(&Path) -> io::Result<()>,
+    ) -> io::Result<()> {
+        let absolute = root.path.join(&bundle.relative_path);
+        let refused = std::cell::Cell::new(false);
+        let primary_policy = |path: &Path| {
+            let decision = check(path);
+            if decision.is_err() {
+                refused.set(true);
+            }
+            decision
+        };
+        if let Err(error) = self
+            .primary
+            .move_app_checked(home, root, bundle, &primary_policy)
+        {
+            if refused.get() || !is_permission_denial(&error) {
                 return Err(error);
             }
-            let absolute = root.path.join(&bundle.relative_path);
+            // Finder operates on a pathname, not the retained directory descriptor. Reopen the
+            // path and recheck both identities and current preferences; policy denial never falls back.
+            let reopened = SelectedRoot::open(&root.path)?;
+            if (reopened.device, reopened.inode) != (root.device, root.inode) {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "Uygulama klasörü değişti.",
+                ));
+            }
+            apps::verify_bundle(&reopened, bundle)?;
+            check(&absolute)?;
             return match self.recycle.recycle(&absolute) {
                 Ok(()) => Ok(()),
                 Err(recycle_error) if is_permission_denial(&recycle_error) => Err(io::Error::new(
@@ -491,12 +547,25 @@ pub struct AppCleanupPlan {
 }
 
 /// Move selected bundles individually, preserving per-item outcomes and cancellation.
+#[cfg(test)]
 pub fn move_app_plan(
     home: &Dir,
     root: &SelectedRoot,
     plan: &AppCleanupPlan,
     cancelled: &AtomicBool,
+    progress: impl FnMut(usize),
+    backend: &mut impl AppTrashBackend,
+) -> io::Result<CleanupReport> {
+    move_app_plan_with_policy(home, root, plan, cancelled, progress, &|_| Ok(()), backend)
+}
+
+pub fn move_app_plan_with_policy(
+    home: &Dir,
+    root: &SelectedRoot,
+    plan: &AppCleanupPlan,
+    cancelled: &AtomicBool,
     mut progress: impl FnMut(usize),
+    check: &dyn Fn(&Path) -> io::Result<()>,
     backend: &mut impl AppTrashBackend,
 ) -> io::Result<CleanupReport> {
     if !plan.confirmed {
@@ -513,6 +582,9 @@ pub fn move_app_plan(
         ));
     }
     root.revalidate_identity()?;
+    for bundle in &plan.bundles {
+        check(&root.path.join(&bundle.relative_path))?;
+    }
     let mut report = CleanupReport::default();
     for bundle in &plan.bundles {
         let outcome = if cancelled.load(Ordering::Relaxed) {
@@ -520,7 +592,7 @@ pub fn move_app_plan(
             Err("İptal edildi".to_owned())
         } else {
             let result = apps::verify_bundle(root, bundle)
-                .and_then(|()| backend.move_app(home, root, bundle));
+                .and_then(|()| backend.move_app_checked(home, root, bundle, check));
             if result.is_ok() {
                 report.moved += 1;
             } else {

@@ -71,8 +71,22 @@ fn fake_app(home: &std::path::Path) -> String {
     )
 }
 
+/// Never enumerate the runner's installed apps to decide a fixture's owner.
+fn fixture_roots(home: &std::path::Path) -> [apps_cmd::AppScanRoot; 2] {
+    [
+        apps_cmd::AppScanRoot {
+            path: home.join("Fixture Shared Applications"),
+            source: "Shared",
+        },
+        apps_cmd::AppScanRoot {
+            path: home.join("Applications"),
+            source: "User",
+        },
+    ]
+}
+
 fn scan(home: &std::path::Path, app_path: &str) -> std::io::Result<apps_cmd::LeftoverScanDto> {
-    apps_cmd::scan_app_leftovers_at(home, &apps_cmd::app_roots(home), app_path)
+    apps_cmd::scan_app_leftovers_at(home, &fixture_roots(home), app_path)
 }
 
 #[test]
@@ -123,8 +137,9 @@ fn finds_and_moves_bundle_id_leftovers_only() {
     )
     .unwrap();
 
-    let roots = apps_cmd::app_roots(&home);
-    let scan = apps_cmd::scan_app_leftovers_at(&home, &roots, &app_path).unwrap();
+    let shared_app = fixture_roots(&home)[0].path.join("Other Editor.app");
+    app_at(&shared_app, "org.example.editor", "Other Editor");
+    let scan = scan(&home, &app_path).unwrap();
     let mut paths: Vec<_> = scan.items.iter().map(|i| i.path.clone()).collect();
     paths.sort();
     assert_eq!(
@@ -148,6 +163,7 @@ fn finds_and_moves_bundle_id_leftovers_only() {
     std::fs::rename(&app_path, home.join(".Trash/Foo Bar.app")).unwrap();
     let report = apps_cmd::clean_app_leftovers_at(scan.state_id, &indexes).unwrap();
     assert_eq!(report.moved_count, 6, "{:?}", report.issues);
+    assert!(shared_app.join("Contents/Info.plist").exists());
     assert!(!home.join("Library/Caches/com.vendor.FooBar").exists());
     assert!(
         home.join("Library/Caches/com.vendor.FooBarHelper/keep.bin")
@@ -156,6 +172,45 @@ fn finds_and_moves_bundle_id_leftovers_only() {
     assert!(
         apps_cmd::clean_app_leftovers_at(scan.state_id, &indexes).is_err(),
         "durum tek kullanımlık"
+    );
+}
+
+#[test]
+fn another_app_with_the_same_display_name_omits_only_the_weak_row() {
+    let _serial = serial();
+    let guard = tempfile::tempdir().unwrap();
+    let home = guard.path().canonicalize().unwrap();
+    let owner = fake_app(&home);
+    write(
+        &home.join("Library/Application Support/Foo Bar/state"),
+        b"weak",
+    );
+    write(
+        &home.join("Library/Caches/com.vendor.FooBar/state"),
+        b"exact",
+    );
+
+    let other = fixture_roots(&home)[0].path.join("Different Editor.app");
+    app_at(&other, "org.example.different", "Foo Bar");
+
+    let preview = scan(&home, &owner).unwrap();
+    assert_eq!(
+        preview
+            .items
+            .iter()
+            .map(|row| row.path.as_str())
+            .collect::<Vec<_>>(),
+        vec!["~/Library/Caches/com.vendor.FooBar"],
+    );
+    assert!(
+        preview
+            .issues
+            .iter()
+            .any(|issue| issue.contains("Sahibi tek bir"))
+    );
+    assert!(
+        home.join("Library/Application Support/Foo Bar/state")
+            .is_file()
     );
 }
 
@@ -170,12 +225,7 @@ fn apple_bundles_yield_no_leftovers() {
         br#"<?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.apple.Notes</string></dict></plist>"#,
     );
     write(&home.join("Library/Caches/com.apple.Notes/x"), b"1");
-    let scan = apps_cmd::scan_app_leftovers_at(
-        &home,
-        &apps_cmd::app_roots(&home),
-        &app.display().to_string(),
-    )
-    .unwrap();
+    let scan = scan(&home, &app.display().to_string()).unwrap();
     assert!(scan.items.is_empty());
 }
 

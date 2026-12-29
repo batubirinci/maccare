@@ -294,3 +294,52 @@ fn non_eperm_primary_error_propagates_without_recycle() {
         "EPERM olmayan hatada native recycle denenmemeli"
     );
 }
+
+#[test]
+fn a_policy_change_after_primary_denial_refuses_recycle_and_preserves_bundle() {
+    let (_guard, home, home_dir) = fixture_home();
+    let (root, bundle) = scanned_bundle(&home.join("Applications"), "Fixture");
+    let primary = FakePrimaryTrash::with(Some(eperm()));
+    let calls = primary.calls.clone();
+    let recycle = FakeRecycle::with(None);
+    let recycle_calls = recycle.calls.clone();
+    let mut backend = FallbackAppTrash::new(primary, recycle);
+    let check = |_: &Path| {
+        if calls.get() == 0 {
+            Ok(())
+        } else {
+            Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "Bu uygulama hariç tutuluyor.",
+            ))
+        }
+    };
+    let plan = AppCleanupPlan {
+        bundles: vec![bundle],
+        confirmed: true,
+    };
+    let report = cleanup::move_app_plan_with_policy(
+        &home_dir,
+        &root,
+        &plan,
+        &AtomicBool::new(false),
+        |_| {},
+        &check,
+        &mut backend,
+    )
+    .unwrap();
+    assert_eq!(
+        (
+            report.moved,
+            report.failed,
+            calls.get(),
+            recycle_calls.get()
+        ),
+        (0, 1, 1, 0)
+    );
+    assert_eq!(
+        report.outcomes[0].1.as_ref().unwrap_err(),
+        "Bu uygulama hariç tutuluyor."
+    );
+    assert!(root.path.join("Fixture.app").is_dir());
+}

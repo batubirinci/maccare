@@ -268,6 +268,10 @@ impl AppsView {
             .root
             .clone();
         let home = self.verified_home(&root)?;
+        let home_path = self
+            .home_path
+            .clone()
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "HOME unavailable"))?;
         let mut plan = self
             .pending_plan
             .take()
@@ -280,12 +284,13 @@ impl AppsView {
         let progress = Arc::new(AtomicUsize::new(0));
         let worker_progress = Arc::clone(&progress);
         std::thread::spawn(move || {
-            let report = cleanup::move_app_plan(
+            let report = cleanup::move_app_plan_with_policy(
                 &home,
                 &root,
                 &plan,
                 &worker_cancelled,
                 |count| worker_progress.store(count, Ordering::Relaxed),
+                &|app| LocalStore::exclusion_rules(&home_path).require_app(app),
                 &mut SystemTrash::default(),
             );
             if let (Ok(report), Some(store)) = (&report, statistics_store) {
