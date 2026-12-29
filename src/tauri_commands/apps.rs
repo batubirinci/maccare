@@ -9,7 +9,7 @@ use cap_std::fs::MetadataExt;
 use crate::{
     cleanup::{self, FallbackAppTrash, SystemTrash, TrashRecycle},
     model::DisposalMode,
-    persistence::{OperationKind, StatsCategory},
+    persistence::{ExclusionRules, LocalStore, OperationKind, StatsCategory},
     scanner::{self, apps::AppBundle, selected::SelectedRoot},
 };
 
@@ -257,6 +257,19 @@ pub(crate) fn uninstall_apps_with_mode(
             "kaldırılacak uygulama seçilmedi",
         ));
     }
+    // One all-root preflight. Every requested bundle is checked before the first move.
+    let rules = LocalStore::exclusion_rules(home);
+    for path in selection {
+        rules.require_app(Path::new(path))?;
+    }
+    let mut total_planned = 0;
+    for (root, _, _, bundles) in &plans {
+        for bundle in bundles {
+            rules.require_app(&root.path.join(&bundle.relative_path))?;
+        }
+        total_planned += bundles.len();
+    }
+    let check = |app: &Path| LocalStore::exclusion_rules(home).require_app(app);
     // Phase 2: move every matched bundle; per-bundle failures stay in the
     // report while a pipeline failure aborts with Err.
     let mut dto = AppCleanReportDto::default();
@@ -269,25 +282,40 @@ pub(crate) fn uninstall_apps_with_mode(
         };
         let cancelled = AtomicBool::new(false);
         let report = if mode == DisposalMode::Trash {
-            cleanup::move_app_plan(
+            cleanup::move_app_plan_with_policy(
                 &home_dir,
                 &root,
                 &plan,
                 &cancelled,
                 |_| {},
+                &check,
                 // SystemTrash rename yolu korunur; macOS App Management EPERM'inde
                 // native recycle (Finder) fallback'e düşer (spec madde 6).
                 &mut FallbackAppTrash::new(SystemTrash::default(), TrashRecycle),
-            )?
+            )
         } else {
-            cleanup::move_app_plan(
+            cleanup::move_app_plan_with_policy(
                 &home_dir,
                 &root,
                 &plan,
                 &cancelled,
                 |_| {},
+                &check,
                 &mut SystemTrash::with_mode(mode),
-            )?
+            )
+        };
+        let report = match report {
+            Ok(report) => report,
+            Err(error) if dto.moved_count + dto.failed_count > 0 => {
+                // Another root may already have finished. Preserve its result; do not start more work.
+                dto.failed_count = total_planned - dto.moved_count;
+                dto.issues.push(super::issue_line(
+                    &root_path,
+                    &super::describe_error(&error),
+                ));
+                break;
+            }
+            Err(error) => return Err(error),
         };
         for (position, (_path, outcome)) in report.outcomes.iter().enumerate() {
             match outcome {
@@ -366,6 +394,9 @@ pub fn uninstall_apps(
         .map_err(|error| super::describe_error(&error))
 }
 
+#[path = "name_ownership.rs"]
+mod name_ownership;
+
 /// One reviewed leftover scan plus the identity of the app it belongs to.
 struct LeftoverState {
     state_id: u64,
@@ -376,6 +407,8 @@ struct LeftoverState {
     app_inode: u64,
     /// Roots searched for another installed copy of the same bundle id.
     roots: Vec<AppScanRoot>,
+    /// Includes read-only ownership roots that cannot be selected for uninstall.
+    name_roots: Vec<AppScanRoot>,
     bundle_id: String,
     items: Vec<scanner::leftovers::Leftover>,
 }
@@ -470,12 +503,54 @@ fn invalid_input(message: &str) -> std::io::Error {
     std::io::Error::new(std::io::ErrorKind::InvalidInput, message.to_owned())
 }
 
+/// The legacy uninstall flow shares the same whole-selection protection as app reset.
+fn leftover_rules(home: &Path, app: &Path) -> std::io::Result<ExclusionRules> {
+    let rules = LocalStore::exclusion_rules(home);
+    rules.require_app(app)?;
+    Ok(rules)
+}
+
+fn leftover_allowed(
+    rules: &ExclusionRules,
+    home: &Path,
+    location: &[&str],
+    name: &std::ffi::OsStr,
+) -> bool {
+    rules.is_empty()
+        || !rules.protects_selection(&scanner::leftovers::location_path(home, location, name))
+}
+
+fn require_leftover(
+    rules: &ExclusionRules,
+    home: &Path,
+    item: &scanner::leftovers::Leftover,
+) -> std::io::Result<()> {
+    if leftover_allowed(rules, home, item.location, &item.name) {
+        Ok(())
+    } else {
+        Err(std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            "Seçilen kalıntı artık hariç tutuluyor.",
+        ))
+    }
+}
+
 /// Read the app's Info.plist while it is still in place and list its
 /// `~/Library` leftovers for review. Only a direct `.app` child of a known
 /// Applications root is accepted.
+#[allow(dead_code)]
 pub(crate) fn scan_app_leftovers_at(
     home: &Path,
     roots: &[AppScanRoot],
+    app_path: &str,
+) -> std::io::Result<LeftoverScanDto> {
+    scan_app_leftovers_in(home, roots, roots, app_path)
+}
+
+fn scan_app_leftovers_in(
+    home: &Path,
+    roots: &[AppScanRoot],
+    name_roots: &[AppScanRoot],
     app_path: &str,
 ) -> std::io::Result<LeftoverScanDto> {
     let (root_path, relative) = roots
@@ -494,10 +569,27 @@ pub(crate) fn scan_app_leftovers_at(
     if meta.file_type().is_symlink() || !meta.is_dir() {
         return Err(invalid_input("uygulama gerçek bir paket değil"));
     }
+    let app = root_path.join(&relative);
+    let rules = leftover_rules(home, &app)?;
     let identity = scanner::leftovers::read_identity(&root.dir.open_dir(&relative)?)?;
     let home_dir = scanner::open_verified_home(home)?;
-    let (items, mut issues) =
-        scanner::leftovers::find(&home_dir, &identity, &root_path.join(&relative));
+    let (mut items, mut issues) =
+        scanner::leftovers::find(&home_dir, &identity, &app, &|loc, name| {
+            leftover_allowed(&rules, home, loc, name)
+        });
+    let mut omitted = false;
+    items.retain(|row| {
+        let ok =
+            name_ownership::require(name_roots, Some(&app), &identity.bundle_id, &home_dir, row)
+                .is_ok();
+        omitted |= !ok;
+        ok
+    });
+    if omitted {
+        issues.push(
+            "Sahibi tek bir uygulama olarak doğrulanamayan ad eşleşmeleri listelenmedi.".into(),
+        );
+    }
     if let Ok(Some(other)) =
         other_installed_copy(roots, &identity.bundle_id, Some((&root_path, &relative)))
     {
@@ -534,6 +626,7 @@ pub(crate) fn scan_app_leftovers_at(
             app_device: meta.dev(),
             app_inode: meta.ino(),
             roots: roots.to_vec(),
+            name_roots: name_roots.to_vec(),
             bundle_id: identity.bundle_id,
             items,
         });
@@ -586,7 +679,13 @@ pub(crate) fn clean_app_leftovers_with_mode(
         )));
     }
     let app_path = state.app_root.join(&state.app_relative);
-    let LeftoverState { home, items, .. } = guard.take().expect("az önce doğrulandı");
+    let LeftoverState {
+        home,
+        items,
+        name_roots,
+        bundle_id,
+        ..
+    } = guard.take().expect("az önce doğrulandı");
     // Bu uygulamanın kaldırması en son kaldırmaysa kalıntı temizliği o işleme katılır.
     let join = LAST_UNINSTALL.lock().ok().and_then(|last| {
         last.as_ref()
@@ -602,15 +701,33 @@ pub(crate) fn clean_app_leftovers_with_mode(
     {
         return Err(invalid_input("geçersiz veya yinelenen kalıntı indeksi"));
     }
+    // Reject the entire selection before touching any row, even if the protected row is last.
+    let rules = leftover_rules(&home, &app_path)?;
     let home_dir = scanner::open_verified_home(&home)?;
+    for &index in indexes {
+        require_leftover(&rules, &home, &items[index])?;
+        name_ownership::require(&name_roots, None, &bundle_id, &home_dir, &items[index])?;
+    }
     if mode == DisposalMode::Trash {
         scanner::trash_probe::check_trash(&home_dir)?;
     }
     let mut trash = SystemTrash::with_mode(mode);
     let mut dto = AppCleanReportDto::default();
     let mut sizes = Vec::new();
-    for &index in indexes {
+    for (position, &index) in indexes.iter().enumerate() {
         let item = &items[index];
+        // Settings may have changed again since the batch preflight. Stop remaining work on doubt.
+        if let Err(error) = leftover_rules(&home, &app_path)
+            .and_then(|current| require_leftover(&current, &home, item))
+            .and_then(|()| name_ownership::require(&name_roots, None, &bundle_id, &home_dir, item))
+        {
+            dto.failed_count += indexes.len() - position;
+            dto.issues.push(super::issue_line(
+                Path::new(&item.display_path()),
+                &super::describe_error(&error),
+            ));
+            break;
+        }
         match trash.move_leftover(&home_dir, item) {
             Ok(()) => {
                 dto.moved_count += 1;
@@ -640,7 +757,13 @@ pub(crate) fn clean_app_leftovers_with_mode(
 #[tauri::command(async)]
 pub fn scan_app_leftovers(app_path: String) -> Result<LeftoverScanDto, String> {
     let home = super::get_verified_home()?;
-    scan_app_leftovers_at(&home, &app_roots(&home), &app_path)
+    let roots = app_roots(&home);
+    let mut owners = roots.clone();
+    owners.push(AppScanRoot {
+        path: "/System/Applications".into(),
+        source: "System",
+    });
+    scan_app_leftovers_in(&home, &roots, &owners, &app_path)
         .map_err(|error| super::describe_error(&error))
 }
 

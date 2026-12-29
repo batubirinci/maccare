@@ -324,6 +324,41 @@ fn s02_uninstall_to_trash_moves_only_the_selected_bundle() {
 }
 
 #[test]
+fn s02_bundle_batch_does_not_start_when_any_selection_is_protected() {
+    let _s = serial();
+    let (_g, home) = fake_home();
+    let a = home.join("Applications/One.app");
+    let b = home.join("Applications/Two.app");
+    make_app(&a, "org.example.one", "One", 10);
+    make_app(&b, "org.example.two", "Two", 10);
+    std::fs::create_dir(home.join(".Trash")).unwrap();
+    let sel = [a.display().to_string(), b.display().to_string()];
+    for prefs in [
+        r#"excluded_paths = ["~/Applications/Two.app/Contents/MacOS"]"#,
+        r#"excluded_paths = ["~/Applications"]"#,
+        "excluded_paths = [",
+    ] {
+        write(
+            &home.join("Library/Application Support/MacCare/preferences.toml"),
+            prefs.as_bytes(),
+        );
+        for mode in [
+            DisposalMode::Trash,
+            DisposalMode::Delete,
+            DisposalMode::SecureDelete,
+        ] {
+            let err =
+                apps_cmd::uninstall_apps_with_mode(&home, &roots(&home), &sel, mode).unwrap_err();
+            assert_eq!(err.kind(), std::io::ErrorKind::PermissionDenied);
+            assert!(
+                a.join("Contents/Info.plist").is_file() && b.join("Contents/Info.plist").is_file()
+            );
+            assert!(trash_names(&home).is_empty());
+        }
+    }
+}
+
+#[test]
 fn s02_selection_validation() {
     let _s = serial();
     let (_g, home) = fake_home();
@@ -537,6 +572,24 @@ fn s03_rule_matrix() {
     assert!(scan.issues.is_empty(), "{:?}", scan.issues);
 }
 
+// Use the spelling returned for the actual fixture inode, not the normalization used to create it.
+fn fixture_display_path(home: &Path, rel: &str) -> String {
+    use std::os::unix::fs::MetadataExt;
+    let target = home.join(rel);
+    let parent = target.parent().unwrap();
+    let ino = std::fs::metadata(&target).unwrap().ino();
+    let name = std::fs::read_dir(parent)
+        .unwrap()
+        .map(Result::unwrap)
+        .find(|e| e.metadata().unwrap().ino() == ino)
+        .unwrap()
+        .file_name();
+    format!(
+        "~/{}",
+        parent.strip_prefix(home).unwrap().join(name).display()
+    )
+}
+
 #[test]
 fn s03_name_match_rules() {
     let _s = serial();
@@ -558,12 +611,160 @@ fn s03_name_match_rules() {
         make_app(&app, id, name, 10);
         mk(&home, &format!("Library/Application Support/{folder}/data"));
         let scan = leftover_scan(&home, &app);
-        let matched = scan
-            .items
-            .iter()
-            .any(|item| item.path == format!("~/Library/Application Support/{folder}"));
+        let target = fixture_display_path(&home, &format!("Library/Application Support/{folder}"));
+        let matched = scan.items.iter().any(|item| item.path == target);
         eprintln!("[s03b] {name:?} → {matched}");
         assert_eq!(matched, *should_match, "{name:?}");
+    }
+}
+
+#[test]
+fn s03_unicode_names_stay_exact_and_limited_to_name_locations() {
+    let _s = serial();
+    let (_g, home) = fake_home();
+    let app = home.join("Applications/Fixture.app");
+    make_app(&app, "org.example.fixture", "Çalışma Alanı", 10);
+    // The first component uses decomposed cedilla; do not rewrite the actual OS name.
+    let support = "Library/Application Support/c\u{327}alışma alanı";
+    let logs = "Library/Logs/çalışma alanı";
+    for rel in [
+        support,
+        logs,
+        "Library/Caches/çalışma alanı",
+        "Library/Logs/çalışma alanı beta",
+        "Library/Logs/calısma alanı",
+    ] {
+        mk(&home, &format!("{rel}/data"));
+    }
+    let scan = leftover_scan(&home, &app);
+
+    assert_eq!(
+        sorted_paths(&scan),
+        vec![
+            fixture_display_path(&home, support),
+            fixture_display_path(&home, logs)
+        ]
+    );
+}
+
+#[test]
+fn s03_ambiguous_name_only_entries_are_not_offered() {
+    let _s = serial();
+    let (_g, home) = fake_home();
+    let app = home.join("Applications/Fixture.app");
+    make_app(&app, "org.example.fixture", "Çalışma Alanı", 10);
+    let location = home.join("Library/Logs");
+    std::fs::create_dir_all(&location).unwrap();
+    std::fs::create_dir(location.join("Çalışma Alanı")).unwrap();
+    match std::fs::create_dir(location.join("çalışma alanı")) {
+        Ok(()) => assert!(leftover_scan(&home, &app).items.is_empty()),
+        Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {
+            // A case-insensitive volume has one physical entry, not two.
+            assert_eq!(leftover_scan(&home, &app).items.len(), 1);
+        }
+        Err(err) => panic!("{err}"),
+    }
+}
+
+#[test]
+fn s03_name_rule_does_not_normalize_identifiers_or_invalid_text() {
+    let _s = serial();
+    let (_g, home) = fake_home();
+    let app = home.join("Applications/Fixture.app");
+    // Human casing never makes an invalid identifier, or an OS byte string, matchable.
+    make_app(&app, "org.example.Árbol", "Fixture", 10);
+    mk(&home, "Library/Logs/Fixture/data");
+    assert!(leftover_scan(&home, &app).items.is_empty());
+    make_app(&app, "org.example.kit", "Bad\u{fffd}Name", 10);
+    // Linux permits arbitrary bytes and distinct canonical spellings; macOS
+    // filesystems may reject or rewrite these names before Rust enumerates them.
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::ffi::OsStringExt;
+        let raw = std::ffi::OsString::from_vec(b"Bad\xffName".to_vec());
+        std::fs::create_dir(home.join("Library/Logs").join(raw)).unwrap();
+        mk(&home, "Library/Caches/org.example.Kit/data");
+    }
+    mk(&home, "Library/Caches/org.example.kít/data");
+    assert!(leftover_scan(&home, &app).items.is_empty());
+}
+
+#[test]
+fn s03_leftover_preview_honors_excluded_ancestors_descendants_and_bundle() {
+    let _s = serial();
+    let (_g, home) = fake_home();
+    let app = home.join("Applications/Fixture.app");
+    make_app(&app, "org.example.fixture", "Fixture", 10);
+    for rel in [
+        "Library/Logs/Fixture/keep",
+        "Library/Preferences/org.example.fixture.plist",
+        "Library/Caches/org.example.fixture/safe",
+    ] {
+        mk(&home, rel);
+    }
+    let prefs_file = home.join("Library/Application Support/MacCare/preferences.toml");
+    write(
+        &prefs_file,
+        br#"excluded_paths = ["~/Library/Logs/Fixture/keep", "~/Library/Preferences"]"#,
+    );
+    assert_eq!(
+        sorted_paths(&leftover_scan(&home, &app)),
+        ["~/Library/Caches/org.example.fixture"]
+    );
+    // The protected app itself cannot be used to infer ownership of other data.
+    write(
+        &prefs_file,
+        br#"excluded_paths = ["~/Applications/Fixture.app/Contents"]"#,
+    );
+    let preview = || apps_cmd::scan_app_leftovers_at(&home, &roots(&home), app.to_str().unwrap());
+    assert_eq!(
+        preview().unwrap_err().kind(),
+        std::io::ErrorKind::PermissionDenied
+    );
+    write(&prefs_file, b"excluded_paths = [");
+    assert_eq!(
+        preview().unwrap_err().kind(),
+        std::io::ErrorKind::PermissionDenied
+    );
+}
+
+#[test]
+fn s05_pending_leftover_batch_rechecks_current_protections_before_any_move() {
+    let _s = serial();
+    for changed in [
+        r#"excluded_paths = ["~/Library/Logs/Fixture/keep"]"#,
+        r#"excluded_paths = ["~/Applications/Fixture.app"]"#,
+        "excluded_paths = [",
+    ] {
+        let (_g, home) = fake_home();
+        std::fs::create_dir(home.join(".Trash")).unwrap();
+        let app = home.join("Applications/Fixture.app");
+        make_app(&app, "org.example.fixture", "Fixture", 10);
+        let a = "Library/Caches/org.example.fixture/safe";
+        let b = "Library/Logs/Fixture/keep";
+        mk(&home, a);
+        mk(&home, b);
+        let scan = leftover_scan(&home, &app);
+        assert_eq!(scan.items.len(), 2);
+        let safe = scan
+            .items
+            .iter()
+            .position(|item| item.path.contains("/Caches/"))
+            .unwrap();
+        std::fs::rename(&app, home.join("RemovedFixture.app")).unwrap();
+        write(
+            &home.join("Library/Application Support/MacCare/preferences.toml"),
+            changed.as_bytes(),
+        );
+        let err = apps_cmd::clean_app_leftovers_with_mode(
+            scan.state_id,
+            &[safe, 1 - safe],
+            Some(DisposalMode::Trash),
+        )
+        .unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::PermissionDenied);
+        assert!(home.join(a).is_file() && home.join(b).is_file());
+        assert_eq!(std::fs::read_dir(home.join(".Trash")).unwrap().count(), 0);
     }
 }
 
@@ -1016,17 +1217,15 @@ fn s05_library_symlink_escape_finds_nothing_outside_home() {
     );
     let app = gone_app(&home, "com.acme.Widget", "Widget");
     symlink(outside.path().join("Library"), home.join("Library")).unwrap();
-    let scan = leftover_scan(&home, &app);
-    eprintln!(
-        "[s05e] Library→dışarı: items={} issues={}",
-        scan.items.len(),
-        scan.issues.len()
+    // Library is also the ancestor of the exclusion settings: no trustworthy review exists.
+    let err =
+        apps_cmd::scan_app_leftovers_at(&home, &roots(&home), app.to_str().unwrap()).unwrap_err();
+    assert_eq!(err.kind(), std::io::ErrorKind::PermissionDenied);
+    assert!(err.to_string().contains("Hariç tutma listesi okunamadı"));
+    assert_eq!(
+        std::fs::read(outside.path().join("Library/Caches/com.acme.Widget/data")).unwrap(),
+        b"outside"
     );
-    for issue in scan.issues.iter().take(2) {
-        eprintln!("[s05e]   {issue}");
-    }
-    assert!(scan.items.is_empty());
-    assert!(!scan.issues.is_empty());
 
     // Yalnız Caches symlink.
     let (_g2, home2) = fake_home();
@@ -2677,5 +2876,156 @@ fn s01_bundle_with_more_than_200k_entries_reports_its_full_size() {
     assert_eq!(
         huge.size_bytes, total,
         "paket boyutu eksik; arayüz bunu göstermiyor"
+    );
+}
+
+#[test]
+fn cross_owner_preview_omits_only_weak_names_across_nested_roots() {
+    let _guard = serial();
+    for other in ["École", "ÉCOLE", "E\u{301}COLE"] {
+        let (_temp, home) = fake_home();
+        let app = home.join("Applications/First.app");
+        make_app(&app, "org.first.editor", "École", 4);
+        make_app(
+            &home.join("SharedApps/Utilities/Second.APP"),
+            "org.second.editor",
+            other,
+            4,
+        );
+        mk(&home, "Library/Logs/École/data");
+        mk(&home, "Library/Application Support/École/data");
+        mk(&home, "Library/Logs/org.first.editor/data");
+        mk(&home, "Library/Caches/org.first.editor/data");
+        let scan = leftover_scan(&home, &app);
+        assert_eq!(
+            sorted_paths(&scan),
+            [
+                "~/Library/Caches/org.first.editor",
+                "~/Library/Logs/org.first.editor"
+            ],
+            "{other:?}"
+        );
+        assert!(!scan.issues.is_empty());
+    }
+}
+
+#[test]
+fn cross_owner_late_arrival_refuses_full_batch_before_first_move() {
+    let _guard = serial();
+    for mode in [
+        DisposalMode::Trash,
+        DisposalMode::Delete,
+        DisposalMode::SecureDelete,
+    ] {
+        let (_temp, home) = fake_home();
+        std::fs::create_dir(home.join(".Trash")).unwrap();
+        let app = gone_app(&home, "com.fixture.editor", "École");
+        let other = home.join("SharedApps/Studio.app");
+        make_app(&other, "com.other.editor", "Different", 2);
+        mk(&home, "Library/Logs/École/user");
+        mk(&home, "Library/Caches/com.fixture.editor/user");
+        let scan = leftover_scan(&home, &app);
+        assert_eq!(scan.items.len(), 2);
+        let strong = scan
+            .items
+            .iter()
+            .position(|row| row.path.contains("/Caches/"))
+            .unwrap();
+        std::fs::rename(app, home.join("MovedAside.app")).unwrap();
+        make_app(&other, "com.other.editor", "E\u{301}COLE", 2);
+        let error = apps_cmd::clean_app_leftovers_with_mode(
+            scan.state_id,
+            &[strong, 1 - strong],
+            Some(mode),
+        )
+        .expect_err("a new owner must abort the entire preflight");
+        assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
+        assert!(home.join("Library/Logs/École/user").is_file());
+        assert!(
+            home.join("Library/Caches/com.fixture.editor/user")
+                .is_file()
+        );
+    }
+}
+
+#[test]
+fn cross_owner_unreadable_bundle_disables_only_name_ownership() {
+    let _guard = serial();
+    let (_temp, home) = fake_home();
+    let app = gone_app(&home, "com.fixture.editor", "Notebook");
+    write(
+        &home.join("SharedApps/Unreadable.app/Contents/Info.plist"),
+        b"not a plist",
+    );
+    mk(&home, "Library/Logs/Notebook/user");
+    mk(&home, "Library/Application Support/com.fixture.editor/user");
+    let scan = leftover_scan(&home, &app);
+    assert_eq!(
+        sorted_paths(&scan),
+        ["~/Library/Application Support/com.fixture.editor"]
+    );
+    assert!(!scan.issues.is_empty());
+}
+
+#[test]
+fn cross_owner_late_distinct_folder_spelling_invalidates_name_proof() {
+    let _guard = serial();
+    let (_temp, home) = fake_home();
+    std::fs::create_dir(home.join(".Trash")).unwrap();
+    let app = gone_app(&home, "com.fixture.editor", "Notebook");
+    mk(&home, "Library/Logs/Notebook/user");
+    let scan = leftover_scan(&home, &app);
+    assert_eq!(scan.items.len(), 1);
+    std::fs::rename(app, home.join("MovedAside.app")).unwrap();
+    match std::fs::create_dir(home.join("Library/Logs/NOTEBOOK")) {
+        Ok(()) => {
+            let err = apps_cmd::clean_app_leftovers_with_mode(
+                scan.state_id,
+                &[0],
+                Some(DisposalMode::Delete),
+            )
+            .expect_err("ambiguous spelling must refuse");
+            assert_eq!(err.kind(), std::io::ErrorKind::PermissionDenied);
+            assert!(home.join("Library/Logs/Notebook/user").is_file());
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => (),
+        Err(e) => panic!("{e}"),
+    }
+}
+
+#[test]
+fn cross_owner_name_claim_never_overrides_exact_bundle_identifier() {
+    let _guard = serial();
+    let (_temp, home) = fake_home();
+    let app = gone_app(&home, "org.first.editor", "org.first.editor");
+    make_app(
+        &home.join("SharedApps/SameName.app"),
+        "org.second.editor",
+        "ORG.FIRST.EDITOR",
+        4,
+    );
+    mk(&home, "Library/Logs/org.first.editor/user");
+    assert_eq!(
+        sorted_paths(&leftover_scan(&home, &app)),
+        ["~/Library/Logs/org.first.editor"]
+    );
+}
+
+#[test]
+fn cross_owner_second_label_is_deny_only_even_when_not_primary_display_name() {
+    let _guard = serial();
+    let (_temp, home) = fake_home();
+    let app = gone_app(&home, "org.first.editor", "Straße");
+    let other = home.join("SharedApps/Second.app/Contents/Info.plist");
+    let xml = plist_xml("org.second.editor", "STRASSE").replace(
+        "</dict>",
+        "<key>CFBundleDisplayName</key><string>Studio</string></dict>",
+    );
+    write(&other, xml.as_bytes());
+    mk(&home, "Library/Application Support/Straße/user");
+    mk(&home, "Library/Logs/org.first.editor/user");
+    assert_eq!(
+        sorted_paths(&leftover_scan(&home, &app)),
+        ["~/Library/Logs/org.first.editor"]
     );
 }

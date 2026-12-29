@@ -64,8 +64,7 @@
     document.getElementById('appLeftoverTitle').textContent = `${app.name} kaldırılsın mı?`;
     // Özet biçimden bağımsız; biçime özel kuyruk MODE_TAIL'den, kalıcı uyarı #appLeftoverIrreversible'dan.
     let summary;
-    if (leftovers.failed) summary = `Uygulama (${appSize}) temizlenecek. Kalıntılar taranamadı; yalnız uygulama paketi temizlenir.`;
-    else if (leftovers.items.length) summary = `Uygulama (${appSize}) ve ${leftovers.items.length} kalıntı (${formatBytes(leftovers.totalBytes)}) bulundu.`;
+    if (leftovers.items.length) summary = `Uygulama (${appSize}) ve ${leftovers.items.length} kalıntı (${formatBytes(leftovers.totalBytes)}) bulundu.`;
     else summary = `Uygulama (${appSize}) temizlenecek. Kalıntı bulunamadı.`;
     // Taramanın uyarıları (ör. aynı kimlikli başka kopya kurulu) silmeden önce görünür.
     if (leftovers.issues?.length) summary = [summary, ...leftovers.issues].join(' ');
@@ -144,10 +143,21 @@
 
   async function uninstallWithLeftovers(app, triggerButton, renderAppsList) {
     const scan = await invokeTauriDetailed('scan_app_leftovers', { appPath: app.path });
-    // Kalıntı taraması başarısız olsa da (ör. Info.plist okunamadı) uygulama kaldırılabilir.
-    const leftovers = scan.ok && scan.data
-      ? { stateId: scan.data.stateId, items: scan.data.items || [], totalBytes: scan.data.totalBytes || 0, issues: scan.data.issues || [], failed: false }
-      : { stateId: null, items: [], totalBytes: 0, issues: [], failed: true };
+    if (!scan.ok) {
+      showInvokeError(triggerButton, scan);
+      return;
+    }
+    const data = scan.data;
+    if (!Number.isSafeInteger(data?.stateId) || data.stateId <= 0
+        || !Number.isSafeInteger(data.totalBytes) || data.totalBytes < 0
+        || !Array.isArray(data.issues) || !data.issues.every((issue) => typeof issue === 'string')
+        || !Array.isArray(data.items) || !data.items.every((item, index) => item?.index === index
+          && typeof item.category === 'string' && typeof item.path === 'string' && item.path.startsWith('~/')
+          && Number.isSafeInteger(item.sizeBytes) && item.sizeBytes >= 0)) {
+      showResultMotion(triggerButton, false, 'Kaldırma önizlemesi doğrulanamadı. Yeniden tarayın.');
+      return;
+    }
+    const leftovers = { stateId: scan.data.stateId, items: scan.data.items, totalBytes: scan.data.totalBytes || 0, issues: scan.data.issues || [] };
     const confirmed = await showLeftoverModal(app, leftovers, triggerButton);
     if (!confirmed) return;
 

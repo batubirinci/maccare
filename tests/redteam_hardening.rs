@@ -152,6 +152,7 @@ fn rt02_leftovers_rejects_non_ascii_short_dotdot_and_vendor_umbrella() {
             helper_ids: vec![],
         },
         Path::new("/Applications/Evil.app"),
+        &|_, _| true, // scanner-only fixture: no user exclusions
     );
     assert!(homoglyph.is_empty());
 
@@ -164,6 +165,7 @@ fn rt02_leftovers_rejects_non_ascii_short_dotdot_and_vendor_umbrella() {
             helper_ids: vec![],
         },
         Path::new("/Applications/Google.app"),
+        &|_, _| true, // scanner-only fixture: no user exclusions
     );
     assert!(short_id.is_empty());
 
@@ -176,6 +178,7 @@ fn rt02_leftovers_rejects_non_ascii_short_dotdot_and_vendor_umbrella() {
             helper_ids: vec![],
         },
         Path::new("/Applications/Legit.app"),
+        &|_, _| true, // scanner-only fixture: no user exclusions
     );
     assert!(
         umbrella.is_empty(),
