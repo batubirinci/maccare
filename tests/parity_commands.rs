@@ -500,8 +500,14 @@ fn uninstall_apps_reports_statistics_recording_failure() {
     make_trash(&home);
     let apps_dir = home.join("Applications");
     make_app_bundle(&apps_dir, "Demo");
-    // İstatistik deposu açılamasın: `Library` bir dosya olarak çakışıyor.
-    write(&home.join("Library"), b"dosya");
+    // Yalnız istatistik defteri bozuk; ayar ve hariç tutma listesi okunabilir.
+    let store = persistence::LocalStore::for_home(&home).unwrap();
+    store
+        .save_preferences(&persistence::Preferences::default())
+        .unwrap();
+    let ledger = home.join("Library/Application Support/MacCare/statistics.toml");
+    let corrupt = b"history = [";
+    write(&ledger, corrupt);
 
     let bundle_path = apps_dir.join("Demo.app");
     let roots = [apps_cmd::AppScanRoot {
@@ -512,13 +518,20 @@ fn uninstall_apps_reports_statistics_recording_failure() {
         apps_cmd::uninstall_apps_at(&home, &roots, &[bundle_path.to_string_lossy().into_owned()])
             .unwrap();
     // Kaldırma davranışı değişmez; yalnızca kayıp görünür olur.
-    assert_eq!(report.moved_count, 1, "{report:?}");
+    assert_eq!(
+        (report.moved_count, report.failed_count),
+        (1, 0),
+        "{report:?}"
+    );
     assert!(!bundle_path.exists(), "paket taşınmış olmalı");
+    assert_eq!(std::fs::read_dir(home.join(".Trash")).unwrap().count(), 1);
+    assert_eq!(std::fs::read(&ledger).unwrap(), corrupt);
     assert!(
         report
             .notes
             .iter()
-            .any(|note| note.contains("İstatistik kaydı yapılamadı")),
+            .any(|note| note.contains("İstatistik kaydı yapılamadı")
+                && note.contains("statistics.toml")),
         "kayıt hatası notes içinde görünmeli (dosya hatası değildir): {:?} / {:?}",
         report.notes,
         report.issues
@@ -531,6 +544,54 @@ fn uninstall_apps_reports_statistics_recording_failure() {
         "kayıt hatası dosya sorunu olarak sayılmamalı: {:?}",
         report.issues
     );
+}
+
+#[test]
+fn uninstall_apps_rejects_unreadable_exclusions_before_disposal_or_statistics() {
+    for blocked_library in [true, false] {
+        let guard = tempfile::tempdir().unwrap();
+        let home = canonical(&guard);
+        make_trash(&home);
+        let apps_dir = home.join("Applications");
+        make_app_bundle(&apps_dir, "Demo");
+        let bundle_path = apps_dir.join("Demo.app");
+        let marker = bundle_path.join("Contents/MacOS/Demo");
+        let ledger = home.join("Library/Application Support/MacCare/statistics.toml");
+        let preferences = ledger.with_file_name("preferences.toml");
+        if blocked_library {
+            write(&home.join("Library"), b"dosya");
+        } else {
+            // Defter yazılabilir olsa bile okunamayan tercihler hiçbir kayda izin vermez.
+            write(&preferences, b"excluded_paths = [");
+        }
+
+        let roots = [apps_cmd::AppScanRoot {
+            path: apps_dir,
+            source: "User",
+        }];
+        let err = apps_cmd::uninstall_apps_at(
+            &home,
+            &roots,
+            &[bundle_path.to_string_lossy().into_owned()],
+        )
+        .expect_err("hariç tutma listesi okunamadan kaldırma yapılamaz");
+        assert_eq!(err.kind(), std::io::ErrorKind::PermissionDenied);
+        assert!(
+            err.to_string().contains("Hariç tutma listesi okunamadı"),
+            "{err}"
+        );
+        assert_eq!(std::fs::read(marker).unwrap(), [1u8; 2048]);
+        assert_eq!(std::fs::read_dir(home.join(".Trash")).unwrap().count(), 0);
+        if blocked_library {
+            assert_eq!(std::fs::read(home.join("Library")).unwrap(), b"dosya");
+        } else {
+            assert_eq!(std::fs::read(preferences).unwrap(), b"excluded_paths = [");
+            assert_eq!(
+                std::fs::symlink_metadata(ledger).unwrap_err().kind(),
+                std::io::ErrorKind::NotFound
+            );
+        }
+    }
 }
 
 fn age_file_days(path: &Path, days: u64) {
