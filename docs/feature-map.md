@@ -184,3 +184,9 @@ izin penceresi açılır (`tests/trash_permission.rs`, `full_disk_access_uses_th
   önerir.
 - Gerçek Tauri penceresinde VoiceOver ve koyu mod doğrulaması kullanıcıya bırakılmıştır
   (ajan oturumunda ekran kaydı izni yok); web önizlemede doğrulanmıştır.
+
+### Disk Haritası: Dün ne büyüdü?
+
+Kullanıcı ev dizinindeki sıradan bir alt klasörü seçer; ilk ölçümü açıkça alır ve daha sonra aynı klasörde ikinci ölçümü başlatır. Doğrudan alt klasörlerin **mantıksal bayt farkı** gösterilir. Kökün doğrudan dosyaları, gizli alanlar, paketler, bağlar, başka aygıtlar ve koruma listesinde olan veya dışlanan bir yol barındıran alt klasörler kapsam dışıdır. Sistem ve harici birimler bu sürümde desteklenmez. Bir klasörün içeriği okunamadığında sonuç belirsizdir; görünmeyen klasör silinmiş sayılmaz. Dosya içerikleri okunmaz. Kapsam değiştiğinde yeni referans gerekir. Değişen dosya sisteminde ölçüm atomik bir APFS anlık görüntüsü değildir.
+
+İlk ölçüm elle alındığında Application Support/MacCare altında bir yerel kayıt tutulur (klasör adları yerine özetleri, kimlikler ve ölçüler). Yerel istatistik kaydı kapalıyken ilk ölçüm yalnız oturum belleğinde kalır. **İlk ölçümü unut** yalnızca MacCare’in bu kaydını unutur; kullanıcı dosyaları olduğu gibi kalır. Rutin veya arka plan taraması ve temizleme düğmesi yoktur.

@@ -457,3 +457,225 @@ fn nested_children_are_capped_even_when_the_requested_level_shows_all() {
         assert_eq!(child.children.last().unwrap().kind, NodeKind::Folded);
     }
 }
+
+mod folder_growth {
+    use super::*;
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    use std::sync::atomic::Ordering;
+    use tauri_commands::growth::{Measurement, measure_at};
+    const MIB: u64 = 1_048_576;
+
+    fn sparse(path: &Path, size: u64) {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(path)
+            .unwrap()
+            .set_len(size)
+            .unwrap();
+    }
+    fn scan(home: &Path, folder: &Path, save: bool) -> std::io::Result<Measurement> {
+        measure_at(home, folder, save, None, &AtomicBool::new(false), &|_| {})
+    }
+    fn paired(result: &Measurement, name: &str) -> Option<i128> {
+        let current = result.current.rows.iter().find(|r| r.name == name)?;
+        let old = result
+            .previous
+            .as_ref()?
+            .rows
+            .iter()
+            .find(|r| r.name == name)?;
+        if current.identity.is_none() || current.identity != old.identity {
+            return None;
+        }
+        Some(
+            current.bytes.as_deref()?.parse::<i128>().unwrap()
+                - old.bytes.as_deref()?.parse::<i128>().unwrap(),
+        )
+    }
+    #[test]
+    fn isolated_sparse_deltas_are_logical_exact_and_private() {
+        let (_g, h) = home();
+        let root = h.join("Documents/lab");
+        for (n, v) in [("artis", 10), ("azalma", 250), ("sabit", 17)] {
+            sparse(&root.join(n).join("item"), v * MIB);
+        }
+        sparse(&root.join("at-root"), 24 * MIB);
+        sparse(&root.join(".hidden/no"), 16 * MIB);
+        sparse(&root.join("demo.app/no"), 4 * MIB);
+        symlink(&h, root.join("symlink")).unwrap();
+        let base = scan(&h, &root, true).unwrap();
+        assert!(base.stored);
+        assert_eq!(base.current.rows.len(), 3);
+        let record =
+            std::fs::read_to_string(h.join("Library/Application Support/MacCare/growth-v1.json"))
+                .unwrap();
+        for value in ["Documents/lab", "artis", "azalma", "sabit", ".hidden"] {
+            assert!(!record.contains(value))
+        }
+        sparse(&root.join("artis/item"), 810 * MIB);
+        sparse(&root.join("azalma/item"), 50 * MIB);
+        let second = scan(&h, &root, false).unwrap();
+        for (n, v) in [("artis", 800), ("azalma", -200), ("sabit", 0)] {
+            assert_eq!(paired(&second, n), Some(v * i128::from(MIB)))
+        }
+        assert_eq!(
+            std::fs::metadata(root.join("artis/item")).unwrap().len(),
+            810 * MIB
+        );
+        assert!(
+            scan(&h, &root, true).is_err(),
+            "Do not overwrite an existing reference without an explicit forget."
+        );
+        persistence::LocalStore::forget_growth_record(&h).unwrap();
+        assert!(
+            persistence::LocalStore::growth_record(&h)
+                .unwrap()
+                .is_none()
+        );
+        assert!(root.join("artis/item").is_file());
+    }
+
+    #[test]
+    fn access_loss_and_changed_root_are_not_removals() {
+        let (_g, h) = home();
+        let root = h.join("Documents/lab");
+        sparse(&root.join("locked/deep/file"), 72 * MIB);
+        sparse(&root.join("gone/item"), 10);
+        scan(&h, &root, true).unwrap();
+        std::fs::rename(root.join("gone"), h.join("not-in-scope")).unwrap();
+        let locked = root.join("locked/deep");
+        let previous = std::fs::metadata(&locked).unwrap().permissions();
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+        let cannot_read = std::fs::read_dir(&locked).is_err();
+        let second = scan(&h, &root, false);
+        std::fs::set_permissions(&locked, previous).unwrap();
+        let second = second.unwrap();
+        assert_eq!(second.missing, 1);
+        assert!(
+            !second
+                .previous
+                .as_ref()
+                .unwrap()
+                .rows
+                .iter()
+                .any(|r| r.name == "gone")
+        );
+        assert!(
+            cannot_read,
+            "This fixture needs an unprivileged account to measure real access denial."
+        );
+        assert_eq!(paired(&second, "locked"), None);
+        assert!(
+            second
+                .current
+                .rows
+                .iter()
+                .find(|r| r.name == "locked")
+                .unwrap()
+                .bytes
+                .is_none()
+        );
+        std::fs::rename(&root, h.join("old")).unwrap();
+        std::fs::create_dir_all(&root).unwrap();
+        assert!(
+            scan(&h, &root, false)
+                .unwrap_err()
+                .to_string()
+                .contains("kimliği")
+        );
+    }
+
+    #[test]
+    fn direct_hidden_root_and_mount_boundaries_refuse_before_enumeration() {
+        let (_g, h) = home();
+        let hidden = h.join("Documents/.private/deeper");
+        sparse(&hidden.join("never/read"), 19);
+        let hits = std::sync::atomic::AtomicUsize::new(0);
+        assert!(
+            measure_at(&h, &hidden, true, None, &AtomicBool::new(false), &|_| {
+                hits.fetch_add(1, Ordering::Relaxed);
+            })
+            .is_err()
+        );
+        assert_eq!(hits.load(Ordering::Relaxed), 0);
+        assert!(
+            persistence::LocalStore::growth_record(&h)
+                .unwrap()
+                .is_none()
+        );
+        let chain = |device| {
+            vec![
+                ((1, 2), None),
+                ((4, 3), Some("ev".into())),
+                ((device, 7), Some("Disk".into())),
+                ((4, 8), Some("projeler".into())),
+            ]
+        };
+        assert!(tauri_commands::growth::home_scope(
+            (4, 3),
+            (4, 8),
+            &chain(4)
+        ));
+        assert!(
+            !tauri_commands::growth::home_scope((4, 3), (4, 8), &chain(9)),
+            "A mount within home, even if the final device matches, is not allowed."
+        );
+    }
+
+    #[test]
+    fn opt_out_exclusion_and_cancellation_preserve_source_and_privacy() {
+        let (_g, h) = home();
+        let root = h.join("Documents/lab");
+        sparse(&root.join("ok/file"), 3);
+        sparse(&root.join("private/secret/name"), 99);
+        let store = persistence::LocalStore::for_home(&h).unwrap();
+        let mut prefs = persistence::Preferences {
+            keep_local_statistics: false,
+            excluded_paths: vec!["~/Documents/lab/private/secret".to_owned()],
+            ..Default::default()
+        };
+        store.save_preferences(&prefs).unwrap();
+        let v = scan(&h, &root, true).unwrap();
+        assert!(!v.stored);
+        assert_eq!(v.current.rows.len(), 1);
+        assert_eq!(v.current.rows[0].name, "ok");
+        assert!(
+            persistence::LocalStore::growth_record(&h)
+                .unwrap()
+                .is_none()
+        );
+        assert!(scan(&h, &root.join("private/secret"), true).is_err());
+        assert!(scan(&h, &h.join("Library"), true).is_err());
+        prefs.keep_local_statistics = true;
+        store.save_preferences(&prefs).unwrap();
+        let cancel = AtomicBool::new(false);
+        let result = measure_at(&h, &root, true, None, &cancel, &|_| {
+            cancel.store(true, Ordering::Relaxed)
+        });
+        assert!(result.is_err());
+        assert!(
+            persistence::LocalStore::growth_record(&h)
+                .unwrap()
+                .is_none()
+        );
+        let first = scan(&h, &root, true).unwrap();
+        prefs.excluded_paths.clear();
+        store.save_preferences(&prefs).unwrap();
+        assert!(
+            scan(&h, &root, false)
+                .unwrap_err()
+                .to_string()
+                .contains("Koruma kapsamı değişti")
+        );
+        assert_eq!(
+            std::fs::metadata(root.join("private/secret/name"))
+                .unwrap()
+                .len(),
+            99
+        );
+        assert!(first.stored);
+    }
+}

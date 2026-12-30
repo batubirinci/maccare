@@ -482,6 +482,64 @@ impl LocalStore {
         }
     }
 
+    /// The growth baseline is explicit and separate from historical clean statistics.
+    /// It contains only folder identity, hashed direct-child names, times and byte counts.
+    pub(crate) fn growth_record(home: &Path) -> io::Result<Option<String>> {
+        let Some(store) = Self::open_existing(home)? else {
+            return Ok(None);
+        };
+        // Fixed name, bounded read, O_NOFOLLOW and O_NONBLOCK (reject a substituted FIFO).
+        let file = match open_nofollow(
+            &store.directory,
+            "growth-v1.json",
+            libc::O_RDONLY | libc::O_NONBLOCK,
+        ) {
+            Ok(file) => file,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(e),
+        };
+        let m = file.metadata()?;
+        if !m.is_file() || m.len() > 2_000_000 {
+            return Err(io::Error::other("Önceki klasör ölçümü okunamadı."));
+        }
+        let mut text = String::new();
+        file.take(2_000_001).read_to_string(&mut text)?;
+        if text.len() > 2_000_000 {
+            return Err(io::Error::other("Önceki ölçüm sınırı aşıyor."));
+        }
+        Ok(Some(text))
+    }
+
+    pub(crate) fn save_growth_record(home: &Path, text: &str) -> io::Result<()> {
+        if text.len() > 2_000_000 {
+            return Err(io::Error::other("Ölçüm yerel kayıt sınırını aşıyor."));
+        }
+        let store = Self::for_home(home)?;
+        store.with_transaction(|| {
+            match store.directory.symlink_metadata("growth-v1.json") {
+                Ok(_) => {
+                    return Err(io::Error::other(
+                        "Kayıtlı bir ilk ölçüm var. Önce onu unutun.",
+                    ));
+                }
+                Err(e) if e.kind() == io::ErrorKind::NotFound => (),
+                Err(e) => return Err(e),
+            }
+            store.atomic_write("growth-v1.json", text.as_bytes())
+        })
+    }
+
+    /// Never remove user data; only forget our one named local measurement file.
+    pub(crate) fn forget_growth_record(home: &Path) -> io::Result<()> {
+        let Some(store) = Self::open_existing(home)? else {
+            return Ok(());
+        };
+        store.with_transaction(|| match store.directory.remove_file("growth-v1.json") {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+            other => other,
+        })
+    }
+
     /// Add/remove a single rule under the existing process + file lock. A row action must
     /// never silently replace an unreadable saved whitelist with defaults.
     pub(crate) fn edit_exclusions(

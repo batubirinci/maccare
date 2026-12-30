@@ -9,6 +9,7 @@ pub mod browser;
 pub mod dev;
 pub mod disk_map;
 pub mod folders;
+pub mod growth;
 mod guide_owner;
 pub mod helper;
 pub mod lifecycle;
