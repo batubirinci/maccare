@@ -39,6 +39,43 @@ window.__TAURI__.core.invoke=async(cmd,args={})=>{
  return base(cmd,args);
 };"""
 
+def control_contrast(page):
+    """Read the actual CSS cascade, including inheritance and disabled states."""
+    return page.evaluate(r"""() => {
+        const rgba = value => {
+            const match = /^rgba?\(([^)]+)\)$/.exec(value);
+            if (!match) throw Error('Unsupported computed color: ' + value);
+            const channels = match[1].split(/[,\s/]+/).map(Number);
+            if (channels.length === 3) channels.push(1);
+            if (channels.length !== 4 || !channels.every(Number.isFinite)) throw Error(value);
+            return channels;
+        };
+        const over = (front, back) => front.slice(0, 3).map((v, i) => v * front[3] + back[i] * (1-front[3]));
+        const luminance = rgb => rgb.map(v => {
+            const c = v/255;
+            return c <= 0.04045 ? c/12.92 : ((c+0.055)/1.055)**2.4;
+        }).reduce((sum, c, i) => sum + c*[0.2126, 0.7152, 0.0722][i], 0);
+        return [...document.querySelectorAll('#growthPanel summary, #growthPanel button')]
+            .filter(el => el.getClientRects().length && getComputedStyle(el).visibility === 'visible')
+            .map(el => {
+                const chain = [];
+                for (let parent = el; parent; parent = parent.parentElement) chain.unshift(getComputedStyle(parent));
+                let bg = [255, 255, 255], opacity = 1;
+                for (const style of chain) {
+                    if (style.backgroundImage !== 'none') throw Error('Unsupported background image at ' + el.id);
+                    bg = over(rgba(style.backgroundColor), bg);
+                    opacity *= Number(style.opacity);
+                }
+                const fg = over(rgba(getComputedStyle(el).color), bg);
+                const lums = [luminance(fg), luminance(bg)];
+                return {id:el.id, label:el.textContent.trim(), disabled:!!el.disabled,
+                    foreground:fg, background:bg, opacity,
+                    // Do not round before checking the minimum contrast.
+                    ratio:(Math.max(...lums)+0.05)/(Math.min(...lums)+0.05)};
+            });
+    }""")
+
+
 def run(out):
     out.mkdir(parents=True, exist_ok=False)
     manifest = {"schema":1,"source":"real ui/index.html in Chromium, synthetic read-only native IPC fixture", "frames":[]}
@@ -58,11 +95,18 @@ def run(out):
                     no=len(manifest["frames"])+1
                     filename=f"{no:02d}-{label}.png"; path=out/filename
                     page.screenshot(path=str(path),animations='disabled')
+                    contrast = control_contrast(page)
                     manifest["frames"].append({"frame":no,"filename":filename,"viewport":[width,height],"theme":label,
+                        "control_contrast":contrast,
                         "utc":datetime.now(timezone.utc).isoformat(),"elapsed_ms":round((time.monotonic()-began)*1000),
                         "action":action,"assertion":assertion,"observed":observed,
                         "sha256":hashlib.sha256(path.read_bytes()).hexdigest()})
                     (out/"frames.json").write_text(json.dumps(manifest,ensure_ascii=False,indent=2))
+                    # Also gate disabled labels; the app's standard disabled style preserves opacity.
+                    assert {"growthSummary", "growthChoose", "growthMeasure"} <= {c["id"] for c in contrast}, contrast
+                    for c in contrast:
+                        assert c["opacity"] == 1 and c["ratio"] >= 4.5, (
+                            f'{label} frame {no}, {c["id"]}: {c["ratio"]:.2f}:1, opacity={c["opacity"]}; expected 4.5:1 and full opacity')
                 def messages(): return page.evaluate('window.__growthTest.messages')
                 def start_card():
                     navigate_to(page,'view-disk-haritasi','Disk Haritası')
