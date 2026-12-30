@@ -58,6 +58,18 @@ jobs:
           python3 tools/audit-security-contracts.py
           python3 -m unittest discover -s tests -p test_render_cask.py
 
+      - name: Capture and assert every M01 folder-growth action (real UI + fixture IPC)
+        run: python3 tests/e2e/growth_frames.py --output "${{ runner.temp }}/growth-frames"
+
+      - name: Upload M01 frames and measured action manifest
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: maccare-M01-action-frames
+          path: ${{ runner.temp }}/growth-frames
+          if-no-files-found: error
+          retention-days: 14
+
   macos:
     name: macOS check & test
     runs-on: macos-15
