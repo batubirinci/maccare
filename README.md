@@ -36,7 +36,7 @@ listesi içermez.
 | Ekran | Ne yapar |
 |---|---|
 | Genel Bakış | Hızlı tarama veya Derin Analiz; sonuçları kategori kategori seçip Çöp Sepeti'ne taşıma. Derin Analiz isteğe bağlı olarak eski İndirilenler'i (≥ 30 gün) ve büyük dosyaları (≥ 500 MiB; Masaüstü, Belgeler, Filmler) da listeler |
-| Hızlı Temizlik | `~/Library` önbellekleri, günlükler ve geliştirme artıkları (ör. Xcode DerivedData); Çöp Sepeti boyutunu ölçme ve boşaltma; Sistem konumları (`/Library/Caches`, `/Library/Logs`, harici disk Çöp Sepetleri) yetkili yardımcıyla |
+| Hızlı Temizlik | `~/Library/Caches` klasör klasör (MacCare'in tanımadığı klasör işaretsiz gelir), günlükler ve geliştirme artıkları (ör. Xcode DerivedData); Çöp Sepeti boyutunu ölçme ve boşaltma; Sistem konumları (`/Library/Caches`, `/Library/Logs`, harici disk Çöp Sepetleri) yetkili yardımcıyla |
 | Disk Haritası | Seçilen klasörün SVG ağaç haritası ve listesi; içine inme, büyük dosyalar ve türler sekmeleri, tek tık seç / çift tık gir, ⌘A, Shift ile aralık seçimi |
 | Tarayıcı Temizliği | Safari, Chrome ve Firefox önbellek, geçmiş ve çerez dosyaları; çerezler varsayılan olarak seçilmez, açık tarayıcının dosyaları kilitlenir |
 | Çift Dosyalar | Seçilen klasörde BLAKE3 ile içerik eşleşmesi; her grupta bir kopya ("Bunu sakla") her zaman kalır |
