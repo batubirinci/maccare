@@ -395,6 +395,7 @@ fn stale_dev_projects_scanner_finds_inactive_artifacts_and_skips_active_projects
     let py_file = stale_py.join(".venv/lib/site.py");
     std::fs::write(&py_file, vec![4u8; 4096]).unwrap();
     set_mtime(&py_file, old);
+    put(&stale_py.join(".venv/pyvenv.cfg"), 64, old);
 
     // 4) Aktif proje: node_modules 60 gün eski ama package.json bugün değişmiş!
     let active_proj = workspace.join("aktif-proje");
@@ -470,4 +471,277 @@ fn stale_dev_projects_scanner_rejects_protected_home_trees() {
         err.contains("korunan") || err.contains("Korunan"),
         "Türkçe koruma açıklaması bekleniyordu: {err}"
     );
+}
+
+/// Taramanın listelediği klasörler, sıralı.
+fn idle_folders(scan: &tauri_commands::dev::DevProjectsScanDto) -> Vec<String> {
+    let mut paths: Vec<String> = scan
+        .items
+        .iter()
+        .map(|item| item.segments.join("/"))
+        .collect();
+    paths.sort();
+    paths
+}
+
+/// Ad tek başına kanıt değildir: içinde yalnız belge olan bir `target` "Rust target" diye listeleniyordu.
+#[test]
+fn a_build_folder_needs_the_marker_of_the_tool_that_made_it() {
+    let guard = tempfile::tempdir().unwrap();
+    let home = canonical_home(&guard);
+    let now = SystemTime::now();
+    let old = days_ago(now, 60);
+    let root = home.join("Projeler");
+    for file in [
+        // Kullanıcının kendi klasörleri: yalnız adları benziyor.
+        "tez/target/rapor.docx",
+        "notlar/node_modules/okuma-listesi.txt",
+        "notlar/node_modules/paket/package.json",
+        "notlar/node_modules/paket/node_modules/alt/index.js",
+        "arsiv/.next/fikirler.txt",
+        "py-notlar/.venv/notlar.txt",
+        // Aracın kendi işaretini taşıyanlar.
+        "rust/Cargo.toml",
+        "rust/target/debug/app",
+        "ortak/target/CACHEDIR.TAG",
+        "ortak/target/debug/app",
+        "web/package.json",
+        "web/node_modules/react/index.js",
+        "web/.next/cache/a.js",
+        "py/.venv/pyvenv.cfg",
+        "py/.venv/lib/site.py",
+    ] {
+        put(&root.join(file), 4096, old);
+    }
+    // İşaret gerçek bir dosya olmalı: aynı adlı klasör ya da bağlantı kanıt sayılmaz.
+    put(&root.join("klasor-isaret/target/rapor.docx"), 4096, old);
+    std::fs::create_dir(root.join("klasor-isaret/Cargo.toml")).unwrap();
+    put(&root.join("bag-isaret/target/rapor.docx"), 4096, old);
+    std::os::unix::fs::symlink(
+        root.join("rust/Cargo.toml"),
+        root.join("bag-isaret/Cargo.toml"),
+    )
+    .unwrap();
+
+    let scan = tauri_commands::dev::scan_dev_projects_at(&home, &root, 30, now).unwrap();
+
+    assert_eq!(
+        idle_folders(&scan),
+        [
+            "ortak/target",
+            "py/.venv",
+            "rust/target",
+            "web/.next",
+            "web/node_modules",
+        ],
+        "{:?}",
+        scan.issues
+    );
+}
+
+/// Gerçek bir `target` içindeki, Cargo'nun oluşturmadığı klasörler ve dosyalar adıyla bildirilir.
+#[test]
+fn content_cargo_did_not_create_in_a_target_folder_is_named() {
+    let guard = tempfile::tempdir().unwrap();
+    let home = canonical_home(&guard);
+    let now = SystemTime::now();
+    let old = days_ago(now, 60);
+    let project = home.join("Projeler/arac");
+    for file in [
+        "Cargo.toml",
+        "target/CACHEDIR.TAG",
+        "target/.rustc_info.json",
+        "target/debug/.cargo-lock",
+        "target/debug/arac",
+        "target/release/arac",
+        "target/doc/arac/index.html",
+        "target/package/arac-1.0.0.crate",
+        "target/tmp/gecici.bin",
+        "target/cargo-timings/cargo-timing.html",
+        // Özel profil ve `--target` derlemesi: profil klasörü `.cargo-lock` taşır.
+        "target/dagitim/.cargo-lock",
+        "target/aarch64-apple-darwin/release/.cargo-lock",
+        // Cargo'nun işi değil.
+        "target/deney-sonuclari/olcum.csv",
+        "target/rapor.docx",
+    ] {
+        put(&project.join(file), 4096, old);
+    }
+    put(&home.join("Projeler/temiz/Cargo.toml"), 64, old);
+    put(&home.join("Projeler/temiz/target/debug/app"), 4096, old);
+
+    let scan =
+        tauri_commands::dev::scan_dev_projects_at(&home, &home.join("Projeler"), 30, now).unwrap();
+
+    let unknown = |path: &str| {
+        let item = scan
+            .items
+            .iter()
+            .find(|item| item.display_path == path)
+            .unwrap_or_else(|| panic!("{path} listelenmeli: {:?}", idle_folders(&scan)));
+        serde_json::to_value(item).unwrap()["unknownEntries"].clone()
+    };
+    assert_eq!(
+        unknown("arac/target"),
+        serde_json::json!(["deney-sonuclari", "rapor.docx"])
+    );
+    assert_eq!(unknown("temiz/target"), serde_json::json!([]));
+}
+
+/// Bugün dokunulan proje, değişiklik ne kadar derinde olursa olsun atıl değildir.
+#[test]
+fn a_project_used_today_is_never_listed_as_idle() {
+    let guard = tempfile::tempdir().unwrap();
+    let home = canonical_home(&guard);
+    let now = SystemTime::now();
+    let old = days_ago(now, 60);
+    let root = home.join("Projeler");
+    let project = |name: &str, extra: &[(&str, SystemTime)]| {
+        let dir = root.join(name);
+        put(&dir.join("package.json"), 64, old);
+        put(&dir.join("node_modules/react/index.js"), 4096, old);
+        put(&dir.join("src/index.tsx"), 64, old);
+        for (file, at) in extra {
+            put(&dir.join(file), 64, *at);
+        }
+    };
+    project("bilesen", &[("src/components/Button.tsx", now)]);
+    project(
+        "cok-derin",
+        &[("src/main/java/com/firma/urun/modul/ekran/Ana.java", now)],
+    );
+    project("git-index", &[(".git/index", now), (".git/logs/HEAD", old)]);
+    project("git-log", &[(".git/index", old), (".git/logs/HEAD", now)]);
+    // Tek depoda birden çok proje: depo bugün kullanıldıysa içindeki paketler de kullanımda.
+    put(&root.join("depo/.git/index"), 64, now);
+    project("depo/packages/paylasilan", &[]);
+    // Paketin ve gizli klasörün içi aranmaz ama oradaki değişiklik de kullanımdır.
+    project(
+        "paketli",
+        &[("Vendor/Motor.framework/Headers/motor.h", now)],
+    );
+    project("gizli", &[(".storybook/main.ts", now)]);
+    // Bugün derlenen proje bağımlılıklarını da kullanıyor.
+    project("derlenen", &[(".next/server/app.js", now)]);
+    // Gerçekten atıl: arka plan `git fetch`i etkinlik değildir.
+    project(
+        "atil",
+        &[
+            (".git/index", old),
+            (".git/logs/HEAD", old),
+            (".git/FETCH_HEAD", now),
+        ],
+    );
+    // Kendi deposu atıl olan proje, dıştaki etkin deponun etkinliğini devralmaz.
+    project("depo/eski-kopya", &[(".git/index", old)]);
+
+    let scan = tauri_commands::dev::scan_dev_projects_at(&home, &root, 30, now).unwrap();
+
+    assert_eq!(
+        idle_folders(&scan),
+        ["atil/node_modules", "depo/eski-kopya/node_modules"],
+        "{:?}",
+        scan.issues
+    );
+    assert!(scan.items.iter().all(|item| item.inactive_days == 60));
+}
+
+/// Tarama ile onay arasında proje kullanılabilir: yaş taşımadan hemen önce yeniden denetlenir.
+#[test]
+fn a_project_used_after_the_scan_is_not_cleaned() {
+    let guard = tempfile::tempdir().unwrap();
+    let home = canonical_home(&guard);
+    std::fs::create_dir(home.join(".Trash")).unwrap();
+    let now = SystemTime::now();
+    let old = days_ago(now, 60);
+    let root = home.join("Projeler");
+    for name in ["kullanilan", "eklenen", "atil"] {
+        put(&root.join(name).join("Cargo.toml"), 64, old);
+        put(&root.join(name).join("target/debug/app"), 4096, old);
+    }
+    put(&root.join("kullanilan/src/a/b/c.rs"), 64, old);
+    put(&home.join("tasinan/olcum.csv"), 4096, old);
+
+    let scan = tauri_commands::dev::scan_dev_projects_at(&home, &root, 30, now).unwrap();
+    assert_eq!(scan.items.len(), 3, "{scan:?}");
+    // Kullanıcı onay penceresi açıkken dosya düzenledi; başka bir `target` içine eski tarihli
+    // klasör taşıdı (taşıma dosya tarihini değiştirmez; onayda adı yazmıyordu).
+    put(&root.join("kullanilan/src/a/b/c.rs"), 64, SystemTime::now());
+    std::fs::rename(
+        home.join("tasinan"),
+        root.join("eklenen/target/deney-sonuclari"),
+    )
+    .unwrap();
+
+    let report = tauri_commands::dev::clean_dev_projects_at(
+        scan.state_id,
+        scan.items
+            .iter()
+            .map(|item| item.segments.clone())
+            .collect(),
+        Some(DisposalMode::Trash),
+    )
+    .unwrap();
+
+    assert!(root.join("kullanilan/target/debug/app").exists());
+    assert!(
+        root.join("eklenen/target/deney-sonuclari/olcum.csv")
+            .exists()
+    );
+    assert!(!root.join("atil/target").exists());
+    assert_eq!(
+        (report.moved_count, report.failed_count),
+        (1, 2),
+        "{report:?}"
+    );
+    let issue = |path: &str| {
+        report
+            .issues
+            .iter()
+            .find(|issue| issue.starts_with(path))
+            .unwrap_or_else(|| panic!("{path} için neden yazılmalı: {:?}", report.issues))
+    };
+    assert!(issue("kullanilan/target").contains("taramadan sonra"));
+    assert!(issue("eklenen/target").contains("deney-sonuclari"));
+}
+
+/// Okunamayan bir klasör projenin etkinliğini gizleyebilir: atıl denmez, nedeni yazılır.
+#[test]
+fn a_project_that_cannot_be_read_completely_is_reported_and_not_listed() {
+    use std::os::unix::fs::PermissionsExt;
+    let guard = tempfile::tempdir().unwrap();
+    let home = canonical_home(&guard);
+    let now = SystemTime::now();
+    let old = days_ago(now, 60);
+    let root = home.join("Projeler");
+    for name in ["kilitli-paket", "kilitli-kaynak", "atil"] {
+        put(&root.join(name).join("package.json"), 64, old);
+        put(&root.join(name).join("node_modules/a/index.js"), 4096, old);
+    }
+    let locked = [
+        root.join("kilitli-paket/node_modules/gizli"),
+        root.join("kilitli-kaynak/src/gizli"),
+    ];
+    for dir in &locked {
+        put(&dir.join("index.js"), 64, now);
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o000)).unwrap();
+    }
+
+    let scan = tauri_commands::dev::scan_dev_projects_at(&home, &root, 30, now);
+
+    for dir in &locked {
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let scan = scan.unwrap();
+    assert_eq!(idle_folders(&scan), ["atil/node_modules"]);
+    for path in [
+        "kilitli-paket/node_modules/gizli",
+        "kilitli-kaynak/src/gizli",
+    ] {
+        assert!(
+            scan.issues.iter().any(|issue| issue.contains(path)),
+            "{path} bildirilmeli: {:?}",
+            scan.issues
+        );
+    }
 }

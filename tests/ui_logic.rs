@@ -23,6 +23,7 @@ fn every_logic_module_has_js_tests() {
     for name in [
         "band_logic.test.mjs",
         "clean_flows.test.mjs",
+        "dev_projects.test.mjs",
         "diskmap_logic.test.mjs",
         "format_logic.test.mjs",
         "permission_logic.test.mjs",

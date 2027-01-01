@@ -558,13 +558,13 @@
             segments: ['eski-web', 'node_modules'], displayPath: 'eski-web/node_modules',
             projectName: 'eski-web', artifactKind: 'node_modules',
             safetyTier: 'review', safetyLabel: 'İncele · Yeniden derleme/indirme gerekir',
-            sizeBytes: 1.4 * GB, fileCount: 18240, inactiveDays: 64,
+            sizeBytes: 1.4 * GB, fileCount: 18240, inactiveDays: 64, unknownEntries: [],
           },
           {
             segments: ['eski-rust', 'target'], displayPath: 'eski-rust/target',
             projectName: 'eski-rust', artifactKind: 'Rust target',
             safetyTier: 'review', safetyLabel: 'İncele · Yeniden derleme/indirme gerekir',
-            sizeBytes: 1.7 * GB, fileCount: 3420, inactiveDays: 47,
+            sizeBytes: 1.7 * GB, fileCount: 3420, inactiveDays: 47, unknownEntries: ['ölçüm-sonuçları', 'notlar.txt'],
           },
         ],
       }));

@@ -104,6 +104,52 @@ fn mentions_open_files(issues: &[String]) -> bool {
 }
 
 #[test]
+fn project_folders_wider_than_the_limit_are_measured_completely() {
+    let _turn = take_turn();
+    let (_guard, home) = temporary_home();
+    let now = SystemTime::now();
+    let old = days_ago(now, 60);
+    for package in 0..WIDE {
+        let file = format!("Projeler/web/node_modules/p{package}/index.js");
+        put(&home.join(file), 64, old);
+    }
+    put(&home.join("Projeler/web/package.json"), 64, old);
+    // On etkin proje: 400 paketten yalnız biri dün değişti; okunamayan bir paket onu gizlerdi.
+    for project in 0..10 {
+        let dir = home.join(format!("Etkin/proje{project}"));
+        put(&dir.join("package.json"), 64, old);
+        for package in 0..400 {
+            let changed = package == (37 * project + 11) % 400;
+            put(
+                &dir.join(format!("node_modules/p{package}/index.js")),
+                64,
+                if changed { days_ago(now, 1) } else { old },
+            );
+        }
+    }
+
+    set_soft_limit(LAUNCHD_SOFT_LIMIT);
+    let wide =
+        tauri_commands::dev::scan_dev_projects_at(&home, &home.join("Projeler"), 30, now).unwrap();
+    let active =
+        tauri_commands::dev::scan_dev_projects_at(&home, &home.join("Etkin"), 30, now).unwrap();
+
+    assert_eq!(wide.issues.first(), None);
+    assert_eq!(wide.items.len(), 1);
+    assert_eq!(wide.items[0].file_count, WIDE as u64);
+    assert_eq!(active.issues.first(), None);
+    assert_eq!(
+        active
+            .items
+            .iter()
+            .map(|item| item.display_path.clone())
+            .collect::<Vec<_>>(),
+        Vec::<String>::new(),
+        "etkin projeler atıl listelenmemeli"
+    );
+}
+
+#[test]
 fn quick_scan_lists_every_cache_folder() {
     let _turn = take_turn();
     let (_guard, home) = temporary_home();
@@ -137,7 +183,7 @@ fn browser_scan_lists_every_cache_folder() {
     assert_eq!(scan.entries.len(), WIDE);
 }
 
-/// Sınır yine de aşılırsa tarama bunu söyler.
+/// Sınır yine de aşılırsa tarama bunu söyler; eksik ölçülen proje atıl diye sunulmaz.
 #[test]
 fn running_out_of_open_files_is_reported() {
     let _turn = take_turn();
@@ -145,6 +191,15 @@ fn running_out_of_open_files_is_reported() {
     let now = SystemTime::now();
     let old = days_ago(now, 60);
     let deep = deep_chain();
+    put(&home.join("Projeler/web/package.json"), 64, old);
+    put(
+        &home
+            .join("Projeler/web/node_modules")
+            .join(&deep)
+            .join("index.js"),
+        64,
+        old,
+    );
     put(&home.join("Library/Caches").join(&deep).join("x"), 64, old);
     put(
         &home
@@ -156,9 +211,17 @@ fn running_out_of_open_files_is_reported() {
     );
 
     set_soft_limit(LAUNCHD_SOFT_LIMIT);
+    let projects =
+        tauri_commands::dev::scan_dev_projects_at(&home, &home.join("Projeler"), 30, now).unwrap();
     let quick = tauri_commands::quick::start_quick_scan_at(&home).unwrap();
     let browser = scanner::browser::scan(&home, now);
 
+    assert!(
+        mentions_open_files(&projects.issues),
+        "{:?}",
+        projects.issues
+    );
+    assert!(projects.items.is_empty(), "{:?}", projects.items);
     assert!(mentions_open_files(&quick.issues), "{:?}", quick.issues);
     assert!(
         !browser.issues.is_empty(),
