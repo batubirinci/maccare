@@ -2053,7 +2053,7 @@ fn compiled_tailwind_covers_disk_map_markup() {
 }
 
 /// Faz 5: seçim dokununca olur (tek tık seçer, çift tık klasöre girer); "tümünü seç",
-/// "seçimi temizle" ve Shift+tık aralığı var; dokunma hedefi en az 44 px.
+/// "seçimi kaldır" ve Shift+tık aralığı var; dokunma hedefi en az 44 px.
 #[test]
 fn disk_map_selection_is_tap_to_select() {
     let pane = pane_body(INDEX_HTML, "view-disk-haritasi");
@@ -2192,7 +2192,7 @@ fn row_select_helper_is_safe_and_keyboard_accessible() {
         assert!(INDEX_HTML.contains(id), "index.html {id} içermeli");
     }
     assert!(APP_JS.contains("id=\"photosSelectAllBtn\""));
-    assert!(APP_JS.contains("`${all ? 'Seçimi temizle' : 'Tümünü seç'} (${count})`"));
+    assert!(APP_JS.contains("`${all ? 'Seçimi kaldır' : 'Tümünü seç'} (${count})`"));
 }
 
 /// Faz 6 Hızlı Temizlik / Genel Bakış: boş, devre dışı ve kişisel kategoriler toplu seçilmez.
@@ -2412,7 +2412,7 @@ fn texts_are_mode_neutral_with_mode_specific_tails() {
         .find(|line| line.contains("const MODE_TAIL"))
         .expect("MODE_TAIL tanımlı olmalı");
     assert!(tail.contains(
-        "Trash: 'Öğeler Çöp Sepeti\\'nden geri alınabilir; alan Çöp Sepeti boşaltılınca açılır.'"
+        "Trash: 'Öğeler Çöp Sepeti\\'nde durur, oradan elle geri taşıyabilirsiniz; alan Çöp Sepeti boşaltılınca açılır.'"
     ));
     assert!(tail.contains("Delete: ''") && tail.contains("SecureDelete: ''"));
     let modal = js_function_body(APP_JS, "function showConfirmModal(");
@@ -4676,8 +4676,8 @@ fn cancel_and_declined_permission_show_an_info_band_not_an_error() {
     assert!(request.contains("rescueFocus("), "{request}");
 }
 
-/// P12-E12: "Seçimi temizle" yalnız güvenli kutuları değil ekrandaki tüm seçimi kaldırır; Genel Bakış kişisel
-/// kategorileri de temizler.
+/// P12-E12: "Seçimi kaldır" yalnız güvenli kutuları değil ekrandaki tüm seçimi kaldırır; Genel Bakış kişisel
+/// kategorilerin işaretini de kaldırır.
 #[test]
 fn clearing_a_bulk_selection_clears_every_checked_box() {
     let bind = js_function_body(APP_JS, "function bindSelectAll(");

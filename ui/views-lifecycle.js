@@ -100,7 +100,7 @@
     try {
       const confirmed = await ui.showConfirmModal({
         title: reset ? `${app} sıfırlansın mı?` : 'Seçilen kalıntılar taşınsın mı?',
-        description: `${indexes.length} öğe seçtiniz. Her öğeyi gözden geçirin. İşlem Finder’dan geri alınabilir.`,
+        description: `${indexes.length} öğe seçtiniz. Her öğeyi gözden geçirin. Öğeler Çöp Sepeti’nde durur, oradan elle geri taşıyabilirsiniz.`,
         warningText: reset ? 'Uygulama kapalı olmalıdır. Seçili ayarlar kaybolabilir; uygulamanın kendisi korunur.' : 'Başka bir konumdaki uygulamanın verisi olabilir.',
         details: [...list.querySelectorAll('input:checked')].map((b) => b.parentElement.textContent),
         confirmText: 'Seçimi Çöp Sepeti’ne taşı',
