@@ -32,6 +32,9 @@ pub struct SpaceReport {
     used: u64,
     scanned: u64,
     unaccounted: u64,
+    /// Swap files on the startup disk. They sit on their own volume in the same container, so a scan
+    /// never meets them and they are part of `unaccounted`. None on any other disk.
+    swap: Option<u64>,
     purgeable_estimate: Option<u64>,
     apfs: bool,
     /// None = not available; Some([]) = a successful empty listing.
@@ -259,9 +262,7 @@ mod native {
         Ok(rows)
     }
     fn verified_mount(root: &SelectedRoot, path: &Path) -> bool {
-        (path == Path::new("/")
-            || path == Path::new("/System/Volumes/Data")
-            || trash_probe::is_safe_external_mount_point(path))
+        (accounting::on_startup_disk(path) || trash_probe::is_safe_external_mount_point(path))
             && open_verified_home(path)
                 .and_then(|d| d.metadata("."))
                 .is_ok_and(|m| m.dev() == root.device)
@@ -317,6 +318,7 @@ mod native {
             used: c.used,
             scanned: c.scanned,
             unaccounted: c.unaccounted,
+            swap: accounting::on_startup_disk(&mount).then(super::super::quick::swap_disk_bytes),
             purgeable_estimate: c.purgeable_estimate,
             snapshots: dates,
         })

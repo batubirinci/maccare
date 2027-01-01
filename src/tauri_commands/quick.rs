@@ -41,6 +41,9 @@ pub struct SystemMetricsDto {
     pub ram_total_gb: f64,
     pub disk_used_gb: f64,
     pub disk_total_gb: f64,
+    /// Takas dosyalarının başlangıç diskinde kapladığı yer (Finder birimiyle).
+    #[serde(default)]
+    pub swap_disk_gb: f64,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -209,7 +212,16 @@ pub async fn get_system_metrics() -> Result<SystemMetricsDto, String> {
         ram_total_gb,
         disk_used_gb,
         disk_total_gb,
+        swap_disk_gb: (sys.total_swap() as f64) / bytes_to_disk_gb,
     })
+}
+
+/// Takas dosyalarının diskteki yeri. macOS'ta `vm.swapusage` toplamıdır: dosyaların doluluğu değil,
+/// diskte ayrılan alan (`/System/Volumes/VM`).
+pub(super) fn swap_disk_bytes() -> u64 {
+    let mut sys = sysinfo::System::new();
+    sys.refresh_memory_specifics(sysinfo::MemoryRefreshKind::nothing().with_swap());
+    sys.total_swap()
 }
 
 /// Kayıtlı tercihten hızlı temizlik yaş eşiğini oku; tercih yoksa veya depo

@@ -168,7 +168,7 @@
   const { progressText, busyMessage, isCancelledResult, createScanSlot } = window.MacCareScanLogic;
   const { splitByDisposal, disposalLabel, freesSpace, trashedNoteText, countOperations, statsFilterSummaryText } = window.MacCareStatsLogic;
   const { changedFields, unsavedNote, validateForm } = window.MacCareSettingsLogic;
-  const { formatBytes, formatMemoryBytes, formatDecimal, formatPercent, splitBytes, megabytesToBytes, gigabytesToBytes, bytesToMegabytes, bytesToGigabytes } = window.MacCareFormat;
+  const { formatBytes, formatMemoryBytes, formatDecimal, formatPercent, splitBytes, megabytesToBytes, gigabytesToBytes, bytesToMegabytes, bytesToGigabytes, swapSentence } = window.MacCareFormat;
   // Tek seferde tek tarama: yuvayı alan ekran bitene kadar başka ekranın taraması reddedilir.
   const scanSlot = createScanSlot();
   const SCAN_TICK_MS = 500;
@@ -1677,16 +1677,18 @@
    */
   /**
    * Disk uyarı eşiğini aşınca çubuğun renginin yanında yazılı öneri de gösterilir
-   * (yalnız renk yetmez): ne olduğu, eşik ve yer açmak için nereye bakılacağı.
+   * (yalnız renk yetmez): ne olduğu, eşik ve yer açmak için nereye bakılacağı. 1 GB'ı geçen takas alanı
+   * da yazılır: diskte yer tutar ama hiçbir klasör taramasında görünmez.
    */
-  function updateDiskFullNotice(diskPct) {
+  function updateDiskFullNotice(diskPct, swapDisk) {
     const notice = document.getElementById('diskFullNotice');
     if (!notice) return;
     const full = diskPct >= cachedDiskWarningPercent;
     notice.hidden = !full;
     const text = document.getElementById('diskFullText');
     if (full && text) {
-      text.textContent = `Disk %${Math.round(diskPct)} dolu (uyarı eşiği %${cachedDiskWarningPercent}). Yer açmak için Disk Haritası'nda en büyük klasörlere bakın; Çöp Sepeti'ne taşınanlar Çöp Sepeti boşaltılınca yer açar.`;
+      const swap = swapDisk >= 1 ? ` ${swapSentence(swapDisk)}` : '';
+      text.textContent = `Disk %${Math.round(diskPct)} dolu (uyarı eşiği %${cachedDiskWarningPercent}). Yer açmak için Disk Haritası'nda en büyük klasörlere bakın; Çöp Sepeti'ne taşınanlar Çöp Sepeti boşaltılınca yer açar.${swap}`;
     }
   }
 
@@ -1714,7 +1716,7 @@
    * lines spell out the same ratio, so the fill width and the numbers can
    * never tell different stories.
    */
-  function updateSysMonitorMeters(cpuPercent, ramUsed, ramTotal, diskUsed, diskTotal) {
+  function updateSysMonitorMeters(cpuPercent, ramUsed, ramTotal, diskUsed, diskTotal, swapDisk) {
     const cpuVal = document.getElementById('sysCpuVal');
     if (cpuVal) cpuVal.innerHTML = `%${Math.round(cpuPercent)} <span class="font-headline-sm text-headline-sm text-on-surface-variant">Yük</span>`;
     const cpuBar = document.getElementById('sysCpuBar');
@@ -1727,6 +1729,8 @@
     if (ramSub) {
       ramSub.textContent = `${formatDecimal(ramUsed)} / ${ramTotal.toFixed(0)} GB Kullanılıyor · ${formatDecimal(Math.max(0, ramTotal - ramUsed))} GB Serbest`;
     }
+    const swapSub = document.getElementById('sysSwapSub');
+    if (swapSub) swapSub.textContent = swapSentence(swapDisk) || 'Takas alanı kullanılmıyor.';
     const ramBar = document.getElementById('sysRamBar');
     if (ramBar) ramBar.style.width = `${Math.min(100, Math.max(0, ramUsedPct))}%`;
 
@@ -1754,6 +1758,7 @@
         const cpuPercent = metrics.cpuPercent ?? metrics.cpu_percent ?? 0;
         const diskUsed = metrics.diskUsedGb ?? metrics.disk_used_gb ?? 0;
         const diskTotal = metrics.diskTotalGb ?? metrics.disk_total_gb ?? 512;
+        const swapDisk = metrics.swapDiskGb ?? metrics.swap_disk_gb ?? 0;
 
         // RAM
         const ramMeter = document.getElementById('ramMeter');
@@ -1789,7 +1794,7 @@
             bar.style.width = `${pct}%`;
             applyDiskFillTone(bar, pct);
           }
-          updateDiskFullNotice(diskTotal > 0 ? (diskUsed / diskTotal) * 100 : 0);
+          updateDiskFullNotice(diskTotal > 0 ? (diskUsed / diskTotal) * 100 : 0, swapDisk);
           const subText = ssdMeter.querySelector('.font-label-sm.text-on-surface-variant');
           if (subText) {
             subText.innerHTML = `<span>${diskUsed.toFixed(0)} GB Kullanılan</span><span>${(diskTotal - diskUsed).toFixed(0)} GB Serbest</span>`;
@@ -1797,7 +1802,7 @@
         }
 
         // Sistem İzleme ekranının metreleri aynı telemetriyle canlı kalsın
-        updateSysMonitorMeters(cpuPercent, ramUsed, ramTotal, diskUsed, diskTotal);
+        updateSysMonitorMeters(cpuPercent, ramUsed, ramTotal, diskUsed, diskTotal, swapDisk);
       }
     }
 

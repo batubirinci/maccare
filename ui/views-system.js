@@ -104,7 +104,8 @@
         metrics.ramUsedGb ?? metrics.ram_used_gb ?? 0,
         metrics.ramTotalGb ?? metrics.ram_total_gb ?? 16,
         metrics.diskUsedGb ?? metrics.disk_used_gb ?? 0,
-        metrics.diskTotalGb ?? metrics.disk_total_gb ?? 512
+        metrics.diskTotalGb ?? metrics.disk_total_gb ?? 512,
+        metrics.swapDiskGb ?? metrics.swap_disk_gb ?? 0
       );
     }
 

@@ -1,7 +1,8 @@
 //! Pure, synthetic tests: no path is opened and no system command is run.
 #[path = "../src/scanner/apfs_space.rs"]
 mod apfs_space;
-use apfs_space::{Capacity, snapshot_dates};
+use apfs_space::{Capacity, on_startup_disk, snapshot_dates};
+use std::path::Path;
 
 #[test]
 fn available_is_not_identical_to_free_and_purgeable_is_not_extra_disk_usage() {
@@ -48,5 +49,21 @@ fn snapshot_list_is_verified_deduplicated_and_has_no_guessed_sizes() {
         "garbled\ncom.apple.TimeMachine.2020-01-01-000000.local",
     ] {
         assert!(snapshot_dates(input).is_none(), "{input}");
+    }
+}
+/// Swap files live in the startup disk's container only: no other disk may show them as its own.
+#[test]
+fn swap_belongs_to_the_startup_disk_only() {
+    for mount in ["/", "/System/Volumes/Data"] {
+        assert!(on_startup_disk(Path::new(mount)), "{mount}");
+    }
+    for mount in [
+        "/Volumes/USB",
+        "/Volumes/USB/System/Volumes/Data",
+        "/Volumes",
+        "/System",
+        "",
+    ] {
+        assert!(!on_startup_disk(Path::new(mount)), "{mount}");
     }
 }

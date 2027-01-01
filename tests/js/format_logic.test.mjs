@@ -15,6 +15,7 @@ const {
   bytesToMegabytes,
   gigabytesToBytes,
   bytesToGigabytes,
+  swapSentence,
 } = require('../../ui/format-logic.js');
 
 test('boyutlar Finder gibi 1000 tabanında yazılır', () => {
@@ -83,4 +84,10 @@ test('ayar alanları MB/GB değerini Finder birimiyle bayta çevirir ve geri oku
   assert.equal(bytesToMegabytes(500 * 1024 * 1024), 524);
   assert.equal(bytesToMegabytes(10), 1);
   assert.equal(bytesToGigabytes(1024 ** 3), 1);
+});
+
+test('takas alanı: diskteki yeri Finder birimiyle söyler, yoksa susar', () => {
+  assert.match(swapSentence(13.96), /diskte 14 GB takas alanı/);
+  assert.match(swapSentence(13.96), /yeniden başlatınca boşalır/);
+  for (const none of [0, -1, undefined, null, NaN]) assert.equal(swapSentence(none), '');
 });

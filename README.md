@@ -44,7 +44,7 @@ listesi içermez.
 | Fotoğraflar | Seçilen klasörde benzer seri çekimler (dHash), bulanık, karanlık ve ekran görüntüsü adayları |
 | Uygulamalar | `/Applications` ve `~/Applications` envanteri; onaylı kaldırma ve ardından `~/Library` altındaki kalıntıların listelenip taşınması |
 | Başlangıç | LaunchAgent/LaunchDaemon envanteri; Apple dışı LaunchAgent'lar için aç/kapat |
-| Sistem İzleme | İşlemci, bellek, disk, pil ve sistem bilgisi (yenile ile güncellenir) |
+| Sistem İzleme | İşlemci, bellek, takas alanı, disk, pil ve sistem bilgisi (yenile ile güncellenir) |
 | İstatistikler | Yerel başarılı işlem geçmişi ve kazanılan alan |
 | Ayarlar | Tema (açık / koyu / sistem), hareketi azalt, temizlik eşikleri, yerel istatistik gizliliği, varsayılan silme biçimi, yönetici yardımcısının durumu (izin ver / kaldır) |
 
