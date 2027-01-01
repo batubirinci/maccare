@@ -8,7 +8,7 @@ use crate::{
     scanner::{
         self,
         leftovers::Leftover,
-        orphans::{self, Mode, Review},
+        orphans::{self, Mode, Review, Roots, SystemLinks},
     },
 };
 use cap_std::fs::{Dir, MetadataExt};
@@ -42,6 +42,7 @@ fn application_roots(home: &Path) -> [PathBuf; 3] {
 pub(crate) struct Context<'a> {
     pub(crate) home: &'a Path,
     pub(crate) roots: [PathBuf; 3],
+    pub(crate) links: SystemLinks,
     pub(crate) activity: &'a dyn Fn(&Path) -> orphans::Activity,
 }
 impl<'a> Context<'a> {
@@ -49,26 +50,34 @@ impl<'a> Context<'a> {
         Self {
             home,
             roots: application_roots(home),
+            links: SystemLinks::native(),
             activity: &orphans::process_activity,
         }
     }
-    fn inventory_roots(&self) -> io::Result<Vec<(PathBuf, Dir)>> {
-        self.roots
-            .iter()
-            .map(|p| {
-                scanner::open_verified_home(p)
-                    .map(|d| (p.clone(), d))
-                    .map_err(|e| {
-                        io::Error::new(
-                            e.kind(),
-                            format!(
-                                "{} okunamadı; eksik envanterle işlem yapılmaz.",
-                                p.display()
-                            ),
-                        )
-                    })
-            })
-            .collect()
+    fn inventory_roots(&self) -> io::Result<Roots> {
+        let open = |path: &PathBuf| {
+            scanner::open_verified_home(path)
+                .map(|dir| (path.clone(), dir))
+                .map_err(|e| {
+                    io::Error::new(
+                        e.kind(),
+                        format!(
+                            "{} okunamadı; eksik envanterle işlem yapılmaz.",
+                            path.display()
+                        ),
+                    )
+                })
+        };
+        let [shared, user, system] = &self.roots;
+        Ok(Roots {
+            shared: open(shared)?,
+            user: match open(user) {
+                Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+                opened => Some(opened?),
+            },
+            system: open(system)?,
+            links: self.links.clone(),
+        })
     }
     fn build(
         &self,
