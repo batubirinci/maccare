@@ -368,60 +368,63 @@ fn application_scan_reports_inspected_entries() {
 
 // --- arayüz iş parçacığını kilitlemeyen komutlar ---
 
-/// Tauri 2'de `async` olmayan komut ana iş parçacığında koşar: tarama sürerken pencere donar,
-/// ilerleme güncellenmez ve iptal düğmesi tıklanamaz. Tarama komutlarının hepsi `async`.
+/// Tauri 2'de `async` olmayan komut ana iş parçacığında koşar: o bitene kadar pencere donar,
+/// ilerleme güncellenmez ve iptal düğmesi tıklanamaz. Diskte gezen, temizleyen ya da ölçen komut
+/// bu yüzden `async`tir; listedekiler yalnız bir bayrağa bakar ya da kısa bir sistem çağrısı yapar.
 #[test]
-fn every_scan_command_runs_off_the_main_thread() {
-    const SOURCES: [(&str, &str, &str); 7] = [
-        (
-            include_str!("../src/tauri_commands/quick.rs"),
-            "fn start_quick_scan(",
-            "quick",
-        ),
-        (
-            include_str!("../src/tauri_commands/quick.rs"),
-            "fn start_deep_scan(",
-            "deep",
-        ),
-        (
-            include_str!("../src/tauri_commands/browser.rs"),
-            "fn scan_browser(",
-            "browser",
-        ),
-        (
-            include_str!("../src/tauri_commands/folders.rs"),
-            "fn scan_duplicates(",
-            "duplicates",
-        ),
-        (
-            include_str!("../src/tauri_commands/folders.rs"),
-            "fn scan_photos(",
-            "photos",
-        ),
-        (
-            include_str!("../src/tauri_commands/apps.rs"),
-            "fn scan_apps(",
-            "apps",
-        ),
-        (
-            include_str!("../src/tauri_commands/system.rs"),
-            "fn scan_startup(",
-            "startup",
-        ),
+fn only_short_commands_run_on_the_main_thread() {
+    const SHORT: [&str; 11] = [
+        "apply_tray_preference", // tepsi simgesi ana iş parçacığında kurulur
+        "begin_guided_scan",
+        "cancel_disk_map_scan",
+        "cancel_scan",
+        "cancel_security",
+        "get_battery",
+        "get_system_info",
+        "open_in_finder",
+        "open_system_settings",
+        "scan_progress",
+        "stop_guided_scan",
     ];
-    for (source, signature, name) in SOURCES {
-        let at = source
-            .find(signature)
-            .unwrap_or_else(|| panic!("{name}: {signature} bulunamadı"));
-        let before = &source[..at];
-        let attribute = before
-            .lines()
-            .rev()
-            .find(|line| line.trim_start().starts_with("#[tauri::command"))
-            .unwrap_or_else(|| panic!("{name}: komut özniteliği yok"));
-        let is_async = attribute.contains("(async)") || before.trim_end().ends_with("pub async");
-        assert!(is_async, "{name}: ana iş parçacığında koşuyor: {attribute}");
+    let mut folders = vec![Path::new(env!("CARGO_MANIFEST_DIR")).join("src/tauri_commands")];
+    let mut sources = Vec::new();
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                folders.push(path);
+            } else if path.extension().is_some_and(|extension| extension == "rs") {
+                sources.push(path);
+            }
+        }
     }
+    let (mut all, mut on_main_thread) = (Vec::new(), Vec::new());
+    for path in sources {
+        let source = std::fs::read_to_string(path).unwrap();
+        for command in source.split("\n#[tauri::command").skip(1) {
+            let (attribute, rest) = command.split_once(']').unwrap();
+            let (before_name, rest) = rest.split_once("fn ").unwrap();
+            let name = rest.split_once('(').unwrap().0.to_owned();
+            if !attribute.contains("async") && !before_name.contains("async ") {
+                on_main_thread.push(name.clone());
+            }
+            all.push(name);
+        }
+    }
+    on_main_thread.sort();
+    assert_eq!(on_main_thread, SHORT);
+
+    // Koruma gerçekten her komutu görüyor: `main.rs`te kayıtlı olanların tamamı.
+    let mut registered: Vec<&str> = include_str!("../src/main.rs")
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("tauri_commands::"))
+        .filter_map(|line| line.strip_suffix(','))
+        .filter(|path| !path.contains('('))
+        .filter_map(|path| path.rsplit("::").next())
+        .collect();
+    registered.sort_unstable();
+    all.sort();
+    assert_eq!(all, registered);
 }
 
 /// P13-E2: Tarayıcı taraması da tek etkin tarama yuvasından geçer (AGENTS.md), iptal edilebilir ve iptal edilen

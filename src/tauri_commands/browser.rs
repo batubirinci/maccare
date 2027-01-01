@@ -273,7 +273,7 @@ pub fn scan_browser(guide_id: Option<u64>) -> Result<BrowserScanDto, String> {
 }
 
 /// FE entry point: move the confirmed browser selection to Trash.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn clean_browser(
     selection: Vec<BrowserSelectionDto>,
     mode: Option<DisposalMode>,

@@ -263,7 +263,7 @@ pub fn set_startup_item_enabled(label: String, enabled: bool) -> Result<StartupT
     Ok(StartupToggleDto { label, enabled })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn get_trash_size() -> Result<TrashSizeDto, String> {
     let home = super::get_verified_home()?;
     trash_size_at(&home).map_err(|error| super::describe_error(&error))
