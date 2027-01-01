@@ -2530,52 +2530,6 @@ fn review_minor_fixes_hold() {
     assert!(!opening_tag(INDEX_HTML, "systemRootsList").contains("aria-live"));
 }
 
-/// Her temizlik akışı onay penceresinden seçilen biçimi komuta iletir.
-#[test]
-fn every_clean_flow_sends_the_chosen_mode() {
-    assert!(
-        APP_JS.matches("disposal: true").count() >= 7,
-        "Genel Bakış, Hızlı Temizlik, Tarayıcı, Çift, Fotoğraf, Çöp'ü boşalt, sistem konumu"
-    );
-    assert!(DISKMAP_JS.contains("disposal: true"));
-    for call in [
-        // Çöp'e taşıma FDA istemez: bu akışlar izin penceresinden geçmez (K9 kapısı yalnız 3 komut).
-        "invokeTauriDetailed('perform_quick_clean', { categories, mode, stateId: overviewScanStateId })",
-        "invokeTauriDetailed('perform_quick_clean', { categories: selected, mode, stateId: qcScanStateId })",
-        "invokeTauriDetailed('clean_browser', { selection, mode })",
-        "invokeTauriDetailed('clean_duplicates', { stateId, groups: selection, mode })",
-        "invokeTauriDetailed('uninstall_apps', { selection: [app.path], mode })",
-        "invokeWithPermission('clean_system_root', { root: row.root, items: row.items, mode })",
-        "invokeTauriDetailed('clean_photos'",
-        "invokeTauriDetailed('clean_app_leftovers'",
-    ] {
-        assert!(APP_JS.contains(call), "app.js {call} içermeli");
-    }
-    assert!(DISKMAP_JS.contains("ui().invokeTauriDetailed('trash_disk_map_items'"));
-    // Karakter sınırında kesilir: Türkçe çok baytlı harfte bayt dilimi panikler.
-    let after = |needle: &str| -> String {
-        APP_JS[APP_JS
-            .find(needle)
-            .unwrap_or_else(|| panic!("{needle} yok"))..]
-            .chars()
-            .take(200)
-            .collect()
-    };
-    assert!(
-        after("('clean_photos'").contains("mode"),
-        "fotoğraf temizliği biçimi iletmeli"
-    );
-    assert!(
-        after("('clean_app_leftovers'").contains("mode,"),
-        "kalıntı temizliği biçimi iletmeli"
-    );
-    assert!(
-        after("('clean_dev_projects'").contains("mode"),
-        "atıl proje temizliği biçimi iletmeli"
-    );
-    assert!(DISKMAP_JS.contains("entries.map((entry) => entry.segments), mode }"));
-}
-
 #[test]
 fn trash_card_offers_empty_and_system_roots_mark_admin_rows() {
     assert!(INDEX_HTML.contains("id=\"trashEmptyBtn\""));
