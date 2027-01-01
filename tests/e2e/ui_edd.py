@@ -665,7 +665,7 @@ def run_interaction_evals(browser: Any, base_url: str) -> list[str]:
     # The real Quick IPC sends category totals first; rows are loaded only after expansion.
     navigate_to(page, "view-hizli-temizlik", "Hızlı Temizlik")
     ensure_scanned(page, "view-hizli-temizlik", "qcScanBtn")
-    cache_rows = page.locator("details[data-qc-files='Caches']")
+    cache_rows = page.locator("#qcCacheFolders details[data-cache-files]").first
     cache_rows.locator("summary").click()
     target = cache_rows.locator("[data-quick-exclude]").first
     chosen = target.get_attribute("data-quick-exclude")

@@ -26,6 +26,7 @@ const SCREEN_MODULES = [
   'views-stats.js',
   'views-settings.js',
   'views-dev.js',
+  'views-caches.js',
 ];
 const appCoreJs = readFileSync(new URL('../../ui/app.js', import.meta.url), 'utf8');
 const appJs = [

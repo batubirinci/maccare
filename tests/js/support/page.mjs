@@ -81,6 +81,7 @@ function parseHtml(html, owner) {
   const top = new Parent(owner);
   const TOKEN = /<!--[\s\S]*?-->|<!doctype[^>]*>|<\/([\w-]+)\s*>|<([\w-]+)((?:[^>"']|"[^"]*"|'[^']*')*)>|[^<]+|</gi;
   let open = top;
+  html = html.replace(/\r\n?/g, '\n'); // HTML belirtimi: satır sonları okunurken birleştirilir.
   for (let token = TOKEN.exec(html); token; token = TOKEN.exec(html)) {
     const [all, closing, tag, attributes] = token;
     if (closing) {
@@ -243,7 +244,10 @@ class Element extends Parent {
   click() {
     if (this.disabled || this.closest('[inert]')) return;
     const box = this.localName === 'input' && this.type === 'checkbox';
-    if (box) this.checked = !this.checked;
+    if (box) {
+      this.checked = !this.checked;
+      this.indeterminate = false;
+    }
     const allowed = this.dispatchEvent(new PageEvent('click', { bubbles: true, detail: 1 }));
     if (box && !allowed) this.checked = !this.checked;
     else if (box) this.change();

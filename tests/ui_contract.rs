@@ -29,6 +29,8 @@ const APP_JS: &str = concat!(
     "\n",
     include_str!("../ui/views-dev.js"),
     "\n",
+    include_str!("../ui/views-caches.js"),
+    "\n",
     include_str!("../ui/views-maintenance.js"),
 );
 const DISKMAP_JS: &str = include_str!("../ui/diskmap.js");
@@ -1204,6 +1206,7 @@ fn csp_script_src_forbids_inline_scripts() {
         "views-stats.js",
         "views-settings.js",
         "views-dev.js",
+        "views-caches.js",
         "views-maintenance.js",
     ] {
         assert!(
@@ -2195,18 +2198,25 @@ fn row_select_helper_is_safe_and_keyboard_accessible() {
     assert!(APP_JS.contains("`${all ? 'Seçimi temizle' : 'Tümünü seç'} (${count})`"));
 }
 
-/// Faz 6 Hızlı Temizlik / Genel Bakış: boş, devre dışı ve kişisel kategoriler toplu seçilmez.
+/// Faz 6 Hızlı Temizlik / Genel Bakış: boş, devre dışı ve kişisel kategoriler toplu seçilmez;
+/// tanınmayan önbellek klasörleri de (davranışı `tests/js/cache_folders.test.mjs` yürütür).
 #[test]
 fn select_all_quick_clean_and_overview_pick_only_safe_boxes() {
+    let qc_all = js_function_body(APP_JS, "function qcAllBoxes(");
+    assert!(
+        qc_all.contains("qcLiveCards()"),
+        "yalnız dolu, görünür kartlar"
+    );
+    let ov_all = js_function_body(APP_JS, "function overviewAllBoxes(");
+    assert!(qc_all.contains("!box.disabled") && ov_all.contains("!box.disabled"));
     let qc = js_function_body(APP_JS, "function qcSelectableBoxes(");
-    assert!(qc.contains("qcLiveCards()"), "yalnız dolu, görünür kartlar");
-    assert!(qc.contains("!box.disabled"));
     let ov = js_function_body(APP_JS, "function overviewSelectableBoxes(");
+    assert!(qc.contains("qcAllBoxes()") && qc.contains("!box.dataset.byHand"));
+    assert!(ov.contains("overviewAllBoxes()") && ov.contains("!box.dataset.byHand"));
     assert!(
         ov.contains("!PERSONAL_CATEGORIES.includes("),
         "kişisel kategoriler dışarıda"
     );
-    assert!(ov.contains("!box.disabled"));
 }
 
 /// Faz 6 Tarayıcı: yalnız önbellek ve geçmiş; çerez kutusu ve kilitli/boş satırlar asla.
@@ -2503,7 +2513,7 @@ fn texts_are_mode_neutral_with_mode_specific_tails() {
     }
     // Üç kart rozeti üç ayrı, doğru anlam taşır (P14-E5): "işaretliyse temizlenir" totolojisi yok.
     for badge in [
-        "Kendiliğinden yeniden oluşur",
+        "Tanınanlar yeniden oluşur",
         "Eski tanılama kayıtları",
         "Derlemede yeniden oluşur",
     ] {
@@ -4648,7 +4658,7 @@ fn clearing_a_bulk_selection_clears_every_checked_box() {
 }
 
 /// P12-E6: Hızlı Temizlik sonucu da Genel Bakış gibi her kategorinin dosyalarını "Dosyaları gör" ile listeler;
-/// onaydan önce neyin gideceği görülebilir.
+/// onaydan önce neyin gideceği görülebilir. Önbelleğin dosyaları klasör satırlarındadır (`views-caches.js`).
 #[test]
 fn quick_clean_cards_list_their_files() {
     let render = js_function_body(APP_JS, "function renderQcResults(");

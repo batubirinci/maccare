@@ -190,14 +190,29 @@
   const review = (category, path, sizeBytes) => ({ category, path, sizeBytes });
   // Logs bilerek boş: boş kategori seçilemez olmalı.
   const QUICK_ITEMS = [
-    review('Caches', '~/Library/Caches/com.spotify.client', 1.2 * GB),
-    review('Caches', '~/Library/Caches/com.tinyspeck.slackmacgap', 640 * MB),
+    review('Caches', '~/Library/Caches/com.spotify.client/Data/blok-1.bin', 800 * MB),
+    review('Caches', '~/Library/Caches/com.spotify.client/Data/blok-2.bin', 400 * MB),
+    review('Caches', '~/Library/Caches/com.tinyspeck.slackmacgap/Cache.db', 640 * MB),
+    review('Caches', '~/Library/Caches/indirme.part', 12 * MB),
     review('Development', '~/Library/Caches/Homebrew/downloads/node.bottle.tar.gz', 2.1 * GB),
     review('Development', '~/Library/Developer/Xcode/DerivedData/MacCare-abc', 3.4 * GB),
     review('Development', '~/Library/Developer/CoreSimulator/Caches', 900 * MB),
     review('Development', '~/.cargo/registry/cache/serde.crate', 450 * MB),
     review('Development', '~/Library/pnpm/store/v3/files/00/blob', 1.6 * GB),
   ];
+  // Önbellekte dosya dosya temizlenen klasörlerin sahipleri; "." klasör dışındaki dosyalardır.
+  const CACHE_OWNERS = { 'com.spotify.client': 'Spotify', 'com.tinyspeck.slackmacgap': 'Slack' };
+  // Bütün olarak temizlenen klasörler: bilinen araç ya da MacCare'in tanımadığı klasör.
+  const WHOLE_CACHES = [
+    { key: 'CocoaPods', owner: 'CocoaPods', fileCount: 2431, totalBytes: 380 * MB, unchangedDays: 45 },
+    { key: 'proje-yedekleri', owner: null, fileCount: 120, totalBytes: 1.1 * GB, unchangedDays: 64 },
+    { key: 'com.kaldirilmis.uygulama', owner: null, fileCount: 18, totalBytes: 95 * MB, unchangedDays: 210 },
+  ];
+  const cachePath = (key) => (key === '.' ? '~/Library/Caches' : `~/Library/Caches/${key}`);
+  const cacheRowOf = ({ path }) => {
+    const inside = path.slice('~/Library/Caches/'.length).split('/');
+    return inside.length > 1 ? inside[0] : '.';
+  };
   const DEV_ROOTS = [
     {
       key: 'xcode_derived_data', label: 'Geliştirme: DerivedData', path: '~/Library/Developer/Xcode/DerivedData',
@@ -228,17 +243,31 @@
   let lastQuickItems = [];
   function quickScanResult(items) {
     quickStateId++;
-    items = items.filter((item) => !(prefs.excludedPaths || []).some((p) => item.path === p || item.path.startsWith(p + '/')));
+    const allowed = (path) => !(prefs.excludedPaths || []).some((p) => path === p || path.startsWith(p + '/'));
+    items = items.filter((item) => allowed(item.path));
     lastQuickItems = items;
+    const whole = WHOLE_CACHES.filter(({ key }) => allowed(cachePath(key)));
+    const byFile = new Map();
+    items.filter((item) => item.category === 'Caches').forEach((item) => {
+      const key = cacheRowOf(item);
+      const row = byFile.get(key) || { key, owner: CACHE_OWNERS[key] || null, fileCount: 0, totalBytes: 0, unchangedDays: null };
+      byFile.set(key, { ...row, fileCount: row.fileCount + 1, totalBytes: row.totalBytes + item.sizeBytes });
+    });
+    const cacheFolders = [...byFile.values()].map((row) => ({ ...row, whole: false }))
+      .concat(whole.map((row) => ({ ...row, whole: true })))
+      .map((row) => ({ ...row, path: cachePath(row.key) }))
+      .sort((a, b) => b.totalBytes - a.totalBytes);
     const categories = ['Caches', 'Logs', 'Development', 'Downloads', 'LargeFiles']
       .map((category) => {
-        const own = items.filter((item) => item.category === category);
-        return { category, itemCount: own.length, totalBytes: own.reduce((sum, item) => sum + item.sizeBytes, 0) };
+        const own = items.filter((item) => item.category === category).map((item) => item.sizeBytes)
+          .concat(category === 'Caches' ? whole.map((row) => row.totalBytes) : []);
+        return { category, itemCount: own.length, totalBytes: own.reduce((sum, bytes) => sum + bytes, 0) };
       })
       .filter((c) => c.itemCount > 0 || c.category === 'Logs');
     return {
-      totalItems: items.length, totalBytes: items.reduce((sum, item) => sum + item.sizeBytes, 0),
+      totalItems: categories.reduce((sum, c) => sum + c.itemCount, 0), totalBytes: categories.reduce((sum, c) => sum + c.totalBytes, 0),
       stateId: quickStateId, categories, issues: [], items: items.filter((i) => ['Downloads', 'LargeFiles'].includes(i.category)), devRoots: DEV_ROOTS,
+      cacheFolders, recentCacheFolders: 2, minimumAgeDays: prefs.quickCleanAgeDays,
     };
   }
   const cleanReport = (movedCount, freedBytes) => ({ movedCount, failedCount: 0, cancelledCount: 0, freedBytes, issues: [] });
@@ -417,9 +446,9 @@
       : { active: false, inspected: 0, elapsedMs: 0 }),
 
     async start_quick_scan() { return scanning(() => quickScanResult(QUICK_ITEMS)); },
-    async quick_files_page({ stateId, category, cursor }) {
+    async quick_files_page({ stateId, category, cursor, cacheFolder }) {
       if (stateId !== quickStateId) throw new Error('Tarama sonuçları güncel değil');
-      const rows = lastQuickItems.filter((i) => i.category === category);
+      const rows = lastQuickItems.filter((i) => i.category === category && (!cacheFolder || cacheRowOf(i) === cacheFolder));
       return { items: rows.slice(cursor, cursor + 100), nextCursor: cursor + 100 < rows.length ? cursor + 100 : null };
     },
     async start_deep_scan({ options }) {
@@ -428,10 +457,14 @@
         .concat(opts.downloads ? PERSONAL_ITEMS.downloads : [])
         .concat(opts.largeFiles ? PERSONAL_ITEMS.largeFiles : [])));
     },
-    async perform_quick_clean({ categories }) {
+    async perform_quick_clean({ categories, cacheFolders }) {
       await delay(400);
-      const moved = QUICK_ITEMS.filter((item) => (categories || []).includes(item.category));
-      return cleanReport(moved.length, moved.reduce((sum, item) => sum + item.sizeBytes, 0));
+      const chosen = new Set(categories.includes('Caches') ? cacheFolders : []);
+      const moved = lastQuickItems
+        .filter((item) => (item.category === 'Caches' ? chosen.has(cacheRowOf(item)) : categories.includes(item.category)))
+        .map((item) => item.sizeBytes)
+        .concat(WHOLE_CACHES.filter(({ key }) => chosen.has(key)).map((row) => row.totalBytes));
+      return cleanReport(moved.length, moved.reduce((sum, bytes) => sum + bytes, 0));
     },
     async scan_browser() { await delay(400); return { entries: BROWSER_ENTRIES, issues: [], inspected: 3 }; },
     async clean_browser({ selection }) { await delay(400); return cleanReport((selection || []).length, 0); },
