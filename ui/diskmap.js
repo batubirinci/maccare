@@ -20,7 +20,8 @@
   const LIST_PAGE = 300;
 
   const {
-    layoutCells, keyOf, isSelectable, normalizeSelection, selectAll, rangeSelect, selectionTotals, selectionOutside, tileAria, fitLabel,
+    layoutCells, keyOf, isSelectable, normalizeSelection, bulkSelectable, selectAll, rangeSelect, selectionTotals, selectionOutside, tileAria, fitLabel,
+    kindOfName, placeAt, selectionWarnings, visiblePlaces, placeMeasured, placeSizeText, placesSummary, swapLabel,
   } = window.MacCareDiskMapLogic;
   const BULK_WARN_COUNT = 100;
   const READONLY_MESSAGE = 'Bu disk yalnız analiz için açık: taşıma ve silme kapalı.';
@@ -36,6 +37,7 @@
     document: '#FFA770',
     archive: '#C7B6FF',
     code: '#9ED8A3',
+    disk: '#F2A7D0',
     package: '#8FB8FF',
     other: '#E6DFD2',
     folded: '#D9D2C5',
@@ -47,19 +49,10 @@
     document: 'Belge',
     archive: 'Arşiv',
     code: 'Kod ve derleme',
+    disk: 'Sanal disk',
     package: 'Uygulama ve paket',
     other: 'Diğer',
   };
-  const EXT_KIND = {
-    image: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'tiff', 'tif', 'heic', 'heif', 'raw', 'dng', 'svg', 'psd'],
-    video: ['mp4', 'mov', 'mkv', 'avi', 'webm', 'm4v', 'mts', 'wmv'],
-    audio: ['mp3', 'wav', 'aac', 'flac', 'm4a', 'ogg', 'aiff', 'alac'],
-    document: ['pdf', 'doc', 'docx', 'txt', 'md', 'rtf', 'odt', 'pages', 'xls', 'xlsx', 'numbers', 'ppt', 'pptx', 'key', 'csv'],
-    archive: ['zip', 'rar', '7z', 'tar', 'gz', 'bz2', 'xz', 'dmg', 'iso', 'pkg'],
-    code: ['rs', 'js', 'ts', 'py', 'swift', 'c', 'cpp', 'h', 'java', 'go', 'rb', 'json', 'toml', 'yaml', 'yml', 'html', 'css', 'o', 'a', 'rlib', 'wasm'],
-  };
-  const EXT_LOOKUP = new Map();
-  Object.keys(EXT_KIND).forEach((kind) => EXT_KIND[kind].forEach((ext) => EXT_LOOKUP.set(ext, kind)));
 
   const state = {
     scanId: null,
@@ -75,6 +68,7 @@
     node: null,
     topFiles: [],
     kinds: [],
+    places: [],
     selection: new Map(),
     tab: 'folders',
     hover: -1,
@@ -98,10 +92,13 @@
     if (node.kind === 'dir') return 'dir';
     if (node.kind === 'package') return 'package';
     if (node.kind === 'folded') return 'folded';
-    const name = String(node.name || '');
-    const dot = name.lastIndexOf('.');
-    const ext = dot > 0 ? name.slice(dot + 1).toLowerCase() : '';
-    return EXT_LOOKUP.get(ext) || 'other';
+    return kindOfName(node.name);
+  }
+
+  /** Haritadaki ad: tanınan klasörde okunur ad önce gelir ("Docker verileri · com.docker.docker"), dar karoda o kalır. */
+  function mapName(name, segments) {
+    const place = placeAt(segments, state.places);
+    return place ? `${place.title} · ${name}` : name;
   }
 
   function selectable(node) {
@@ -122,7 +119,7 @@
   function tileLabel(child, percent) {
     const kind = kindOf(child);
     const what = child.kind === 'dir' ? 'klasör' : (child.kind === 'package' ? 'paket' : (child.kind === 'folded' ? 'özet satırı' : (KIND_TITLES[kind] || 'dosya')));
-    return `${child.name}, ${bytes(child.allocated)}, yüzde ${percent}, ${what}${child.protected ? ', korunan konum' : ''}`;
+    return `${mapName(child.name, state.path.concat(child.name))}, ${bytes(child.allocated)}, yüzde ${percent}, ${what}${child.protected ? ', korunan konum' : ''}`;
   }
 
   function tileSvg(child, cell, order, selected, focusable) {
@@ -139,12 +136,12 @@
       const grand = child.children[g.index];
       const gw = Math.max(0, g.w);
       const gh = Math.max(0, g.h);
-      const gLabel = gw >= MIN_LABEL_W && gh >= MIN_LABEL_H ? `<text class="dm-nm" x="5" y="15">${esc(fitLabel(grand.name, gw - 10, LABEL_CHAR_PX))}</text>` : '';
+      const gLabel = gw >= MIN_LABEL_W && gh >= MIN_LABEL_H ? `<text class="dm-nm" x="5" y="15">${esc(fitLabel(mapName(grand.name, state.path.concat(child.name, grand.name)), gw - 10, LABEL_CHAR_PX))}</text>` : '';
       // İç içe <svg> kendi sınırında kırpar: uzun ad komşu hücreye taşmaz.
       inner.push(`<svg x="${g.x}" y="${g.y}" width="${gw}" height="${gh}"><rect width="${gw}" height="${gh}" fill="${KIND_COLORS[kindOf(grand)] || KIND_COLORS.other}" stroke="rgba(44,52,66,0.35)" stroke-width="1"></rect>${gLabel}</svg>`);
     });
     if (w >= 24 && h >= 22) inner.push(`<use class="dm-ico" href="#dm-i-${kind}" x="${x + 5}" y="${y + 4}" width="14" height="14"></use>`);
-    if (showName) inner.push(`<text class="dm-nm" x="${x + 23}" y="${y + 15}">${esc(fitLabel(child.name, w - 29 - (child.protected && w >= 40 ? 20 : 0), LABEL_CHAR_PX))}</text>`);
+    if (showName) inner.push(`<text class="dm-nm" x="${x + 23}" y="${y + 15}">${esc(fitLabel(mapName(child.name, state.path.concat(child.name)), w - 29 - (child.protected && w >= 40 ? 20 : 0), LABEL_CHAR_PX))}</text>`);
     if (showSize) inner.push(`<text class="dm-sz" x="${x + 5}" y="${y + 31}">${esc(bytes(child.allocated))} · %${percent}</text>`);
     const parts = [
       `<rect class="dm-tile-bg" x="${x}" y="${y}" width="${w}" height="${h}" rx="6" fill="${KIND_COLORS[kind] || KIND_COLORS.other}"></rect>`,
@@ -251,7 +248,7 @@
     const detail = child.kind === 'dir'
       ? `${child.files} dosya · ${child.dirs} klasör`
       : (child.kind === 'package' ? `paket · ${child.files} dosya` : (child.kind === 'folded' ? 'özet satırı' : 'dosya'));
-    tip.textContent = `${child.name} — ${bytes(child.allocated)} (${percentText(percent)}) · ${detail}`;
+    tip.textContent = `${mapName(child.name, state.path.concat(child.name))} — ${bytes(child.allocated)} (${percentText(percent)}) · ${detail}`;
     tip.removeAttribute('hidden');
     const box = svg.getBoundingClientRect();
     const wrapBox = svg.parentElement.getBoundingClientRect();
@@ -294,17 +291,20 @@
     const meta = isDir
       ? `${node.files} dosya`
       : (node.kind === 'package' ? 'paket' : (node.kind === 'folded' ? 'küçük dosyalar' : KIND_TITLES[kind] || 'dosya'));
+    const place = placeAt(segments, state.places, state.tab === 'top');
+    const placeLine = place ? `<p class="font-label-md text-label-md text-secondary font-bold truncate" title="${esc(place.title)}">${esc(place.title)}</p>` : '';
     const lockBadge = node.protected ? '<span class="material-symbols-outlined text-[16px] text-on-surface-variant" aria-label="Korunan konum" title="Korunan konum: hiçbir biçimde silinmez">lock</span>' : '';
     const checkbox = `<input type="checkbox" data-select="${index}" aria-label="${esc(node.name)} seç" class="w-6 h-6 accent-[#4ECDC4] border border-ink shrink-0" ${checked ? 'checked' : ''} ${canSelect ? '' : 'disabled'}>`;
     const drill = isDir ? `<button type="button" data-drill="${index}" aria-label="${esc(node.name)} klasörüne gir" class="w-7 h-7 rounded-lg border border-ink/30 hover:bg-canvas-soft flex items-center justify-center cursor-pointer shrink-0"><span class="material-symbols-outlined text-[16px]" aria-hidden="true">chevron_right</span></button>` : '';
     const exclude = (node.kind === 'folded' || node.protected) ? '' : `<button type="button" data-exclude="${index}" aria-label="${esc(node.name)} öğesini hariç tut" title="Hariç tut" class="w-7 h-7 rounded-lg border border-ink/30 hover:bg-canvas-soft flex items-center justify-center cursor-pointer shrink-0"><span class="material-symbols-outlined text-[16px]" aria-hidden="true">block</span></button>`;
     const reveal = node.kind === 'folded' ? '' : `<button type="button" data-reveal="${index}" aria-label="${esc(node.name)} öğesini Finder'da göster" class="w-7 h-7 rounded-lg border border-ink/30 hover:bg-canvas-soft flex items-center justify-center cursor-pointer shrink-0"><span class="material-symbols-outlined text-[16px]" aria-hidden="true">folder_open</span></button>`;
     return [
-      `<div role="listitem" data-row="${index}" class="dm-row${checked ? ' is-selected' : ''} flex items-center gap-2 p-2 rounded-xl border border-ink/15 bg-surface-container-lowest">`,
+      `<div role="listitem" data-row="${index}" class="dm-row${checked ? ' is-selected' : ''} flex shrink-0 items-center gap-2 p-2 rounded-xl border border-ink/15 bg-surface-container-lowest">`,
       checkbox,
       `<span class="w-7 h-7 rounded-lg border border-ink flex items-center justify-center shrink-0" style="background:${KIND_COLORS[kind] || KIND_COLORS.other};color:#2C3442"><svg class="dm-ico" width="16" height="16" aria-hidden="true" focusable="false"><use href="#dm-i-${kind}"></use></svg></span>`,
       '<div class="flex-1 min-w-0">',
       `<div class="flex items-center justify-between gap-2 min-w-0"><span class="flex items-center gap-1.5 min-w-0"><span class="font-body-sm text-body-sm text-on-surface font-bold truncate" title="${esc(node.name)}">${esc(node.name)}</span>${lockBadge}</span><span class="font-label-md text-label-md text-on-surface font-bold whitespace-nowrap shrink-0">${esc(bytes(node.allocated))}</span></div>`,
+      placeLine,
       `<div class="flex items-center gap-2 mt-0.5 min-w-0 overflow-hidden"><span class="dm-bar shrink-0" style="width:${percent.toFixed(1)}%"></span><span class="font-label-sm text-label-sm text-on-surface-variant uppercase whitespace-nowrap truncate">${percentText(percent)} · ${esc(meta)}</span></div>`,
       '</div>',
       drill,
@@ -391,9 +391,11 @@
     const entries = state.node ? currentChildren() : [];
     header.hidden = state.tab === 'kinds' || entries.length === 0;
     if (header.hidden) return;
-    // Toplu seçim kişisel ev klasörlerini (İndirilenler, Belgeler, …) içermez; tek tek seçilir.
-    const selectableEntries = entries.filter((entry) => selectable(entry.node) && !entry.node.personal);
-    const hasPersonal = entries.some((entry) => selectable(entry.node) && entry.node.personal);
+    const selectableEntries = bulkSelectable(entries, state.writable, state.places);
+    const outside = entries.filter((entry) => selectable(entry.node) && !selectableEntries.includes(entry));
+    const leftOut = [];
+    if (outside.some((entry) => entry.node.personal)) leftOut.push('kişisel klasörler');
+    if (outside.some((entry) => !entry.node.personal)) leftOut.push('uygulama verisi içerenler');
     const selected = selectableEntries.filter((entry) => state.selection.has(keyOf(entry.segments))).length;
     box.disabled = state.busy || selectableEntries.length === 0;
     box.checked = selectableEntries.length > 0 && selected === selectableEntries.length;
@@ -409,7 +411,7 @@
       const base = truncated
         ? `Tek tık seçer · çift tık klasöre girer · yalnız yüklü ${selectableEntries.length} öğe seçilir ("Tüm öğeleri göster" ile gerisini yükle).`
         : 'Tek tık seçer · çift tık klasöre girer';
-      hint.textContent = hasPersonal ? `${base} · Kişisel klasörler toplu seçime dahil değildir.` : base;
+      hint.textContent = leftOut.length ? `${base} · Toplu seçime girmez: ${leftOut.join(', ')}.` : base;
     }
   }
 
@@ -481,9 +483,12 @@
     if (result.added) parts.push(`${result.added} öğe seçildi`);
     if (result.absorbed) parts.push(`${result.absorbed} alt öğe üst klasöre katıldı`);
     if (result.blocked && result.blocked.length) parts.push(`${result.blocked.length} öğe, seçili üst klasörün içinde olduğu için eklenmedi`);
-    const skippedOther = (result.skippedProtected || 0) - (result.skippedPersonal || 0);
+    const skippedOther = (result.skippedProtected || 0) - (result.skippedPersonal || 0) - (result.skippedManaged || 0);
     if (skippedOther > 0) parts.push(`${skippedOther} korunan veya özet satırı atlandı`);
-    if (result.skippedPersonal) parts.push(`${result.skippedPersonal} kişisel klasör toplu seçime dahil değil; tek tek seçebilirsiniz`);
+    const leftOut = [];
+    if (result.skippedPersonal) leftOut.push(`${result.skippedPersonal} kişisel klasör`);
+    if (result.skippedManaged) leftOut.push(`uygulama verisi içeren ${result.skippedManaged} öğe`);
+    if (leftOut.length) parts.push(`${leftOut.join(' ve ')} toplu seçime dahil değil; tek tek seçebilirsiniz`);
     return parts.join(' · ');
   }
 
@@ -532,7 +537,7 @@
     const key = keyOf(entry.segments);
     const anchor = state.anchorKey ? entries.findIndex((item) => keyOf(item.segments) === state.anchorKey) : -1;
     if (event.shiftKey && anchor >= 0 && anchor !== index) {
-      applySelection(rangeSelect(entries, anchor, index, state.writable, state.selection));
+      applySelection(rangeSelect(entries, anchor, index, state.writable, state.selection, state.places));
       return;
     }
     if (event.detail >= 2 && entry.node.kind === 'dir') {
@@ -551,7 +556,7 @@
   function selectAllVisible() {
     const entries = currentChildren();
     if (!entries.length || state.busy) return;
-    applySelection(selectAll(entries, state.writable, state.selection));
+    applySelection(selectAll(entries, state.writable, state.selection, state.places));
   }
 
   function deselectVisible() {
@@ -571,6 +576,14 @@
   /* ----------------------------------------------------------------------
    * IPC: tarama, çocuklar, taşıma, Finder
    * ---------------------------------------------------------------------- */
+  /** Sekme listesiyle birlikte değişir: satır tıklamaları `state.tab`e göre okunur. */
+  function showTab(tab) {
+    state.tab = tab;
+    state.listLimit = LIST_PAGE;
+    renderTabs();
+    renderList();
+  }
+
   async function loadNode(segments, limit, animate = false) {
     const scanId = state.scanId;
     const revision = state.exclusionRevision;
@@ -617,6 +630,72 @@
     announce(`Klasöre girildi: ${name}, ${currentChildren().length} öğe`);
   }
 
+  /* ----------------------------------------------------------------------
+   * Tanınan klasörler bölümü: ad, boyut, içerik ve küçültme yolu. Yalnız bilgi verir; komut kopyalanır, çalıştırılmaz.
+   * ---------------------------------------------------------------------- */
+  const PLACE_BUTTON = 'dm-volume-action rounded-xl border-2 border-ink bg-surface-container-lowest text-on-surface px-3 py-1.5 font-label-sm text-label-sm font-bold cursor-pointer';
+
+  function placeHtml(place, index) {
+    const where = `${state.displayRoot}${place.path.map((segment) => `/${segment}`).join('')}`;
+    const unread = place.incomplete
+      ? `<p class="font-body-sm text-body-sm maccare-measure"><strong>${placeMeasured(place) ? 'Tam ölçülemedi:</strong> klasörün bir kısmı' : 'Ölçülemedi:</strong> klasör'} okunamadı. Çoğu zaman Sistem Ayarları → Gizlilik ve Güvenlik → Tam Disk Erişimi'nde MacCare'i açıp yeniden taramak yeter.</p>`
+      : '';
+    const command = place.command
+      ? `<code class="font-mono text-body-sm px-2 py-0.5 rounded-lg border border-ink/30 bg-canvas">${esc(place.command)}</code><button type="button" data-place-copy="${index}" aria-label="Kopyala: ${esc(place.command)}" class="${PLACE_BUTTON}">Kopyala</button>`
+      : '';
+    // Ölçülemeyen klasör ağaçta yoktur: haritada gösterilecek bir yeri olmaz.
+    const open = place.path.length && placeMeasured(place)
+      ? `<button type="button" data-place-open="${index}" aria-label="Haritada göster: ${esc(place.title)}" class="${PLACE_BUTTON}">Haritada göster</button>`
+      : '';
+    // Satır bir `section`: kopyalama uyarısı (`showInlineAlert`) en yakın section'a, yani bu satıra konur.
+    return [
+      '<li><section class="flex flex-col gap-1.5 p-3 rounded-xl border border-ink/15">',
+      `<div class="flex items-baseline justify-between gap-2 flex-wrap"><h3 class="font-body-md text-body-md font-bold">${esc(place.title)}</h3><span class="font-label-lg text-label-lg font-bold whitespace-nowrap">${esc(placeSizeText(place, bytes))}</span></div>`,
+      `<p class="font-body-sm text-body-sm text-on-surface-variant">${place.path.length ? '' : 'Taradığınız konum bu klasörde: '}${esc(where)}</p>`,
+      `<p class="font-body-sm text-body-sm maccare-measure">${esc(place.what)}</p>`,
+      `<p class="font-body-sm text-body-sm maccare-measure"><strong>Yer açmak için:</strong> ${esc(place.advice)}</p>`,
+      unread,
+      command || open ? `<div class="flex items-center gap-2 flex-wrap">${command}${open}</div>` : '',
+      '</section></li>',
+    ].join('');
+  }
+
+  function renderPlaces() {
+    const shown = visiblePlaces(state.places);
+    $('dmKnownPanel').hidden = shown.length === 0;
+    $('dmKnownSummary').textContent = shown.length ? placesSummary(shown, bytes) : 'Tanınan klasörler';
+    const html = shown.map(placeHtml).join('');
+    $('dmKnownRows').innerHTML = html;
+  }
+
+  /** Komutu panoya koyar. Pano kapalıysa komut seçili bırakılır ki ⌘C ile alınabilsin. */
+  async function copyCommand(button) {
+    const code = button.parentElement.querySelector('code');
+    const selection = window.getSelection();
+    let copied = true;
+    try {
+      await navigator.clipboard.writeText(code.textContent);
+    } catch (error) {
+      selection.selectAllChildren(code);
+      copied = document.execCommand('copy');
+      if (copied) selection.removeAllRanges();
+    }
+    if (copied) {
+      ui().motion.buttonResult(button, true, { label: 'Kopyalandı ✓' });
+      announce('Komut kopyalandı');
+    } else {
+      ui().motion.showInlineAlert(button, 'Kopyalanamadı. Komut seçili: ⌘C ile kopyalayın.', 'warning', 8000);
+    }
+  }
+
+  /** Klasörü haritada açar; içine girilemeyeni (paket) bulunduğu klasörde gösterir. */
+  async function showPlace(place) {
+    if (state.busy) return;
+    showTab('folders');
+    await drill(place.folder ? place.path : place.path.slice(0, -1));
+    $('dmBreadcrumb').scrollIntoView({ block: 'start' });
+  }
+
   function resetResults() {
     state.selection = new Map();
     state.anchorKey = '';
@@ -627,6 +706,8 @@
     state.path = [];
     state.topFiles = [];
     state.kinds = [];
+    state.places = [];
+    renderPlaces();
     state.hover = -1;
     resetSpace();
     ui().resetScanFlow(PANE);
@@ -695,8 +776,10 @@
       if (id !== state.scanId || state.busy) return;
       if (!result.ok || !result.data) { status.textContent = 'Alan bilgisi okunamadı. Disk değişmiş veya çıkarılmış olabilir.'; return; }
       const r = result.data, list = $('dmSpaceMetrics');
+      // Takas yalnız başlangıç diskinde vardır; başka diskte satırı hiç yazılmaz.
+      const swap = Number.isSafeInteger(r.swap) ? [[swapLabel(r.swap, r.unaccounted), r.swap]] : [];
       for (const [label, value] of [['Toplam kapasite', r.total], ['Birimde kullanılan', r.used],
-        ['Seçilen konumda taranan', r.scanned], ['Tarama dışında kalan fark', r.unaccounted],
+        ['Seçilen konumda taranan', r.scanned], ['Tarama dışında kalan fark', r.unaccounted], ...swap,
         ['Geri kazanılabilir (tahmin)', r.purgeableEstimate]]) {
         const pair = document.createElement('div'), key = document.createElement('dt'), v = document.createElement('dd');
         key.textContent = label;
@@ -766,6 +849,9 @@
       state.path = [];
       state.topFiles = data.topFiles || [];
       state.kinds = data.kinds || [];
+      state.places = data.knownPlaces || [];
+      $('dmKnownPanel').open = false;
+      renderPlaces();
       state.issues = data.issues || [];
       state.selection = new Map();
       state.anchorKey = '';
@@ -793,7 +879,7 @@
     let total = 0;
     entries.forEach((entry) => { total += entry.bytes; });
     const hasDir = entries.some((entry) => entry.isDir);
-    const warnings = [];
+    const warnings = selectionWarnings(entries, state.places);
     if (hasDir) warnings.push('Klasörler tüm içerikleriyle birlikte temizlenir.');
     if (entries.length >= BULK_WARN_COUNT) warnings.push(`Çok sayıda öğe seçili (${entries.length}). Listeyi gözden geçirdiğinizden emin olun.`);
     const details = entries.slice(0, 20).map((entry) => `${state.displayRoot}/${entry.segments.join('/')}`);
@@ -823,6 +909,8 @@
       state.selection = new Map();
       if (report.root) state.root = report.root;
       if (Array.isArray(report.kinds)) state.kinds = report.kinds;
+      if (Array.isArray(report.knownPlaces)) state.places = report.knownPlaces;
+      renderPlaces();
       const movedCount = report.movedCount || 0;
       const issues = Array.isArray(report.issues) ? report.issues : [];
       const notes = Array.isArray(report.notes) ? report.notes : [];
@@ -941,6 +1029,12 @@
     });
     $('dmRevealBtn')?.addEventListener('click', () => reveal(state.path, $('dmRevealBtn')));
     $('dmTrashBtn')?.addEventListener('click', () => trashSelected($('dmTrashBtn')));
+    $('dmKnownRows')?.addEventListener('click', (event) => {
+      const copy = event.target.closest('[data-place-copy]');
+      const open = event.target.closest('[data-place-open]');
+      if (copy) copyCommand(copy);
+      else if (open) showPlace(visiblePlaces(state.places)[Number(open.dataset.placeOpen)]);
+    });
 
     $('dmBreadcrumb')?.addEventListener('click', (event) => {
       const button = event.target.closest('[data-depth]');
@@ -948,12 +1042,7 @@
       drill(state.path.slice(0, Number(button.dataset.depth)));
     });
     document.querySelectorAll('#dmTabs [data-tab]').forEach((tab) => {
-      tab.addEventListener('click', () => {
-        state.tab = tab.dataset.tab || 'folders';
-        state.listLimit = LIST_PAGE;
-        renderTabs();
-        renderList();
-      });
+      tab.addEventListener('click', () => showTab(tab.dataset.tab || 'folders'));
     });
 
     const list = $('dmList');

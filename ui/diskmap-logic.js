@@ -16,6 +16,30 @@
   const INNER_MAX = 24;
   const INNER_MIN_W = 90;
   const INNER_MIN_H = 60;
+  /** Tanınan klasörler bölümünde gösterilen en küçük boyut (Finder birimi). */
+  const PLACE_MIN_BYTES = 100_000_000;
+
+  // Dosya türleri: Rust `KIND_EXTENSIONS` ile aynı tablo (`tests/disk_map.rs` ikisini karşılaştırır).
+  const KIND_EXTENSIONS = {
+    image: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'tiff', 'tif', 'heic', 'heif', 'raw', 'dng', 'svg', 'psd'],
+    video: ['mp4', 'mov', 'mkv', 'avi', 'webm', 'm4v', 'mts', 'wmv'],
+    audio: ['mp3', 'wav', 'aac', 'flac', 'm4a', 'ogg', 'aiff', 'alac'],
+    document: ['pdf', 'doc', 'docx', 'txt', 'md', 'rtf', 'odt', 'pages', 'xls', 'xlsx', 'numbers', 'ppt', 'pptx', 'key', 'csv'],
+    archive: ['zip', 'rar', '7z', 'tar', 'gz', 'bz2', 'xz', 'dmg', 'iso', 'pkg'],
+    code: ['rs', 'js', 'ts', 'py', 'swift', 'c', 'cpp', 'h', 'java', 'go', 'rb', 'json', 'toml', 'yaml', 'yml', 'html', 'css', 'o', 'a', 'rlib', 'wasm'],
+    disk: ['img', 'qcow2', 'vmdk', 'vdi', 'vhd', 'vhdx', 'hds'],
+  };
+  const EXT_LOOKUP = new Map();
+  Object.keys(KIND_EXTENSIONS).forEach((kind) => KIND_EXTENSIONS[kind].forEach((ext) => EXT_LOOKUP.set(ext, kind)));
+
+  /** Dosya adının (ya da yolunun) türü. `.raw` bir fotoğraf biçimidir; Docker'ın diski ve `*.img.raw` ise sanal disktir. */
+  function kindOfName(name) {
+    const text = String(name || '').toLowerCase();
+    const lower = text.slice(text.lastIndexOf('/') + 1);
+    if (lower === 'docker.raw' || lower.endsWith('.img.raw')) return 'disk';
+    const dot = lower.lastIndexOf('.');
+    return (dot > 0 && EXT_LOOKUP.get(lower.slice(dot + 1))) || 'other';
+  }
 
   /* ----------------------------------------------------------------------
    * Squarified treemap (Bruls, Huizing, van Wijk). items: [{value, ...}]
@@ -176,21 +200,110 @@
     return result;
   }
 
+  /* ----------------------------------------------------------------------
+   * Tanınan klasörler (Rust `known_places`). place: KnownPlaceDto; `path` taranan köke göredir,
+   * kök o klasörün kendisi ya da içi ise boştur.
+   * ---------------------------------------------------------------------- */
+  /** Öğe klasörün kendisi ('self'), içinde ('inside') ya da onu içeren bir üst klasör ('contains'); ilgisizse null. */
+  function placeRelation(segments, placePath) {
+    const common = Math.min(segments.length, placePath.length);
+    for (let i = 0; i < common; i += 1) if (segments[i] !== placePath[i]) return null;
+    if (segments.length === placePath.length) return 'self';
+    return segments.length > placePath.length ? 'inside' : 'contains';
+  }
+
+  /** Öğenin tanınan klasörü; `inside` verilirse içindeki dosya da klasörün adıyla anılır. */
+  function placeAt(segments, places, inside = false) {
+    return (places || []).find((place) => {
+      const relation = placeRelation(segments, place.path);
+      return relation === 'self' || (inside && relation === 'inside');
+    }) || null;
+  }
+
+  /** Öğe, kendi aracının yönettiği bir klasöre dokunuyor mu (kendisi, içi ya da onu içeren klasör). */
+  function touchesManaged(segments, places) {
+    return (places || []).some((place) => place.managed && placeRelation(segments, place.path));
+  }
+
+  /**
+   * "Tümünü seç", ⌘A ve Shift aralığına girebilen öğeler. Kişisel ev klasörleri (İndirilenler, Belgeler, …)
+   * ve kendi aracının yönettiği klasörler girmez; ikisi de tek tek tıklanınca seçilir.
+   */
+  function bulkSelectable(entries, writable, places) {
+    return entries.filter((entry) => isSelectable(entry.node, writable) && !entry.node.personal && !touchesManaged(entry.segments, places));
+  }
+
   /** entries: [{ node, segments }] (görünen liste). Seçilemeyenler atlanır ve sayılır. */
-  function selectAll(entries, writable, selection) {
-    // Kişisel ev klasörleri (İndirilenler, Belgeler, …) toplu seçime girmez; tek tek tıklanınca seçilir.
-    const selectable = entries.filter((entry) => isSelectable(entry.node, writable) && !entry.node.personal);
-    const result = normalizeSelection(selection, selectable, writable);
-    result.skippedProtected = entries.length - selectable.length;
-    result.skippedPersonal = entries.filter((entry) => isSelectable(entry.node, writable) && entry.node.personal).length;
+  function selectAll(entries, writable, selection, places = []) {
+    const allowed = entries.filter((entry) => isSelectable(entry.node, writable));
+    const result = normalizeSelection(selection, bulkSelectable(entries, writable, places), writable);
+    result.skippedPersonal = allowed.filter((entry) => entry.node.personal).length;
+    result.skippedManaged = allowed.filter((entry) => !entry.node.personal && touchesManaged(entry.segments, places)).length;
+    result.skippedProtected = entries.length - allowed.length + result.skippedPersonal + result.skippedManaged;
     return result;
   }
 
   /** Shift+tık: anchor ile index arasındaki (kapsayıcı) aralığı seçer. */
-  function rangeSelect(entries, anchor, index, writable, selection) {
+  function rangeSelect(entries, anchor, index, writable, selection, places = []) {
     const lo = Math.max(0, Math.min(anchor, index));
     const hi = Math.min(entries.length - 1, Math.max(anchor, index));
-    return selectAll(entries.slice(lo, hi + 1), writable, selection);
+    return selectAll(entries.slice(lo, hi + 1), writable, selection, places);
+  }
+
+  /**
+   * Onay penceresinin uyarıları: seçim kendi aracının yönettiği bir klasöre dokunuyorsa adı ve ne gideceği,
+   * ardından sanal disk dosyaları. entries: seçimin değerleri (`entryOf`). Klasörün içindeki sanal disk onun
+   * bütün verisidir (Docker.raw); başka her parça ayrı anlatılır: eksilen klasörü aracı açamayabilir.
+   */
+  function selectionWarnings(entries, places) {
+    const leaf = (entry) => entry.segments[entry.segments.length - 1];
+    const isDisk = (entry) => !entry.isDir && kindOfName(leaf(entry)) === 'disk';
+    const managed = (places || []).filter((place) => place.managed);
+    const touched = managed.filter((place) => entries.some((entry) => placeRelation(entry.segments, place.path)));
+    const warnings = touched.map((place) => {
+      const related = (relation) => entries.filter((entry) => placeRelation(entry.segments, place.path) === relation);
+      const [parent] = related('contains');
+      if (parent) return `"${leaf(parent)}" klasörünün içinde ${place.title} var: ${place.loss}`;
+      const parts = related('inside');
+      if (related('self').length || parts.some(isDisk)) return `${place.title} seçili: ${place.loss}`;
+      const which = parts.length === 1 ? `bir parçası seçili ("${leaf(parts[0])}")` : `${parts.length} parçası seçili`;
+      return `${place.title} klasörünün ${which}: kalanı da kullanılamaz hâle gelebilir. Bütünü silinirse ${place.loss}`;
+    });
+    if (visiblePlaces(touched).length) warnings.push('Nasıl küçültüleceği "Tanınan klasörler" bölümünde yazar.');
+    const disks = entries.filter((entry) => isDisk(entry) && !touchesManaged(entry.segments, managed));
+    if (disks.length) {
+      warnings.push(`${disks.length === 1 ? `Sanal disk dosyası seçili (${leaf(disks[0])})` : `${disks.length} sanal disk dosyası seçili`}: içindeki sistem ve dosyalar da gider.`);
+    }
+    return warnings;
+  }
+
+  /** Bölümde gösterilenler: büyükten küçüğe, küçükler hariç; okunamayan gizlenmez, boyutu bilinmediği için sonda durur. */
+  function visiblePlaces(places) {
+    return (places || [])
+      .filter((place) => place.incomplete || place.allocated >= PLACE_MIN_BYTES)
+      .sort((a, b) => b.allocated - a.allocated);
+  }
+
+  /** Boyutu (en azından bir kısmı) ölçülebildi mi; ölçülemeyen klasör haritada yer almaz. */
+  function placeMeasured(place) {
+    return !place.incomplete || place.allocated > 0;
+  }
+
+  function placeSizeText(place, formatBytes) {
+    if (!placeMeasured(place)) return 'okunamadı';
+    return `${place.incomplete ? 'en az ' : ''}${formatBytes(place.allocated)}`;
+  }
+
+  /** Kapalı bölümün başlığı: en büyük iki klasör boyutuyla, kalanı sayıyla. */
+  function placesSummary(shown, formatBytes) {
+    const parts = shown.slice(0, 2).map((place) => `${place.title} ${placeSizeText(place, formatBytes)}`);
+    if (shown.length > 2) parts.push(`${shown.length - 2} klasör daha`);
+    return `Tanınan klasörler: ${parts.join(' · ')}`;
+  }
+
+  /** Alan özetindeki takas satırı. Kopya (klon) dosyalar iki kez sayılınca fark takastan küçük kalabilir. */
+  function swapLabel(swap, unaccounted) {
+    return Number.isSafeInteger(unaccounted) && swap <= unaccounted ? 'Takas alanı (bu farkın içinde)' : 'Takas alanı';
   }
 
   function selectionTotals(selection) {
@@ -247,9 +360,19 @@
     isSelectable,
     coveringKey,
     normalizeSelection,
+    bulkSelectable,
     selectAll,
     rangeSelect,
     selectionTotals,
     selectionOutside,
+    kindOfName,
+    placeRelation,
+    placeAt,
+    selectionWarnings,
+    visiblePlaces,
+    placeMeasured,
+    placeSizeText,
+    placesSummary,
+    swapLabel,
   };
 });

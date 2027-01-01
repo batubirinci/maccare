@@ -797,7 +797,9 @@ fn states_notes_and_hints_say_plainly_what_they_do() {
     assert!(APP_JS.contains("Temizlenecek tarayıcı verisi bulunamadı"));
     assert!(APP_JS.contains("Seçili konumda fotoğraf bulunamadı"));
     // İzin penceresi: kapsam cümlesi ve yeniden başlatma ipucu baştan.
-    assert!(APP_JS.contains("yalnız Çöp Sepeti için kullanır"));
+    // Tam Disk Erişimi klasör bazında verilmez: açıkken Disk Haritası da daha çok klasör okur, metin bunu saklamaz.
+    assert!(APP_JS.contains("Disk Haritası da"));
+    assert!(!APP_JS.contains("yalnız Çöp Sepeti için kullanır"));
     assert!(APP_JS.contains("yeniden açmanız gerekebilir"));
 }
 

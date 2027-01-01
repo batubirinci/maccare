@@ -6,7 +6,7 @@
  * Sayfa açıldıktan sonra (tarayıcı konsolu / javascript_tool / browser_evaluate):
  *   const s = document.createElement('script'); s.src = '/tools/ui-preview-stub.js'; document.head.appendChild(s);
  * Senaryo (sonraki "Haritayı Çıkar" taramasında geçerli):
- *   window.__MC_STUB__.setScenario('full' | 'single' | 'empty' | 'protected' | 'readonly' | 'many' | 'deep' | 'bulk')
+ *   window.__MC_STUB__.setScenario('full' | 'single' | 'empty' | 'protected' | 'readonly' | 'many' | 'deep' | 'bulk' | 'tools')
  *
  * Disk Haritası, Hızlı Temizlik/Genel Bakış, Tarayıcı, Çift Dosyalar ve Fotoğraflar komutlarını; Çöp'ü boşalt,
  * yönetici izni (helper_status/register/unregister), sistem konumları ve Ayarlar tercihlerini taklit eder
@@ -32,10 +32,11 @@
     document: ['pdf', 'doc', 'docx', 'txt'],
     archive: ['zip', 'tar', 'gz', 'iso', 'dmg'],
     code: ['rs', 'js', 'o'],
+    disk: ['raw', 'qcow2'],
   };
   const KIND_TITLE = {
     image: 'Görsel', video: 'Video', audio: 'Müzik', document: 'Belge',
-    archive: 'Arşiv', code: 'Kod ve derleme', package: 'Uygulama ve paket', other: 'Diğer',
+    archive: 'Arşiv', code: 'Kod ve derleme', disk: 'Sanal disk', package: 'Uygulama ve paket', other: 'Diğer',
   };
 
   function diskKind(node) {
@@ -64,6 +65,8 @@
   }
   const dir = (name, children) => recount(Object.assign(make(name, 'dir', 0), { children }));
   const lock = (node) => { node.protected = true; node.children.forEach(lock); return node; };
+  // Arka uç gibi: `~/Library` ve ev altındaki noktalı klasörlerin yalnız kendisi kilitlidir, içleri değil.
+  const lockSelf = (node) => { node.protected = true; return node; };
 
   const SCENARIOS = {
     full: () => dir('~', [
@@ -105,7 +108,79 @@
     ))),
     // kökte 150 dosya: ilk yüklemede 60 satır + "… diğer 90 öğe" özet satırı; "Tüm öğeleri göster" + tümünü seç + 100+ öğe uyarısı
     bulk: () => dir('~', Array.from({ length: 150 }, (_, i) => file(`dosya-${String(i + 1).padStart(3, '0')}.bin`, (150 - i) * 3 * MB))),
+    // tanınan klasörler (KNOWN_PLACES): aracının yönettikleri, Hızlı Temizlik'in temizlediği, okunamayan, adı tanınmayan sanal disk
+    tools: () => dir('~', [
+      lockSelf(dir('Library', [
+        dir('Containers', [
+          dir('com.docker.docker', [dir('Data', [file('Docker.raw', 15.6 * GB)]), file('settings.json', 2 * MB)]),
+          dir('com.apple.mail', [file('zarflar.db', 400 * MB)]),
+        ]),
+        dir('Developer', [
+          dir('CoreSimulator', [dir('Devices', [file('7B1C0F.bin', 8.1 * GB), file('A90F22.bin', 5.6 * GB)])]),
+          dir('Xcode', [dir('DerivedData', [file('Uygulama.o', 3.2 * GB)])]),
+        ]),
+        dir('Caches', [file('com.spotify.client', 1.2 * GB)]),
+      ])),
+      lockSelf(dir('.claude', [dir('projects', [file('oturum.jsonl', 2.4 * GB)]), file('history.jsonl', 40 * MB)])),
+      dir('Pictures', [pkg('Fotoğraflar Arşivi.photoslibrary', 6.3 * GB)]),
+      dir('Sanal Makineler', [file('ubuntu.qcow2', 9 * GB)]),
+      dir('Projeler', [dir('maccare', [file('target', 7 * GB)]), file('yedek.zip', 1 * GB)]),
+      file('rapor.pdf', 200 * MB),
+    ]),
   };
+
+  // Arka uç `known_places` gibi; metinler src/scanner/disk_map/known_places.rs'den birkaç örnek. Boyut ağaçtan gelir,
+  // ağaçta olmayan `unreadable` kayıt "okunamadı" görünür.
+  const KNOWN_PLACES = [
+    {
+      key: 'docker', title: 'Docker verileri', path: ['Library', 'Containers', 'com.docker.docker'], managed: true,
+      what: "Docker'ın imajları, kapsayıcıları, birimleri ve derleme önbelleği tek bir sanal disk dosyasında durur.",
+      loss: 'imajlar, kapsayıcılar ve birimler (veritabanları dahil) gider.',
+      advice: "Önce derleme önbelleğini aşağıdaki komutla silin, kullanmadığınız imajları Docker Desktop'ta kaldırın. Docker'ı kaldırdıysanız klasörün kendisini de silebilirsiniz.",
+      command: 'docker builder prune',
+    },
+    {
+      key: 'simulators', title: 'Xcode simülatörleri', path: ['Library', 'Developer', 'CoreSimulator', 'Devices'], managed: true,
+      what: "Xcode'un sanal iPhone, iPad ve diğer aygıtları, içlerindeki uygulamalar ve verilerle birlikte.",
+      loss: 'simülatörlere kurduğunuz uygulamalar ve verileri gider.',
+      advice: "Kullanmadığınız simülatörü Xcode'un aygıt penceresinden silin (sürüme göre Device Hub ya da Devices and Simulators). İndirdiğiniz eski iOS sürümleri ayrı durur; onları Xcode → Settings → Components'ten kaldırın.",
+      command: null,
+    },
+    {
+      key: 'claude_history', title: 'Claude Code geçmişi', path: ['.claude', 'projects'], managed: true,
+      what: 'Claude Code oturumlarının kayıtları ve proje belleği.',
+      loss: 'eski oturumlar ve proje belleği gider, o oturumlara devam edilemez.',
+      advice: 'Claude Code ayarlarında cleanupPeriodDays değerini düşürün; masaüstü uygulamasının oturumları için desktopSessionCleanupPeriodDays değerini de girin. Eski kayıtlar sonra kendiliğinden silinir.',
+      command: null,
+    },
+    {
+      key: 'photos', title: 'Fotoğraflar arşivi', path: ['Pictures', 'Fotoğraflar Arşivi.photoslibrary'], managed: true, incomplete: true,
+      what: 'Fotoğraflar uygulamasındaki bütün fotoğraf ve videolarınız.',
+      loss: 'içindeki bütün fotoğraf ve videolar gider.',
+      advice: "Arşivi harici bir diske taşıyın, Fotoğraflar'da yeni yerini açın ve ancak ondan sonra eski kopyayı silin.",
+      command: null,
+    },
+    {
+      key: 'xcode_derived', title: 'Geliştirme: DerivedData', path: ['Library', 'Developer', 'Xcode', 'DerivedData'], managed: false,
+      what: 'Xcode ara derleme dosyaları; bir sonraki derlemede yeniden üretilir.', loss: '',
+      advice: 'Hızlı Temizlik ekranındaki "Geliştirme artıkları" buradaki eski dosyaları temizler; kaç günden eskileri alacağını Ayarlar\'daki "Hızlı Temizlik yaşı" belirler.', command: null,
+    },
+    {
+      key: 'ios_backups', title: 'iPhone ve iPad yedekleri', path: ['Library', 'Application Support', 'MobileSync'], managed: true, unreadable: true,
+      what: "Bu Mac'e alınmış iPhone ve iPad yedekleri.",
+      loss: 'bu yedeklerden geri yükleme yapılamaz.',
+      advice: "Aygıtı bağlayın, Finder'da seçin ve Genel sekmesindeki Yedeklemeleri Yönet'ten gereksiz olanı silin.",
+      command: null,
+    },
+  ];
+  function knownPlaces() {
+    if (state.scenario !== 'tools') return [];
+    return KNOWN_PLACES.flatMap(({ unreadable = false, incomplete = false, ...place }) => {
+      const hit = find(place.path);
+      if (!hit && !unreadable) return [];
+      return [{ ...place, allocated: hit ? hit.node.allocated : 0, folder: !!hit && hit.node.kind === 'dir', incomplete: incomplete || !hit }];
+    }).sort((a, b) => b.allocated - a.allocated);
+  }
 
   const state = { scenario: 'full', root: null, scanId: 0, cancelled: false };
   const scenarioBuilder = () => SCENARIOS[state.scenario === 'readonly' ? 'full' : state.scenario];
@@ -499,13 +574,14 @@
     },
     get_disk_volume_space({scanId}) {
       if (scanId !== state.scanId) throw new Error('Tarama durumu bulunamadı');
-      return { total: 160 * GB, used: 100 * GB, scanned: 24 * GB, unaccounted: 76 * GB,
+      return { total: 160 * GB, used: 100 * GB, scanned: 24 * GB, unaccounted: 76 * GB, swap: state.volume ? null : 14 * GB,
         purgeableEstimate: 12 * GB, apfs: true, snapshots: ['2026-10-03 01:02:03', '2026-10-02 01:02:03'] };
     },
     async start_disk_map_scan(args) {
       state.cancelled = false;
       state.root = scenarioBuilder()();
       state.scanId += 1;
+      state.volume = !!args?.volume;
       const channel = args && args.onProgress;
       for (let step = 1; step <= 5; step += 1) {
         await delay(160);
@@ -518,7 +594,7 @@
       return {
         scanId: state.scanId, rootPath: args?.volume ? args.folder : '/Users/demo', displayRoot: args?.volume ? args.folder : '~', rootIsHome: !args?.volume,
         writable: !args?.volume && state.scenario !== 'readonly',
-        root: toDto(state.root, 1, 60), topFiles, kinds, issues: [], entries: 11500, elapsedMs: 800,
+        root: toDto(state.root, 1, 60), topFiles, kinds, knownPlaces: knownPlaces(), issues: [], entries: 11500, elapsedMs: 800,
       };
     },
 
@@ -543,7 +619,7 @@
         report.freedBytes += hit.node.allocated;
       });
       recount(state.root);
-      return Object.assign(report, { root: toDto(state.root, 1, 60), kinds: summary().kinds });
+      return Object.assign(report, { root: toDto(state.root, 1, 60), kinds: summary().kinds, knownPlaces: knownPlaces() });
     },
 
     async scan_dev_projects({ path }) {

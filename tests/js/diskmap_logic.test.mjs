@@ -7,6 +7,8 @@ const require = createRequire(import.meta.url);
 const {
   squarify, keyOf, layoutCells, isSelectable, coveringKey,
   normalizeSelection, selectAll, rangeSelect, selectionTotals,
+  kindOfName, placeRelation, placeAt, bulkSelectable, selectionWarnings, visiblePlaces, placeMeasured, placeSizeText, placesSummary,
+  swapLabel,
 } = require('../../ui/diskmap-logic.js');
 
 const area = (c) => c.w * c.h;
@@ -320,4 +322,115 @@ test('fitLabel: sığmayan ad uzantısını korur (P11-E8)', () => {
   assert.equal(fitLabel('.gizli-klasor-adi', 70, 7), '.gizli-kl…');
   // Uzantıya yer kalmıyorsa eski davranış.
   assert.equal(fitLabel('uzun-ad.markdown', 35, 7), 'uzun…');
+});
+
+/* ------------------------------------------------ tanınan klasörler (plan 2027-01-01) */
+const DOCKER = { key: 'docker', title: 'Docker verileri', loss: 'imajlar ve veritabanları gider.', managed: true, folder: true, incomplete: false, path: ['Library', 'Containers', 'com.docker.docker'], allocated: 15_600_000_000 };
+const NPM = { key: 'npm', title: 'npm Önbelleği', loss: '', managed: false, folder: true, incomplete: false, path: ['.npm', '_cacache'], allocated: 900_000_000 };
+const PHOTOS = { key: 'photos', title: 'Fotoğraflar arşivi', loss: 'fotoğraflarınız gider.', managed: true, folder: false, incomplete: true, path: ['Pictures', 'Photos Library.photoslibrary'], allocated: 0 };
+const at = (...segments) => ({ segments, name: segments[segments.length - 1], bytes: 1, isDir: true });
+const listed = (...segments) => ({ node: { name: segments[segments.length - 1], kind: 'dir', protected: false, allocated: 1 }, segments });
+
+test('placeRelation: kendisi, içi, onu içeren ve ilgisiz', () => {
+  const place = DOCKER.path;
+  assert.equal(placeRelation(['Library', 'Containers', 'com.docker.docker'], place), 'self');
+  assert.equal(placeRelation(['Library', 'Containers', 'com.docker.docker', 'Data'], place), 'inside');
+  assert.equal(placeRelation(['Library', 'Containers'], place), 'contains');
+  assert.equal(placeRelation(['Library', 'Containers', 'com.docker.docker2'], place), null);
+  assert.equal(placeRelation(['Downloads'], place), null);
+  // Kök bu klasörün kendisi ya da içi: yol boştur, seçilen her şey içindedir.
+  assert.equal(placeRelation(['Data'], []), 'inside');
+});
+
+test('placeAt: satırda yalnız klasörün kendisi, istenirse içindeki dosya da adlandırılır', () => {
+  const inside = DOCKER.path.concat('Data', 'Docker.raw');
+  assert.equal(placeAt(DOCKER.path, [NPM, DOCKER]).key, 'docker');
+  assert.equal(placeAt(inside, [NPM, DOCKER]), null);
+  assert.equal(placeAt(inside, [NPM, DOCKER], true).key, 'docker');
+  assert.equal(placeAt(['Library'], [NPM, DOCKER], true), null);
+});
+
+test('selectAll / rangeSelect: aracının yönettiği klasör toplu seçime girmez, tek tıkla seçilir', () => {
+  const entries = [listed('Library', 'Containers'), listed('Library', 'Containers', 'com.docker.docker'), listed('Downloads2'), listed('.npm', '_cacache')];
+  const all = selectAll(entries, true, new Map(), [DOCKER, NPM]);
+  assert.deepEqual([...all.selection.keys()], ['Downloads2', '.npm/_cacache'], 'Hızlı Temizlik önbelleği serbesttir');
+  assert.equal(all.skippedManaged, 2, 'kendisi ve onu içeren klasör');
+  const range = rangeSelect(entries, 0, 3, true, new Map(), [DOCKER, NPM]);
+  assert.deepEqual([...range.selection.keys()], ['Downloads2', '.npm/_cacache']);
+  assert.deepEqual(bulkSelectable(entries, true, [DOCKER]).map((e) => e.segments[0]), ['Downloads2', '.npm']);
+  const one = normalizeSelection(new Map(), [entries[1]], true);
+  assert.equal(one.added, 1, 'tek tık engellenmez');
+  // Tanınan yer verilmezse eski davranış aynen kalır.
+  assert.equal(selectAll(entries, true, new Map()).selection.size, 3);
+  assert.equal(selectAll(entries, true, new Map()).skippedManaged, 0);
+});
+
+test('selectionWarnings: seçim adıyla ve kaybıyla söylenir, üst klasör de', () => {
+  assert.deepEqual(selectionWarnings([at(...DOCKER.path)], [DOCKER, NPM]), [
+    'Docker verileri seçili: imajlar ve veritabanları gider.',
+    'Nasıl küçültüleceği "Tanınan klasörler" bölümünde yazar.',
+  ]);
+  const parent = selectionWarnings([at('Library', 'Containers')], [DOCKER]);
+  assert.equal(parent[0], '"Containers" klasörünün içinde Docker verileri var: imajlar ve veritabanları gider.');
+  // Okunamayan klasör de taşınır: uyarı boyuta bağlı değildir.
+  assert.match(selectionWarnings([at('Pictures')], [PHOTOS])[0], /Fotoğraflar arşivi var/);
+  assert.deepEqual(selectionWarnings([at('.npm', '_cacache'), at('Downloads')], [DOCKER, NPM]), []);
+});
+
+test('selectionWarnings: klasörün bir parçası, tamamı seçilmiş gibi anlatılmaz', () => {
+  const [part] = selectionWarnings([at(...DOCKER.path, 'log')], [DOCKER]);
+  assert.equal(part, 'Docker verileri klasörünün bir parçası seçili ("log"): kalanı da kullanılamaz hâle gelebilir. Bütünü silinirse imajlar ve veritabanları gider.');
+  const [parts] = selectionWarnings([at(...DOCKER.path, 'log'), at(...DOCKER.path, 'Data')], [DOCKER]);
+  assert.match(parts, /^Docker verileri klasörünün 2 parçası seçili: kalanı da/);
+  // Docker'ın bütün verisi tek bir sanal disk dosyasındadır: o dosya seçiliyse kayıp bütündür.
+  const raw = { segments: DOCKER.path.concat('Data', 'Docker.raw'), name: 'Docker.raw', bytes: 1, isDir: false };
+  assert.equal(selectionWarnings([at(...DOCKER.path, 'log'), raw], [DOCKER])[0], 'Docker verileri seçili: imajlar ve veritabanları gider.');
+});
+
+test('selectionWarnings: kullanıcıyı yalnız ekranda olan bölüme yollar', () => {
+  const small = { ...DOCKER, allocated: 5_000_000 };
+  assert.deepEqual(selectionWarnings([at(...DOCKER.path)], [small, NPM]), ['Docker verileri seçili: imajlar ve veritabanları gider.']);
+});
+
+test('swapLabel: fark takastan küçükse takas "farkın içinde" denmez', () => {
+  assert.equal(swapLabel(14e9, 60e9), 'Takas alanı (bu farkın içinde)');
+  assert.equal(swapLabel(14e9, 3e9), 'Takas alanı');
+  assert.equal(swapLabel(14e9, null), 'Takas alanı');
+});
+
+test('selectionWarnings: sanal disk dosyası adıyla söylenir, tanınan klasörde yinelenmez', () => {
+  const disk = { segments: ['VM', 'ubuntu.qcow2'], name: 'VM/ubuntu.qcow2', bytes: 1, isDir: false };
+  const one = selectionWarnings([disk], [DOCKER]);
+  assert.equal(one.length, 1);
+  assert.match(one[0], /ubuntu\.qcow2/);
+  assert.doesNotMatch(one[0], /VM\//);
+  const two = selectionWarnings([disk, { ...disk, segments: ['VM', 'win.vmdk'] }], []);
+  assert.match(two[0], /^2 sanal disk/);
+  const docker = { segments: DOCKER.path.concat('Docker.raw'), name: 'Docker.raw', bytes: 1, isDir: false };
+  assert.equal(selectionWarnings([docker], [DOCKER]).filter((w) => /anal disk/.test(w)).length, 0);
+  assert.equal(selectionWarnings([{ ...disk, isDir: true }], []).length, 0, 'klasör adı dosya türü değildir');
+});
+
+test('visiblePlaces / placesSummary: büyükten küçüğe, küçükler gizli, okunamayan gizlenmez', () => {
+  const size = (bytes) => `${Math.round(bytes / 1e8) / 10} GB`;
+  const tiny = { ...NPM, key: 'yarn', title: 'Yarn Önbelleği', allocated: 5_000_000 };
+  const partial = { ...DOCKER, key: 'ollama', title: 'Ollama modelleri', incomplete: true, allocated: 2_000_000_000 };
+  const shown = visiblePlaces([tiny, PHOTOS, NPM, partial, DOCKER]);
+  assert.deepEqual(shown.map((p) => p.key), ['docker', 'ollama', 'npm', 'photos']);
+  assert.equal(placeSizeText(DOCKER, size), '15.6 GB');
+  assert.equal(placeSizeText(partial, size), 'en az 2 GB');
+  assert.equal(placeSizeText(PHOTOS, size), 'okunamadı');
+  assert.deepEqual([DOCKER, partial, PHOTOS].map(placeMeasured), [true, true, false]);
+  assert.equal(placesSummary(shown, size), 'Tanınan klasörler: Docker verileri 15.6 GB · Ollama modelleri en az 2 GB · 2 klasör daha');
+  assert.equal(placesSummary([PHOTOS], size), 'Tanınan klasörler: Fotoğraflar arşivi okunamadı');
+  assert.deepEqual(visiblePlaces(undefined), []);
+});
+
+test('kindOfName: sanal diskler ayrı türdür, fotoğraf raw dosyası görsel kalır', () => {
+  for (const name of ['Docker.raw', 'ubuntu.qcow2', 'disk.img.raw', 'WIN.VMDK']) assert.equal(kindOfName(name), 'disk', name);
+  assert.equal(kindOfName('Library/Containers/Docker.raw'), 'disk', 'Büyük Dosyalar sekmesi yolun tamamını verir');
+  assert.equal(kindOfName('IMG_0042.raw'), 'image');
+  assert.equal(kindOfName('film.mp4'), 'video');
+  assert.equal(kindOfName('.raw'), 'other');
+  assert.equal(kindOfName('Makefile'), 'other');
 });

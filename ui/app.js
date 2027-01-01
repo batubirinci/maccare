@@ -1135,7 +1135,7 @@
   const PERMISSION_KINDS = {
     fda: {
       title: 'Tam Disk Erişimi gerekiyor',
-      reason: 'Çöp Sepeti\'nin içeriğini ölçmek ve boşaltmak için macOS, MacCare\'e Tam Disk Erişimi verilmesini istiyor. MacCare bu izni yalnız Çöp Sepeti için kullanır.',
+      reason: 'Çöp Sepeti\'nin içeriğini ölçmek ve boşaltmak için macOS, MacCare\'e Tam Disk Erişimi verilmesini istiyor. İzin açıkken, siz tarama başlattığınızda Disk Haritası da daha çok klasörü ölçebilir.',
       hint: 'Sistem Ayarları → Gizlilik ve Güvenlik → Tam Disk Erişimi\'nde MacCare\'i açın; izin gelince işlem kendiliğinden sürer. İzin verdikten sonra MacCare\'i yeniden açmanız gerekebilir.',
       open: () => invokeTauriDetailed('open_system_settings', { pane: 'fullDiskAccess' }),
       status: 'check_full_disk_access',

@@ -38,7 +38,7 @@ listesi içermez.
 |---|---|
 | Genel Bakış | Hızlı tarama veya Derin Analiz; sonuçları kategori kategori seçip Çöp Sepeti'ne taşıma. Derin Analiz isteğe bağlı olarak eski İndirilenler'i (≥ 30 gün) ve büyük dosyaları (≥ 500 MiB; Masaüstü, Belgeler, Filmler) da listeler |
 | Hızlı Temizlik | `~/Library` önbellekleri, günlükler ve geliştirme artıkları (ör. Xcode DerivedData); Çöp Sepeti boyutunu ölçme ve boşaltma; Sistem konumları (`/Library/Caches`, `/Library/Logs`, harici disk Çöp Sepetleri) yetkili yardımcıyla |
-| Disk Haritası | Seçilen klasörün SVG ağaç haritası ve listesi; içine inme, büyük dosyalar ve türler sekmeleri, tek tık seç / çift tık gir, ⌘A, Shift ile aralık seçimi |
+| Disk Haritası | Seçilen klasörün SVG ağaç haritası ve listesi; içine inme, büyük dosyalar ve türler sekmeleri, tek tık seç / çift tık gir, ⌘A, Shift ile aralık seçimi; Docker, simülatörler ve benzeri araç klasörlerini adıyla tanır, ne tuttuklarını ve nasıl küçültüleceklerini söyler |
 | Tarayıcı Temizliği | Safari, Chrome ve Firefox önbellek, geçmiş ve çerez dosyaları; çerezler varsayılan olarak seçilmez, açık tarayıcının dosyaları kilitlenir |
 | Çift Dosyalar | Seçilen klasörde BLAKE3 ile içerik eşleşmesi; her grupta bir kopya ("Bunu sakla") her zaman kalır |
 | Fotoğraflar | Seçilen klasörde benzer seri çekimler (dHash), bulanık, karanlık ve ekran görüntüsü adayları |
@@ -50,8 +50,9 @@ listesi içermez.
 
 Disk Haritası, Hızlı Temizlik, Genel Bakış, Tarayıcı, Çift Dosyalar ve Fotoğraflar'da
 satıra dokunarak seçim ve "Tümünü seç (N)" vardır. Toplu seçim yalnız güvenli öğeleri
-kapsar (korunan konumlar, boş kategoriler, çerezler, kilitli tarayıcı dosyaları ve
-"saklanacak" kopya dışarıda kalır) ve hiçbir zaman onay penceresini atlamaz.
+kapsar (korunan konumlar, kendi uygulamasının yönettiği klasörler, boş kategoriler,
+çerezler, kilitli tarayıcı dosyaları ve "saklanacak" kopya dışarıda kalır) ve hiçbir
+zaman onay penceresini atlamaz.
 
 ## Güvenlik modeli
 

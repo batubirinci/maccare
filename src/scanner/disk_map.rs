@@ -21,6 +21,8 @@ use serde::{Deserialize, Serialize};
 
 use super::selected::{SelectedRoot, is_package};
 
+pub mod known_places;
+
 /// Dizin başına tek tek listelenen dosya sayısı; kalanı `Folded` düğümde toplanır.
 pub const FILES_PER_DIR: usize = 200;
 /// İlerleme bildirimi sıklığı (girdi sayısı).
@@ -162,8 +164,27 @@ pub struct Progress {
 pub struct DiskTree {
     pub root: DiskNode,
     pub issues: Vec<String>,
+    /// Var olan ama (tümüyle) okunamayan klasörler, köke göre adlarıyla: boyutları eksiktir.
+    pub unreadable: Vec<Vec<String>>,
     pub entries: u64,
     pub cancelled: bool,
+}
+
+impl DiskTree {
+    /// Remove a cleaned item from the tree, and with it the unreadable folders it took along.
+    pub fn remove(&mut self, segments: &[String]) -> Option<DiskNode> {
+        let removed = self.root.remove(segments)?;
+        self.unreadable.retain(|path| !path.starts_with(segments));
+        Some(removed)
+    }
+}
+
+/// Names of a root-relative path, as the tree spells them.
+fn names_of(relative: &Path) -> Vec<String> {
+    relative
+        .iter()
+        .map(|name| name.to_string_lossy().into_owned())
+        .collect()
 }
 
 struct Frame {
@@ -201,6 +222,7 @@ fn pop_frame(stack: &mut Vec<Frame>, root_slot: &mut Option<DiskNode>) {
 }
 
 /// Size-only, read-only traversal of a package (`.app`, `.photoslibrary`, …).
+/// Returns false when part of it could not be read, so its size is a lower bound.
 #[allow(clippy::too_many_arguments)]
 fn sum_package(
     dir: &Dir,
@@ -211,25 +233,33 @@ fn sum_package(
     issues: &mut Vec<String>,
     entries_seen: &mut u64,
     depth: usize,
-) {
+) -> bool {
     if depth > PACKAGE_MAX_DEPTH {
-        return;
+        return false;
     }
     let read = match dir.read_dir(".") {
         Ok(read) => read,
         Err(error) => {
             issues.push(format!("{}: {error}", node.name));
-            return;
+            return false;
         }
     };
+    let mut complete = true;
     for entry in read {
         if cancelled.load(Ordering::Relaxed) {
-            return;
+            return complete;
         }
-        let Ok(entry) = entry else { continue };
-        let name = entry.file_name();
-        let Ok(meta) = dir.symlink_metadata(&name) else {
+        let Ok(entry) = entry else {
+            complete = false;
             continue;
+        };
+        let name = entry.file_name();
+        let meta = match dir.symlink_metadata(&name) {
+            Ok(meta) => meta,
+            Err(error) => {
+                complete &= error.kind() == std::io::ErrorKind::NotFound;
+                continue;
+            }
         };
         *entries_seen += 1;
         if meta.file_type().is_symlink() || meta.dev() != device {
@@ -241,7 +271,7 @@ fn sum_package(
                 && opened.dev() == meta.dev()
                 && opened.ino() == meta.ino()
             {
-                sum_package(
+                complete &= sum_package(
                     &child,
                     device,
                     node,
@@ -251,6 +281,8 @@ fn sum_package(
                     entries_seen,
                     depth + 1,
                 );
+            } else {
+                complete = false;
             }
         } else if meta.is_file() {
             if meta.nlink() > 1 && !seen_links.insert((meta.dev(), meta.ino())) {
@@ -262,6 +294,7 @@ fn sum_package(
             node.reclaimable += super::reclaimable_bytes(&meta);
         }
     }
+    complete
 }
 
 /// Build the size tree under `root`. Never follows symlinks, never crosses the
@@ -277,6 +310,7 @@ pub fn scan_tree(
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_else(|| root.path.display().to_string());
     let mut issues = Vec::new();
+    let mut unreadable: Vec<Vec<String>> = Vec::new();
     let mut seen_links: HashSet<(u64, u64)> = HashSet::new();
     let mut entries_seen: u64 = 0;
     let mut bytes_seen: u64 = 0;
@@ -298,6 +332,7 @@ pub fn scan_tree(
             return DiskTree {
                 root: root_node,
                 issues,
+                unreadable: vec![Vec::new()],
                 entries: 0,
                 cancelled: false,
             };
@@ -322,6 +357,7 @@ pub fn scan_tree(
                 Ok(entry) => entry,
                 Err(error) => {
                     issues.push(format!("{}: {error}", frame.relative.display()));
+                    unreadable.push(names_of(&frame.relative));
                     continue;
                 }
             };
@@ -331,6 +367,10 @@ pub fn scan_tree(
                 Ok(meta) => meta,
                 Err(error) => {
                     issues.push(format!("{}: {error}", relative.display()));
+                    // Bu arada silinen öğe boyutu eksik bırakmaz.
+                    if error.kind() != std::io::ErrorKind::NotFound {
+                        unreadable.push(names_of(&frame.relative));
+                    }
                     continue;
                 }
             };
@@ -357,7 +397,7 @@ pub fn scan_tree(
                                 metadata.ino(),
                             );
                             node.modified = modified_of(&metadata);
-                            sum_package(
+                            if !sum_package(
                                 &package_dir,
                                 root.device,
                                 &mut node,
@@ -366,7 +406,9 @@ pub fn scan_tree(
                                 &mut issues,
                                 &mut entries_seen,
                                 0,
-                            );
+                            ) {
+                                unreadable.push(names_of(&relative));
+                            }
                             bytes_seen += node.allocated;
                             frame.node.logical += node.logical;
                             frame.node.allocated += node.allocated;
@@ -375,40 +417,37 @@ pub fn scan_tree(
                             frame.node.dirs += 1;
                             frame.node.children.push(node);
                         }
-                        Err(error) => issues.push(format!("{}: {error}", relative.display())),
+                        Err(error) => {
+                            issues.push(format!("{}: {error}", relative.display()));
+                            unreadable.push(names_of(&relative));
+                        }
                     }
                     continue;
                 }
-                match frame.dir.open_dir(&name) {
-                    Ok(child) => match child.metadata(".") {
-                        Ok(opened)
-                            if opened.dev() == metadata.dev() && opened.ino() == metadata.ino() =>
-                        {
-                            match child.read_dir(".") {
-                                Ok(entries) => {
-                                    let mut node = DiskNode::new(
-                                        display,
-                                        NodeKind::Dir,
-                                        metadata.dev(),
-                                        metadata.ino(),
-                                    );
-                                    node.modified = modified_of(&metadata);
-                                    new_frame = Some(Frame {
-                                        dir: child,
-                                        entries,
-                                        node,
-                                        relative,
-                                    });
-                                }
-                                Err(error) => {
-                                    issues.push(format!("{}: {error}", relative.display()))
-                                }
-                            }
-                        }
-                        Ok(_) => issues.push(format!("{}: dizin değişti", relative.display())),
-                        Err(error) => issues.push(format!("{}: {error}", relative.display())),
-                    },
-                    Err(error) => issues.push(format!("{}: {error}", relative.display())),
+                let opened = frame.dir.open_dir(&name).and_then(|child| {
+                    let meta = child.metadata(".")?;
+                    if (meta.dev(), meta.ino()) != (metadata.dev(), metadata.ino()) {
+                        return Err(std::io::Error::other("dizin değişti"));
+                    }
+                    let entries = child.read_dir(".")?;
+                    Ok((child, entries))
+                });
+                match opened {
+                    Ok((dir, entries)) => {
+                        let mut node =
+                            DiskNode::new(display, NodeKind::Dir, metadata.dev(), metadata.ino());
+                        node.modified = modified_of(&metadata);
+                        new_frame = Some(Frame {
+                            dir,
+                            entries,
+                            node,
+                            relative,
+                        });
+                    }
+                    Err(error) => {
+                        issues.push(format!("{}: {error}", relative.display()));
+                        unreadable.push(names_of(&relative));
+                    }
                 }
             } else if metadata.is_file() {
                 if metadata.nlink() > 1 && !seen_links.insert((metadata.dev(), metadata.ino())) {
@@ -442,6 +481,7 @@ pub fn scan_tree(
     DiskTree {
         root: root_node,
         issues,
+        unreadable,
         entries: entries_seen,
         cancelled: was_cancelled,
     }
@@ -504,44 +544,82 @@ pub enum DiskKind {
     Document,
     Archive,
     Code,
+    Disk,
     Package,
     Other,
 }
 
+/// File extension → kind. `ui/diskmap-logic.js` carries the same table for the map's colours;
+/// `tests/disk_map.rs` compares the two.
+pub const KIND_EXTENSIONS: &[(DiskKind, &[&str])] = &[
+    (
+        DiskKind::Image,
+        &[
+            "png", "jpg", "jpeg", "gif", "webp", "bmp", "tiff", "tif", "heic", "heif", "raw",
+            "dng", "svg", "psd",
+        ],
+    ),
+    (
+        DiskKind::Video,
+        &["mp4", "mov", "mkv", "avi", "webm", "m4v", "mts", "wmv"],
+    ),
+    (
+        DiskKind::Audio,
+        &["mp3", "wav", "aac", "flac", "m4a", "ogg", "aiff", "alac"],
+    ),
+    (
+        DiskKind::Document,
+        &[
+            "pdf", "doc", "docx", "txt", "md", "rtf", "odt", "pages", "xls", "xlsx", "numbers",
+            "ppt", "pptx", "key", "csv",
+        ],
+    ),
+    (
+        DiskKind::Archive,
+        &[
+            "zip", "rar", "7z", "tar", "gz", "bz2", "xz", "dmg", "iso", "pkg",
+        ],
+    ),
+    (
+        DiskKind::Code,
+        &[
+            "rs", "js", "ts", "py", "swift", "c", "cpp", "h", "java", "go", "rb", "json", "toml",
+            "yaml", "yml", "html", "css", "o", "a", "rlib", "wasm",
+        ],
+    ),
+    (
+        DiskKind::Disk,
+        &["img", "qcow2", "vmdk", "vdi", "vhd", "vhdx", "hds"],
+    ),
+];
+
 impl DiskKind {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Video,
         Self::Image,
         Self::Audio,
         Self::Document,
         Self::Archive,
         Self::Code,
+        Self::Disk,
         Self::Package,
         Self::Other,
     ];
 
     pub fn of_name(name: &str) -> Self {
-        let extension = Path::new(name)
+        // `.raw` bir fotoğraf biçimidir; Docker'ın diski ve `*.img.raw` ise sanal disktir.
+        let lower = name.to_ascii_lowercase();
+        if lower == "docker.raw" || lower.ends_with(".img.raw") {
+            return Self::Disk;
+        }
+        let extension = Path::new(&lower)
             .extension()
             .and_then(|e| e.to_str())
-            .map(|e| e.to_ascii_lowercase())
             .unwrap_or_default();
-        match extension.as_str() {
-            "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "tiff" | "tif" | "heic" | "heif"
-            | "raw" | "dng" | "svg" | "psd" => Self::Image,
-            "mp4" | "mov" | "mkv" | "avi" | "webm" | "m4v" | "mts" | "wmv" => Self::Video,
-            "mp3" | "wav" | "aac" | "flac" | "m4a" | "ogg" | "aiff" | "alac" => Self::Audio,
-            "pdf" | "doc" | "docx" | "txt" | "md" | "rtf" | "odt" | "pages" | "xls" | "xlsx"
-            | "numbers" | "ppt" | "pptx" | "key" | "csv" => Self::Document,
-            "zip" | "rar" | "7z" | "tar" | "gz" | "bz2" | "xz" | "dmg" | "iso" | "pkg" => {
-                Self::Archive
-            }
-            "rs" | "js" | "ts" | "py" | "swift" | "c" | "cpp" | "h" | "java" | "go" | "rb"
-            | "json" | "toml" | "yaml" | "yml" | "html" | "css" | "o" | "a" | "rlib" | "wasm" => {
-                Self::Code
-            }
-            _ => Self::Other,
-        }
+        KIND_EXTENSIONS
+            .iter()
+            .find(|(_, extensions)| extensions.contains(&extension))
+            .map_or(Self::Other, |(kind, _)| *kind)
     }
 
     pub const fn title(self) -> &'static str {
@@ -552,6 +630,7 @@ impl DiskKind {
             Self::Document => "Belge",
             Self::Archive => "Arşiv",
             Self::Code => "Kod ve derleme",
+            Self::Disk => "Sanal disk",
             Self::Package => "Uygulama ve paket",
             Self::Other => "Diğer",
         }
