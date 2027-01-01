@@ -9,6 +9,7 @@ pub mod photos;
 pub mod roots;
 pub mod selected;
 pub mod trash_probe;
+mod tree;
 
 use std::{
     path::{Component, Path, PathBuf},

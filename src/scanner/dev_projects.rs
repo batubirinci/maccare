@@ -7,20 +7,19 @@
 //! eksiksiz okunamayan proje atıl sayılmaz.
 
 use std::{
-    collections::HashSet,
-    ffi::{OsStr, OsString},
     io,
     path::{Path, PathBuf},
-    sync::atomic::{AtomicBool, Ordering},
+    sync::atomic::AtomicBool,
     time::{Duration, SystemTime},
 };
 
-use cap_std::fs::{Dir, Metadata, MetadataExt};
+use cap_std::fs::Dir;
 
 use super::{
-    held_bytes, open_components, open_listed,
+    open_components, open_listed,
     roots::SafetyTier,
     selected::{SelectedRoot, is_package},
+    tree::{Activity, Content, Listed, TreeReader, modified},
 };
 
 /// Proje ararken inilen derinlik. Bir projenin ya da deponun içinde sınır yoktur: son
@@ -120,35 +119,7 @@ pub struct DevProjectScan {
     pub inspected: usize,
 }
 
-/// Bir ağacın en yeni dosyası; `complete` değilse ağaçta okunamayan bir yer vardır.
-#[derive(Clone, Copy)]
-struct Activity {
-    newest: Option<SystemTime>,
-    complete: bool,
-}
-
-impl Activity {
-    const NONE: Self = Self {
-        newest: None,
-        complete: true,
-    };
-
-    fn add(&mut self, other: Self) {
-        self.newest = self.newest.max(other.newest);
-        self.complete &= other.complete;
-    }
-}
-
-/// Listelenmiş ama henüz açılmamış bir alt klasör.
-struct Listed {
-    name: OsString,
-    segments: Vec<String>,
-    device: u64,
-    inode: u64,
-}
-
-/// Taranmakta olan klasör. Alt klasörler adla bekler, sırası gelen açılır: yalnız kökten buraya
-/// inen zincir açıktır. Bekleyen her kardeşi açık tutmak launchd'nin 256 dosyalık sınırını dolduruyordu.
+/// Taranmakta olan klasör. Alt klasörler adla bekler, sırası gelen açılır (bkz. `tree`).
 struct Folder {
     dir: Dir,
     segments: Vec<String>,
@@ -177,21 +148,23 @@ pub fn scan_stale_projects(
     let dir = open_components(&root.dir, &names)?
         .ok_or_else(|| io::Error::from_raw_os_error(libc::ENOENT))?;
     let mut walk = Walk {
-        device: root.device,
-        root_name: root
-            .path
-            .file_name()
-            .map_or_else(|| "Projeler".into(), |name| name.to_string_lossy().into()),
-        cancelled,
+        tree: TreeReader {
+            device: root.device,
+            root_name: root
+                .path
+                .file_name()
+                .map_or_else(|| "Projeler".into(), |name| name.to_string_lossy().into()),
+            cancelled,
+            on_progress,
+            inspected: 0,
+            issues: Vec::new(),
+        },
         is_protected,
-        on_progress,
-        inspected: 0,
-        issues: Vec::new(),
     };
     let mut artifacts = Vec::new();
     let mut stack = vec![walk.enter(dir, start.to_vec(), false, false)];
     while let Some(folder) = stack.last_mut() {
-        if walk.is_cancelled() {
+        if walk.tree.is_cancelled() {
             break;
         }
         if let Some(next) = folder.waiting.pop() {
@@ -200,7 +173,7 @@ pub fn scan_stale_projects(
                     let (in_repository, in_project) = (folder.in_repository, folder.in_project);
                     stack.push(walk.enter(dir, next.segments, in_repository, in_project));
                 }
-                Err(error) => walk.fail(&mut folder.activity, &next.segments, &error),
+                Err(error) => walk.tree.fail(&mut folder.activity, &next.segments, &error),
             }
             continue;
         }
@@ -220,8 +193,9 @@ pub fn scan_stale_projects(
                         ..artifact
                     }));
                 } else {
-                    let name = walk.label(&done.segments);
-                    walk.issues
+                    let name = walk.tree.label(&done.segments);
+                    walk.tree
+                        .issues
                         .push(format!("{name}: eksiksiz okunamadı; atıl sayılmadı"));
                 }
             }
@@ -233,8 +207,8 @@ pub fn scan_stale_projects(
         }
     }
 
-    (walk.on_progress)(walk.inspected);
-    let was_cancelled = walk.is_cancelled();
+    (walk.tree.on_progress)(walk.tree.inspected);
+    let was_cancelled = walk.tree.is_cancelled();
     if was_cancelled {
         artifacts.clear();
     } else {
@@ -242,101 +216,18 @@ pub fn scan_stale_projects(
     }
     Ok(DevProjectScan {
         artifacts,
-        issues: walk.issues,
+        issues: walk.tree.issues,
         cancelled: was_cancelled,
-        inspected: walk.inspected,
+        inspected: walk.tree.inspected,
     })
 }
 
 struct Walk<'a, B, P> {
-    device: u64,
-    root_name: String,
-    cancelled: &'a AtomicBool,
+    tree: TreeReader<'a, P>,
     is_protected: B,
-    on_progress: P,
-    inspected: usize,
-    issues: Vec<String>,
 }
 
 impl<B: FnMut(&[String]) -> bool, P: FnMut(usize)> Walk<'_, B, P> {
-    fn is_cancelled(&self) -> bool {
-        self.cancelled.load(Ordering::Relaxed)
-    }
-
-    fn label(&self, segments: &[String]) -> String {
-        if segments.is_empty() {
-            self.root_name.clone()
-        } else {
-            segments.join("/")
-        }
-    }
-
-    /// Okunamayan yer sessizce atlanmaz: adıyla bildirilir ve ağaç eksik sayılır.
-    fn fail(&mut self, activity: &mut Activity, segments: &[String], error: &io::Error) {
-        activity.complete = false;
-        let name = self.label(segments);
-        self.issues.push(format!("{name}: {error}"));
-    }
-
-    /// Bir klasörün normal dosyalarını sayar, gerçek alt klasörlerini döndürür.
-    fn list(
-        &mut self,
-        dir: &Dir,
-        segments: &[String],
-        activity: &mut Activity,
-        mut on_file: impl FnMut(&Metadata),
-    ) -> Vec<Listed> {
-        let mut folders = Vec::new();
-        let entries = match dir.read_dir(".") {
-            Ok(entries) => entries,
-            Err(error) => {
-                self.fail(activity, segments, &error);
-                return folders;
-            }
-        };
-        for entry in entries {
-            if self.is_cancelled() {
-                break;
-            }
-            let name = match entry {
-                Ok(entry) => entry.file_name(),
-                Err(error) => {
-                    self.fail(activity, segments, &error);
-                    continue;
-                }
-            };
-            self.inspected += 1;
-            if self.inspected.is_multiple_of(64) {
-                (self.on_progress)(self.inspected);
-            }
-            let metadata = match dir.symlink_metadata(&name) {
-                Ok(metadata) => metadata,
-                Err(error) => {
-                    self.fail(activity, &below(segments, &name), &error);
-                    continue;
-                }
-            };
-            if metadata.file_type().is_symlink() || metadata.dev() != self.device {
-                continue;
-            }
-            if metadata.is_dir() {
-                folders.push(Listed {
-                    segments: below(segments, &name),
-                    name,
-                    device: metadata.dev(),
-                    inode: metadata.ino(),
-                });
-            } else if metadata.is_file() {
-                // Finder bu dosyayı klasöre yalnız bakılınca da yazar; kullanım sayılmaz.
-                if name != ".DS_Store" {
-                    activity.newest = activity.newest.max(modified(&metadata));
-                }
-                on_file(&metadata);
-            }
-        }
-        folders
-    }
-
     /// Bir klasörü okur: derleme klasörlerini ve etkinliklerini ölçer, kalanları sıraya koyar.
     fn enter(
         &mut self,
@@ -351,7 +242,7 @@ impl<B: FnMut(&[String]) -> bool, P: FnMut(usize)> Walk<'_, B, P> {
         // İçinde proje aranmayan, yalnız etkinliği sayılan klasörler.
         let mut counted_only = Vec::new();
         let mut waiting = Vec::new();
-        for folder in self.list(&dir, &segments, &mut activity, |_| {}) {
+        for folder in self.tree.list(&dir, &segments, &mut activity, |_| {}) {
             if (self.is_protected)(&folder.segments) {
                 continue;
             }
@@ -360,14 +251,14 @@ impl<B: FnMut(&[String]) -> bool, P: FnMut(usize)> Walk<'_, B, P> {
                 is_repository = true;
                 match git_activity(&dir) {
                     Ok(newest) => activity.newest = activity.newest.max(newest),
-                    Err(error) => self.fail(&mut activity, &folder.segments, &error),
+                    Err(error) => self.tree.fail(&mut activity, &folder.segments, &error),
                 }
                 continue;
             }
             let kind = DevArtifactKind::from_dir_name(name);
             match kind.map(|kind| (kind, kind.is_marked(&dir))) {
                 Some((kind, Ok(true))) => build_folders.push((folder, kind)),
-                Some((_, Err(error))) => self.fail(&mut activity, &folder.segments, &error),
+                Some((_, Err(error))) => self.tree.fail(&mut activity, &folder.segments, &error),
                 // İşaretsiz `node_modules` içindeki her paketin kendi `package.json`u vardır.
                 Some((DevArtifactKind::NodeModules, Ok(false))) => counted_only.push(folder),
                 _ if name.starts_with('.') || is_package(&folder.name) => counted_only.push(folder),
@@ -382,7 +273,7 @@ impl<B: FnMut(&[String]) -> bool, P: FnMut(usize)> Walk<'_, B, P> {
                 waiting.clear();
             }
         }
-        let project_name = segments.last().unwrap_or(&self.root_name).clone();
+        let project_name = segments.last().unwrap_or(&self.tree.root_name).clone();
         let mut found = Vec::new();
         for (folder, kind) in build_folders {
             let (content, unknown_entries) = self.measure(&dir, &folder, kind);
@@ -402,7 +293,7 @@ impl<B: FnMut(&[String]) -> bool, P: FnMut(usize)> Walk<'_, B, P> {
             });
         }
         for folder in counted_only {
-            activity.add(self.read_tree(&dir, &folder).activity);
+            activity.add(self.tree.read_tree(&dir, &folder).activity);
         }
         Folder {
             dir,
@@ -422,87 +313,20 @@ impl<B: FnMut(&[String]) -> bool, P: FnMut(usize)> Walk<'_, B, P> {
         folder: &Listed,
         kind: DevArtifactKind,
     ) -> (Content, Vec<String>) {
-        let mut content = self.read_tree(parent, folder);
+        let mut content = self.tree.read_tree(parent, folder);
         let mut unknown_entries = Vec::new();
         if kind == DevArtifactKind::CargoTarget {
             match open_listed(parent, &folder.name, folder.device, folder.inode)
                 .and_then(|target| not_made_by_cargo(&target))
             {
                 Ok(names) => unknown_entries = names,
-                Err(error) => self.fail(&mut content.activity, &folder.segments, &error),
+                Err(error) => self
+                    .tree
+                    .fail(&mut content.activity, &folder.segments, &error),
             }
         }
         (content, unknown_entries)
     }
-
-    /// Bir alt ağacın bütün dosyaları.
-    fn read_tree(&mut self, parent: &Dir, folder: &Listed) -> Content {
-        let mut content = Content {
-            size_bytes: 0,
-            file_count: 0,
-            counted_links: HashSet::new(),
-            activity: Activity::NONE,
-        };
-        let mut stack = Vec::from_iter(self.read_folder(parent, folder, &mut content));
-        while let Some((dir, waiting)) = stack.last_mut() {
-            if self.is_cancelled() {
-                break;
-            }
-            match waiting.pop() {
-                Some(next) => {
-                    let opened = self.read_folder(dir, &next, &mut content);
-                    stack.extend(opened);
-                }
-                None => {
-                    stack.pop();
-                }
-            }
-        }
-        content
-    }
-
-    fn read_folder(
-        &mut self,
-        parent: &Dir,
-        folder: &Listed,
-        content: &mut Content,
-    ) -> Option<(Dir, Vec<Listed>)> {
-        match open_listed(parent, &folder.name, folder.device, folder.inode) {
-            Ok(dir) => {
-                let waiting =
-                    self.list(&dir, &folder.segments, &mut content.activity, |metadata| {
-                        content.file_count += 1;
-                        // Sabit bağlantının verisi ağaçta bir kez sayılır.
-                        if metadata.nlink() <= 1 || content.counted_links.insert(metadata.ino()) {
-                            content.size_bytes =
-                                content.size_bytes.saturating_add(held_bytes(metadata));
-                        }
-                    });
-                Some((dir, waiting))
-            }
-            Err(error) => {
-                self.fail(&mut content.activity, &folder.segments, &error);
-                None
-            }
-        }
-    }
-}
-
-struct Content {
-    size_bytes: u64,
-    file_count: u64,
-    counted_links: HashSet<u64>,
-    activity: Activity,
-}
-
-fn below(segments: &[String], name: &OsStr) -> Vec<String> {
-    let mut path = segments.to_vec();
-    path.push(name.to_string_lossy().into_owned());
-    path
-}
-
-fn modified(metadata: &Metadata) -> Option<SystemTime> {
-    metadata.modified().ok().map(|time| time.into_std())
 }
 
 /// Deponun son kullanımı: `git add`, `status`, `commit`, `checkout` bu iki dosyayı yazar. Kalanı
