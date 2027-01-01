@@ -96,3 +96,9 @@ pub fn snapshot_dates(output: &str) -> Option<Vec<String>> {
     }
     recognized.then(|| dates.into_iter().rev().collect())
 }
+
+/// Mount points of the startup disk. Its system, data and swap volumes share one APFS container, so
+/// the swap files take their space from here and from no other disk.
+pub fn on_startup_disk(mount: &std::path::Path) -> bool {
+    mount == std::path::Path::new("/") || mount == std::path::Path::new("/System/Volumes/Data")
+}

@@ -198,6 +198,17 @@ fn system_metrics_match_independent_sysinfo_samples() {
     let used_before = (before.total_memory() - before.available_memory()) as f64 / GIB;
     let used_after = (after.total_memory() - after.available_memory()) as f64 / GIB;
     assert_within(dto.ram_total_gb, ram_total_ref, 0.02, "RAM toplam");
+    // Takas dosyalarının diskteki yeri (Finder birimiyle); dosyalar 1 GiB'lık adımlarla açılıp kapanır.
+    let swap = |system: &sysinfo::System| system.total_swap() as f64 / 1e9;
+    let (swap_low, swap_high) = (
+        swap(&before).min(swap(&after)),
+        swap(&before).max(swap(&after)),
+    );
+    assert!(
+        (swap_low..=swap_high).contains(&dto.swap_disk_gb),
+        "takas alanı: ölçülen {} GB, örneklem [{swap_low}, {swap_high}] GB",
+        dto.swap_disk_gb
+    );
     let used_floor = used_before.min(used_after) * 0.98;
     let used_ceiling = used_before.max(used_after) * 1.02;
     assert!(

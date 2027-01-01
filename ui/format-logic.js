@@ -75,6 +75,16 @@
   const bytesToMegabytes = (bytes) => Math.max(1, Math.round(Number(bytes) / MB));
   const bytesToGigabytes = (bytes) => Math.max(1, Math.round(Number(bytes) / GB));
 
+  /**
+   * Takas alanı cümlesi (GB, 1000 tabanlı); takas yoksa ya da bilinmiyorsa ''. Takas dosyaları sistem açılışında
+   * silinir (Apple system_cmds, dynamic_pager `clean_swap_directory`).
+   */
+  function swapSentence(gigabytes) {
+    const value = Number(gigabytes);
+    if (!Number.isFinite(value) || value <= 0) return '';
+    return `macOS, belleğe sığmayanlar için diskte ${formatBytes(value * GB)} takas alanı kullanıyor; Mac'i yeniden başlatınca boşalır.`;
+  }
+
   return {
     formatBytes,
     formatMemoryBytes,
@@ -85,5 +95,6 @@
     gigabytesToBytes,
     bytesToMegabytes,
     bytesToGigabytes,
+    swapSentence,
   };
 });

@@ -406,7 +406,7 @@
         freedBytes: Math.round((2.1 + 1.2) * GB), trashedBytes: Math.round((3.9 + 4.2) * GB),
       };
     },
-    get_system_metrics: () => ({ cpuPercent: 24.5, ramUsedGb: 10.4, ramTotalGb: 16, diskUsedGb: 412, diskTotalGb: 494 }),
+    get_system_metrics: () => ({ cpuPercent: 24.5, ramUsedGb: 10.4, ramTotalGb: 16, diskUsedGb: 412, diskTotalGb: 494, swapDiskGb: options.swapDiskGb ?? 14 }),
     pick_folder: () => options.pickedFolder ?? null,
     open_in_finder: () => ({ ok: true }),
     cancel_disk_map_scan: () => { state.cancelled = true; },
