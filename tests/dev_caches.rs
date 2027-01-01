@@ -172,6 +172,30 @@ fn local_history_and_poetry_environments_are_not_treated_as_cache() {
     );
 }
 
+/// Gradle bir önbellek kaydını klasör olarak doğrular: dosyaları tek tek gidip klasörü kalan kayıt
+/// (`metadata.bin` yok) Gradle 8.14 ve 9.2'de derlemeyi durdurur. Gradle bu klasörü kendisi temizler.
+#[test]
+fn gradle_cache_entries_are_never_taken_apart() {
+    let _state = quick_state();
+    let guard = tempfile::tempdir().unwrap();
+    let home = canonical_home(&guard);
+    let old = days_ago(SystemTime::now(), 45);
+    let gradle = home.join(".gradle/caches");
+    for file in [
+        "9.2/transforms/0123abcd/metadata.bin",
+        "9.2/transforms/0123abcd/transformed/x.jar",
+        "modules-2/files-2.1/org.jetbrains.kotlin/kotlin.jar",
+    ] {
+        put(&gradle.join(file), 4096, old);
+    }
+    let before = files_under(&gradle);
+
+    let report = clean_everything(&home);
+
+    assert_eq!(files_under(&gradle), before, "{report:?}");
+    assert_eq!(report.moved_count, 0, "{report:?}");
+}
+
 #[test]
 fn every_developer_cache_root_is_scanned_without_double_counting() {
     let guard = tempfile::tempdir().unwrap();
@@ -223,11 +247,6 @@ fn every_developer_cache_root_is_scanned_without_double_counting() {
         (
             ".cargo/git/db/my-crate/objects/pack.idx",
             RootKind::DevelopmentCargoGit,
-            SafetyTier::Review,
-        ),
-        (
-            ".gradle/caches/modules-2/files-2.1/kotlin.jar",
-            RootKind::DevelopmentGradle,
             SafetyTier::Review,
         ),
     ];
