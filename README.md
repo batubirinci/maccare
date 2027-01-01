@@ -56,7 +56,7 @@ kapsar (korunan konumlar, boş kategoriler, çerezler, kilitli tarayıcı dosyal
 
 - Dosya erişimi yetenek (capability) tabanlıdır: kök dizin tutamaçları `cap-std` ile
   açılır; sembolik bağlantılar, paket içi gezinme (salt okunur `.app` boyut tahmini
-  hariç) ve disk sınırı geçişleri reddedilir.
+  ve atıl projenin salt okunur yaş denetimi hariç) ve disk sınırı geçişleri reddedilir.
 - Taşıma, aynı disk üzerindeki `~/.Trash` klasörüne çakışmaya izin vermeyen bir
   `rename` ile yapılır; mevcut bir Çöp Sepeti öğesi asla ezilmez. Taşınan öğenin
   aygıt/inode bilgisi kaynakla eşleşmezse geri alınır.
