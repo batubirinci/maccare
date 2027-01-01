@@ -62,6 +62,16 @@ fn quick_state() -> MutexGuard<'static, ()> {
         .unwrap_or_else(|poison| poison.into_inner())
 }
 
+/// Proje taramalarının yalnız son dördü saklanır: aynı anda çalışan testler birbirinin henüz
+/// temizlemediği taramayı düşürürdü.
+static PROJECT_STATE: Mutex<()> = Mutex::new(());
+
+fn project_state() -> MutexGuard<'static, ()> {
+    PROJECT_STATE
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner())
+}
+
 fn put(path: &Path, bytes: usize, at: SystemTime) {
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(path, vec![7u8; bytes]).unwrap();
@@ -359,6 +369,7 @@ fn developer_cache_roots_respect_age_filter_and_skip_symlinks() {
 
 #[test]
 fn stale_dev_projects_scanner_finds_inactive_artifacts_and_skips_active_projects() {
+    let _state = project_state();
     let guard = tempfile::tempdir().unwrap();
     let home = canonical_home(&guard);
     let now = SystemTime::now();
@@ -456,6 +467,7 @@ fn stale_dev_projects_scanner_finds_inactive_artifacts_and_skips_active_projects
 
 #[test]
 fn stale_dev_projects_scanner_rejects_protected_home_trees() {
+    let _state = project_state();
     let guard = tempfile::tempdir().unwrap();
     let home = canonical_home(&guard);
     let now = SystemTime::now();
@@ -487,6 +499,7 @@ fn idle_folders(scan: &tauri_commands::dev::DevProjectsScanDto) -> Vec<String> {
 /// Ad tek başına kanıt değildir: içinde yalnız belge olan bir `target` "Rust target" diye listeleniyordu.
 #[test]
 fn a_build_folder_needs_the_marker_of_the_tool_that_made_it() {
+    let _state = project_state();
     let guard = tempfile::tempdir().unwrap();
     let home = canonical_home(&guard);
     let now = SystemTime::now();
@@ -542,6 +555,7 @@ fn a_build_folder_needs_the_marker_of_the_tool_that_made_it() {
 /// Gerçek bir `target` içindeki, Cargo'nun oluşturmadığı klasörler ve dosyalar adıyla bildirilir.
 #[test]
 fn content_cargo_did_not_create_in_a_target_folder_is_named() {
+    let _state = project_state();
     let guard = tempfile::tempdir().unwrap();
     let home = canonical_home(&guard);
     let now = SystemTime::now();
@@ -591,6 +605,7 @@ fn content_cargo_did_not_create_in_a_target_folder_is_named() {
 /// Bugün dokunulan proje, değişiklik ne kadar derinde olursa olsun atıl değildir.
 #[test]
 fn a_project_used_today_is_never_listed_as_idle() {
+    let _state = project_state();
     let guard = tempfile::tempdir().unwrap();
     let home = canonical_home(&guard);
     let now = SystemTime::now();
@@ -649,6 +664,7 @@ fn a_project_used_today_is_never_listed_as_idle() {
 /// Tarama ile onay arasında proje kullanılabilir: yaş taşımadan hemen önce yeniden denetlenir.
 #[test]
 fn a_project_used_after_the_scan_is_not_cleaned() {
+    let _state = project_state();
     let guard = tempfile::tempdir().unwrap();
     let home = canonical_home(&guard);
     std::fs::create_dir(home.join(".Trash")).unwrap();
@@ -708,6 +724,7 @@ fn a_project_used_after_the_scan_is_not_cleaned() {
 /// Okunamayan bir klasör projenin etkinliğini gizleyebilir: atıl denmez, nedeni yazılır.
 #[test]
 fn a_project_that_cannot_be_read_completely_is_reported_and_not_listed() {
+    let _state = project_state();
     use std::os::unix::fs::PermissionsExt;
     let guard = tempfile::tempdir().unwrap();
     let home = canonical_home(&guard);
