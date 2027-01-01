@@ -5,7 +5,7 @@
 use std::{
     fs::File,
     path::{Path, PathBuf},
-    sync::atomic::AtomicBool,
+    sync::{Mutex, MutexGuard, atomic::AtomicBool},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
@@ -53,8 +53,127 @@ fn days_ago(now: SystemTime, days: u64) -> SystemTime {
         .unwrap_or(UNIX_EPOCH)
 }
 
+/// Hızlı tarama ile temizlik tek küresel durumu paylaşır: bu testler sırayla çalışır.
+static QUICK_STATE: Mutex<()> = Mutex::new(());
+
+fn quick_state() -> MutexGuard<'static, ()> {
+    QUICK_STATE
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner())
+}
+
+fn put(path: &Path, bytes: usize, at: SystemTime) {
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, vec![7u8; bytes]).unwrap();
+    set_mtime(path, at);
+}
+
+/// Ağaçtaki her dosyanın köke göreli yolu, sıralı.
+fn files_under(root: &Path) -> Vec<String> {
+    let mut found = Vec::new();
+    let mut pending = vec![root.to_path_buf()];
+    while let Some(dir) = pending.pop() {
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                pending.push(path);
+            } else {
+                found.push(path.strip_prefix(root).unwrap().display().to_string());
+            }
+        }
+    }
+    found.sort();
+    found
+}
+
+/// Ekranın tamamı seçili olsa bile (Hızlı Temizlik dolu kategorileri işaretli getirir) neyin gittiği.
+fn clean_everything(home: &Path) -> tauri_commands::quick::CleanReportDto {
+    std::fs::create_dir_all(home.join(".Trash")).unwrap();
+    tauri_commands::quick::start_quick_scan_at(home).unwrap();
+    tauri_commands::quick::perform_quick_clean_at(
+        &["Caches".into(), "Logs".into(), "Development".into()],
+        Some(DisposalMode::Trash),
+    )
+    .unwrap()
+}
+
+/// Dağıtılmış sürümlerin arşivi ve dSYM'leri yeniden derlenemez: önbellek değildir.
 #[test]
-fn all_eleven_new_developer_cache_roots_are_scanned_without_double_counting() {
+fn xcode_archives_are_never_offered_or_taken_apart() {
+    let _state = quick_state();
+    let guard = tempfile::tempdir().unwrap();
+    let home = canonical_home(&guard);
+    let old = days_ago(SystemTime::now(), 45);
+    let archives = home.join("Library/Developer/Xcode/Archives");
+    let archive = archives.join("2026-01-01/MyApp 1.0.xcarchive");
+    put(&archive.join("Info.plist"), 512, old);
+    put(
+        &archive.join("dSYMs/MyApp.app.dSYM/Contents/Resources/DWARF/MyApp"),
+        8192,
+        old,
+    );
+    put(
+        &home.join("Library/Developer/Xcode/DerivedData/MyApp-abc/index.dat"),
+        4096,
+        old,
+    );
+    let before = files_under(&archives);
+
+    let report = clean_everything(&home);
+
+    assert_eq!(
+        report.moved_count, 1,
+        "yalnız DerivedData gitmeli: {report:?}"
+    );
+    assert_eq!(files_under(&archives), before, "arşiv parçalanmamalı");
+    let again = tauri_commands::quick::start_quick_scan_at(&home).unwrap();
+    assert!(
+        again
+            .dev_roots
+            .iter()
+            .all(|root| !root.path.contains("Archives")),
+        "arşivler temizlik satırı olmamalı: {:?}",
+        again.dev_roots
+    );
+}
+
+/// `~/Library/Caches` içinde de yeniden üretilemeyen veri var: JetBrains Yerel Geçmiş'i sistem
+/// klasöründe (`JetBrains/<ürün><sürüm>/LocalHistory`), Poetry sanal ortamları önbellek
+/// klasöründe (`pypoetry/virtualenvs`) tutar. Kardeş önbellekler yine temizlenir.
+#[test]
+fn local_history_and_poetry_environments_are_not_treated_as_cache() {
+    let _state = quick_state();
+    let guard = tempfile::tempdir().unwrap();
+    let home = canonical_home(&guard);
+    let old = days_ago(SystemTime::now(), 45);
+    let caches = home.join("Library/Caches");
+    for kept in [
+        "JetBrains/IntelliJIdea2026.3/LocalHistory/changes.storageData",
+        "JetBrains/PyCharm2026.3/caches/names.dat",
+        "pypoetry/virtualenvs/proje-AbCd-py3.13/pyvenv.cfg",
+        "pypoetry/virtualenvs/proje-AbCd-py3.13/lib/python3.13/site-packages/yerel/__init__.py",
+    ] {
+        put(&caches.join(kept), 4096, old);
+    }
+    let before = files_under(&caches);
+    put(
+        &caches.join("pypoetry/cache/repositories/pypi/a.whl"),
+        4096,
+        old,
+    );
+    put(&caches.join("com.example.app/cache.bin"), 4096, old);
+
+    let report = clean_everything(&home);
+
+    assert_eq!(files_under(&caches), before, "{report:?}");
+    assert_eq!(
+        report.moved_count, 2,
+        "kardeş önbellekler temizlenmeli: {report:?}"
+    );
+}
+
+#[test]
+fn every_developer_cache_root_is_scanned_without_double_counting() {
     let guard = tempfile::tempdir().unwrap();
     let home = canonical_home(&guard);
     let now = SystemTime::now();
@@ -111,11 +230,6 @@ fn all_eleven_new_developer_cache_roots_are_scanned_without_double_counting() {
             RootKind::DevelopmentGradle,
             SafetyTier::Review,
         ),
-        (
-            "Library/Developer/Xcode/Archives/2026-01-01/MyApp.xcarchive/Info.plist",
-            RootKind::DevelopmentXcodeArchives,
-            SafetyTier::Review,
-        ),
     ];
 
     for (rel, kind, tier) in fixtures {
@@ -160,7 +274,7 @@ fn all_eleven_new_developer_cache_roots_are_scanned_without_double_counting() {
     assert_eq!(
         dev_candidates.len(),
         fixtures.len(),
-        "tüm 11 yeni geliştirici kökü taranmalı"
+        "listedeki her geliştirici kökü taranmalı"
     );
     for (_, kind, _) in fixtures {
         assert!(
@@ -170,6 +284,7 @@ fn all_eleven_new_developer_cache_roots_are_scanned_without_double_counting() {
     }
 
     // Tauri DTO özeti her geliştirici kökünü güven katmanıyla listeler.
+    let _state = quick_state();
     let dto = tauri_commands::quick::start_quick_scan_at(&home).unwrap();
     assert_eq!(dto.dev_roots.len(), fixtures.len());
     assert!(dto.dev_roots.iter().any(|r| r.safety_tier == "safe"));

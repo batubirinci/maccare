@@ -196,7 +196,7 @@
     review('Development', '~/Library/Developer/Xcode/DerivedData/MacCare-abc', 3.4 * GB),
     review('Development', '~/Library/Developer/CoreSimulator/Caches', 900 * MB),
     review('Development', '~/.cargo/registry/cache/serde.crate', 450 * MB),
-    review('Development', '~/Library/Developer/Xcode/Archives/2026-01-01/App.xcarchive', 1.6 * GB),
+    review('Development', '~/Library/pnpm/store/v3/files/00/blob', 1.6 * GB),
   ];
   const DEV_ROOTS = [
     {
@@ -210,9 +210,9 @@
       description: 'İndirilen Homebrew şişe ve formül arşivleri; brew gerektiğinde yeniden indirir.', itemCount: 1, totalBytes: 2.1 * GB,
     },
     {
-      key: 'xcode_archives', label: 'Xcode Arşivleri', path: '~/Library/Developer/Xcode/Archives',
+      key: 'pnpm', label: 'pnpm Deposu', path: '~/Library/pnpm/store',
       safetyTier: 'review', safetyLabel: 'İncele · Yeniden derleme/indirme gerekir',
-      description: 'Uygulama dağıtım ve dSYM arşivleri; eski sürümlerin sembolleri burada saklanır.', itemCount: 1, totalBytes: 1.6 * GB,
+      description: 'Paylaşılan pnpm deposu; bir sonraki kurulumda paketler yeniden indirilir.', itemCount: 1, totalBytes: 1.6 * GB,
     },
     {
       key: 'cargo_registry', label: 'Cargo Kayıt Önbelleği', path: '~/.cargo/registry/cache',
