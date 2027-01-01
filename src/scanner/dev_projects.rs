@@ -154,6 +154,7 @@ pub fn scan_stale_projects(
                 .path
                 .file_name()
                 .map_or_else(|| "Projeler".into(), |name| name.to_string_lossy().into()),
+            date_of: modified,
             cancelled,
             on_progress,
             inspected: 0,

@@ -20,6 +20,9 @@ mod persistence;
 mod scanner;
 #[path = "../src/startup.rs"]
 mod startup;
+#[allow(dead_code)]
+#[path = "support/mod.rs"]
+mod support;
 #[path = "../src/system_metrics.rs"]
 mod system_metrics;
 #[path = "../src/tauri_commands/mod.rs"]
@@ -63,6 +66,7 @@ fn aged(path: &Path, bytes: usize, days: u64) {
         .unwrap()
         .set_modified(SystemTime::now() - Duration::from_secs(days * 86_400))
         .unwrap();
+    support::own_cache_of(path);
 }
 
 fn pattern_image(bits: u64) -> image::GrayImage {
@@ -138,16 +142,50 @@ fn a_cancelled_quick_scan_keeps_the_previous_results_usable() {
     aged(&home.join("Library/Caches/com.vendor.tool/a.bin"), 2048, 30);
     let first = quick::start_quick_scan_at(&home).unwrap();
 
-    let cancelled = AtomicBool::new(true);
-    assert_cancelled(quick::start_quick_scan_with(&home, &cancelled, |_| {}));
+    let (now, cancelled) = (SystemTime::now(), AtomicBool::new(true));
+    assert_cancelled(quick::start_quick_scan_with(
+        &home,
+        &[],
+        now,
+        &cancelled,
+        |_| {},
+    ));
 
     let report = quick::perform_quick_clean_for(
         Some(first.state_id),
         &["Caches".to_owned()],
+        None,
         Some(DisposalMode::Delete),
     )
     .expect("iptal edilen tarama önceki sonucu bayatlatmamalı");
     assert_eq!(report.moved_count, 1, "{report:?}");
+}
+
+/// İptal taramayı olduğu yerde keser; önbelleği dosya dosya okuyan da bütün okuyan da sürdürmez.
+#[test]
+fn a_cancelled_quick_scan_stops_where_it_is() {
+    let _serial = serial();
+    let (_guard, home) = home();
+    for index in 0..200 {
+        let file = format!("Library/Caches/com.vendor.tool/f{index:03}.bin");
+        aged(&home.join(file), 1, 30);
+    }
+    // Uygulamalar aranmazsa aynı klasör tanınmaz ve bütün olarak okunur.
+    for apps in [vec![home.join("Applications")], Vec::new()] {
+        let (now, cancelled) = (SystemTime::now(), AtomicBool::new(false));
+        let mut seen = Vec::new();
+        assert_cancelled(quick::start_quick_scan_with(
+            &home,
+            &apps,
+            now,
+            &cancelled,
+            |inspected| {
+                cancelled.store(true, Ordering::Relaxed);
+                seen.push(inspected);
+            },
+        ));
+        assert_eq!(seen.len(), 1, "{seen:?}");
+    }
 }
 
 #[test]
@@ -164,7 +202,9 @@ fn a_cancelled_deep_scan_keeps_the_previous_results_usable() {
 
     assert_cancelled(quick::start_deep_scan_with(
         &home,
+        &[],
         &options,
+        SystemTime::now(),
         &AtomicBool::new(true),
         |_| {},
     ));
@@ -172,6 +212,7 @@ fn a_cancelled_deep_scan_keeps_the_previous_results_usable() {
     let report = quick::perform_quick_clean_for(
         Some(first.state_id),
         &["Caches".to_owned()],
+        None,
         Some(DisposalMode::Delete),
     )
     .expect("iptal edilen derin tarama önceki sonucu bayatlatmamalı");
@@ -279,7 +320,8 @@ fn quick_scan_reports_how_many_entries_it_inspected() {
         );
     }
     let (seen, progress) = counted();
-    quick::start_quick_scan_with(&home, &AtomicBool::new(false), progress).unwrap();
+    let (now, running) = (SystemTime::now(), AtomicBool::new(false));
+    quick::start_quick_scan_with(&home, &[], now, &running, progress).unwrap();
     assert_real_counter(&seen, 40);
 }
 
@@ -300,7 +342,8 @@ fn deep_scan_counter_keeps_growing_across_its_phases() {
         large_files: false,
     };
     let (seen, progress) = counted();
-    quick::start_deep_scan_with(&home, &options, &AtomicBool::new(false), progress).unwrap();
+    let (now, running) = (SystemTime::now(), AtomicBool::new(false));
+    quick::start_deep_scan_with(&home, &[], &options, now, &running, progress).unwrap();
     // 10 önbellek dosyası + klasörü, sonra 10 İndirilen: sayaç ikinci aşamada sıfırlanmaz.
     assert_real_counter(&seen, 21);
 }

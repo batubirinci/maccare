@@ -3,11 +3,11 @@
 //! zincir açıktır: bekleyen her kardeşi açık tutmak launchd'nin 256 dosyalık sınırını dolduruyordu.
 
 use std::{
-    collections::HashSet,
+    collections::{HashMap, hash_map::Entry},
     ffi::{OsStr, OsString},
     io,
     sync::atomic::{AtomicBool, Ordering},
-    time::SystemTime,
+    time::{Duration, SystemTime},
 };
 
 use cap_std::fs::{Dir, Metadata, MetadataExt};
@@ -45,13 +45,29 @@ pub(super) struct Content {
     pub size_bytes: u64,
     pub file_count: u64,
     pub activity: Activity,
-    counted_links: HashSet<u64>,
+    /// Sabit bağlantılı dosyalar: ağaçta henüz görülmeyen bağlantıların sayısı ve tuttuğu alan.
+    links: HashMap<u64, (u64, u64)>,
+}
+
+impl Content {
+    /// Ağaç silinince geri gelen alan: dışarıda bağlantısı kalan dosyanın verisi silinmez.
+    pub fn reclaimable_bytes(&self) -> u64 {
+        let kept: u64 = self
+            .links
+            .values()
+            .filter(|(unseen, _)| *unseen > 0)
+            .map(|(_, bytes)| bytes)
+            .sum();
+        self.size_bytes.saturating_sub(kept)
+    }
 }
 
 pub(super) struct TreeReader<'a, P> {
     pub device: u64,
     /// Kökün kendisi bir iletide bu adla geçer.
     pub root_name: String,
+    /// Dosyanın hangi tarihi sayılır: `modified` ya da `modified_or_placed`.
+    pub date_of: fn(&Metadata) -> Option<SystemTime>,
     pub cancelled: &'a AtomicBool,
     pub on_progress: P,
     pub inspected: usize,
@@ -133,7 +149,7 @@ impl<P: FnMut(usize)> TreeReader<'_, P> {
                     inode: metadata.ino(),
                 });
             } else if metadata.is_file() && name != FINDER_VIEW_FILE {
-                activity.newest = activity.newest.max(modified(&metadata));
+                activity.newest = activity.newest.max((self.date_of)(&metadata));
                 on_file(&metadata);
             }
         }
@@ -145,7 +161,7 @@ impl<P: FnMut(usize)> TreeReader<'_, P> {
         let mut content = Content {
             size_bytes: 0,
             file_count: 0,
-            counted_links: HashSet::new(),
+            links: HashMap::new(),
             activity: Activity::NONE,
         };
         let mut stack = Vec::from_iter(self.read_folder(parent, folder, &mut content));
@@ -177,11 +193,21 @@ impl<P: FnMut(usize)> TreeReader<'_, P> {
                 let waiting =
                     self.list(&dir, &folder.segments, &mut content.activity, |metadata| {
                         content.file_count += 1;
-                        // Sabit bağlantının verisi ağaçta bir kez sayılır.
-                        if metadata.nlink() <= 1 || content.counted_links.insert(metadata.ino()) {
-                            content.size_bytes =
-                                content.size_bytes.saturating_add(held_bytes(metadata));
+                        let bytes = held_bytes(metadata);
+                        if metadata.nlink() > 1 {
+                            match content.links.entry(metadata.ino()) {
+                                // Sabit bağlantının verisi ağaçta bir kez sayılır.
+                                Entry::Occupied(mut link) => {
+                                    let (unseen, _) = link.get_mut();
+                                    *unseen = unseen.saturating_sub(1);
+                                    return;
+                                }
+                                Entry::Vacant(link) => {
+                                    link.insert((metadata.nlink() - 1, bytes));
+                                }
+                            }
                         }
+                        content.size_bytes = content.size_bytes.saturating_add(bytes);
                     });
                 Some((dir, waiting))
             }
@@ -206,6 +232,16 @@ pub(super) fn modified(metadata: &Metadata) -> Option<SystemTime> {
     metadata.modified().ok().map(|time| time.into_std())
 }
 
+/// Dosyanın değiştiği ya da buraya konduğu an, hangisi yeniyse. Taşınan, kopyalanan ve arşivden
+/// açılan dosya eski değişiklik tarihini korur; sistemin tuttuğu tarih (ctime) ise yenilenir.
+pub(super) fn modified_or_placed(metadata: &Metadata) -> Option<SystemTime> {
+    let placed = u64::try_from(metadata.ctime())
+        .ok()
+        .zip(u32::try_from(metadata.ctime_nsec()).ok())
+        .map(|(seconds, nanos)| SystemTime::UNIX_EPOCH + Duration::new(seconds, nanos));
+    modified(metadata).max(placed)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -226,6 +262,7 @@ mod tests {
         let mut reader = TreeReader {
             device: metadata.dev() + 1,
             root_name: String::new(),
+            date_of: modified,
             cancelled: &AtomicBool::new(false),
             on_progress: |_| {},
             inspected: 0,

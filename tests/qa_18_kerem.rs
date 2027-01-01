@@ -22,6 +22,9 @@ mod persistence;
 mod scanner;
 #[path = "../src/startup.rs"]
 mod startup;
+#[allow(dead_code)]
+#[path = "support/mod.rs"]
+mod support;
 #[path = "../src/system_metrics.rs"]
 mod system_metrics;
 #[path = "../src/tauri_commands/mod.rs"]
@@ -1147,6 +1150,7 @@ fn p17_b7_a_quick_clean_with_a_corrupt_ledger_reports_a_note_and_no_file_issue()
     prefs::save_preferences_at(&home, &recording_dto()).unwrap();
     write_state(&home, "statistics.toml", b"operations = ");
     let path = home.join("Library/Caches/com.vendor.tool/a.bin");
+    support::own_cache_of(&path);
     write(&path, &[1u8; 64]);
     age_days(&path, 30);
 
@@ -1201,6 +1205,7 @@ fn s04_quick_clean_with_one_category_is_one_operation() {
     fs::create_dir(home.join(".Trash")).unwrap();
     for name in ["a.bin", "b.bin", "c.bin"] {
         let path = home.join("Library/Caches/com.vendor.tool").join(name);
+        support::own_cache_of(&path);
         write(&path, &[1u8; 100]);
         age_days(&path, 30);
     }
@@ -1230,6 +1235,7 @@ fn bug_p18_b6_one_quick_clean_click_with_three_categories_is_one_operation() {
         let path = home.join(rel);
         write(&path, &[1u8; 100]);
         age_days(&path, 30);
+        support::own_cache_of(&path);
     }
 
     quick::start_quick_scan_at(&home).unwrap();
@@ -1521,6 +1527,7 @@ fn s05_quick_clean_with_opt_out_still_reports_success_and_records_nothing() {
     let (_guard, home) = fake_home();
     fs::create_dir(home.join(".Trash")).unwrap();
     let file = home.join("Library/Caches/com.vendor.tool/a.bin");
+    support::own_cache_of(&file);
     write(&file, &[1u8; 64]);
     age_days(&file, 30);
     let mut off = custom_dto();
@@ -1711,6 +1718,7 @@ fn s06_quick_clean_without_mode_uses_a_saved_permanent_default_and_records_it() 
     let _serial = quick_serial();
     let (_guard, home) = fake_home();
     let file = home.join("Library/Caches/com.vendor.tool/a.bin");
+    support::own_cache_of(&file);
     write(&file, &[1u8; 64]);
     age_days(&file, 30);
     let mut dto = custom_dto();
@@ -1739,6 +1747,7 @@ fn s08_quick_clean_age_preference_is_live() {
     let _serial = quick_serial();
     let (_guard, home) = fake_home();
     let file = home.join("Library/Caches/com.vendor.tool/a.bin");
+    support::own_cache_of(&file);
     write(&file, &[1u8; 64]);
     age_days(&file, 3);
     let cache_items = |result: &quick::QuickScanResultDto| {

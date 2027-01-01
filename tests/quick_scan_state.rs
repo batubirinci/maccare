@@ -22,6 +22,9 @@ mod persistence;
 mod scanner;
 #[path = "../src/startup.rs"]
 mod startup;
+#[allow(dead_code)]
+#[path = "support/mod.rs"]
+mod support;
 #[path = "../src/system_metrics.rs"]
 mod system_metrics;
 #[path = "../src/tauri_commands/mod.rs"]
@@ -56,6 +59,7 @@ fn aged(path: &Path, bytes: usize, days: u64) {
         .unwrap()
         .set_modified(SystemTime::now() - Duration::from_secs(days * 86_400))
         .unwrap();
+    support::own_cache_of(path);
 }
 
 fn home_with_cache_and_old_download() -> (tempfile::TempDir, std::path::PathBuf) {
@@ -71,7 +75,7 @@ fn clean(
     categories: &[&str],
 ) -> Result<tauri_commands::quick::CleanReportDto, String> {
     let categories: Vec<String> = categories.iter().map(|c| (*c).to_owned()).collect();
-    quick::perform_quick_clean_for(state_id, &categories, Some(DisposalMode::Delete))
+    quick::perform_quick_clean_for(state_id, &categories, None, Some(DisposalMode::Delete))
 }
 
 #[test]

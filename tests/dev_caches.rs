@@ -25,6 +25,9 @@ mod persistence;
 mod scanner;
 #[path = "../src/startup.rs"]
 mod startup;
+#[allow(dead_code)]
+#[path = "support/mod.rs"]
+mod support;
 #[path = "../src/system_metrics.rs"]
 mod system_metrics;
 #[path = "../src/tauri_commands/mod.rs"]
@@ -96,12 +99,23 @@ fn files_under(root: &Path) -> Vec<String> {
     found
 }
 
-/// Ekranın tamamı seçili olsa bile (Hızlı Temizlik dolu kategorileri işaretli getirir) neyin gittiği.
+/// Ekrandaki her şey, bütün önbellek satırları da seçilse neyin gittiği. Saat bir ay ileridir: bütün
+/// klasör, dosyaları konduktan ancak bir hafta sonra listelenir.
 fn clean_everything(home: &Path) -> tauri_commands::quick::CleanReportDto {
     std::fs::create_dir_all(home.join(".Trash")).unwrap();
-    tauri_commands::quick::start_quick_scan_at(home).unwrap();
-    tauri_commands::quick::perform_quick_clean_at(
+    let scan = tauri_commands::quick::start_quick_scan_with(
+        home,
+        &[home.join("Applications")],
+        SystemTime::now() + Duration::from_secs(30 * 24 * 60 * 60),
+        &AtomicBool::new(false),
+        |_| {},
+    )
+    .unwrap();
+    let rows: Vec<String> = scan.cache_folders.into_iter().map(|row| row.key).collect();
+    tauri_commands::quick::perform_quick_clean_for(
+        Some(scan.state_id),
         &["Caches".into(), "Logs".into(), "Development".into()],
+        Some(&rows),
         Some(DisposalMode::Trash),
     )
     .unwrap()
@@ -171,7 +185,9 @@ fn local_history_and_poetry_environments_are_not_treated_as_cache() {
         4096,
         old,
     );
-    put(&caches.join("com.example.app/cache.bin"), 4096, old);
+    let app_cache = caches.join("com.example.app/cache.bin");
+    support::own_cache_of(&app_cache);
+    put(&app_cache, 4096, old);
 
     let report = clean_everything(&home);
 

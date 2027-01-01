@@ -2,6 +2,7 @@
 //! Tauri cut.
 
 use std::{
+    collections::HashMap,
     path::{Path, PathBuf},
     sync::{Mutex, atomic::AtomicBool},
     time::{Duration, SystemTime},
@@ -14,7 +15,12 @@ use crate::{
     cleanup::SystemTrash,
     model::{CleanCategory, DisposalMode},
     persistence::{OperationKind, StatsCategory},
-    scanner::{self, FileCandidate, ScanConfig, ScanEvent, roots::RootKind},
+    scanner::{
+        self, FileCandidate, ScanConfig, ScanEvent,
+        cache_folders::{self, InstalledApps, LOOSE, Owner, WholeFolder, row_of},
+        roots::RootKind,
+        selected::SelectedRoot,
+    },
 };
 
 /// Başka bir ekran (Genel Bakış / Hızlı Temizlik) yeniden taradığında temizlik bununla
@@ -30,6 +36,8 @@ struct ScanState {
     /// durumu değiştirdiyse temizlik reddedilir (sessiz sıfır olmaz).
     id: u64,
     candidates: Vec<FileCandidate>,
+    /// Bütün olarak temizlenen önbellek klasörleri; içlerindeki dosyalar `candidates`te yoktur.
+    cache_folders: Vec<WholeFolder>,
     home_path: PathBuf,
 }
 
@@ -64,6 +72,24 @@ pub struct DevRootSummaryDto {
     pub total_bytes: u64,
 }
 
+/// `~/Library/Caches` altında bir klasör; klasör dışındaki dosyalar tek satırdır (`key` = ".").
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CacheFolderDto {
+    /// `perform_quick_clean` ile geri gönderilir.
+    pub key: String,
+    pub path: String,
+    /// Klasörün sahibi olan uygulama ya da araç. Yoksa satır işaretsiz gelir: içinde kullanıcının
+    /// kendi dosyaları olabilir.
+    pub owner: Option<String>,
+    /// Klasör bütün olarak gider; değilse yalnız eski dosyaları.
+    pub whole: bool,
+    pub file_count: u64,
+    pub total_bytes: u64,
+    /// Bütün klasörde en yeni dosyanın yaşı.
+    pub unchanged_days: Option<u64>,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct QuickScanResultDto {
@@ -77,6 +103,15 @@ pub struct QuickScanResultDto {
     /// Geliştirici ve paket önbelleği kaynak kırılımı (en büyükten küçüğe).
     #[serde(default)]
     pub dev_roots: Vec<DevRootSummaryDto>,
+    /// "Caches" kategorisinin satırları, en büyükten küçüğe.
+    #[serde(default)]
+    pub cache_folders: Vec<CacheFolderDto>,
+    /// Yakınlarda değiştiği için listelenmeyen klasörlerin sayısı; yalnız bütün olarak gidenler.
+    #[serde(default)]
+    pub recent_cache_folders: usize,
+    /// Ayarlar'daki "Hızlı Temizlik" yaşı: bu kadar gündür değişmeyenler listelenir.
+    #[serde(default)]
+    pub minimum_age_days: u64,
     /// Taramanın kimliği; `perform_quick_clean` ile geri gönderilir.
     pub state_id: u64,
 }
@@ -237,30 +272,94 @@ fn large_file_threshold(home: &Path) -> u64 {
         .clutter_minimum_bytes
 }
 
+/// Önbellek klasörlerinin sahiplerinin arandığı yerler.
+pub(crate) fn app_folders(home: &Path) -> Vec<PathBuf> {
+    super::apps::app_roots(home)
+        .into_iter()
+        .map(|root| root.path)
+        .collect()
+}
+
+/// Testlerin uygulama klasörü: gerçek `/Applications` okunmaz.
+#[allow(dead_code)]
+fn own_app_folder(home: &Path) -> [PathBuf; 1] {
+    [home.join("Applications")]
+}
+
 /// Scans caches & logs using existing `scanner::scan` safely, returns category totals and item counts.
 // İptalsiz sarmalayıcı: testler çağırır; uygulama `_with` kullanır.
 #[allow(dead_code)]
 pub(crate) fn start_quick_scan_at(home: &Path) -> std::io::Result<QuickScanResultDto> {
-    start_quick_scan_with(home, &AtomicBool::new(false), |_| {})
+    start_quick_scan_with(
+        home,
+        &own_app_folder(home),
+        SystemTime::now(),
+        &AtomicBool::new(false),
+        |_| {},
+    )
 }
 
-/// `start_quick_scan_at` with a cancel flag and a counter of inspected entries.
+/// `start_quick_scan_at` with a clock, a cancel flag and a counter of inspected entries.
 pub(crate) fn start_quick_scan_with(
     home: &Path,
+    app_folders: &[PathBuf],
+    now: SystemTime,
     cancelled: &AtomicBool,
     mut progress: impl FnMut(usize),
 ) -> std::io::Result<QuickScanResultDto> {
-    let config = ScanConfig::for_home(home.to_path_buf(), quick_clean_age(home), SystemTime::now());
-    let scan_result = scanner::scan(&config, cancelled, forward(&mut progress, 0));
-    // Iptal: sonuç yok, `LAST_SCAN` önceki taramada kalır.
-    if scan_result.cancelled {
+    let found = scan_quick_roots(home, app_folders, now, cancelled, &mut progress)?;
+    Ok(summarize_and_store(home, found))
+}
+
+/// Bir taramanın bulduğu her şey, özetlenmeden önce.
+struct Found {
+    candidates: Vec<FileCandidate>,
+    /// Dosya dosya temizlenen önbellek klasörlerinin sahipleri, satır anahtarıyla.
+    cache_owners: HashMap<String, Owner>,
+    cache_folders: Vec<WholeFolder>,
+    recent_caches: Vec<String>,
+    minimum_age: Duration,
+    issues: Vec<String>,
+    inspected: usize,
+}
+
+/// Hızlı taramanın kökleri; Derin Analiz kendi köklerini bunun üstüne ekler.
+fn scan_quick_roots(
+    home: &Path,
+    app_folders: &[PathBuf],
+    now: SystemTime,
+    cancelled: &AtomicBool,
+    progress: &mut impl FnMut(usize),
+) -> std::io::Result<Found> {
+    let minimum_age = quick_clean_age(home);
+    let apps = InstalledApps::read(app_folders);
+    let caches = cache_folders::scan(home, &apps, minimum_age, now, cancelled, &mut *progress);
+    let mut config = ScanConfig::for_home(home.to_path_buf(), minimum_age, now);
+    config.whole_caches = caches.not_by_file;
+    let mut files = scanner::scan(&config, cancelled, forward(progress, caches.inspected));
+    // İptal: sonuç yok, `LAST_SCAN` önceki taramada kalır.
+    if files.cancelled {
         return Err(super::scan_control::cancelled_error());
     }
-    Ok(summarize_and_store(
-        home,
-        scan_result.candidates,
-        scan_result.issues,
-    ))
+    // Yalnız sahibi bilinen klasörün dosyası alınır; iki okuma arasında beliren klasörünki alınmaz.
+    files.candidates.retain(|candidate| {
+        candidate.root != RootKind::Caches
+            || match row_of(&candidate.relative_path) {
+                // Finder'ın görünüm dosyası önbellek değildir.
+                row if row == LOOSE => !candidate.relative_path.ends_with(".DS_Store"),
+                row => caches.by_file.contains_key(&row),
+            }
+    });
+    files.issues.extend(caches.issues);
+    Ok(Found {
+        candidates: files.candidates,
+        cache_owners: caches.by_file,
+        cache_folders: caches.whole,
+        recent_caches: caches.recent,
+        minimum_age,
+        issues: files.issues,
+        inspected: caches.inspected + files.inspected,
+    })
 }
 
 /// Opt-in deep analysis: Quick Clean roots plus old downloads and large
@@ -271,24 +370,28 @@ pub(crate) fn start_deep_scan_at(
     home: &Path,
     options: &DeepScanOptions,
 ) -> std::io::Result<QuickScanResultDto> {
-    start_deep_scan_with(home, options, &AtomicBool::new(false), |_| {})
+    start_deep_scan_with(
+        home,
+        &own_app_folder(home),
+        options,
+        SystemTime::now(),
+        &AtomicBool::new(false),
+        |_| {},
+    )
 }
 
-/// `start_deep_scan_at` with a cancel flag and a counter of inspected entries.
+/// `start_deep_scan_at` with a clock, a cancel flag and a counter of inspected entries.
 pub(crate) fn start_deep_scan_with(
     home: &Path,
+    app_folders: &[PathBuf],
     options: &DeepScanOptions,
+    now: SystemTime,
     cancelled: &AtomicBool,
     mut progress: impl FnMut(usize),
 ) -> std::io::Result<QuickScanResultDto> {
-    let now = SystemTime::now();
-    let base = ScanConfig::for_home(home.to_path_buf(), quick_clean_age(home), now);
-    let mut result = scanner::scan(&base, cancelled, forward(&mut progress, 0));
+    let mut result = scan_quick_roots(home, app_folders, now, cancelled, &mut progress)?;
     // Aşamalar tek sayaçta toplanır: her aşamanın sayacı öncekilerin üstüne biner.
     let mut inspected = result.inspected;
-    if result.cancelled {
-        return Err(super::scan_control::cancelled_error());
-    }
     if options.downloads {
         let config = ScanConfig::for_home(home.to_path_buf(), old_download_age(home), now);
         let extra = scanner::scan_roots(
@@ -324,7 +427,7 @@ pub(crate) fn start_deep_scan_with(
         result.candidates.extend(extra.candidates);
         result.issues.extend(extra.issues);
     }
-    Ok(summarize_and_store(home, result.candidates, result.issues))
+    Ok(summarize_and_store(home, result))
 }
 
 /// Tarayıcının öğe sayacını (`base` kadar kaydırarak) `progress`e iletir.
@@ -340,7 +443,15 @@ fn forward(progress: &mut impl FnMut(usize), base: usize) -> impl FnMut(ScanEven
 pub async fn start_deep_scan(options: DeepScanOptions) -> Result<QuickScanResultDto, String> {
     let home = super::get_verified_home()?;
     super::scan_control::run(|cancelled, progress| {
-        start_deep_scan_with(&home, &options, cancelled, progress)
+        let now = SystemTime::now();
+        start_deep_scan_with(
+            &home,
+            &app_folders(&home),
+            &options,
+            now,
+            cancelled,
+            progress,
+        )
     })
 }
 
@@ -354,11 +465,26 @@ fn candidate_absolute_path(home: &Path, candidate: &FileCandidate) -> PathBuf {
     path
 }
 
-fn summarize_and_store(
-    home: &Path,
-    mut candidates: Vec<FileCandidate>,
-    mut issues: Vec<String>,
-) -> QuickScanResultDto {
+/// Önbellek satırının klasörü; `LOOSE` önbellek klasörünün kendisidir.
+fn cache_path(base: &Path, key: &str) -> PathBuf {
+    let mut path = base.to_path_buf();
+    path.extend(RootKind::Caches.components());
+    if key != LOOSE {
+        path.push(key);
+    }
+    path
+}
+
+fn summarize_and_store(home: &Path, found: Found) -> QuickScanResultDto {
+    let Found {
+        mut candidates,
+        cache_owners,
+        cache_folders: mut whole_caches,
+        mut recent_caches,
+        minimum_age,
+        mut issues,
+        inspected: _,
+    } = found;
     let excluded = crate::persistence::LocalStore::exclusion_rules(home);
     if let Some(issue) = excluded.integrity_issue() {
         issues.push(issue.to_owned());
@@ -367,9 +493,12 @@ fn summarize_and_store(
         candidates.retain(|candidate| {
             !excluded.protects_selection(&candidate_absolute_path(home, candidate))
         });
+        whole_caches.retain(|folder| !excluded.protects_selection(&cache_path(home, &folder.key)));
+        recent_caches.retain(|key| !excluded.protects_selection(&cache_path(home, key)));
     }
     let mut category_map = std::collections::BTreeMap::<String, (usize, u64)>::new();
-    let mut dev_root_map = std::collections::HashMap::<RootKind, (usize, u64)>::new();
+    let mut dev_root_map = HashMap::<RootKind, (usize, u64)>::new();
+    let mut cache_map = HashMap::<String, (u64, u64)>::new();
     let mut total_bytes = 0u64;
     // Sabit bağlantılı iki yol iki aday ama tek veridir: boyut ilk görüldüğü yerde bir kez sayılır.
     let mut counted = std::collections::HashSet::<(u64, u64)>::new();
@@ -392,7 +521,53 @@ fn summarize_and_store(
             root_entry.0 += 1;
             root_entry.1 = root_entry.1.saturating_add(size);
         }
+        if candidate.root == RootKind::Caches {
+            let row = cache_map
+                .entry(row_of(&candidate.relative_path))
+                .or_insert((0, 0));
+            row.0 += 1;
+            row.1 = row.1.saturating_add(size);
+        }
     }
+    // Bütün klasör bir öğedir: temizlik de onu bir kez taşır ve bir kez sayar.
+    for folder in &whole_caches {
+        let entry = category_map
+            .entry(category_key(CleanCategory::Caches).to_owned())
+            .or_insert((0, 0));
+        entry.0 += 1;
+        entry.1 = entry.1.saturating_add(folder.size_bytes);
+        total_bytes = total_bytes.saturating_add(folder.size_bytes);
+    }
+
+    let shown = |key: &str| cache_path(Path::new("~"), key).display().to_string();
+    let mut cache_folders: Vec<CacheFolderDto> = cache_map
+        .into_iter()
+        .map(|(key, (file_count, total_bytes))| CacheFolderDto {
+            path: shown(&key),
+            owner: cache_owners
+                .get(&key)
+                .and_then(|owner| owner.name().map(str::to_owned)),
+            whole: false,
+            file_count,
+            total_bytes,
+            unchanged_days: None,
+            key,
+        })
+        .chain(whole_caches.iter().map(|folder| CacheFolderDto {
+            key: folder.key.clone(),
+            path: shown(&folder.key),
+            owner: folder.owner.name().map(str::to_owned),
+            whole: true,
+            file_count: folder.file_count,
+            total_bytes: folder.size_bytes,
+            unchanged_days: Some(folder.unchanged_days),
+        }))
+        .collect();
+    cache_folders.sort_by(|a, b| {
+        b.total_bytes
+            .cmp(&a.total_bytes)
+            .then_with(|| a.key.cmp(&b.key))
+    });
 
     let mut dev_roots: Vec<DevRootSummaryDto> = dev_root_map
         .into_iter()
@@ -425,7 +600,7 @@ fn summarize_and_store(
         })
         .collect();
 
-    let total_items = candidates.len();
+    let total_items = candidates.len() + whole_caches.len();
 
     let mut review: Vec<&FileCandidate> = candidates
         .iter()
@@ -452,6 +627,7 @@ fn summarize_and_store(
         *lock = Some(ScanState {
             id: state_id,
             candidates,
+            cache_folders: whole_caches,
             home_path: home.to_path_buf(),
         });
     }
@@ -467,6 +643,9 @@ fn summarize_and_store(
             .collect(),
         items,
         dev_roots,
+        cache_folders,
+        recent_cache_folders: recent_caches.len(),
+        minimum_age_days: minimum_age.as_secs() / (24 * 60 * 60),
         state_id,
     }
 }
@@ -475,7 +654,8 @@ fn summarize_and_store(
 pub async fn start_quick_scan(guide_id: Option<u64>) -> Result<QuickScanResultDto, String> {
     let home = super::get_verified_home()?;
     super::scan_control::run_scoped(guide_id, |cancelled, progress| {
-        start_quick_scan_with(&home, cancelled, progress)
+        let now = SystemTime::now();
+        start_quick_scan_with(&home, &app_folders(&home), now, cancelled, progress)
     })
 }
 
@@ -487,11 +667,13 @@ pub struct QuickFilesPageDto {
     pub next_cursor: Option<usize>,
 }
 
+/// `cache_folder`: önbellek kategorisinde yalnız bu satırın dosyaları.
 #[tauri::command(async)]
 pub fn quick_files_page(
     state_id: u64,
     category: String,
     cursor: usize,
+    cache_folder: Option<String>,
 ) -> Result<QuickFilesPageDto, String> {
     const PAGE: usize = 100;
     let guard = LAST_SCAN.lock().map_err(|_| STALE_SCAN.to_owned())?;
@@ -507,6 +689,9 @@ pub fn quick_files_page(
     let mut next_cursor = None;
     for (index, candidate) in state.candidates.iter().enumerate().skip(cursor) {
         if category_key(candidate.category) != category
+            || cache_folder
+                .as_ref()
+                .is_some_and(|folder| row_of(&candidate.relative_path) != *folder)
             || (!excluded.is_empty()
                 && excluded
                     .protects_selection(&candidate_absolute_path(&state.home_path, candidate)))
@@ -528,13 +713,15 @@ pub fn quick_files_page(
 
 /// Moves selected candidates to macOS Trash using existing `cleanup::move_to_trash_with_hook`.
 /// Seçilen kategorilerin aday durumunu tüketir; seçilmeyenler sonraki temizlik için korunur.
+/// Önbellekte seçim satır satırdır (`cache_folders`).
 #[tauri::command]
 pub async fn perform_quick_clean(
     categories: Vec<String>,
+    cache_folders: Option<Vec<String>>,
     mode: Option<DisposalMode>,
     state_id: Option<u64>,
 ) -> Result<CleanReportDto, String> {
-    perform_quick_clean_for(state_id, &categories, mode)
+    perform_quick_clean_for(state_id, &categories, cache_folders.as_deref(), mode)
 }
 
 /// `perform_quick_clean` gövdesi. Biçim gelmezse varsayılan, taramanın
@@ -545,14 +732,17 @@ pub(crate) fn perform_quick_clean_at(
     categories: &[String],
     mode: Option<DisposalMode>,
 ) -> Result<CleanReportDto, String> {
-    perform_quick_clean_for(None, categories, mode)
+    perform_quick_clean_for(None, categories, None, mode)
 }
 
 /// `state_id` verilirse temizlik yalnız o taramanın durumuna uygulanır; durum başka bir
 /// ekranın taramasıyla değiştiyse reddedilir. `None`: eski davranış (güncel durum).
+/// `cache_folders` verilmezse yalnız sahibi bilinen önbellek klasörleri temizlenir: tanınmayan
+/// klasör ve klasör dışındaki dosyalar ancak kullanıcı o satırı seçtiyse gider.
 pub(crate) fn perform_quick_clean_for(
     state_id: Option<u64>,
     categories: &[String],
+    cache_folders: Option<&[String]>,
     mode: Option<DisposalMode>,
 ) -> Result<CleanReportDto, String> {
     let allowed_categories: Vec<CleanCategory> = categories
@@ -569,9 +759,25 @@ pub(crate) fn perform_quick_clean_for(
         })
         .collect();
 
+    let row_chosen = |key: &str, has_owner: bool| match cache_folders {
+        Some(rows) => rows.iter().any(|row| row == key),
+        None => has_owner,
+    };
+    let file_chosen = |candidate: &FileCandidate| {
+        allowed_categories.contains(&candidate.category)
+            && (candidate.root != RootKind::Caches || {
+                let row = row_of(&candidate.relative_path);
+                row_chosen(&row, row != LOOSE)
+            })
+    };
+    let folder_chosen = |folder: &WholeFolder| {
+        allowed_categories.contains(&CleanCategory::Caches)
+            && row_chosen(&folder.key, folder.owner != Owner::Unknown)
+    };
+
     // Tek kilit altında: okuma, ön kontrol ve tüketme aynı taramaya ait kalır.
     // Blok içinde .await yok (future Send kalır).
-    let (home_path, home_dir, candidates, mode) = {
+    let (home_path, home_dir, candidates, whole_caches, mode) = {
         let mut guard = LAST_SCAN
             .lock()
             .map_err(|_| "Tarama durumu okunamadı; yeniden tarayın".to_string())?;
@@ -602,25 +808,21 @@ pub(crate) fn perform_quick_clean_for(
             scanner::trash_probe::check_trash(&home_dir)
                 .map_err(|error| super::describe_error(&error))?;
         }
-        // Seçili kategori yoksa hiçbir şey tüketilmez.
-        let (selected, rest) = if allowed_categories.is_empty() {
-            (Vec::new(), None)
-        } else {
-            let state = guard.take().expect("kilit altında doğrulandı");
-            let (selected, rest): (Vec<_>, Vec<_>) = state
-                .candidates
-                .into_iter()
-                .partition(|c| allowed_categories.contains(&c.category));
-            (selected, Some(rest))
-        };
-        if let Some(rest) = rest.filter(|rest| !rest.is_empty()) {
+        // Yalnız seçilenler tüketilir; kalanlar aynı kimlikle temizlenebilir.
+        let state = guard.take().expect("kilit altında doğrulandı");
+        let (selected, rest): (Vec<_>, Vec<_>) =
+            state.candidates.into_iter().partition(file_chosen);
+        let (selected_caches, rest_caches): (Vec<_>, Vec<_>) =
+            state.cache_folders.into_iter().partition(folder_chosen);
+        if !rest.is_empty() || !rest_caches.is_empty() {
             *guard = Some(ScanState {
                 id: scan_id,
                 candidates: rest,
+                cache_folders: rest_caches,
                 home_path: home_path.clone(),
             });
         }
-        (home_path, home_dir, selected, mode)
+        (home_path, home_dir, selected, selected_caches, mode)
     };
 
     let mut system_trash = SystemTrash::with_mode(mode);
@@ -679,6 +881,33 @@ pub(crate) fn perform_quick_clean_for(
         }
     }
 
+    for folder in &whole_caches {
+        let moved = if excluded.protects_selection(&cache_path(&home_path, &folder.key)) {
+            Err("hariç tutma listesinde, temizlenmedi".to_owned())
+        } else {
+            match clean_whole_cache(&home_path, &home_dir, &mut system_trash, folder) {
+                Ok(Some(reclaimed)) => Ok(reclaimed),
+                // Taramadan sonra silinmiş: ne taşındı ne de başarısız sayılır.
+                Ok(None) => continue,
+                Err(error) => Err(super::describe_error(&error)),
+            }
+        };
+        match moved {
+            Ok(reclaimed) => {
+                moved_count += 1;
+                freed_bytes = freed_bytes.saturating_add(reclaimed);
+                recorded_categories
+                    .entry(StatsCategory::Cache)
+                    .or_default()
+                    .push(reclaimed);
+            }
+            Err(reason) => {
+                failed_count += 1;
+                issues.push(super::issue_line(&folder.relative_path, &reason));
+            }
+        }
+    }
+
     // Bir tıklama = bir işlem: kategori başına satır (süzgeç için), tek işlem numarası.
     let parts: Vec<(StatsCategory, &[u64])> = recorded_categories
         .iter()
@@ -700,6 +929,34 @@ pub(crate) fn perform_quick_clean_for(
         issues,
         notes,
     })
+}
+
+/// Bir önbellek klasörünü bütün olarak temizler ve geri gelen alanı söyler; klasör artık yoksa `None`.
+fn clean_whole_cache(
+    home_path: &Path,
+    home_dir: &cap_std::fs::Dir,
+    trash: &mut SystemTrash,
+    folder: &WholeFolder,
+) -> std::io::Result<Option<u64>> {
+    let root = SelectedRoot::open(&cache_path(home_path, LOOSE))?;
+    let reclaimed = match cache_folders::reclaimable_if_unchanged(&root, folder) {
+        Ok(Some(bytes)) => bytes,
+        Ok(None) => {
+            return Err(std::io::Error::other(
+                "klasör taramadan sonra değişti; dokunulmadı, yeniden tarayın",
+            ));
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    trash.move_directory(
+        home_dir,
+        &root,
+        &folder.relative_path,
+        folder.device,
+        folder.inode,
+    )?;
+    Ok(Some(reclaimed))
 }
 
 /// Returns cleaned gigabytes, task count, and history. Fails loudly when the

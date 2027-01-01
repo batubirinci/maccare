@@ -26,6 +26,9 @@ mod persistence;
 mod scanner;
 #[path = "../src/startup.rs"]
 mod startup;
+#[allow(dead_code)]
+#[path = "support/mod.rs"]
+mod support;
 #[path = "../src/system_metrics.rs"]
 mod system_metrics;
 #[path = "../src/tauri_commands/mod.rs"]
@@ -79,6 +82,7 @@ fn set_age(path: &Path, secs: u64) {
 fn old(path: &Path, bytes: &[u8], days: u64) {
     put(path, bytes);
     set_age(path, days * 86_400);
+    support::own_cache_of(path);
 }
 
 /// Seyrek dosya: büyük boyut gerçek bayt yazmadan oluşur.
@@ -276,9 +280,8 @@ fn s01_scans_still_honour_saved_preferences_after_the_read_only_change() {
         ..Preferences::default()
     };
     save_prefs(&home, &preferences);
-    let path = home.join("Library/Caches/app/a.bin");
-    put(&path, &[1u8; 10]);
-    set_age(&path, 5 * 86_400);
+    let path = home.join("Library/Caches/com.ornek.app/a.bin");
+    old(&path, &[1u8; 10], 5);
     let scan = quick::start_quick_scan_at(&home).unwrap();
     assert_eq!(
         count(&scan, "Caches"),
@@ -572,7 +575,7 @@ fn s04_partial_failure_reports_each_cause_and_moves_the_rest() {
     let _s = serial();
     let (_g, home) = fresh_home();
     make_trash(&home);
-    let dir = home.join("Library/Caches/app");
+    let dir = home.join("Library/Caches/com.ornek.app");
     for (name, byte) in [
         ("keep1.bin", 1u8),
         ("keep2.bin", 2),
@@ -623,7 +626,7 @@ fn s04_failure_messages_are_turkish() {
     let _s = serial();
     let (_g, home) = fresh_home();
     make_trash(&home);
-    let dir = home.join("Library/Caches/app");
+    let dir = home.join("Library/Caches/com.ornek.app");
     old(&dir.join("vanish.bin"), &[3u8; 100], 30);
     old(&dir.join("grow.bin"), &[4u8; 100], 30);
     quick::start_quick_scan_at(&home).unwrap();
@@ -697,7 +700,7 @@ fn s04_failed_candidates_are_consumed_a_retry_needs_a_fresh_scan() {
     let _s = serial();
     let (_g, home) = fresh_home();
     make_trash(&home);
-    let file = home.join("Library/Caches/app/f.bin");
+    let file = home.join("Library/Caches/com.ornek.app/f.bin");
     old(&file, &[1u8; 10], 30);
     quick::start_quick_scan_at(&home).unwrap();
     fs::write(&file, [1u8; 20]).unwrap();
@@ -787,8 +790,17 @@ fn s05_quick_scan_age_boundary_follows_the_saved_day_count() {
     let _s = serial();
     let (_g, home) = fresh_home();
     let day = 86_400u64;
-    sparse(&home.join("Library/Caches/a/young.bin"), 10, 7 * day - 60);
-    sparse(&home.join("Library/Caches/a/ripe.bin"), 10, 7 * day + 60);
+    sparse(
+        &home.join("Library/Caches/com.ornek.a/young.bin"),
+        10,
+        7 * day - 60,
+    );
+    sparse(
+        &home.join("Library/Caches/com.ornek.a/ripe.bin"),
+        10,
+        7 * day + 60,
+    );
+    support::own_cache_of(&home.join("Library/Caches/com.ornek.a/ripe.bin"));
     let result = quick::start_quick_scan_at(&home).unwrap();
     assert_eq!(count(&result, "Caches"), 1, "varsayılan eşik 7 gün");
 
@@ -963,7 +975,7 @@ fn s06_secure_delete_preflight_refusals_leave_files_and_trash_untouched() {
     let _s = serial();
     let (_g, home) = fresh_home();
     make_trash(&home);
-    let dir = home.join("Library/Caches/app");
+    let dir = home.join("Library/Caches/com.ornek.app");
     old(&dir.join("good.bin"), &[1u8; 4096], 30);
     old(&dir.join("linked.bin"), &[2u8; 4096], 30);
     fs::hard_link(dir.join("linked.bin"), home.join("outside-link.bin")).unwrap();
@@ -1011,7 +1023,7 @@ fn s06_secure_delete_preflight_refusals_leave_files_and_trash_untouched() {
 fn s06_refusal_message_names_the_file_once() {
     let _s = serial();
     let (_g, home) = fresh_home();
-    let dir = home.join("Library/Caches/app");
+    let dir = home.join("Library/Caches/com.ornek.app");
     old(&dir.join("linked.bin"), &[2u8; 4096], 30);
     fs::hard_link(dir.join("linked.bin"), home.join("outside-link.bin")).unwrap();
     quick::start_quick_scan_at(&home).unwrap();
@@ -1361,7 +1373,11 @@ fn s08_long_leaf_name_still_moves_to_trash() {
     make_trash(&home);
     let leaf = format!("{}.bin", "a".repeat(250));
     assert!(leaf.len() <= 255);
-    old(&home.join("Library/Caches/app").join(&leaf), &[1u8; 10], 30);
+    old(
+        &home.join("Library/Caches/com.ornek.app").join(&leaf),
+        &[1u8; 10],
+        30,
+    );
     quick::start_quick_scan_at(&home).unwrap();
     let report = clean(&["Caches"], Some(DisposalMode::Trash)).unwrap();
     assert_eq!(report.moved_count, 1, "{:?}", report.issues);
@@ -1373,7 +1389,7 @@ fn s08_long_leaf_name_is_deleted_by_permanent_mode_and_the_failure_is_loud() {
     let (_g, home) = fresh_home();
     make_trash(&home);
     let leaf = format!("{}.bin", "a".repeat(250));
-    let path = home.join("Library/Caches/app").join(&leaf);
+    let path = home.join("Library/Caches/com.ornek.app").join(&leaf);
     old(&path, &[1u8; 10], 30);
     quick::start_quick_scan_at(&home).unwrap();
     let trash = clean(&["Caches"], Some(DisposalMode::Trash)).unwrap();
@@ -1392,7 +1408,11 @@ fn s09_second_clean_with_the_same_leaf_name_reserves_a_unique_trash_name() {
     let (_g, home) = fresh_home();
     make_trash(&home);
     for round in 0..3u8 {
-        old(&home.join("Library/Caches/app/same.bin"), &[round; 10], 30);
+        old(
+            &home.join("Library/Caches/com.ornek.app/same.bin"),
+            &[round; 10],
+            30,
+        );
         quick::start_quick_scan_at(&home).unwrap();
         let report = clean(&["Caches"], Some(DisposalMode::Trash)).unwrap();
         assert_eq!(report.moved_count, 1, "tur {round}: {:?}", report.issues);
@@ -1470,7 +1490,7 @@ fn s04_file_that_vanished_by_itself_is_not_counted_as_a_failure() {
     let _s = serial();
     let (_g, home) = fresh_home();
     make_trash(&home);
-    let dir = home.join("Library/Caches/app");
+    let dir = home.join("Library/Caches/com.ornek.app");
     old(&dir.join("stays.bin"), &[1u8; 10], 30);
     old(&dir.join("gone.bin"), &[2u8; 10], 30);
     quick::start_quick_scan_at(&home).unwrap();
@@ -1534,7 +1554,7 @@ fn s04_permanent_modes_refuse_files_changed_after_scan() {
     let _s = serial();
     for mode in [DisposalMode::Delete, DisposalMode::SecureDelete] {
         let (_g, home) = fresh_home();
-        let dir = home.join("Library/Caches/app");
+        let dir = home.join("Library/Caches/com.ornek.app");
         old(&dir.join("grown.bin"), &[1u8; 4096], 30);
         old(&dir.join("touched.bin"), &[2u8; 4096], 30);
         old(&dir.join("swapped.bin"), &[3u8; 4096], 30);
@@ -1581,7 +1601,11 @@ fn s04_permanent_modes_refuse_files_changed_after_scan() {
 fn s05_unreadable_cache_folder_is_reported_in_scan_issues() {
     let _s = serial();
     let (_g, home) = fresh_home();
-    old(&home.join("Library/Caches/ok/a.bin"), &[1u8; 10], 30);
+    old(
+        &home.join("Library/Caches/com.ornek.ok/a.bin"),
+        &[1u8; 10],
+        30,
+    );
     old(&home.join("Library/Caches/locked/b.bin"), &[1u8; 10], 30);
     let locked = home.join("Library/Caches/locked");
     let _restore = Restore(locked.clone(), 0o755);
@@ -1629,16 +1653,16 @@ fn s04_swapped_parent_directory_or_leaf_type_is_refused_in_every_mode() {
         let (_g, home) = fresh_home();
         make_trash(&home);
         let caches = home.join("Library/Caches");
-        old(&caches.join("app/sub/b.bin"), &[1u8; 4096], 30);
-        old(&caches.join("app/leaf.bin"), &[2u8; 4096], 30);
+        old(&caches.join("com.ornek.app/sub/b.bin"), &[1u8; 4096], 30);
+        old(&caches.join("com.ornek.app/leaf.bin"), &[2u8; 4096], 30);
         // Bağlantının hedefi: kendi adayı olarak işlenir, bağlantı üzerinden değil.
         old(&caches.join("other/b.bin"), &[3u8; 4096], 30);
         quick::start_quick_scan_at(&home).unwrap();
 
-        fs::remove_dir_all(caches.join("app/sub")).unwrap();
-        std::os::unix::fs::symlink(caches.join("other"), caches.join("app/sub")).unwrap();
-        fs::remove_file(caches.join("app/leaf.bin")).unwrap();
-        fs::create_dir(caches.join("app/leaf.bin")).unwrap();
+        fs::remove_dir_all(caches.join("com.ornek.app/sub")).unwrap();
+        std::os::unix::fs::symlink(caches.join("other"), caches.join("com.ornek.app/sub")).unwrap();
+        fs::remove_file(caches.join("com.ornek.app/leaf.bin")).unwrap();
+        fs::create_dir(caches.join("com.ornek.app/leaf.bin")).unwrap();
 
         let report = clean(&["Caches"], Some(mode)).unwrap();
         eprintln!("S4 swap {mode:?}: {:?}", report.issues);
@@ -1646,13 +1670,13 @@ fn s04_swapped_parent_directory_or_leaf_type_is_refused_in_every_mode() {
         assert_eq!(report.moved_count, 1, "{mode:?}: {:?}", report.issues);
         // Bağlantı ve dizin yerinde; bağlantının hedefi yalnız kendi (geçerli) adayı olarak işlendi.
         assert!(
-            fs::symlink_metadata(caches.join("app/sub"))
+            fs::symlink_metadata(caches.join("com.ornek.app/sub"))
                 .unwrap()
                 .file_type()
                 .is_symlink(),
             "{mode:?}"
         );
-        assert!(caches.join("app/leaf.bin").is_dir(), "{mode:?}");
+        assert!(caches.join("com.ornek.app/leaf.bin").is_dir(), "{mode:?}");
         assert!(
             !caches.join("other/b.bin").exists(),
             "{mode:?}: kendi adayı işlenmeli"

@@ -29,6 +29,9 @@ mod scanner;
 #[path = "../src/startup.rs"]
 mod startup;
 #[allow(dead_code)]
+#[path = "support/mod.rs"]
+mod support;
+#[allow(dead_code)]
 #[path = "../src/system_metrics.rs"]
 mod system_metrics;
 #[allow(dead_code)]
@@ -628,7 +631,8 @@ fn quick_clean_consumes_scan_state() {
     let guard = tempfile::tempdir().unwrap();
     let home = canonical(&guard);
     make_trash(&home);
-    let file = home.join("Library/Caches/app/old.bin");
+    let file = home.join("Library/Caches/com.ornek.app/old.bin");
+    support::own_cache_of(&file);
     write(&file, b"cache");
     age_file_days(&file, 30);
 
@@ -637,11 +641,13 @@ fn quick_clean_consumes_scan_state() {
         vec!["Caches".into()],
         None,
         None,
+        None,
     ))
     .unwrap();
     assert_eq!(first.moved_count, 1);
     let second = block_on(quick_cmd::perform_quick_clean(
         vec!["Caches".into()],
+        None,
         None,
         None,
     ));
@@ -657,8 +663,12 @@ fn quick_clean_keeps_unselected_categories() {
     let guard = tempfile::tempdir().unwrap();
     let home = canonical(&guard);
     make_trash(&home);
-    for rel in ["Library/Caches/app/old.bin", "Library/Logs/app/old.log"] {
+    for rel in [
+        "Library/Caches/com.ornek.app/old.bin",
+        "Library/Logs/app/old.log",
+    ] {
         let file = home.join(rel);
+        support::own_cache_of(&file);
         write(&file, b"x");
         age_file_days(&file, 30);
     }
@@ -668,6 +678,7 @@ fn quick_clean_keeps_unselected_categories() {
         vec!["Caches".into()],
         None,
         None,
+        None,
     ))
     .unwrap();
     assert_eq!(caches.moved_count, 1);
@@ -675,11 +686,13 @@ fn quick_clean_keeps_unselected_categories() {
         vec!["Logs".into()],
         None,
         None,
+        None,
     ))
     .unwrap();
     assert_eq!(logs.moved_count, 1, "seçilmeyen kategori korunmalı");
     let again = block_on(quick_cmd::perform_quick_clean(
         vec!["Caches".into()],
+        None,
         None,
         None,
     ));
@@ -691,7 +704,8 @@ fn quick_clean_permission_error_keeps_scan() {
     let _serial = quick_lock();
     let guard = tempfile::tempdir().unwrap();
     let home = canonical(&guard);
-    let file = home.join("Library/Caches/app/old.bin");
+    let file = home.join("Library/Caches/com.ornek.app/old.bin");
+    support::own_cache_of(&file);
     write(&file, b"x");
     age_file_days(&file, 30);
 
@@ -701,6 +715,7 @@ fn quick_clean_permission_error_keeps_scan() {
         block_on(quick_cmd::perform_quick_clean(
             vec!["Caches".into()],
             None,
+            None,
             None
         ))
         .is_err()
@@ -708,6 +723,7 @@ fn quick_clean_permission_error_keeps_scan() {
     make_trash(&home);
     let retry = block_on(quick_cmd::perform_quick_clean(
         vec!["Caches".into()],
+        None,
         None,
         None,
     ))
@@ -721,6 +737,7 @@ fn quick_scan_age_threshold_follows_saved_preference() {
     let guard = tempfile::tempdir().unwrap();
     let home = canonical(&guard);
     let cache = home.join("Library/Caches/Demo/eski.bin");
+    support::own_cache_of(&cache);
     write(&cache, &[2u8; 500]);
     age_file_days(&cache, 30);
 

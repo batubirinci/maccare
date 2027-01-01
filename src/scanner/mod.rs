@@ -1,5 +1,6 @@
 pub mod apps;
 pub mod browser;
+pub mod cache_folders;
 pub mod dev_projects;
 pub mod disk_map;
 pub mod duplicates;
@@ -12,6 +13,7 @@ pub mod trash_probe;
 mod tree;
 
 use std::{
+    collections::HashSet,
     path::{Component, Path, PathBuf},
     sync::{
         Arc,
@@ -34,6 +36,8 @@ pub struct ScanConfig {
     pub now: SystemTime,
     /// Smallest candidate size in bytes (0 = no size filter).
     pub minimum_size: u64,
+    /// Folders of the Caches root that are cleaned whole (`cache_folders`), never file by file.
+    pub whole_caches: HashSet<PathBuf>,
 }
 impl ScanConfig {
     pub fn for_home(home: PathBuf, minimum_age: Duration, now: SystemTime) -> Self {
@@ -42,6 +46,7 @@ impl ScanConfig {
             minimum_age,
             now,
             minimum_size: 0,
+            whole_caches: HashSet::new(),
         }
     }
 }
@@ -254,22 +259,16 @@ pub fn scan_kinds_with_opener(
                     .excluded_dirs()
                     .iter()
                     .any(|excluded| relative == Path::new(excluded))
+                    || (kind == roots::RootKind::Caches && config.whole_caches.contains(&relative))
                 {
                     continue;
                 }
                 // Personal roots treat any dotted dir as a package
                 // (.photoslibrary, .fcpbundle): never move files out of one.
-                let extension = Path::new(&name).extension();
                 let is_package = if kind.is_personal() {
-                    extension.is_some()
+                    Path::new(&name).extension().is_some()
                 } else {
-                    // Bir `.app` yalnız `Contents` klasörü varsa pakettir: kimliği `.app` ile
-                    // biten önbellek klasörü (`com.vendor.app`) paket değildir. APFS'te büyük/küçük
-                    // harf ayrımı yoktur (`Foo.APP` da paket).
-                    extension.is_some_and(|extension| extension.eq_ignore_ascii_case("app"))
-                        && directory
-                            .symlink_metadata(Path::new(&name).join("Contents"))
-                            .is_ok_and(|contents| contents.is_dir())
+                    is_app_package(directory, &name)
                 };
                 if !is_package {
                     let opened = open_listed(directory, &name, metadata.dev(), metadata.ino())
@@ -326,6 +325,17 @@ pub fn scan_kinds_with_opener(
         inspected,
         home: Some(home),
     }
+}
+
+/// Bir `.app` yalnız `Contents` klasörü varsa pakettir: kimliği `.app` ile biten önbellek klasörü
+/// (`com.vendor.app`) paket değildir. APFS'te büyük/küçük harf ayrımı yoktur (`Foo.APP` da paket).
+fn is_app_package(parent: &Dir, name: &std::ffi::OsStr) -> bool {
+    Path::new(name)
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("app"))
+        && parent
+            .symlink_metadata(Path::new(name).join("Contents"))
+            .is_ok_and(|contents| contents.is_dir())
 }
 
 pub fn open_root(home: &Dir, kind: roots::RootKind) -> std::io::Result<Option<Dir>> {

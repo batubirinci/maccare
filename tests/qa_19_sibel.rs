@@ -30,6 +30,9 @@ mod scanner;
 #[path = "../src/startup.rs"]
 mod startup;
 #[allow(dead_code)]
+#[path = "support/mod.rs"]
+mod support;
+#[allow(dead_code)]
 #[path = "../src/system_metrics.rs"]
 mod system_metrics;
 #[allow(dead_code)]
@@ -2003,6 +2006,7 @@ fn s07_chrome_cache_under_library_caches_is_covered_by_quick_or_browser_scan() {
     let (_g, home) = fake_home();
     let chrome_cache = home.join("Library/Caches/Google/Chrome/Default/Cache/Cache_Data/f");
     let control = home.join("Library/Caches/com.acme.control/c");
+    support::own_cache_of(&control);
     filled(&chrome_cache, 4096);
     filled(&control, 2048);
     age(&chrome_cache, 30);

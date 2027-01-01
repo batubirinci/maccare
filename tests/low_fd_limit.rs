@@ -6,7 +6,7 @@
 use std::{
     fs::File,
     path::{Path, PathBuf},
-    sync::{Mutex, MutexGuard},
+    sync::{Mutex, MutexGuard, atomic::AtomicBool},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
@@ -28,6 +28,8 @@ mod persistence;
 mod scanner;
 #[path = "../src/startup.rs"]
 mod startup;
+#[path = "support/mod.rs"]
+mod support;
 #[path = "../src/system_metrics.rs"]
 mod system_metrics;
 #[path = "../src/tauri_commands/mod.rs"]
@@ -149,11 +151,13 @@ fn project_folders_wider_than_the_limit_are_measured_completely() {
     );
 }
 
+/// Yüklü uygulamanın klasörleri dosya dosya okunur (`scanner::scan`).
 #[test]
 fn quick_scan_lists_every_cache_folder() {
     let _turn = take_turn();
     let (_guard, home) = temporary_home();
     let old = days_ago(SystemTime::now(), 60);
+    support::install_app(&home, "Ornek", "com.example");
     for app in 0..WIDE {
         let file = format!("Library/Caches/com.example.app{app}/veri.bin");
         put(&home.join(file), 64, old);
@@ -164,6 +168,37 @@ fn quick_scan_lists_every_cache_folder() {
 
     assert_eq!(scan.issues.first(), None);
     assert_eq!(scan.total_items, WIDE);
+    assert!(scan.cache_folders.iter().all(|row| !row.whole));
+}
+
+/// `Google` gibi başka ekranın klasörünü de tutan üst klasör, alt klasörleriyle listelenir.
+#[test]
+fn quick_scan_lists_every_folder_of_a_shared_parent() {
+    let _turn = take_turn();
+    let (_guard, home) = temporary_home();
+    let now = SystemTime::now();
+    for product in 0..WIDE {
+        let file = format!("Library/Caches/Google/Urun{product}/veri.bin");
+        put(&home.join(file), 64, now);
+    }
+
+    set_soft_limit(LAUNCHD_SOFT_LIMIT);
+    // Bütün klasör, dosyaları konduktan en az bir hafta sonra listelenir.
+    let later = now + Duration::from_secs(30 * 24 * 60 * 60);
+    let scan = tauri_commands::quick::start_quick_scan_with(
+        &home,
+        &[],
+        later,
+        &AtomicBool::new(false),
+        |_| {},
+    )
+    .unwrap();
+
+    assert_eq!(scan.issues.first(), None);
+    assert_eq!(
+        scan.cache_folders.iter().filter(|row| row.whole).count(),
+        WIDE
+    );
 }
 
 #[test]
@@ -200,7 +235,11 @@ fn running_out_of_open_files_is_reported() {
         64,
         old,
     );
-    put(&home.join("Library/Caches").join(&deep).join("x"), 64, old);
+    support::install_app(&home, "Ornek", "com.example");
+    for folder in ["com.example", "yedeklerim"] {
+        let file = home.join("Library/Caches").join(folder).join(&deep);
+        put(&file.join("x"), 64, old);
+    }
     put(
         &home
             .join("Library/Caches/Google/Chrome/Default/Cache")
@@ -222,7 +261,16 @@ fn running_out_of_open_files_is_reported() {
         projects.issues
     );
     assert!(projects.items.is_empty(), "{:?}", projects.items);
-    assert!(mentions_open_files(&quick.issues), "{:?}", quick.issues);
+    // İki okuyucu da söyler: uygulamanın klasörü dosya dosya, tanınmayan klasör bütün olarak okunur.
+    for folder in ["com.example/a/", "yedeklerim/a/"] {
+        let about: Vec<String> = quick
+            .issues
+            .iter()
+            .filter(|issue| issue.contains(folder))
+            .cloned()
+            .collect();
+        assert!(mentions_open_files(&about), "{folder}: {:?}", quick.issues);
+    }
     assert!(
         !browser.issues.is_empty(),
         "tarayıcı taraması eksik kaldığını söylemeli"

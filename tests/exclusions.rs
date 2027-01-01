@@ -24,6 +24,9 @@ mod persistence;
 mod scanner;
 #[path = "../src/startup.rs"]
 mod startup;
+#[allow(dead_code)]
+#[path = "support/mod.rs"]
+mod support;
 #[path = "../src/system_metrics.rs"]
 mod system_metrics;
 #[path = "../src/tauri_commands/mod.rs"]
@@ -177,6 +180,7 @@ fn excluded_folder_is_skipped_in_quick_scan_and_dev_projects() {
     let drop_cache = home.join("Library/Caches/com.drop.app/data.bin");
     let late_cache = home.join("Library/Caches/com.late.app/data.bin");
     for p in [&keep_cache, &drop_cache, &late_cache] {
+        support::own_cache_of(p);
         std::fs::create_dir_all(p.parent().unwrap()).unwrap();
         std::fs::write(p, vec![1u8; 4096]).unwrap();
         set_mtime(p, old);
@@ -204,7 +208,8 @@ fn excluded_folder_is_skipped_in_quick_scan_and_dev_projects() {
         "yalnız hariç tutulmayan adaylar: {quick:?}"
     );
     let page =
-        tauri_commands::quick::quick_files_page(quick.state_id, "Caches".to_owned(), 0).unwrap();
+        tauri_commands::quick::quick_files_page(quick.state_id, "Caches".to_owned(), 0, None)
+            .unwrap();
     assert_eq!(page.items.len(), 2);
     assert!(
         page.items
@@ -212,13 +217,14 @@ fn excluded_folder_is_skipped_in_quick_scan_and_dev_projects() {
             .all(|item| !item.path.contains("com.keep.app"))
     );
     assert!(
-        tauri_commands::quick::quick_files_page(quick.state_id + 100, "Caches".to_owned(), 0)
+        tauri_commands::quick::quick_files_page(quick.state_id + 100, "Caches".to_owned(), 0, None)
             .is_err()
     );
     tauri_commands::prefs::add_excluded_path_at(&home, "~/Library/Caches/com.late.app").unwrap();
     let clean = tauri_commands::quick::perform_quick_clean_for(
         Some(quick.state_id),
         &["Caches".to_owned()],
+        None,
         Some(DisposalMode::Delete),
     )
     .unwrap();
