@@ -1983,8 +1983,8 @@ fn disk_map_treemap_is_an_accessible_svg() {
         assert!(DISKMAP_JS.contains(&format!("'{key}'")), "klavye: {key}");
     }
     for id in [
-        "dir", "image", "video", "audio", "document", "archive", "code", "package", "other",
-        "folded", "lock", "check",
+        "dir", "image", "video", "audio", "document", "archive", "code", "disk", "package",
+        "other", "folded", "lock", "check",
     ] {
         assert!(
             INDEX_HTML.contains(&format!("<symbol id=\"dm-i-{id}\"")),
@@ -5186,4 +5186,120 @@ fn every_checkbox_and_radio_is_at_least_24_px() {
         small.len(),
         small.join("\n")
     );
+}
+
+/// Plan 2027-01-01: tanınan klasörler birim özetinden sonra, haritadan önce, kapalı bir bölümde durur. Komut yalnız
+/// kopyalanır; toplu seçim, sayısı ve onay uyarısı aynı listeyi kullanır; temizlikten sonra liste tazelenir.
+#[test]
+fn disk_map_names_known_folders_without_running_their_tools() {
+    let pane = pane_body(INDEX_HTML, "view-disk-haritasi");
+    let results = element_with_attr(pane, "data-scan-results");
+    let panel = opening_tag(INDEX_HTML, "dmKnownPanel");
+    assert!(
+        panel.starts_with("<details") && panel.contains(" hidden") && !panel.contains(" open"),
+        "{panel}"
+    );
+    let at = |id: &str| {
+        results
+            .find(&format!("id=\"{id}\""))
+            .unwrap_or_else(|| panic!("{id} sonuç içinde"))
+    };
+    assert!(at("dmSpacePanel") < at("dmKnownPanel") && at("dmKnownPanel") < at("dmBreadcrumb"));
+    assert!(results.contains("MacCare bu komutları çalıştırmaz"));
+
+    let copy = js_function_body(DISKMAP_JS, "async function copyCommand(");
+    assert!(!copy.contains("invokeTauri"), "komut yalnız panoya gider");
+    assert!(copy.contains("navigator.clipboard.writeText"));
+    assert!(copy.contains("Kopyalanamadı"), "başarısızlık söylenir");
+    assert!(
+        js_function_body(DISKMAP_JS, "function placeHtml(").contains("'<li><section "),
+        "uyarı bandı en yakın section'a konur: satırın içinde, düğmenin altında görünür"
+    );
+
+    let header = js_function_body(DISKMAP_JS, "function updateSelectAllUi(");
+    assert!(
+        header.contains("bulkSelectable("),
+        "düğmedeki sayı ile seçilen öğeler aynı kuraldan gelir"
+    );
+    for call in [
+        "selectAll(entries, state.writable, state.selection, state.places)",
+        "rangeSelect(entries, anchor, index, state.writable, state.selection, state.places)",
+        "selectionWarnings(entries, state.places)",
+    ] {
+        assert!(DISKMAP_JS.contains(call), "diskmap.js {call} içermeli");
+    }
+    // Liste üç yerde yenilenir: tarama, temizlik ve sıfırlama. Biri unutulursa bölüm, toplu seçim kuralı ve
+    // onay uyarısı birlikte susar ya da eski taramayı anlatır.
+    for (function, source) in [
+        (
+            "async function startScan(",
+            "state.places = data.knownPlaces || [];",
+        ),
+        (
+            "async function trashSelected(",
+            "state.places = report.knownPlaces;",
+        ),
+        ("function resetResults(", "state.places = [];"),
+    ] {
+        let body = js_function_body(DISKMAP_JS, function);
+        let set = body
+            .find(source)
+            .unwrap_or_else(|| panic!("{function} {source} içermeli"));
+        assert!(body[set..].contains("renderPlaces();"), "{function}");
+    }
+    assert!(
+        js_function_body(DISKMAP_JS, "function placeHtml(").contains("placeMeasured(place)"),
+        "ölçülemeyen klasör haritada yoktur: gösterme düğmesi konmaz"
+    );
+    let show = js_function_body(DISKMAP_JS, "async function showPlace(");
+    let redraw = show.find("showTab('folders')").expect("sekme çizilir");
+    assert!(
+        redraw < show.find("await drill(").unwrap(),
+        "liste, sekmeyle birlikte yenilenir; yoksa tıklanan satır başka öğeyi seçer"
+    );
+}
+
+/// Takas alanı diskte yer tutar ama hiçbir klasör taramasında görünmez: bellek kartı, disk dolu uyarısı ve Disk
+/// Haritası'nın alan özeti onu adıyla söyler.
+#[test]
+fn swap_space_is_named_where_the_disk_is_explained() {
+    assert!(element_with_attr(INDEX_HTML, "id=\"sysRamCard\"").contains("id=\"sysSwapSub\""));
+    let meters = js_function_body(APP_JS, "function updateSysMonitorMeters(");
+    assert!(meters.contains("sysSwapSub") && meters.contains("swapSentence("));
+    assert!(js_function_body(APP_JS, "function updateDiskFullNotice(").contains("swapSentence("));
+    assert_eq!(
+        APP_JS.matches("swapDiskGb ?? ").count(),
+        2,
+        "canlı yoklama ve Yenile aynı değeri verir"
+    );
+    let space = js_function_body(DISKMAP_JS, "async function showSpace(");
+    assert!(space.contains("swapLabel(r.swap, r.unaccounted)"));
+}
+
+/// Koyu temada parlak teal/sarı dolgunun üstündeki metni koyu mürekkebe sabitleyen kural yalnız `text-on-surface`
+/// taşıyan öğede çalışır; rengi miras alan düğme ("Alan özetini göster") krem yazıyla okunmaz kalıyordu.
+#[test]
+fn bright_filled_buttons_name_their_text_colour() {
+    for (start, _) in INDEX_HTML.match_indices("<button") {
+        let tag = &INDEX_HTML[start..start + INDEX_HTML[start..].find('>').unwrap()];
+        let Some((_, rest)) = tag.split_once("class=\"") else {
+            continue;
+        };
+        let classes: Vec<&str> = rest[..rest.find('"').unwrap()].split_whitespace().collect();
+        for fill in ["bg-secondary-fixed", "bg-tertiary-fixed"] {
+            assert!(
+                !classes.contains(&fill) || classes.contains(&"text-on-surface"),
+                "{tag}"
+            );
+        }
+    }
+}
+
+/// Yüksekliği sınırlı liste sütununda satır ve uyarı bandı sıkışıp metnini kesiyordu (bant 24 px, metin 60 px):
+/// ikisi de küçülmez, liste kayar.
+#[test]
+fn disk_map_rows_and_notices_do_not_shrink_under_their_text() {
+    let row = js_function_body(DISKMAP_JS, "function rowHtml(");
+    assert!(row.contains("flex shrink-0 items-center"), "satır küçülmez");
+    assert!(INDEX_HTML.contains(".dm-list-panel > .maccare-inline-alert { flex-shrink: 0; }"));
 }

@@ -21,7 +21,7 @@ use crate::{
     persistence::{ExclusionRules, LocalStore, OperationKind, StatsCategory},
     scanner::{
         self, FileIdentity,
-        disk_map::{self, DiskKind, DiskNode, DiskTree, NodeKind},
+        disk_map::{self, DiskKind, DiskNode, DiskTree, NodeKind, known_places},
         selected::{SelectedFile, SelectedRoot},
     },
 };
@@ -88,9 +88,28 @@ pub struct DiskMapScanDto {
     pub root: DiskNodeDto,
     pub top_files: Vec<TopFileDto>,
     pub kinds: Vec<KindTotalDto>,
+    #[serde(default)]
+    pub known_places: Vec<KnownPlaceDto>,
     pub issues: Vec<String>,
     pub entries: u64,
     pub elapsed_ms: u64,
+}
+
+/// Taramada bulunan tanınan klasör (`known_places::KnownPlace`) ve ölçümü.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KnownPlaceDto {
+    pub key: String,
+    pub title: String,
+    pub what: String,
+    pub loss: String,
+    pub advice: String,
+    pub command: Option<String>,
+    pub managed: bool,
+    pub path: Vec<String>,
+    pub allocated: u64,
+    pub folder: bool,
+    pub incomplete: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]
@@ -105,6 +124,8 @@ pub struct DiskTrashReportDto {
     pub notes: Vec<String>,
     pub root: Option<DiskNodeDto>,
     pub kinds: Vec<KindTotalDto>,
+    #[serde(default)]
+    pub known_places: Vec<KnownPlaceDto>,
 }
 
 /// Where the scanned root sits relative to the home folder, found by (dev,
@@ -188,6 +209,31 @@ impl Scope {
                     && is_personal_name(&segments[offset.len()])
             }),
             Self::Outside | Self::Unknown => false,
+        }
+    }
+
+    /// Names from the scanned root to a home-relative folder. Empty when the root is that folder
+    /// or lies inside it; nothing when the folder cannot be under this root.
+    fn paths_to(&self, components: &[&str]) -> Vec<Vec<String>> {
+        let owned = |names: &[&str]| names.iter().map(|n| (*n).to_owned()).collect();
+        match self {
+            Self::InsideHome(prefix) => {
+                let common = prefix.len().min(components.len());
+                let same = components
+                    .iter()
+                    .zip(prefix)
+                    .all(|(pattern, name)| known_places::name_matches(pattern, name));
+                if same {
+                    vec![owned(&components[common..])]
+                } else {
+                    Vec::new()
+                }
+            }
+            Self::AboveHome(offsets) => offsets
+                .iter()
+                .map(|offset| offset.iter().cloned().chain(owned(components)).collect())
+                .collect(),
+            Self::Outside | Self::Unknown => Vec::new(),
         }
     }
 
@@ -325,6 +371,32 @@ fn kind_totals(root: &DiskNode) -> Vec<KindTotalDto> {
         .collect()
 }
 
+/// Ağaçta bulunan tanınan klasörler, büyükten küçüğe.
+fn known_places_of(tree: &DiskTree, scope: &Scope) -> Vec<KnownPlaceDto> {
+    let mut out = Vec::new();
+    for place in known_places::all() {
+        for pattern in scope.paths_to(place.components) {
+            for found in known_places::find(tree, &pattern) {
+                out.push(KnownPlaceDto {
+                    key: place.key.to_owned(),
+                    title: place.title.to_owned(),
+                    what: place.what.to_owned(),
+                    loss: place.loss.to_owned(),
+                    advice: place.advice.to_owned(),
+                    command: place.command.map(str::to_owned),
+                    managed: place.managed,
+                    path: found.path,
+                    allocated: found.allocated,
+                    folder: found.folder,
+                    incomplete: found.incomplete,
+                });
+            }
+        }
+    }
+    out.sort_by_key(|place| std::cmp::Reverse(place.allocated));
+    out
+}
+
 /// Same selection guard for the tree, top-files list, paginated children and clean command.
 struct NodeProtection<'a> {
     scope: &'a Scope,
@@ -460,6 +532,7 @@ fn scan_disk_map_with_volume(
         })
         .collect();
     let kinds = kind_totals(&tree.root);
+    let known_places = known_places_of(&tree, &scope);
     let dto_root = to_dto(&tree.root, &guard, &[], 1, MAX_CHILDREN);
     let mut issues = tree.issues.clone();
     if let Some(issue) = guard.exclusions.integrity_issue() {
@@ -483,6 +556,7 @@ fn scan_disk_map_with_volume(
         root: dto_root,
         top_files,
         kinds,
+        known_places,
         issues,
         entries,
         elapsed_ms: started.elapsed().as_millis() as u64,
@@ -611,11 +685,7 @@ pub(crate) fn trash_disk_map_items_with_mode(
         match outcome {
             Ok(()) => {
                 // Geri gelen alan: hard link ve seyrek dosya mantıksal boyuttan azdır.
-                let bytes = state
-                    .tree
-                    .root
-                    .remove(segments)
-                    .map_or(0, |n| n.reclaimable);
+                let bytes = state.tree.remove(segments).map_or(0, |n| n.reclaimable);
                 report.moved_count += 1;
                 report.freed_bytes += bytes;
                 moved_sizes.push(bytes);
@@ -636,6 +706,7 @@ pub(crate) fn trash_disk_map_items_with_mode(
     );
     report.root = Some(to_dto(&state.tree.root, &guard, &[], 1, MAX_CHILDREN));
     report.kinds = kind_totals(&state.tree.root);
+    report.known_places = known_places_of(&state.tree, &state.scope);
     Ok(report)
 }
 

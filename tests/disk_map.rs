@@ -29,7 +29,7 @@ mod theme;
 
 use std::{
     path::{Path, PathBuf},
-    sync::atomic::AtomicBool,
+    sync::{Mutex, MutexGuard, PoisonError, atomic::AtomicBool},
 };
 
 use scanner::disk_map::{self, NodeKind};
@@ -40,11 +40,23 @@ fn write(path: &Path, bytes: usize) {
     std::fs::write(path, vec![b'x'; bytes]).unwrap();
 }
 
-fn home() -> (tempfile::TempDir, PathBuf) {
-    let guard = tempfile::tempdir().unwrap();
-    let home = guard.path().canonicalize().unwrap();
+/// Uygulama yalnız son iki taramayı saklar (`KEEP_STATES`) ve depo süreç geneldir: paralel koşan bir test
+/// ötekinin taramasını düşürmesin diye tarama yapan testler sırayla çalışır.
+static ONE_SCAN_AT_A_TIME: Mutex<()> = Mutex::new(());
+
+struct TestHome {
+    dir: tempfile::TempDir,
+    _turn: MutexGuard<'static, ()>,
+}
+
+fn home() -> (TestHome, PathBuf) {
+    let turn = ONE_SCAN_AT_A_TIME
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().canonicalize().unwrap();
     std::fs::create_dir_all(home.join(".Trash")).unwrap();
-    (guard, home)
+    (TestHome { dir, _turn: turn }, home)
 }
 
 #[test]
@@ -678,4 +690,391 @@ mod folder_growth {
         );
         assert!(first.stored);
     }
+}
+
+/// Tanınan klasörler (plan 2027-01-01): konum ev klasörüne göre kimlikle bulunur, boyut taranan
+/// ağaçtan gelir, okunamayan yer gizlenmez. Yalnız geçici klasörler kullanılır.
+mod known_places {
+    use super::*;
+    use scanner::disk_map::known_places::{self, KnownPlace};
+    use std::collections::HashSet;
+    use std::os::unix::fs::{PermissionsExt, symlink};
+
+    const DOCKER: &str = "Library/Containers/com.docker.docker";
+
+    fn scan(home: &Path, folder: &str) -> cmd::DiskMapScanDto {
+        cmd::scan_disk_map_at(home, Path::new(folder), &AtomicBool::new(false), |_| {}).unwrap()
+    }
+
+    fn place<'a>(places: &'a [cmd::KnownPlaceDto], key: &str) -> Option<&'a cmd::KnownPlaceDto> {
+        places.iter().find(|p| p.key == key)
+    }
+
+    fn names(path: &str) -> Vec<String> {
+        path.split('/').map(str::to_owned).collect()
+    }
+
+    #[test]
+    fn a_home_scan_names_the_tool_folders_it_contains() {
+        let (_guard, home) = home();
+        write(
+            &home.join(DOCKER).join("Data/vms/0/data/Docker.raw"),
+            40_000,
+        );
+        write(
+            &home.join("Library/Developer/CoreSimulator/Devices/A/data/x.bin"),
+            9_000,
+        );
+        write(
+            &home.join("Pictures/Fotoğraflar Arşivi.photoslibrary/originals/a.heic"),
+            5_000,
+        );
+        write(&home.join(".npm/_cacache/content-v2/a"), 3_000);
+        write(&home.join("Documents/com.docker.docker/not.txt"), 1);
+        let dto = scan(&home, "");
+
+        let docker = place(&dto.known_places, "docker").expect("Docker klasörü");
+        assert_eq!(docker.path, names(DOCKER));
+        assert!(docker.allocated >= 40_000, "{}", docker.allocated);
+        assert!(docker.managed && docker.folder && !docker.incomplete);
+        assert!(!docker.title.contains("com.docker"), "okunur ad");
+
+        // Kitaplığın dosya adı, Mac'in dilinde yazılmış olabilir: uzantısıyla tanınır, içine girilmez.
+        let photos = place(&dto.known_places, "photos").expect("fotoğraf arşivi");
+        assert_eq!(
+            photos.path,
+            names("Pictures/Fotoğraflar Arşivi.photoslibrary")
+        );
+        assert!(photos.managed && !photos.folder);
+
+        // Hızlı Temizlik'in temizlediği önbellek de adıyla görünür ama aracına bırakılmaz.
+        let npm = place(&dto.known_places, "npm").expect("npm önbelleği");
+        assert!(!npm.managed, "Hızlı Temizlik temizler");
+
+        let sizes: Vec<u64> = dto.known_places.iter().map(|p| p.allocated).collect();
+        assert!(sizes.windows(2).all(|w| w[0] >= w[1]), "büyükten küçüğe");
+        assert_eq!(
+            dto.known_places.len(),
+            4,
+            "Documents altındaki aynı adlı klasör Docker değildir: {:?}",
+            dto.known_places
+        );
+    }
+
+    #[test]
+    fn places_are_found_from_any_root_by_home_relative_identity() {
+        let (_guard, top) = home();
+        let home = top.join("Users/u");
+        std::fs::create_dir_all(home.join(".Trash")).unwrap();
+        // APFS büyük/küçük harf ayırmaz: klasör başka yazımla durabilir; dönen adlar gerçek adlardır.
+        write(
+            &home.join("Library/containers/Com.Docker.Docker/Data/Docker.raw"),
+            9_000,
+        );
+        let found = |folder: &str| {
+            let dto = scan(&home, folder);
+            place(&dto.known_places, "docker").map(|p| (p.path.clone(), p.allocated))
+        };
+        let real = names("containers/Com.Docker.Docker");
+
+        let above = found(top.to_str().unwrap()).expect("evin üstünden");
+        assert_eq!(above.0[..3], names("Users/u/Library")[..]);
+        assert_eq!(above.0[3..], real[..]);
+        assert_eq!(found("Library").expect("Library'den").0, real);
+        let itself = found("Library/containers/Com.Docker.Docker").expect("kendisinden");
+        assert!(itself.0.is_empty(), "kök klasörün kendisi: {:?}", itself.0);
+        assert!(itself.1 >= 9_000);
+        let inside = found("Library/containers/Com.Docker.Docker/Data").expect("içinden");
+        assert!(inside.0.is_empty(), "kök klasörün içinde: {:?}", inside.0);
+
+        // Ev dışındaki aynı adlar tanınmaz.
+        let stranger = top.join("Shared");
+        write(&stranger.join(DOCKER).join("Docker.raw"), 9_000);
+        assert!(found(stranger.to_str().unwrap()).is_none());
+    }
+
+    #[test]
+    fn a_link_in_place_of_the_folder_is_not_reported() {
+        let (_guard, home) = home();
+        write(&home.join("Elsewhere/Docker.raw"), 9_000);
+        std::fs::create_dir_all(home.join("Library/Containers")).unwrap();
+        symlink(home.join("Elsewhere"), home.join(DOCKER)).unwrap();
+        assert!(place(&scan(&home, "").known_places, "docker").is_none());
+    }
+
+    #[test]
+    fn an_unreadable_folder_is_reported_instead_of_hidden() {
+        let (_guard, home) = home();
+        let docker = home.join(DOCKER);
+        write(&docker.join("Data/vms/Docker.raw"), 9_000);
+        write(&docker.join("settings.json"), 5_000);
+        write(&home.join("Library/Other/x.bin"), 1);
+        let lock = |path: &Path, mode: u32| {
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap()
+        };
+
+        // İçindeki bir klasör okunamıyor: boyut eksik olduğunu söyler.
+        lock(&docker.join("Data"), 0o000);
+        let partial = scan(&home, "");
+        lock(&docker.join("Data"), 0o755);
+        let hit = place(&partial.known_places, "docker").expect("kısmen okunan");
+        assert!(hit.incomplete && hit.folder);
+        assert!(hit.allocated >= 5_000 && hit.allocated < 9_000 + 5_000);
+
+        // Kendisi okunamıyor: yeri bellidir, boyutu bilinmez, haritada içine girilemez.
+        lock(&docker, 0o000);
+        let blocked = scan(&home, "");
+        lock(&docker, 0o755);
+        let hit = place(&blocked.known_places, "docker").expect("okunamayan");
+        assert_eq!(hit.path, names(DOCKER));
+        assert_eq!(hit.allocated, 0);
+        assert!(hit.incomplete && !hit.folder);
+
+        // Üst klasörü okunamıyorsa orada olup olmadığı bilinemez: uydurulmaz.
+        lock(&home.join("Library/Containers"), 0o000);
+        let unknown = scan(&home, "");
+        lock(&home.join("Library/Containers"), 0o755);
+        assert!(place(&unknown.known_places, "docker").is_none());
+    }
+
+    /// macOS izinsiz uygulamaya `Backup`ı değil, üstündeki `MobileSync`i kapatır
+    /// (discussions.apple.com/thread/256039347): satır yine de görünür.
+    #[test]
+    fn device_backups_are_named_when_macos_closes_their_parent() {
+        let (_guard, home) = home();
+        let sync = home.join("Library/Application Support/MobileSync");
+        write(&sync.join("Backup/aygit/Manifest.db"), 9_000);
+        for locked in [sync.clone(), sync.join("Backup")] {
+            std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+            let dto = scan(&home, "");
+            std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
+            let hit = place(&dto.known_places, "ios_backups").expect("iPhone yedekleri");
+            assert!(hit.incomplete, "{}", locked.display());
+            assert_eq!(hit.allocated, 0);
+        }
+        let hit = scan(&home, "").known_places;
+        assert!(!place(&hit, "ios_backups").unwrap().incomplete);
+    }
+
+    /// Listelenen ama ölçülemeyen öğeler (arama izni olmayan klasör) boyutu eksik bırakır.
+    #[test]
+    fn entries_that_could_not_be_measured_make_the_size_a_lower_bound() {
+        let (_guard, home) = home();
+        let docker = home.join(DOCKER);
+        write(&docker.join("settings.json"), 5_000);
+        let library = home.join("Pictures/Photos Library.photoslibrary");
+        write(&library.join("database/Photos.sqlite"), 5_000);
+        for folder in [docker.join("Data"), library.join("originals")] {
+            for name in ["a", "b", "c"] {
+                write(&folder.join(name), 9_000);
+            }
+            std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o444)).unwrap();
+        }
+        let dto = scan(&home, "");
+        for folder in [docker.join("Data"), library.join("originals")] {
+            std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        for key in ["docker", "photos"] {
+            let hit = place(&dto.known_places, key).expect(key);
+            assert!(hit.incomplete && hit.allocated >= 5_000, "{key}: {hit:?}");
+        }
+    }
+
+    #[test]
+    fn an_unreadable_photo_library_is_reported_too() {
+        let (_guard, home) = home();
+        let library = home.join("Pictures/Photos Library.photoslibrary");
+        write(&library.join("originals/a.heic"), 9_000);
+        let lock = |path: &Path, mode: u32| {
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap()
+        };
+        for locked in [library.clone(), library.join("originals")] {
+            lock(&locked, 0o000);
+            let dto = scan(&home, "");
+            lock(&locked, 0o755);
+            let hit = place(&dto.known_places, "photos").expect("fotoğraf arşivi");
+            assert!(hit.incomplete, "{}", locked.display());
+            assert_eq!(hit.allocated, 0);
+        }
+    }
+
+    #[test]
+    fn cleaning_updates_the_list() {
+        let (_guard, home) = home();
+        write(&home.join(DOCKER).join("Data/Docker.raw"), 9_000);
+        write(&home.join(DOCKER).join("keep.json"), 5_000);
+        write(
+            &home.join("Library/Containers/locked.app.data/secret"),
+            5_000,
+        );
+        let dto = scan(&home, "Library/Containers");
+        let before = place(&dto.known_places, "docker").unwrap().allocated;
+        let clean =
+            |path: &str| cmd::trash_disk_map_items_at(&home, dto.scan_id, &[names(path)]).unwrap();
+        // Arka uç reddetmez: Docker'ı kaldıran kullanıcı artığını silebilmeli; uyarı arayüzdedir.
+        let part = clean("com.docker.docker/Data");
+        assert_eq!(part.moved_count, 1, "{:?}", part.issues);
+        let after = place(&part.known_places, "docker").expect("kalan kısım");
+        assert!(after.allocated < before);
+        let whole = clean("com.docker.docker");
+        assert_eq!(whole.moved_count, 1, "{:?}", whole.issues);
+        assert!(place(&whole.known_places, "docker").is_none());
+    }
+
+    #[test]
+    fn a_cleaned_unreadable_folder_leaves_the_list() {
+        let (_guard, home) = home();
+        let docker = home.join(DOCKER);
+        write(&docker.join("Data/Docker.raw"), 9_000);
+        write(&home.join("Library/Containers/other/x.bin"), 10);
+        std::fs::set_permissions(docker.join("Data"), std::fs::Permissions::from_mode(0o000))
+            .unwrap();
+        let dto = scan(&home, "Library/Containers");
+        assert!(place(&dto.known_places, "docker").unwrap().incomplete);
+        let report =
+            cmd::trash_disk_map_items_at(&home, dto.scan_id, &[names("com.docker.docker")])
+                .unwrap();
+        for entry in std::fs::read_dir(home.join(".Trash")).unwrap() {
+            let data = entry.unwrap().path().join("Data");
+            if data.exists() {
+                std::fs::set_permissions(&data, std::fs::Permissions::from_mode(0o755)).unwrap();
+            }
+        }
+        assert_eq!(report.moved_count, 1, "{:?}", report.issues);
+        assert!(
+            place(&report.known_places, "docker").is_none(),
+            "{:?}",
+            report.known_places
+        );
+    }
+
+    /// Tablo kuralları: metinler dolu, yollar ayrık, komut yalnız gösterilir ve veri silmez.
+    #[test]
+    fn the_table_is_complete_disjoint_and_never_suggests_a_destructive_command() {
+        let places: Vec<KnownPlace> = known_places::all();
+        let keys: HashSet<&str> = places.iter().map(|p| p.key).collect();
+        assert_eq!(keys.len(), places.len(), "anahtarlar tek");
+        for place in &places {
+            let name = place.key;
+            for (field, text) in [
+                ("title", place.title),
+                ("what", place.what),
+                ("advice", place.advice),
+            ] {
+                assert!(!text.trim().is_empty(), "{name}.{field} boş");
+            }
+            assert!(place.what.ends_with('.') && place.advice.ends_with('.'));
+            assert_eq!(
+                place.managed,
+                !place.loss.is_empty(),
+                "{name}: kayıp metni onay penceresinde, yalnız aracının yönettiği klasörde"
+            );
+            assert!(!place.components.is_empty());
+            // Kopyalanan komutlar tek tek incelendi: listeler ya da yalnız önbellek siler.
+            if let Some(command) = place.command {
+                let vetted = ["docker builder prune", "ollama ls", "rustup toolchain list"];
+                assert!(vetted.contains(&command), "{name}: {command}");
+            }
+            // Açıklama adı verilen tek bir öğenin silinmesini anlatabilir, toplu silmeyi anlatmaz.
+            for word in [
+                "volume", "prune", "--all", " -a", " -f", "rm -", "sudo", "simctl",
+            ] {
+                assert!(!place.advice.contains(word), "{name}: {}", place.advice);
+            }
+            assert!(
+                place.managed || place.advice.contains("Hızlı Temizlik yaşı"),
+                "{name}: Hızlı Temizlik yeni dosyaları almaz, açıklama bunu söyler"
+            );
+        }
+        for a in &places {
+            for b in &places {
+                assert!(
+                    a.key == b.key || !a.components.starts_with(b.components),
+                    "{} ile {} iç içe",
+                    a.key,
+                    b.key
+                );
+            }
+        }
+    }
+
+    /// Hızlı Temizlik'in geliştirici kökleri tabloya kendiliğinden ve aynı adla girer.
+    #[test]
+    fn quick_clean_development_roots_appear_once_with_the_same_name() {
+        let places = known_places::all();
+        let mut checked = 0;
+        for root in scanner::roots::user_roots() {
+            if root.kind.category() != model::CleanCategory::Development {
+                continue;
+            }
+            let same: Vec<_> = places
+                .iter()
+                .filter(|p| p.components == root.kind.components())
+                .collect();
+            assert_eq!(same.len(), 1, "{}", root.kind.label());
+            assert_eq!(same[0].title, root.kind.label());
+            checked += 1;
+        }
+        assert!(checked >= 12, "{checked} kök");
+    }
+}
+
+/// Sanal disk dosyası "Görsel" ya da "Diğer" değildir; fotoğraf `.raw` dosyası Görsel kalır.
+#[test]
+fn virtual_disks_have_their_own_kind() {
+    use scanner::disk_map::DiskKind;
+    for name in [
+        "Docker.raw",
+        "docker.RAW",
+        "ubuntu.qcow2",
+        "win.vmdk",
+        "disk.img.raw",
+        "system.img",
+        "x.VHDX",
+    ] {
+        assert_eq!(DiskKind::of_name(name), DiskKind::Disk, "{name}");
+    }
+    assert_eq!(DiskKind::of_name("IMG_0042.raw"), DiskKind::Image);
+    assert_eq!(DiskKind::of_name("kurulum.dmg"), DiskKind::Archive);
+    assert_eq!(DiskKind::Disk.title(), "Sanal disk");
+    assert_eq!(
+        DiskKind::ALL
+            .iter()
+            .filter(|k| **k == DiskKind::Disk)
+            .count(),
+        1
+    );
+}
+
+/// Tür tablosu iki dilde yazılıdır (Rust ve `ui/diskmap-logic.js`): uzantılar birebir aynı olmalı.
+#[test]
+fn the_file_kind_table_matches_the_interface() {
+    use scanner::disk_map::{DiskKind, KIND_EXTENSIONS};
+    use std::collections::BTreeMap;
+    let js = include_str!("../ui/diskmap-logic.js");
+    let start = js.find("const KIND_EXTENSIONS = {").expect("JS tablosu");
+    let block = &js[start..start + js[start..].find("};").unwrap()];
+    let mut interface: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for line in block.lines().skip(1).filter(|line| line.contains('[')) {
+        let (kind, rest) = line.trim().split_once(':').unwrap();
+        let mut extensions: Vec<String> = rest
+            .split('\'')
+            .skip(1)
+            .step_by(2)
+            .map(str::to_owned)
+            .collect();
+        extensions.sort();
+        interface.insert(kind.to_owned(), extensions);
+    }
+    let mut backend: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for (kind, extensions) in KIND_EXTENSIONS {
+        let key = serde_json::to_value(kind).unwrap();
+        let mut extensions: Vec<String> = extensions.iter().map(|e| (*e).to_owned()).collect();
+        extensions.sort();
+        for extension in &extensions {
+            assert_eq!(DiskKind::of_name(&format!("x.{extension}")), *kind);
+        }
+        backend.insert(key.as_str().unwrap().to_owned(), extensions);
+    }
+    assert_eq!(interface, backend);
 }
