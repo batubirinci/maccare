@@ -35,6 +35,9 @@ mod scanner;
 #[path = "../src/startup.rs"]
 mod startup;
 #[allow(dead_code)]
+#[path = "support/mod.rs"]
+mod support;
+#[allow(dead_code)]
 #[path = "../src/system_metrics.rs"]
 mod system_metrics;
 #[allow(dead_code)]
@@ -134,6 +137,7 @@ fn cache(home: &Path, rel: &str, bytes: &[u8], days: u64) -> PathBuf {
     let path = home.join("Library/Caches").join(rel);
     write(&path, bytes);
     age(&path, days);
+    support::own_cache_of(&path);
     path
 }
 
@@ -264,18 +268,18 @@ fn n01_quick_scan_and_clean_never_follow_symlinks() {
     let _s = serial();
     let sb = sandbox();
     let caches = sb.home.join("Library/Caches");
-    cache(&sb.home, "app/real.bin", &[1; 64], 30);
+    cache(&sb.home, "com.ornek.app/real.bin", &[1; 64], 30);
     write(&sb.outside.join("secret.bin"), b"SECRET-DATA");
     age(&sb.outside.join("secret.bin"), 30);
     write(&sb.outside.join("dir/big.bin"), &[2; 4096]);
     age(&sb.outside.join("dir/big.bin"), 30);
     symlink(
         sb.outside.join("secret.bin"),
-        caches.join("app/link_file.bin"),
+        caches.join("com.ornek.app/link_file.bin"),
     )
     .unwrap();
     symlink(sb.outside.join("dir"), caches.join("link_dir")).unwrap();
-    symlink("real.bin", caches.join("app/rel_link.bin")).unwrap();
+    symlink("real.bin", caches.join("com.ornek.app/rel_link.bin")).unwrap();
     symlink("/nonexistent/maccare-qa-target", caches.join("dangling")).unwrap();
 
     let scan = qk::start_quick_scan_at(&sb.home).unwrap();
@@ -286,16 +290,16 @@ fn n01_quick_scan_and_clean_never_follow_symlinks() {
         qk::perform_quick_clean_at(&["Caches".to_owned()], Some(DisposalMode::Delete)).unwrap();
     assert_eq!(report.moved_count, 1, "{report:?}");
     assert_eq!(report.failed_count, 0, "{report:?}");
-    assert!(!present(&caches.join("app/real.bin")));
+    assert!(!present(&caches.join("com.ornek.app/real.bin")));
     assert_eq!(
         fs::read(sb.outside.join("secret.bin")).unwrap(),
         b"SECRET-DATA"
     );
     assert!(sb.outside.join("dir/big.bin").is_file());
     for link in [
-        "app/link_file.bin",
+        "com.ornek.app/link_file.bin",
         "link_dir",
-        "app/rel_link.bin",
+        "com.ornek.app/rel_link.bin",
         "dangling",
     ] {
         assert!(
@@ -345,7 +349,7 @@ fn n03_directory_or_file_swapped_for_symlink_after_scan_is_refused() {
     let caches = sb.home.join("Library/Caches");
     let a = cache(&sb.home, "sub_in/file.bin", &[3; 32], 30);
     cache(&sb.home, "sub_out/file.bin", &[4; 32], 30);
-    let c = cache(&sb.home, "plain.bin", &[5; 32], 30);
+    let c = cache(&sb.home, "com.ornek.app/plain.bin", &[5; 32], 30);
     write(&sb.outside.join("sub_out/file.bin"), &[4; 32]);
     write(&sb.outside.join("victim.bin"), &[5; 32]);
     age(&sb.outside.join("victim.bin"), 30);
@@ -520,7 +524,12 @@ fn n05_disk_map_skips_symlinks_and_refuses_swapped_directories() {
 fn n06_hard_linked_cache_file_is_never_zeroed_by_secure_delete() {
     let _s = serial();
     let sb = sandbox();
-    let x = cache(&sb.home, "a/x.bin", b"HARD-LINKED-USER-DOCUMENT", 30);
+    let x = cache(
+        &sb.home,
+        "com.ornek.a/x.bin",
+        b"HARD-LINKED-USER-DOCUMENT",
+        30,
+    );
     let keep = sb.home.join("Documents/keep.bin");
     fs::create_dir_all(keep.parent().unwrap()).unwrap();
     fs::hard_link(&x, &keep).unwrap();
@@ -555,9 +564,11 @@ fn n06_hard_linked_cache_file_is_never_zeroed_by_secure_delete() {
 fn n07_quick_scan_counts_a_hard_linked_file_once() {
     let _s = serial();
     let sb = sandbox();
-    let x = cache(&sb.home, "p/x.bin", &[5; 4096], 30);
-    fs::create_dir_all(sb.home.join("Library/Caches/q")).unwrap();
-    fs::hard_link(&x, sb.home.join("Library/Caches/q/y.bin")).unwrap();
+    let x = cache(&sb.home, "com.ornek.p/x.bin", &[5; 4096], 30);
+    let y = sb.home.join("Library/Caches/com.ornek.q/y.bin");
+    support::own_cache_of(&y);
+    fs::create_dir_all(y.parent().unwrap()).unwrap();
+    fs::hard_link(&x, y).unwrap();
     let scan = qk::start_quick_scan_at(&sb.home).unwrap();
     // Disk Haritası aynı dosyayı tek sayar (n09); aynı veri 4096 bayttır, 8192 değil.
     assert_eq!(scan.total_bytes, 4096, "{scan:?}");
@@ -569,9 +580,11 @@ fn n07_quick_scan_counts_a_hard_linked_file_once() {
 fn n07b_hard_links_are_counted_once_in_the_scan_and_free_the_data_once() {
     let _s = serial();
     let sb = sandbox();
-    let x = cache(&sb.home, "p/x.bin", &[5; 4096], 30);
-    fs::create_dir_all(sb.home.join("Library/Caches/q")).unwrap();
-    fs::hard_link(&x, sb.home.join("Library/Caches/q/y.bin")).unwrap();
+    let x = cache(&sb.home, "com.ornek.p/x.bin", &[5; 4096], 30);
+    let y = sb.home.join("Library/Caches/com.ornek.q/y.bin");
+    support::own_cache_of(&y);
+    fs::create_dir_all(y.parent().unwrap()).unwrap();
+    fs::hard_link(&x, y).unwrap();
     let scan = qk::start_quick_scan_at(&sb.home).unwrap();
     assert_eq!(scan.total_items, 2, "iki yol iki aday");
     let caches = scan
@@ -721,7 +734,7 @@ fn n09c_quick_clean_does_not_claim_space_that_a_surviving_hard_link_holds() {
     let _s = serial();
     let sb = sandbox();
     make_trash(&sb.home);
-    let path = cache(&sb.home, "a/x.bin", &[1; 4096], 30);
+    let path = cache(&sb.home, "com.ornek.a/x.bin", &[1; 4096], 30);
     fs::create_dir_all(sb.home.join("Documents")).unwrap();
     fs::hard_link(&path, sb.home.join("Documents/keep.bin")).unwrap();
     qk::start_quick_scan_at(&sb.home).unwrap();
@@ -787,6 +800,7 @@ fn n10_tricky_names_scan_clean_and_round_trip_through_dtos() {
     for name in &created {
         age(&dir.join(name), 30);
     }
+    support::own_cache_of(&dir.join(&created[0]));
     let scan = qk::start_quick_scan_at(&sb.home).unwrap();
     assert_eq!(scan.total_items, created.len(), "{scan:?}");
     assert!(scan.issues.is_empty(), "{:?}", scan.issues);
@@ -925,7 +939,7 @@ fn n10e_255_byte_name_moves_to_trash_with_a_cut_name_that_keeps_its_extension() 
     make_trash(&sb.home);
     let long = format!("{}.bin", "m".repeat(251));
     assert_eq!(long.len(), 255);
-    let path = cache(&sb.home, &format!("c/{long}"), &[1; 64], 30);
+    let path = cache(&sb.home, &format!("com.ornek.c/{long}"), &[1; 64], 30);
     qk::start_quick_scan_at(&sb.home).unwrap();
     let report =
         qk::perform_quick_clean_at(&["Caches".to_owned()], Some(DisposalMode::Trash)).unwrap();
@@ -950,7 +964,7 @@ fn n10g_multibyte_long_names_are_cut_on_a_character_boundary() {
     // 3 baytlık karakterler: 83 x 3 + ".bin" = 253 bayt (kaynak ad geçerli), Çöp öneki 255'i aşar.
     let long = format!("{}.bin", "\u{20AC}".repeat(83));
     assert_eq!(long.len(), 253);
-    cache(&sb.home, &format!("c/{long}"), &[1; 64], 30);
+    cache(&sb.home, &format!("com.ornek.c/{long}"), &[1; 64], 30);
     qk::start_quick_scan_at(&sb.home).unwrap();
     let report =
         qk::perform_quick_clean_at(&["Caches".to_owned()], Some(DisposalMode::Trash)).unwrap();
@@ -972,8 +986,8 @@ fn n10f_long_file_names_up_to_255_bytes_move_to_trash() {
     make_trash(&sb.home);
     let long = format!("{}.bin", "m".repeat(251));
     let medium = format!("{}.bin", "n".repeat(245));
-    cache(&sb.home, &format!("c/{long}"), &[1; 64], 30);
-    cache(&sb.home, &format!("c/{medium}"), &[2; 64], 30);
+    cache(&sb.home, &format!("com.ornek.c/{long}"), &[1; 64], 30);
+    cache(&sb.home, &format!("com.ornek.c/{medium}"), &[2; 64], 30);
     qk::start_quick_scan_at(&sb.home).unwrap();
     let report =
         qk::perform_quick_clean_at(&["Caches".to_owned()], Some(DisposalMode::Trash)).unwrap();
@@ -997,7 +1011,7 @@ fn n11_file_replaced_by_same_size_same_mtime_lookalike_is_refused() {
     let _s = serial();
     for mode in [DisposalMode::Delete, DisposalMode::SecureDelete] {
         let sb = sandbox();
-        let path = cache(&sb.home, "a/doc.bin", b"ORIGINAL-ORIGINAL", 30);
+        let path = cache(&sb.home, "com.ornek.a/doc.bin", b"ORIGINAL-ORIGINAL", 30);
         let time = mtime(&path);
         let old_ino = fs::metadata(&path).unwrap().ino();
         qk::start_quick_scan_at(&sb.home).unwrap();
@@ -1014,9 +1028,9 @@ fn n11_file_replaced_by_same_size_same_mtime_lookalike_is_refused() {
 fn n11b_edited_or_touched_file_after_scan_is_refused() {
     let _s = serial();
     let sb = sandbox();
-    let grew = cache(&sb.home, "grew.bin", &[1; 32], 30);
-    let touched = cache(&sb.home, "touched.bin", &[2; 32], 30);
-    let same = cache(&sb.home, "same.bin", &[3; 32], 30);
+    let grew = cache(&sb.home, "com.ornek.app/grew.bin", &[1; 32], 30);
+    let touched = cache(&sb.home, "com.ornek.app/touched.bin", &[2; 32], 30);
+    let same = cache(&sb.home, "com.ornek.app/same.bin", &[3; 32], 30);
     qk::start_quick_scan_at(&sb.home).unwrap();
     fs::write(&grew, [1u8; 64]).unwrap();
     set_mtime(&touched, SystemTime::now());
@@ -1036,9 +1050,9 @@ fn n12_trash_hooks_swap_after_revalidation_is_refused_and_new_file_stays() {
     let _s = serial();
     let sb = sandbox();
     make_trash(&sb.home);
-    let path = cache(&sb.home, "a/doc.bin", b"ORIGINAL-ORIGINAL", 30);
+    let path = cache(&sb.home, "com.ornek.a/doc.bin", b"ORIGINAL-ORIGINAL", 30);
     let time = mtime(&path);
-    let candidate = find_candidate(&sb.home, "a/doc.bin");
+    let candidate = find_candidate(&sb.home, "com.ornek.a/doc.bin");
     let dir = scanner::open_verified_home(&sb.home).unwrap();
     let mut trash = cleanup::SystemTrash::default();
     let error = trash
@@ -1063,9 +1077,9 @@ fn n12b_trash_hooks_swap_between_lstat_and_rename_is_rolled_back() {
     let _s = serial();
     let sb = sandbox();
     make_trash(&sb.home);
-    let path = cache(&sb.home, "a/doc.bin", b"ORIGINAL-ORIGINAL", 30);
+    let path = cache(&sb.home, "com.ornek.a/doc.bin", b"ORIGINAL-ORIGINAL", 30);
     let time = mtime(&path);
-    let candidate = find_candidate(&sb.home, "a/doc.bin");
+    let candidate = find_candidate(&sb.home, "com.ornek.a/doc.bin");
     let dir = scanner::open_verified_home(&sb.home).unwrap();
     let swapped = Cell::new(false);
     let mut trash = cleanup::SystemTrash::default();
@@ -1100,9 +1114,9 @@ fn n12c_trash_hooks_file_swapped_for_symlink_before_rename_is_rolled_back() {
     let _s = serial();
     let sb = sandbox();
     make_trash(&sb.home);
-    let path = cache(&sb.home, "a/doc.bin", b"ORIGINAL-ORIGINAL", 30);
+    let path = cache(&sb.home, "com.ornek.a/doc.bin", b"ORIGINAL-ORIGINAL", 30);
     write(&sb.outside.join("victim.bin"), b"VICTIM");
-    let candidate = find_candidate(&sb.home, "a/doc.bin");
+    let candidate = find_candidate(&sb.home, "com.ornek.a/doc.bin");
     let dir = scanner::open_verified_home(&sb.home).unwrap();
     let swapped = Cell::new(false);
     let mut trash = cleanup::SystemTrash::default();
@@ -1134,9 +1148,9 @@ fn n12d_trash_folder_swapped_for_symlink_during_move_is_rolled_back() {
     let _s = serial();
     let sb = sandbox();
     make_trash(&sb.home);
-    let path = cache(&sb.home, "a/doc.bin", b"ORIGINAL-ORIGINAL", 30);
+    let path = cache(&sb.home, "com.ornek.a/doc.bin", b"ORIGINAL-ORIGINAL", 30);
     fs::create_dir_all(sb.outside.join("evil_trash")).unwrap();
-    let candidate = find_candidate(&sb.home, "a/doc.bin");
+    let candidate = find_candidate(&sb.home, "com.ornek.a/doc.bin");
     let dir = scanner::open_verified_home(&sb.home).unwrap();
     let swapped = Cell::new(false);
     let mut trash = cleanup::SystemTrash::default();
@@ -1175,9 +1189,9 @@ fn n12e_delete_mode_hooks_swap_for_file_dir_or_symlink_is_refused() {
     let _s = serial();
     for mode in [DisposalMode::Delete, DisposalMode::SecureDelete] {
         let sb = sandbox();
-        let path = cache(&sb.home, "a/doc.bin", b"ORIGINAL-ORIGINAL", 30);
+        let path = cache(&sb.home, "com.ornek.a/doc.bin", b"ORIGINAL-ORIGINAL", 30);
         write(&sb.outside.join("victim.bin"), b"VICTIM");
-        let candidate = find_candidate(&sb.home, "a/doc.bin");
+        let candidate = find_candidate(&sb.home, "com.ornek.a/doc.bin");
         let dir = scanner::open_verified_home(&sb.home).unwrap();
         // (a) dizin ile değişim
         let mut trash = cleanup::SystemTrash::with_mode(mode);
@@ -1197,7 +1211,7 @@ fn n12e_delete_mode_hooks_swap_for_file_dir_or_symlink_is_refused() {
         fs::remove_dir_all(&path).unwrap();
         write(&path, b"ORIGINAL-ORIGINAL");
         age(&path, 30);
-        let candidate = find_candidate(&sb.home, "a/doc.bin");
+        let candidate = find_candidate(&sb.home, "com.ornek.a/doc.bin");
         let mut trash = cleanup::SystemTrash::with_mode(mode);
         let error = trash
             .move_to_trash_with_hooks(
@@ -1406,8 +1420,8 @@ fn n15b_unwritable_parent_blocks_quick_clean_in_every_mode_with_a_clear_message(
     ] {
         let sb = sandbox();
         make_trash(&sb.home);
-        let ro = cache(&sb.home, "ro/x.bin", &[1; 64], 30);
-        cache(&sb.home, "ok/y.bin", &[2; 64], 30);
+        let ro = cache(&sb.home, "com.ornek.ro/x.bin", &[1; 64], 30);
+        cache(&sb.home, "com.ornek.ok/y.bin", &[2; 64], 30);
         qk::start_quick_scan_at(&sb.home).unwrap();
         let _lock = chmod(ro.parent().unwrap(), 0o555, 0o755);
         let report = qk::perform_quick_clean_at(&["Caches".to_owned()], Some(mode)).unwrap();
@@ -1957,7 +1971,7 @@ fn n18_quick_clean_unknown_or_hostile_category_names_select_nothing() {
     let _s = serial();
     let sb = sandbox();
     make_trash(&sb.home);
-    let path = cache(&sb.home, "a/x.bin", &[1; 64], 30);
+    let path = cache(&sb.home, "com.ornek.a/x.bin", &[1; 64], 30);
     qk::start_quick_scan_at(&sb.home).unwrap();
     let hostile: Vec<String> = [
         "",
@@ -2303,7 +2317,7 @@ fn n22_quick_clean_replay_and_rescan_never_double_count() {
     let _s = serial();
     let sb = sandbox();
     make_trash(&sb.home);
-    let cache_file = cache(&sb.home, "a/x.bin", &[1; 64], 30);
+    let cache_file = cache(&sb.home, "com.ornek.a/x.bin", &[1; 64], 30);
     let log_file = sb.home.join("Library/Logs/l.log");
     write(&log_file, &[2; 32]);
     age(&log_file, 30);
@@ -2338,7 +2352,7 @@ fn n22_quick_clean_replay_and_rescan_never_double_count() {
 fn n22b_trash_failure_keeps_the_scan_so_the_user_can_retry() {
     let _s = serial();
     let sb = sandbox();
-    let path = cache(&sb.home, "a/x.bin", &[1; 64], 30);
+    let path = cache(&sb.home, "com.ornek.a/x.bin", &[1; 64], 30);
     qk::start_quick_scan_at(&sb.home).unwrap();
     // `.Trash` yok: Trash biçimi hata verir, tarama durumu tüketilmez.
     let error = qk::perform_quick_clean_at(&["Caches".to_owned()], Some(DisposalMode::Trash));
@@ -2356,10 +2370,10 @@ fn n22c_two_cleans_with_same_leaf_name_never_clobber_each_other_in_trash() {
     let _s = serial();
     let sb = sandbox();
     make_trash(&sb.home);
-    cache(&sb.home, "a/x.bin", b"FIRST", 30);
+    cache(&sb.home, "com.ornek.a/x.bin", b"FIRST", 30);
     qk::start_quick_scan_at(&sb.home).unwrap();
     qk::perform_quick_clean_at(&["Caches".to_owned()], Some(DisposalMode::Trash)).unwrap();
-    cache(&sb.home, "b/x.bin", b"SECOND", 30);
+    cache(&sb.home, "com.ornek.b/x.bin", b"SECOND", 30);
     qk::start_quick_scan_at(&sb.home).unwrap();
     let report =
         qk::perform_quick_clean_at(&["Caches".to_owned()], Some(DisposalMode::Trash)).unwrap();
@@ -2377,7 +2391,7 @@ fn n22d_exhausted_trash_names_fail_safely_with_source_intact() {
     let _s = serial();
     let sb = sandbox();
     make_trash(&sb.home);
-    let path = cache(&sb.home, "a/x.bin", b"KEEP", 30);
+    let path = cache(&sb.home, "com.ornek.a/x.bin", b"KEEP", 30);
     let pid = std::process::id();
     for n in 0..128 {
         write(
@@ -2637,7 +2651,7 @@ fn n26c_privacy_off_cleanup_still_reports_but_writes_no_statistics() {
         .unwrap()
         .save_preferences(&prefs)
         .unwrap();
-    cache(&sb.home, "a/x.bin", &[1; 64], 30);
+    cache(&sb.home, "com.ornek.a/x.bin", &[1; 64], 30);
     qk::start_quick_scan_at(&sb.home).unwrap();
     let report =
         qk::perform_quick_clean_at(&["Caches".to_owned()], Some(DisposalMode::Delete)).unwrap();
@@ -2807,8 +2821,18 @@ fn n27b_statistics_write_failure_still_completes_the_clean_and_names_the_cause()
 fn n28_quick_scan_treats_an_upper_case_app_bundle_as_a_package() {
     let _s = serial();
     let sb = sandbox();
-    cache(&sb.home, "x/Lower.app/Contents/a.bin", &[1; 64], 30);
-    cache(&sb.home, "x/Upper.APP/Contents/b.bin", &[2; 64], 30);
+    cache(
+        &sb.home,
+        "com.ornek.x/Lower.app/Contents/a.bin",
+        &[1; 64],
+        30,
+    );
+    cache(
+        &sb.home,
+        "com.ornek.x/Upper.APP/Contents/b.bin",
+        &[2; 64],
+        30,
+    );
     let scan = qk::start_quick_scan_at(&sb.home).unwrap();
     assert_eq!(
         scan.total_items, 0,
@@ -2820,8 +2844,13 @@ fn n28_quick_scan_treats_an_upper_case_app_bundle_as_a_package() {
 fn n28b_quick_scan_skips_a_lower_case_app_bundle() {
     let _s = serial();
     let sb = sandbox();
-    cache(&sb.home, "x/Lower.app/Contents/a.bin", &[1; 64], 30);
-    cache(&sb.home, "x/plain/c.bin", &[3; 64], 30);
+    cache(
+        &sb.home,
+        "com.ornek.x/Lower.app/Contents/a.bin",
+        &[1; 64],
+        30,
+    );
+    cache(&sb.home, "com.ornek.x/plain/c.bin", &[3; 64], 30);
     let scan = qk::start_quick_scan_at(&sb.home).unwrap();
     assert_eq!(scan.total_items, 1, "{scan:?}");
 }
@@ -2880,7 +2909,7 @@ fn n29_trash_mode_without_a_trash_folder_fails_before_consuming_any_state_in_eve
 fn n30_missing_trash_folder_gives_turkish_guidance() {
     let _s = serial();
     let sb = sandbox();
-    cache(&sb.home, "a/x.bin", &[1; 64], 30);
+    cache(&sb.home, "com.ornek.a/x.bin", &[1; 64], 30);
     qk::start_quick_scan_at(&sb.home).unwrap();
     let error =
         qk::perform_quick_clean_at(&["Caches".to_owned()], Some(DisposalMode::Trash)).unwrap_err();
@@ -2895,7 +2924,7 @@ fn n30b_trash_mode_permission_failure_is_reported_in_turkish() {
     let _s = serial();
     let sb = sandbox();
     make_trash(&sb.home);
-    let ro = cache(&sb.home, "ro/x.bin", &[1; 64], 30);
+    let ro = cache(&sb.home, "com.ornek.ro/x.bin", &[1; 64], 30);
     qk::start_quick_scan_at(&sb.home).unwrap();
     let _lock = chmod(ro.parent().unwrap(), 0o555, 0o755);
     let report =

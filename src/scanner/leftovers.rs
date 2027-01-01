@@ -103,6 +103,25 @@ pub struct AppIdentity {
     pub helper_ids: Vec<String>,
 }
 
+impl AppIdentity {
+    /// Normalized own and helper ids, each once. Empty when the app's own id is Apple's or
+    /// malformed: nothing is matched for such an app, not even by name.
+    pub(crate) fn ids(&self) -> Vec<String> {
+        let Some(own) = normalize_bundle_id(&self.bundle_id) else {
+            return Vec::new();
+        };
+        let mut ids: Vec<String> = self
+            .helper_ids
+            .iter()
+            .filter_map(|id| normalize_bundle_id(id))
+            .chain([own])
+            .collect();
+        ids.sort();
+        ids.dedup();
+        ids
+    }
+}
+
 const MAX_HELPERS: usize = 16;
 
 #[derive(Clone, Debug)]
@@ -256,6 +275,19 @@ fn display_name_key(raw: &str) -> Option<String> {
     )
 }
 
+/// `display_name_key` of a name that can stand for one app: 4+ characters, not a vendor's or a
+/// common word.
+pub(crate) fn distinct_name_key(raw: &str) -> Option<String> {
+    display_name_key(raw).filter(|key| {
+        ComposingNormalizer::new_nfc()
+            .normalize(raw)
+            .chars()
+            .count()
+            >= 4
+            && !NAME_BLOCKLIST.contains(&key.as_str())
+    })
+}
+
 /// List leftovers for `identity`, whose bundle lives at `app_path`. Apple and
 /// malformed bundle ids yield nothing; helper ids follow the same rules.
 pub fn find(
@@ -264,27 +296,13 @@ pub fn find(
     app_path: &Path,
     allowed: &dyn Fn(&[&str], &OsStr) -> bool,
 ) -> (Vec<Leftover>, Vec<String>) {
-    let display_name = display_name_key(&identity.name).filter(|key| {
-        ComposingNormalizer::new_nfc()
-            .normalize(&identity.name)
-            .chars()
-            .count()
-            >= 4
-            && !NAME_BLOCKLIST.contains(&key.as_str())
-    });
+    let display_name = distinct_name_key(&identity.name);
     let mut found = Vec::new();
     let mut issues = Vec::new();
-    let Some(bundle_id) = normalize_bundle_id(&identity.bundle_id) else {
+    let ids = identity.ids();
+    if ids.is_empty() {
         return (found, issues);
-    };
-    let mut ids: Vec<String> = identity
-        .helper_ids
-        .iter()
-        .filter_map(|id| normalize_bundle_id(id))
-        .chain(std::iter::once(bundle_id))
-        .collect();
-    ids.sort();
-    ids.dedup();
+    }
     for &(location, category, rule) in LOCATIONS {
         let directory = match open_components(home, location) {
             Ok(Some(directory)) => directory,

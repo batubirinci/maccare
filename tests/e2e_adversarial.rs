@@ -774,6 +774,7 @@ fn broken_home_and_corrupted_store_return_defined_errors() {
         block_on(quick_cmd::perform_quick_clean(
             vec!["Caches".to_owned()],
             None,
+            None,
             None
         ))
         .is_err(),

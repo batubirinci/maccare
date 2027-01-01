@@ -74,8 +74,13 @@ impl SelectedRoot {
 
     /// Open and verify every parent directory of a reviewed file.
     pub fn open_parent(&self, file: &SelectedFile) -> io::Result<(Dir, OsString)> {
+        self.open_parent_of(&file.relative_path)
+    }
+
+    /// `open_parent` for any reviewed path below the root.
+    pub fn open_parent_of(&self, relative_path: &Path) -> io::Result<(Dir, OsString)> {
         self.revalidate_identity()?;
-        let parts = file.relative_path.components().collect::<Vec<_>>();
+        let parts = relative_path.components().collect::<Vec<_>>();
         if parts.is_empty()
             || parts
                 .iter()

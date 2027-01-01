@@ -14,10 +14,10 @@ use super::{disk_map::Scope, quick::CleanReportDto};
 use crate::{
     cleanup::SystemTrash,
     model::DisposalMode,
-    persistence::{OperationKind, StatsCategory},
+    persistence::{ExclusionRules, LocalStore, OperationKind, StatsCategory},
     scanner::{
         self,
-        dev_projects::{self, StaleDevArtifact},
+        dev_projects::{self, DevProjectScan, StaleDevArtifact},
         selected::SelectedRoot,
     },
 };
@@ -36,6 +36,8 @@ pub struct StaleDevProjectDto {
     pub size_bytes: u64,
     pub file_count: u64,
     pub inactive_days: u64,
+    /// `target` içinde Cargo'nun oluşturmadığı klasör ve dosyalar; temizlenirse onlar da gider.
+    pub unknown_entries: Vec<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -53,6 +55,7 @@ struct DevProjectState {
     home_path: PathBuf,
     root: SelectedRoot,
     scope: Scope,
+    minimum_age: Duration,
     artifacts: Vec<StaleDevArtifact>,
 }
 
@@ -84,6 +87,65 @@ fn root_is_in_protected_tree(scope: &Scope) -> bool {
         Scope::Unknown => true,
         Scope::AboveHome(_) | Scope::Outside => false,
     }
+}
+
+/// Taranmayan ve sunulmayan yollar: korunan ev ağaçları ve kullanıcının hariç tuttukları.
+fn is_skipped(
+    scope: &Scope,
+    excluded: &ExclusionRules,
+    root: &SelectedRoot,
+    segments: &[String],
+) -> bool {
+    if scope.is_protected(segments) {
+        return true;
+    }
+    if excluded.is_empty() {
+        return false;
+    }
+    let path = segments
+        .iter()
+        .fold(root.path.clone(), |path, part| path.join(part));
+    let artifact = segments
+        .last()
+        .and_then(|name| dev_projects::DevArtifactKind::from_dir_name(name))
+        .is_some();
+    if artifact {
+        excluded.protects_selection(&path)
+    } else {
+        excluded.excludes(&path)
+    }
+}
+
+/// Taramadan sonra projeye dokunulmuşsa `artifact` neden temizlenmez; `fresh`, aynı projenin
+/// taşımadan hemen önceki taramasıdır.
+fn changed_since_scan(
+    artifact: &StaleDevArtifact,
+    fresh: &std::io::Result<DevProjectScan>,
+) -> Option<String> {
+    let scan = match fresh {
+        Ok(scan) => scan,
+        Err(error) => return Some(super::describe_error(error)),
+    };
+    let Some(now) = scan.artifacts.iter().find(|item| {
+        item.segments == artifact.segments
+            && (item.device, item.inode) == (artifact.device, artifact.inode)
+    }) else {
+        return Some(
+            "proje taramadan sonra kullanılmış ya da değişmiş; dokunulmadı, yeniden tarayın".into(),
+        );
+    };
+    let added: Vec<&str> = now
+        .unknown_entries
+        .iter()
+        .filter(|name| !artifact.unknown_entries.contains(name))
+        .map(String::as_str)
+        .collect();
+    (!added.is_empty()).then(|| {
+        format!(
+            "taramadan sonra yeni içerik eklenmiş ({}); dokunulmadı, yeniden tarayın",
+            added.join(", ")
+        )
+    })
 }
 
 #[allow(dead_code)]
@@ -122,7 +184,7 @@ fn scan_dev_projects_with(
         ));
     }
 
-    let excluded = crate::persistence::LocalStore::exclusion_rules(home);
+    let excluded = LocalStore::exclusion_rules(home);
     if excluded.excludes(root_path) {
         return Err(std::io::Error::new(
             std::io::ErrorKind::PermissionDenied,
@@ -135,29 +197,11 @@ fn scan_dev_projects_with(
     let minimum_age = Duration::from_secs(u64::from(minimum_age_days) * 24 * 60 * 60);
     let scan = dev_projects::scan_stale_projects(
         &root,
+        &[],
         minimum_age,
         now,
         cancelled,
-        |segments| {
-            if scope.is_protected(segments) {
-                return true;
-            }
-            if excluded.is_empty() {
-                return false;
-            }
-            let candidate: PathBuf = segments
-                .iter()
-                .fold(root.path.clone(), |p, part| p.join(part));
-            let artifact = segments
-                .last()
-                .and_then(|name| dev_projects::DevArtifactKind::from_dir_name(name))
-                .is_some();
-            if artifact {
-                excluded.protects_selection(&candidate)
-            } else {
-                excluded.excludes(&candidate)
-            }
-        },
+        |segments| is_skipped(&scope, &excluded, &root, segments),
         progress,
     )?;
     if scan.cancelled {
@@ -181,6 +225,7 @@ fn scan_dev_projects_with(
             size_bytes: item.size_bytes,
             file_count: item.file_count,
             inactive_days: item.inactive_days,
+            unknown_entries: item.unknown_entries.clone(),
         })
         .collect();
     let issues = scan
@@ -193,6 +238,7 @@ fn scan_dev_projects_with(
         home_path: home.to_path_buf(),
         root,
         scope,
+        minimum_age,
         artifacts: scan.artifacts,
     });
 
@@ -211,7 +257,7 @@ pub(crate) fn clean_dev_projects_at(
     paths: Vec<Vec<String>>,
     mode: Option<DisposalMode>,
 ) -> Result<CleanReportDto, String> {
-    let (home_path, home_dir, root, scope, selected, mode) = {
+    let (home_path, home_dir, root, scope, minimum_age, selected, mode) = {
         let mut guard = STATES
             .lock()
             .map_err(|_| "Tarama durumu okunamadı; yeniden tarayın.".to_string())?;
@@ -251,6 +297,7 @@ pub(crate) fn clean_dev_projects_at(
             home_dir,
             state.root.clone(),
             state.scope.clone(),
+            state.minimum_age,
             chosen,
             mode,
         )
@@ -265,7 +312,9 @@ pub(crate) fn clean_dev_projects_at(
     let mut notes = Vec::new();
     let mut recorded_sizes = Vec::new();
 
-    let excluded = crate::persistence::LocalStore::exclusion_rules(&home_path);
+    let excluded = LocalStore::exclusion_rules(&home_path);
+    // Yaş onay beklerken eskir: her proje, ilk klasörü taşınmadan hemen önce yeniden taranır.
+    let mut rechecked: HashMap<&[String], std::io::Result<DevProjectScan>> = HashMap::new();
     for artifact in &selected {
         let abs_path = root.path.join(&artifact.relative_path);
         if scope.is_protected(&artifact.segments) || excluded.protects_selection(&abs_path) {
@@ -276,6 +325,22 @@ pub(crate) fn clean_dev_projects_at(
                     .integrity_issue()
                     .unwrap_or("korunan veya hariç tutulan klasör temizlenemez"),
             ));
+            continue;
+        }
+        let fresh = rechecked.entry(&artifact.activity_root).or_insert_with(|| {
+            dev_projects::scan_stale_projects(
+                &root,
+                &artifact.activity_root,
+                minimum_age,
+                SystemTime::now(),
+                &AtomicBool::new(false),
+                |segments| is_skipped(&scope, &excluded, &root, segments),
+                |_| {},
+            )
+        });
+        if let Some(reason) = changed_since_scan(artifact, fresh) {
+            failed_count += 1;
+            issues.push(super::issue_line(&artifact.relative_path, &reason));
             continue;
         }
         match trash.move_directory(
@@ -329,7 +394,7 @@ pub async fn scan_dev_projects(
     if !target.is_absolute() {
         return Err("Geçerli bir klasör yolu seçin.".to_string());
     }
-    let min_days = crate::persistence::LocalStore::read_preferences(&home)
+    let min_days = LocalStore::read_preferences(&home)
         .value
         .clutter_minimum_age_days;
     super::scan_control::run_scoped(guide_id, |cancelled, progress| {

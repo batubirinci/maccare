@@ -1,7 +1,7 @@
 //! Reject-only evidence for a legacy leftover matched solely by an app's human name.
 //! Never use this broader, canonical caseless comparison to *select* a leftover.
 use super::AppScanRoot;
-use crate::scanner::{self, leftovers::Leftover, selected::SelectedRoot};
+use crate::scanner::{self, leftovers::Leftover, orphans::SystemLinks, selected::SelectedRoot};
 use cap_std::fs::{Dir, Metadata, MetadataExt};
 use icu_casemap::CaseMapper;
 use icu_normalizer::DecomposingNormalizer;
@@ -43,6 +43,7 @@ fn open_child(parent: &Dir, name: &OsStr, meta: &Metadata, device: u64) -> io::R
 
 struct Census<'a> {
     skip: Option<&'a Path>,
+    links: &'a SystemLinks,
     owner_id: &'a str,
     name: String,
     visited: usize,
@@ -63,6 +64,14 @@ impl Census<'_> {
             let p = path.join(&name);
             let meta = dir.symlink_metadata(&name)?;
             if meta.file_type().is_symlink() {
+                // Apple's own link (Safari) is no other owner, unless it carries the leftover's name.
+                let other_name = p
+                    .file_stem()
+                    .and_then(OsStr::to_str)
+                    .is_some_and(|stem| key(stem) != self.name);
+                if other_name && self.links.contains(&p, &meta) {
+                    continue;
+                }
                 return Err(refused());
             }
             let app = p
@@ -141,6 +150,7 @@ impl Census<'_> {
 /// Must hold at preview, for the whole batch before any operation, and again for each weak row.
 pub(super) fn require(
     roots: &[AppScanRoot],
+    links: &SystemLinks,
     skip: Option<&Path>,
     id: &str,
     home: &Dir,
@@ -152,6 +162,7 @@ pub(super) fn require(
     let text = item.name.to_str().ok_or_else(refused)?;
     let mut census = Census {
         skip,
+        links,
         owner_id: id,
         name: key(text),
         visited: 0,

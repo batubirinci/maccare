@@ -22,6 +22,7 @@ mod model;
 #[cfg(feature = "legacy-egui")]
 #[allow(dead_code)]
 mod motion;
+mod open_files;
 mod persistence;
 #[cfg_attr(not(feature = "legacy-egui"), allow(dead_code))]
 mod scanner;
@@ -43,6 +44,8 @@ fn main() {
     if tauri_commands::security::signature_worker() {
         return;
     }
+    // Yükseltilemezse uygulama 256 ile açılır; sınıra takılan tarama bunu sonucunda bildirir.
+    let _ = open_files::raise_limit();
     tauri::Builder::default()
         // Pencere `tauri.conf.json`'da `create: false` ile tanımlıdır ve burada kurulur: kayıtlı görünüm
         // seçimi web görünümü ilk boyanmadan önce sayfaya veri olarak verilir ve pencere zemini sayfa

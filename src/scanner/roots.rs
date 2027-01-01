@@ -44,8 +44,6 @@ pub enum RootKind {
     DevelopmentUv,
     DevelopmentCargoRegistry,
     DevelopmentCargoGit,
-    DevelopmentGradle,
-    DevelopmentXcodeArchives,
     /// Browser data roots are discovered by the browser screen, never scanned
     /// by Quick Clean (they are absent from `user_roots`).
     SafariData,
@@ -92,9 +90,7 @@ impl RootKind {
             | Self::DevelopmentPip
             | Self::DevelopmentUv
             | Self::DevelopmentCargoRegistry
-            | Self::DevelopmentCargoGit
-            | Self::DevelopmentGradle
-            | Self::DevelopmentXcodeArchives => CleanCategory::Development,
+            | Self::DevelopmentCargoGit => CleanCategory::Development,
             // Browser roots carry mixed content; the browser screen sets the
             // precise category per entry when building synthetic candidates.
             Self::SafariData
@@ -134,8 +130,6 @@ impl RootKind {
             Self::DevelopmentDeviceSupport
             | Self::DevelopmentPnpm
             | Self::DevelopmentCargoGit
-            | Self::DevelopmentGradle
-            | Self::DevelopmentXcodeArchives
             | Self::SafariData
             | Self::SafariCache
             | Self::ChromeProfiles
@@ -173,8 +167,6 @@ impl RootKind {
             Self::DevelopmentUv => "uv",
             Self::DevelopmentCargoRegistry => "cargo_registry",
             Self::DevelopmentCargoGit => "cargo_git",
-            Self::DevelopmentGradle => "gradle",
-            Self::DevelopmentXcodeArchives => "xcode_archives",
             Self::SafariData => "safari_data",
             Self::SafariCache => "safari_cache",
             Self::ChromeProfiles => "chrome_profiles",
@@ -228,12 +220,6 @@ impl RootKind {
             Self::DevelopmentCargoGit => {
                 "Cargo Git bağımlılık depoları; bir sonraki derlemede yeniden klonlanır."
             }
-            Self::DevelopmentGradle => {
-                "Gradle derleme ve bağımlılık önbelleği; sonraki derleme daha uzun sürebilir."
-            }
-            Self::DevelopmentXcodeArchives => {
-                "Uygulama dağıtım ve dSYM arşivleri; eski sürümlerin sembolleri burada saklanır."
-            }
             _ => "Kullanıcı tarama kökü.",
         }
     }
@@ -241,6 +227,8 @@ impl RootKind {
     /// Root-relative directories Quick Clean never descends into. Browser caches
     /// belong to the browser screen, and dedicated package-manager caches belong
     /// to the Development category so they are never double-counted under Caches.
+    /// `JetBrains` (Local History) and `pypoetry/virtualenvs` (whole environments)
+    /// live under Caches but cannot be rebuilt from there.
     pub const fn excluded_dirs(self) -> &'static [&'static str] {
         match self {
             Self::Caches => &[
@@ -255,6 +243,8 @@ impl RootKind {
                 "Yarn",
                 "pip",
                 "uv",
+                "JetBrains",
+                "pypoetry/virtualenvs",
             ],
             _ => &[],
         }
@@ -288,10 +278,6 @@ impl RootKind {
             Self::DevelopmentUv => ["Library", "Caches", "uv"].as_slice(),
             Self::DevelopmentCargoRegistry => [".cargo", "registry", "cache"].as_slice(),
             Self::DevelopmentCargoGit => [".cargo", "git", "db"].as_slice(),
-            Self::DevelopmentGradle => [".gradle", "caches"].as_slice(),
-            Self::DevelopmentXcodeArchives => {
-                ["Library", "Developer", "Xcode", "Archives"].as_slice()
-            }
             Self::SafariData => ["Library", "Safari"].as_slice(),
             Self::SafariCache => ["Library", "Caches", "com.apple.Safari"].as_slice(),
             Self::ChromeProfiles => {
@@ -341,8 +327,6 @@ impl RootKind {
             Self::DevelopmentUv => "uv Önbelleği",
             Self::DevelopmentCargoRegistry => "Cargo Kayıt Önbelleği",
             Self::DevelopmentCargoGit => "Cargo Git Önbelleği",
-            Self::DevelopmentGradle => "Gradle Önbelleği",
-            Self::DevelopmentXcodeArchives => "Xcode Arşivleri",
             Self::SafariData => "Safari Verileri",
             Self::SafariCache => "Safari Önbelleği",
             Self::ChromeProfiles => "Chrome Profilleri",
@@ -369,7 +353,11 @@ pub struct ScanRoot {
     pub kind: RootKind,
 }
 
-pub const fn user_roots() -> [ScanRoot; 16] {
+/// Hızlı Temizlik kökleri; arayüz dolu kategorileri işaretli getirir, bu yüzden listeye yalnız
+/// yeniden üretilebilen yerler girer. Bilerek dışarıda: `~/Library/Developer/Xcode/Archives`
+/// (dağıtılmış sürümlerin arşivi ve dSYM'leri yeniden derlenemez) ve `~/.gradle/caches` (Gradle
+/// kayıtları klasör olarak doğrular; dosya dosya temizlenen kayıt derlemeyi durdurur).
+pub const fn user_roots() -> [ScanRoot; 14] {
     [
         ScanRoot {
             kind: RootKind::Caches,
@@ -412,12 +400,6 @@ pub const fn user_roots() -> [ScanRoot; 16] {
         },
         ScanRoot {
             kind: RootKind::DevelopmentCargoGit,
-        },
-        ScanRoot {
-            kind: RootKind::DevelopmentGradle,
-        },
-        ScanRoot {
-            kind: RootKind::DevelopmentXcodeArchives,
         },
     ]
 }

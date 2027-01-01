@@ -1,5 +1,6 @@
 pub mod apps;
 pub mod browser;
+pub mod cache_folders;
 pub mod dev_projects;
 pub mod disk_map;
 pub mod duplicates;
@@ -9,8 +10,10 @@ pub mod photos;
 pub mod roots;
 pub mod selected;
 pub mod trash_probe;
+mod tree;
 
 use std::{
+    collections::HashSet,
     path::{Component, Path, PathBuf},
     sync::{
         Arc,
@@ -33,6 +36,8 @@ pub struct ScanConfig {
     pub now: SystemTime,
     /// Smallest candidate size in bytes (0 = no size filter).
     pub minimum_size: u64,
+    /// Folders of the Caches root that are cleaned whole (`cache_folders`), never file by file.
+    pub whole_caches: HashSet<PathBuf>,
 }
 impl ScanConfig {
     pub fn for_home(home: PathBuf, minimum_age: Duration, now: SystemTime) -> Self {
@@ -41,6 +46,7 @@ impl ScanConfig {
             minimum_age,
             now,
             minimum_size: 0,
+            whole_caches: HashSet::new(),
         }
     }
 }
@@ -204,115 +210,105 @@ pub fn scan_kinds_with_opener(
                 continue;
             }
         };
-        let mut pending = vec![(root_dir, PathBuf::new())];
-        while let Some((directory, relative_dir)) = pending.pop() {
+        // Only the chain from the root to the current folder stays open: one open folder per
+        // waiting sibling used up the 256 files launchd grants an app.
+        let mut stack = match root_dir.read_dir(".") {
+            Ok(entries) => vec![(root_dir, entries, PathBuf::new())],
+            Err(error) => {
+                issues.push(format!("{}: {error}", kind.label()));
+                continue;
+            }
+        };
+        while let Some((directory, entries, relative_dir)) = stack.last_mut() {
             if cancelled.load(Ordering::Relaxed) {
                 break;
             }
-            let entries = match directory.read_dir(".") {
-                Ok(entries) => entries,
-                Err(error) => {
-                    issues.push(format!("{}: {error}", relative_dir.display()));
+            let entry = match entries.next() {
+                Some(Ok(entry)) => entry,
+                Some(Err(error)) => {
+                    let place = Path::new(kind.label()).join(relative_dir);
+                    issues.push(format!("{}: {error}", place.display()));
+                    continue;
+                }
+                None => {
+                    stack.pop();
                     continue;
                 }
             };
-            for entry in entries {
-                if cancelled.load(Ordering::Relaxed) {
-                    break;
-                }
-                let entry = match entry {
-                    Ok(entry) => entry,
-                    Err(error) => {
-                        issues.push(error.to_string());
-                        continue;
-                    }
-                };
-                inspected += 1;
-                emit(ScanEvent::Progress { inspected });
-                let name = entry.file_name();
-                // Personal roots: hidden entries (.DS_Store, .localized, .git)
-                // are never candidates and never descended.
-                if kind.is_personal() && name.as_encoded_bytes().first() == Some(&b'.') {
+            inspected += 1;
+            emit(ScanEvent::Progress { inspected });
+            let name = entry.file_name();
+            // Personal roots: hidden entries (.DS_Store, .localized, .git)
+            // are never candidates and never descended.
+            if kind.is_personal() && name.as_encoded_bytes().first() == Some(&b'.') {
+                continue;
+            }
+            let relative = relative_dir.join(&name);
+            let metadata = match directory.symlink_metadata(&name) {
+                Ok(meta) => meta,
+                Err(error) => {
+                    issues.push(format!("{}: {error}", relative.display()));
                     continue;
                 }
-                let relative = relative_dir.join(&name);
-                let metadata = match directory.symlink_metadata(&name) {
-                    Ok(meta) => meta,
-                    Err(error) => {
-                        issues.push(format!("{}: {error}", relative.display()));
-                        continue;
-                    }
-                };
-                if metadata.file_type().is_symlink() || metadata.dev() != root_meta.dev() {
-                    continue;
-                }
-                if metadata.is_dir() {
-                    if kind
-                        .excluded_dirs()
-                        .iter()
-                        .any(|excluded| relative == Path::new(excluded))
-                    {
-                        continue;
-                    }
-                    // Personal roots treat any dotted dir as a package
-                    // (.photoslibrary, .fcpbundle): never move files out of one.
-                    let extension = Path::new(&name).extension();
-                    let is_package = if kind.is_personal() {
-                        extension.is_some()
-                    } else {
-                        // Bir `.app` yalnız `Contents` klasörü varsa pakettir: kimliği `.app` ile
-                        // biten önbellek klasörü (`com.vendor.app`) paket değildir. APFS'te büyük/küçük
-                        // harf ayrımı yoktur (`Foo.APP` da paket).
-                        extension.is_some_and(|extension| extension.eq_ignore_ascii_case("app"))
-                            && directory
-                                .symlink_metadata(Path::new(&name).join("Contents"))
-                                .is_ok_and(|contents| contents.is_dir())
-                    };
-                    if !is_package {
-                        match directory.open_dir(&name) {
-                            Ok(child) => {
-                                if let Ok(opened_meta) = child.metadata(".")
-                                    && opened_meta.dev() == metadata.dev()
-                                    && opened_meta.ino() == metadata.ino()
-                                {
-                                    pending.push((child, relative));
-                                }
-                            }
-                            Err(error) => issues.push(format!("{}: {error}", relative.display())),
-                        }
-                    }
-                    continue;
-                }
-                if !metadata.is_file() {
-                    continue;
-                }
-                let modified: SystemTime = match metadata.modified() {
-                    Ok(value) => value.into_std(),
-                    Err(error) => {
-                        issues.push(error.to_string());
-                        continue;
-                    }
-                };
-                if metadata.len() >= config.minimum_size
-                    && config
-                        .now
-                        .duration_since(modified)
-                        .is_ok_and(|age| age >= config.minimum_age)
+            };
+            if metadata.file_type().is_symlink() || metadata.dev() != root_meta.dev() {
+                continue;
+            }
+            if metadata.is_dir() {
+                if kind
+                    .excluded_dirs()
+                    .iter()
+                    .any(|excluded| relative == Path::new(excluded))
+                    || (kind == roots::RootKind::Caches && config.whole_caches.contains(&relative))
                 {
-                    candidates.push(FileCandidate {
-                        relative_path: relative,
-                        root: kind,
-                        root_device: root_meta.dev(),
-                        root_inode: root_meta.ino(),
-                        category: kind.category(),
-                        identity: FileIdentity {
-                            size: metadata.len(),
-                            modified,
-                            device: metadata.dev(),
-                            inode: metadata.ino(),
-                        },
-                    });
+                    continue;
                 }
+                // Personal roots treat any dotted dir as a package
+                // (.photoslibrary, .fcpbundle): never move files out of one.
+                let is_package = if kind.is_personal() {
+                    Path::new(&name).extension().is_some()
+                } else {
+                    is_app_package(directory, &name)
+                };
+                if !is_package {
+                    let opened = open_listed(directory, &name, metadata.dev(), metadata.ino())
+                        .and_then(|child| Ok((child.read_dir(".")?, child)));
+                    match opened {
+                        Ok((entries, child)) => stack.push((child, entries, relative)),
+                        Err(error) => issues.push(format!("{}: {error}", relative.display())),
+                    }
+                }
+                continue;
+            }
+            if !metadata.is_file() {
+                continue;
+            }
+            let modified: SystemTime = match metadata.modified() {
+                Ok(value) => value.into_std(),
+                Err(error) => {
+                    issues.push(error.to_string());
+                    continue;
+                }
+            };
+            if metadata.len() >= config.minimum_size
+                && config
+                    .now
+                    .duration_since(modified)
+                    .is_ok_and(|age| age >= config.minimum_age)
+            {
+                candidates.push(FileCandidate {
+                    relative_path: relative,
+                    root: kind,
+                    root_device: root_meta.dev(),
+                    root_inode: root_meta.ino(),
+                    category: kind.category(),
+                    identity: FileIdentity {
+                        size: metadata.len(),
+                        modified,
+                        device: metadata.dev(),
+                        inode: metadata.ino(),
+                    },
+                });
             }
         }
     }
@@ -329,6 +325,17 @@ pub fn scan_kinds_with_opener(
         inspected,
         home: Some(home),
     }
+}
+
+/// Bir `.app` yalnız `Contents` klasörü varsa pakettir: kimliği `.app` ile biten önbellek klasörü
+/// (`com.vendor.app`) paket değildir. APFS'te büyük/küçük harf ayrımı yoktur (`Foo.APP` da paket).
+fn is_app_package(parent: &Dir, name: &std::ffi::OsStr) -> bool {
+    Path::new(name)
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("app"))
+        && parent
+            .symlink_metadata(Path::new(name).join("Contents"))
+            .is_ok_and(|contents| contents.is_dir())
 }
 
 pub fn open_root(home: &Dir, kind: roots::RootKind) -> std::io::Result<Option<Dir>> {
@@ -358,6 +365,21 @@ pub fn open_components(home: &Dir, components: &[&str]) -> std::io::Result<Optio
         current = opened;
     }
     Ok(Some(current))
+}
+
+/// Open a listed subfolder; it must still be the folder (`device`, `inode`) the listing saw.
+pub(crate) fn open_listed(
+    parent: &Dir,
+    name: &std::ffi::OsStr,
+    device: u64,
+    inode: u64,
+) -> std::io::Result<Dir> {
+    let opened = parent.open_dir(name)?;
+    let metadata = opened.metadata(".")?;
+    if (metadata.dev(), metadata.ino()) != (device, inode) {
+        return Err(invalid("listed folder changed while opening"));
+    }
+    Ok(opened)
 }
 
 pub fn revalidate(home: &Dir, candidate: &FileCandidate) -> std::io::Result<()> {

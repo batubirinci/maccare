@@ -2,7 +2,7 @@
 //! Never materializes a cleanup from a webview path. A caller can only consume a
 //! previously reviewed index after comparing this snapshot with a fresh scan.
 #![allow(dead_code)] // scanner-only test binaries do not include Tauri callers.
-use cap_std::fs::{Dir, MetadataExt, OpenOptions, OpenOptionsExt};
+use cap_std::fs::{Dir, Metadata, MetadataExt, OpenOptions, OpenOptionsExt};
 use std::{
     collections::{BTreeSet, HashMap, HashSet},
     ffi::{OsStr, OsString},
@@ -89,6 +89,42 @@ pub struct Review {
     pub target: Option<App>,
     pub items: Vec<Item>,
     pub issues: Vec<String>,
+}
+/// Apple'ın kendi uygulama bağlantıları: güncel macOS'te `/Applications/Safari.app`in sahibi root,
+/// hedefi `/System` altındadır. Yalnız bunlar atlanır: hedef Apple'ındır, kaldırılmaz ve
+/// kalıntısı sunulmaz. Başka her bağlantı bir sahibi gizleyebilir, envanteri eksik bırakır.
+/// Testler sahibi ve ağacı kendileri verir.
+#[derive(Clone, Debug)]
+pub struct SystemLinks {
+    pub owner: u32,
+    pub tree: PathBuf,
+}
+impl SystemLinks {
+    pub fn native() -> Self {
+        Self {
+            owner: 0,
+            tree: PathBuf::from("/System"),
+        }
+    }
+    /// `link`in üst klasörü doğrulanmış, `metadata`sı bağlantının kendisinindir (`lstat`).
+    pub fn contains(&self, link: &Path, metadata: &Metadata) -> bool {
+        metadata.file_type().is_symlink()
+            && metadata.uid() == self.owner
+            && link.file_name().is_some_and(app_name)
+            && std::fs::canonicalize(link).is_ok_and(|target| {
+                // `/System/Volumes/Data` kullanıcı verisinin bölümüdür, Apple'ın ağacı değil.
+                target.starts_with(&self.tree)
+                    && !target.starts_with(self.tree.join("Volumes/Data"))
+            })
+    }
+}
+/// Envanterin kökleri; her biri çağıran tarafından bağlantı izlenmeden açılır. `user` yoksa
+/// `~/Applications` klasörü yoktur: macOS onu kendisi oluşturmaz.
+pub struct Roots {
+    pub shared: (PathBuf, Dir),
+    pub user: Option<(PathBuf, Dir)>,
+    pub system: (PathBuf, Dir),
+    pub links: SystemLinks,
 }
 struct Budget<'a> {
     n: usize,
@@ -205,6 +241,7 @@ fn inventory_walk(
     path: &Path,
     depth: usize,
     helpers: bool,
+    links: &SystemLinks,
     out: &mut Inventory,
     b: &mut Budget,
 ) -> io::Result<()> {
@@ -213,6 +250,9 @@ fn inventory_walk(
         b.step(depth)?;
         let n = e?.file_name();
         let meta = d.symlink_metadata(&n)?;
+        if links.contains(&path.join(&n), &meta) {
+            continue;
+        }
         if app_name(&n) {
             let child = open_child(d, &n)?;
             let id = bundle_id(&child)?;
@@ -233,13 +273,14 @@ fn inventory_walk(
                     &p.join("Contents/Library/LoginItems"),
                     depth + 1,
                     true,
+                    links,
                     out,
                     b,
                 )?;
             }
         } else if meta.is_dir() {
             let sub = open_child(d, &n)?;
-            inventory_walk(&sub, &path.join(&n), depth + 1, helpers, out, b)?;
+            inventory_walk(&sub, &path.join(&n), depth + 1, helpers, links, out, b)?;
         } else if meta.file_type().is_symlink() {
             // Unknown directory links could conceal an application's owner. Do not follow them.
             // A regular non-.app link cannot establish completeness either.
@@ -316,22 +357,26 @@ fn size(d: &Dir, device: u64, b: &mut Budget, depth: usize) -> io::Result<u64> {
     Ok(total)
 }
 fn identify(
-    roots: &[(PathBuf, Dir)],
+    roots: &Roots,
     mode: &Mode,
     budget: &mut Budget,
     activity: &dyn Fn(&Path) -> Activity,
 ) -> io::Result<(Inventory, Option<App>)> {
-    if roots.len() != 3 {
-        return Err(invalid("Üç uygulama kökü doğrulanmalı."));
-    }
     let mut inv = Inventory::default();
     let mut root_ids = HashSet::new();
-    for (p, d) in roots {
+    for (p, d) in [
+        Some(&roots.shared),
+        roots.user.as_ref(),
+        Some(&roots.system),
+    ]
+    .into_iter()
+    .flatten()
+    {
         let m = d.dir_metadata()?;
         if !root_ids.insert((m.dev(), m.ino())) {
             return Err(invalid("Yinelenen uygulama kökü."));
         }
-        inventory_walk(d, p, 0, false, &mut inv, budget).map_err(|e| {
+        inventory_walk(d, p, 0, false, &roots.links, &mut inv, budget).map_err(|e| {
             io::Error::new(
                 e.kind(),
                 format!("{}: envanter eksik; işlem yapılmadı ({e})", p.display()),
@@ -347,7 +392,7 @@ fn identify(
                 .find(|a| a.path == *p)
                 .ok_or_else(|| invalid("Seçilen paket kurulu uygulama envanterinde değil."))?;
             // System Applications are inventory evidence, never reset targets.
-            if app.path.starts_with(&roots[2].0)
+            if app.path.starts_with(&roots.system.0)
                 || !valid_id(&app.id)
                 || system_id(&app.id)
                 || inv.owners.get(&app.id) != Some(&1)
@@ -372,7 +417,7 @@ fn id_for<'a>(category: &str, lower: &'a str) -> Option<&'a str> {
 /// Recheck ownership after the potentially long size scan, and again for each individual move.
 /// This does not imply an OS lock against a launch or installation immediately after verification.
 pub fn verify_owner(
-    roots: &[(PathBuf, Dir)],
+    roots: &Roots,
     review: &Review,
     item: &Item,
     cancel: &AtomicBool,
@@ -400,10 +445,9 @@ pub fn verify_owner(
     }
     Ok(())
 }
-/// Root capabilities must be opened independently through a no-symlink walk by the caller.
 pub fn preview(
     home: &Dir,
-    roots: &[(PathBuf, Dir)],
+    roots: &Roots,
     mode: Mode,
     cancel: &AtomicBool,
     progress: &dyn Fn(usize),

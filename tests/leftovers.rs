@@ -463,6 +463,7 @@ fn lifecycle_reset_uses_real_exclusive_trash_and_revalidates_before_writing() {
     let ctx = Context {
         home: &home,
         roots,
+        links: scanner::orphans::SystemLinks::native(),
         activity: &activity,
     };
     let preview = || preview_at(&ctx, Mode::Reset(target.clone()), &flag, &|_| {}).unwrap();
@@ -494,4 +495,123 @@ fn lifecycle_reset_uses_real_exclusive_trash_and_revalidates_before_writing() {
     assert!(cat.exists());
     assert!(target.join("Contents/Info.plist").exists());
     assert_eq!(std::fs::read_dir(home.join(".Trash")).unwrap().count(), 1);
+}
+
+/// Testin kendi kullanıcısı ve klasörü root ile `/System` yerine geçer.
+fn fixture_links(home: &std::path::Path) -> scanner::orphans::SystemLinks {
+    scanner::orphans::SystemLinks {
+        // SAFETY: `geteuid` ön koşulsuzdur ve başarısız olmaz.
+        owner: unsafe { libc::geteuid() },
+        tree: home.join("Fixture System"),
+    }
+}
+
+/// Güncel macOS'te `/Applications/Safari.app` bir bağlantıdır ve `~/Applications` çoğunlukla yoktur;
+/// envanter bunlarla da tamdır. Diğer iki kök ve okunamayan `~/Applications` yine durdurur.
+#[test]
+fn orphan_scan_works_on_a_normal_mac_and_still_fails_closed() {
+    use scanner::orphans::{Activity, Mode};
+    use std::{os::unix::fs::PermissionsExt, sync::atomic::AtomicBool};
+    use tauri_commands::lifecycle::{Context, preview_at};
+    let _serial = serial();
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path().canonicalize().unwrap();
+    let [shared, user, system] =
+        ["Fixture Shared", "Applications", "Fixture System"].map(|name| home.join(name));
+    std::fs::create_dir(&shared).unwrap();
+    app_at(
+        &system.join("Cryptexes/Safari.app"),
+        "com.apple.Safari",
+        "Safari",
+    );
+    std::os::unix::fs::symlink(
+        system.join("Cryptexes/Safari.app"),
+        shared.join("Safari.app"),
+    )
+    .unwrap();
+    write(
+        &home.join("Library/Preferences/org.gone.tool.plist"),
+        b"fixture preference",
+    );
+    let flag = AtomicBool::new(false);
+    let activity = |_: &std::path::Path| Activity::Stopped;
+    let preview = || {
+        let context = Context {
+            home: &home,
+            roots: [shared.clone(), user.clone(), system.clone()],
+            links: fixture_links(&home),
+            activity: &activity,
+        };
+        preview_at(&context, Mode::Orphans, &flag, &|_| {})
+    };
+
+    let scan = preview().unwrap();
+    assert_eq!(scan.items.len(), 1, "{:?}", scan.issues);
+    assert!(scan.items[0].path.ends_with("org.gone.tool.plist"));
+
+    std::fs::create_dir(&user).unwrap();
+    std::fs::set_permissions(&user, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let unreadable = preview();
+    std::fs::set_permissions(&user, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(unreadable.is_err(), "okunamayan klasör boş sayılmaz");
+    for root in [&shared, &system] {
+        let held = root.with_extension("held");
+        std::fs::rename(root, &held).unwrap();
+        assert!(
+            preview().is_err(),
+            "{} olmadan envanter eksik",
+            root.display()
+        );
+        std::fs::rename(&held, root).unwrap();
+    }
+    assert!(preview().is_ok());
+}
+
+/// Safari bağlantısı, adla eşleşen kalıntıları kaldırma ekranından düşürüyordu.
+#[test]
+fn the_safari_link_does_not_hide_leftovers_matched_by_name() {
+    use std::os::unix::fs::symlink;
+    let _serial = serial();
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path().canonicalize().unwrap();
+    std::fs::create_dir(home.join(".Trash")).unwrap();
+    let app_path = fake_app(&home);
+    let leftover = home.join("Library/Application Support/Foo Bar/veri.sqlite");
+    write(&leftover, b"fixture data");
+    let roots = fixture_roots(&home);
+    let shared = &roots[0].path;
+    std::fs::create_dir(shared).unwrap();
+    let safari = home.join("Fixture System/Cryptexes/Safari.app");
+    app_at(&safari, "com.apple.Safari", "Safari");
+    symlink(&safari, shared.join("Safari.app")).unwrap();
+    let scan = |links: &scanner::orphans::SystemLinks| {
+        apps_cmd::scan_app_leftovers_in(&home, &roots, &roots, links, &app_path).unwrap()
+    };
+    let links = fixture_links(&home);
+
+    // Başkasının bağlantısı ve sistem dışına çıkan bağlantı sahipliği yine belirsiz bırakır.
+    let mut foreign = links.clone();
+    foreign.owner += 1;
+    assert!(scan(&foreign).items.is_empty());
+    let outside = shared.join("Disari.app");
+    symlink(&app_path, &outside).unwrap();
+    assert!(scan(&links).items.is_empty());
+    std::fs::remove_file(&outside).unwrap();
+    // Apple'ın bağlantısı kalıntıyla aynı adı taşıyorsa veri Apple'ınki olabilir.
+    let same_name = shared.join("FOO BAR.app");
+    symlink(&safari, &same_name).unwrap();
+    assert!(scan(&links).items.is_empty());
+    std::fs::remove_file(&same_name).unwrap();
+
+    let found = scan(&links);
+    assert_eq!(found.items.len(), 1, "{:?}", found.issues);
+    assert!(found.issues.is_empty(), "{:?}", found.issues);
+    std::fs::remove_dir_all(&app_path).unwrap();
+    let report = apps_cmd::clean_app_leftovers_at(found.state_id, &[0]).unwrap();
+    assert_eq!(
+        (report.moved_count, report.failed_count),
+        (1, 0),
+        "{report:?}"
+    );
+    assert!(!leftover.exists());
 }

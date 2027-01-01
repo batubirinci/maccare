@@ -45,6 +45,8 @@ mod scanner;
 #[allow(dead_code)]
 #[path = "../src/startup.rs"]
 mod startup;
+#[path = "support/mod.rs"]
+mod support;
 #[allow(dead_code)]
 #[path = "../src/system_metrics.rs"]
 mod system_metrics;
@@ -596,9 +598,11 @@ fn quick_scan_reports_exact_totals_and_applies_seven_day_age_threshold() {
     let cache_a = home.join("Library/Caches/Demo/old1.bin");
     write(&cache_a, &[1_u8; 1_500]);
     age_file(&cache_a, 8);
+    support::own_cache_of(&cache_a);
     let cache_b = home.join("Library/Caches/other/old2.bin");
     write(&cache_b, &[2_u8; 4_103]);
     age_file(&cache_b, 9);
+    support::own_cache_of(&cache_b);
     let log_old = home.join("Library/Logs/Demo/old3.log");
     write(&log_old, &[4_u8; 777]);
     age_file(&log_old, 30);
@@ -614,9 +618,8 @@ fn quick_scan_reports_exact_totals_and_applies_seven_day_age_threshold() {
     write(&log_recent, &[3_u8; 123]);
     age_file(&log_recent, 1);
 
-    let _home_lock = lock_home();
-    let _home_guard = HomeGuard::install(&home);
-    let result = block_on(quick_cmd::start_quick_scan(None)).expect("tarama Ok dönmeli");
+    // Komutun kendisi değil: o, sahiplerini gerçek `/Applications` klasöründe de arar.
+    let result = quick_cmd::start_quick_scan_at(&home).expect("tarama Ok dönmeli");
 
     let expected_total = 1_500 + 4_103 + 777 + 1_000_000;
     assert_eq!(result.total_items, 4, "yalnızca eski dosyalar sayılmalı");
@@ -796,6 +799,17 @@ fn quick_scan_dto_uses_camel_case_field_names() {
         issues: Vec::new(),
         items: Vec::new(),
         dev_roots: Vec::new(),
+        cache_folders: vec![quick_cmd::CacheFolderDto {
+            key: "CocoaPods".to_owned(),
+            path: "~/Library/Caches/CocoaPods".to_owned(),
+            owner: Some("CocoaPods".to_owned()),
+            whole: true,
+            file_count: 1,
+            total_bytes: 42,
+            unchanged_days: Some(30),
+        }],
+        recent_cache_folders: 2,
+        minimum_age_days: 7,
         state_id: 7,
     };
     let json = serde_json::to_string(&sample).unwrap();
@@ -804,6 +818,11 @@ fn quick_scan_dto_uses_camel_case_field_names() {
         "totalBytes",
         "itemCount",
         "categories",
+        "cacheFolders",
+        "fileCount",
+        "unchangedDays",
+        "recentCacheFolders",
+        "minimumAgeDays",
         "stateId",
     ] {
         assert!(

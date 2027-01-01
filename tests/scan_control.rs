@@ -20,6 +20,9 @@ mod persistence;
 mod scanner;
 #[path = "../src/startup.rs"]
 mod startup;
+#[allow(dead_code)]
+#[path = "support/mod.rs"]
+mod support;
 #[path = "../src/system_metrics.rs"]
 mod system_metrics;
 #[path = "../src/tauri_commands/mod.rs"]
@@ -63,6 +66,7 @@ fn aged(path: &Path, bytes: usize, days: u64) {
         .unwrap()
         .set_modified(SystemTime::now() - Duration::from_secs(days * 86_400))
         .unwrap();
+    support::own_cache_of(path);
 }
 
 fn pattern_image(bits: u64) -> image::GrayImage {
@@ -138,16 +142,50 @@ fn a_cancelled_quick_scan_keeps_the_previous_results_usable() {
     aged(&home.join("Library/Caches/com.vendor.tool/a.bin"), 2048, 30);
     let first = quick::start_quick_scan_at(&home).unwrap();
 
-    let cancelled = AtomicBool::new(true);
-    assert_cancelled(quick::start_quick_scan_with(&home, &cancelled, |_| {}));
+    let (now, cancelled) = (SystemTime::now(), AtomicBool::new(true));
+    assert_cancelled(quick::start_quick_scan_with(
+        &home,
+        &[],
+        now,
+        &cancelled,
+        |_| {},
+    ));
 
     let report = quick::perform_quick_clean_for(
         Some(first.state_id),
         &["Caches".to_owned()],
+        None,
         Some(DisposalMode::Delete),
     )
     .expect("iptal edilen tarama önceki sonucu bayatlatmamalı");
     assert_eq!(report.moved_count, 1, "{report:?}");
+}
+
+/// İptal taramayı olduğu yerde keser; önbelleği dosya dosya okuyan da bütün okuyan da sürdürmez.
+#[test]
+fn a_cancelled_quick_scan_stops_where_it_is() {
+    let _serial = serial();
+    let (_guard, home) = home();
+    for index in 0..200 {
+        let file = format!("Library/Caches/com.vendor.tool/f{index:03}.bin");
+        aged(&home.join(file), 1, 30);
+    }
+    // Uygulamalar aranmazsa aynı klasör tanınmaz ve bütün olarak okunur.
+    for apps in [vec![home.join("Applications")], Vec::new()] {
+        let (now, cancelled) = (SystemTime::now(), AtomicBool::new(false));
+        let mut seen = Vec::new();
+        assert_cancelled(quick::start_quick_scan_with(
+            &home,
+            &apps,
+            now,
+            &cancelled,
+            |inspected| {
+                cancelled.store(true, Ordering::Relaxed);
+                seen.push(inspected);
+            },
+        ));
+        assert_eq!(seen.len(), 1, "{seen:?}");
+    }
 }
 
 #[test]
@@ -164,7 +202,9 @@ fn a_cancelled_deep_scan_keeps_the_previous_results_usable() {
 
     assert_cancelled(quick::start_deep_scan_with(
         &home,
+        &[],
         &options,
+        SystemTime::now(),
         &AtomicBool::new(true),
         |_| {},
     ));
@@ -172,6 +212,7 @@ fn a_cancelled_deep_scan_keeps_the_previous_results_usable() {
     let report = quick::perform_quick_clean_for(
         Some(first.state_id),
         &["Caches".to_owned()],
+        None,
         Some(DisposalMode::Delete),
     )
     .expect("iptal edilen derin tarama önceki sonucu bayatlatmamalı");
@@ -279,7 +320,8 @@ fn quick_scan_reports_how_many_entries_it_inspected() {
         );
     }
     let (seen, progress) = counted();
-    quick::start_quick_scan_with(&home, &AtomicBool::new(false), progress).unwrap();
+    let (now, running) = (SystemTime::now(), AtomicBool::new(false));
+    quick::start_quick_scan_with(&home, &[], now, &running, progress).unwrap();
     assert_real_counter(&seen, 40);
 }
 
@@ -300,7 +342,8 @@ fn deep_scan_counter_keeps_growing_across_its_phases() {
         large_files: false,
     };
     let (seen, progress) = counted();
-    quick::start_deep_scan_with(&home, &options, &AtomicBool::new(false), progress).unwrap();
+    let (now, running) = (SystemTime::now(), AtomicBool::new(false));
+    quick::start_deep_scan_with(&home, &[], &options, now, &running, progress).unwrap();
     // 10 önbellek dosyası + klasörü, sonra 10 İndirilen: sayaç ikinci aşamada sıfırlanmaz.
     assert_real_counter(&seen, 21);
 }
@@ -368,60 +411,63 @@ fn application_scan_reports_inspected_entries() {
 
 // --- arayüz iş parçacığını kilitlemeyen komutlar ---
 
-/// Tauri 2'de `async` olmayan komut ana iş parçacığında koşar: tarama sürerken pencere donar,
-/// ilerleme güncellenmez ve iptal düğmesi tıklanamaz. Tarama komutlarının hepsi `async`.
+/// Tauri 2'de `async` olmayan komut ana iş parçacığında koşar: o bitene kadar pencere donar,
+/// ilerleme güncellenmez ve iptal düğmesi tıklanamaz. Diskte gezen, temizleyen ya da ölçen komut
+/// bu yüzden `async`tir; listedekiler yalnız bir bayrağa bakar ya da kısa bir sistem çağrısı yapar.
 #[test]
-fn every_scan_command_runs_off_the_main_thread() {
-    const SOURCES: [(&str, &str, &str); 7] = [
-        (
-            include_str!("../src/tauri_commands/quick.rs"),
-            "fn start_quick_scan(",
-            "quick",
-        ),
-        (
-            include_str!("../src/tauri_commands/quick.rs"),
-            "fn start_deep_scan(",
-            "deep",
-        ),
-        (
-            include_str!("../src/tauri_commands/browser.rs"),
-            "fn scan_browser(",
-            "browser",
-        ),
-        (
-            include_str!("../src/tauri_commands/folders.rs"),
-            "fn scan_duplicates(",
-            "duplicates",
-        ),
-        (
-            include_str!("../src/tauri_commands/folders.rs"),
-            "fn scan_photos(",
-            "photos",
-        ),
-        (
-            include_str!("../src/tauri_commands/apps.rs"),
-            "fn scan_apps(",
-            "apps",
-        ),
-        (
-            include_str!("../src/tauri_commands/system.rs"),
-            "fn scan_startup(",
-            "startup",
-        ),
+fn only_short_commands_run_on_the_main_thread() {
+    const SHORT: [&str; 11] = [
+        "apply_tray_preference", // tepsi simgesi ana iş parçacığında kurulur
+        "begin_guided_scan",
+        "cancel_disk_map_scan",
+        "cancel_scan",
+        "cancel_security",
+        "get_battery",
+        "get_system_info",
+        "open_in_finder",
+        "open_system_settings",
+        "scan_progress",
+        "stop_guided_scan",
     ];
-    for (source, signature, name) in SOURCES {
-        let at = source
-            .find(signature)
-            .unwrap_or_else(|| panic!("{name}: {signature} bulunamadı"));
-        let before = &source[..at];
-        let attribute = before
-            .lines()
-            .rev()
-            .find(|line| line.trim_start().starts_with("#[tauri::command"))
-            .unwrap_or_else(|| panic!("{name}: komut özniteliği yok"));
-        let is_async = attribute.contains("(async)") || before.trim_end().ends_with("pub async");
-        assert!(is_async, "{name}: ana iş parçacığında koşuyor: {attribute}");
+    let mut folders = vec![Path::new(env!("CARGO_MANIFEST_DIR")).join("src/tauri_commands")];
+    let mut sources = Vec::new();
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                folders.push(path);
+            } else if path.extension().is_some_and(|extension| extension == "rs") {
+                sources.push(path);
+            }
+        }
     }
+    let (mut all, mut on_main_thread) = (Vec::new(), Vec::new());
+    for path in sources {
+        let source = std::fs::read_to_string(path).unwrap();
+        for command in source.split("\n#[tauri::command").skip(1) {
+            let (attribute, rest) = command.split_once(']').unwrap();
+            let (before_name, rest) = rest.split_once("fn ").unwrap();
+            let name = rest.split_once('(').unwrap().0.to_owned();
+            if !attribute.contains("async") && !before_name.contains("async ") {
+                on_main_thread.push(name.clone());
+            }
+            all.push(name);
+        }
+    }
+    on_main_thread.sort();
+    assert_eq!(on_main_thread, SHORT);
+
+    // Koruma gerçekten her komutu görüyor: `main.rs`te kayıtlı olanların tamamı.
+    let mut registered: Vec<&str> = include_str!("../src/main.rs")
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("tauri_commands::"))
+        .filter_map(|line| line.strip_suffix(','))
+        .filter(|path| !path.contains('('))
+        .filter_map(|path| path.rsplit("::").next())
+        .collect();
+    registered.sort_unstable();
+    all.sort();
+    assert_eq!(all, registered);
 }
 
 /// P13-E2: Tarayıcı taraması da tek etkin tarama yuvasından geçer (AGENTS.md), iptal edilebilir ve iptal edilen

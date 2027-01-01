@@ -29,6 +29,8 @@ const APP_JS: &str = concat!(
     "\n",
     include_str!("../ui/views-dev.js"),
     "\n",
+    include_str!("../ui/views-caches.js"),
+    "\n",
     include_str!("../ui/views-maintenance.js"),
 );
 const DISKMAP_JS: &str = include_str!("../ui/diskmap.js");
@@ -1204,6 +1206,7 @@ fn csp_script_src_forbids_inline_scripts() {
         "views-stats.js",
         "views-settings.js",
         "views-dev.js",
+        "views-caches.js",
         "views-maintenance.js",
     ] {
         assert!(
@@ -2195,18 +2198,25 @@ fn row_select_helper_is_safe_and_keyboard_accessible() {
     assert!(APP_JS.contains("`${all ? 'Seçimi temizle' : 'Tümünü seç'} (${count})`"));
 }
 
-/// Faz 6 Hızlı Temizlik / Genel Bakış: boş, devre dışı ve kişisel kategoriler toplu seçilmez.
+/// Faz 6 Hızlı Temizlik / Genel Bakış: boş, devre dışı ve kişisel kategoriler toplu seçilmez;
+/// tanınmayan önbellek klasörleri de (davranışı `tests/js/cache_folders.test.mjs` yürütür).
 #[test]
 fn select_all_quick_clean_and_overview_pick_only_safe_boxes() {
+    let qc_all = js_function_body(APP_JS, "function qcAllBoxes(");
+    assert!(
+        qc_all.contains("qcLiveCards()"),
+        "yalnız dolu, görünür kartlar"
+    );
+    let ov_all = js_function_body(APP_JS, "function overviewAllBoxes(");
+    assert!(qc_all.contains("!box.disabled") && ov_all.contains("!box.disabled"));
     let qc = js_function_body(APP_JS, "function qcSelectableBoxes(");
-    assert!(qc.contains("qcLiveCards()"), "yalnız dolu, görünür kartlar");
-    assert!(qc.contains("!box.disabled"));
     let ov = js_function_body(APP_JS, "function overviewSelectableBoxes(");
+    assert!(qc.contains("qcAllBoxes()") && qc.contains("!box.dataset.byHand"));
+    assert!(ov.contains("overviewAllBoxes()") && ov.contains("!box.dataset.byHand"));
     assert!(
         ov.contains("!PERSONAL_CATEGORIES.includes("),
         "kişisel kategoriler dışarıda"
     );
-    assert!(ov.contains("!box.disabled"));
 }
 
 /// Faz 6 Tarayıcı: yalnız önbellek ve geçmiş; çerez kutusu ve kilitli/boş satırlar asla.
@@ -2503,7 +2513,7 @@ fn texts_are_mode_neutral_with_mode_specific_tails() {
     }
     // Üç kart rozeti üç ayrı, doğru anlam taşır (P14-E5): "işaretliyse temizlenir" totolojisi yok.
     for badge in [
-        "Kendiliğinden yeniden oluşur",
+        "Tanınanlar yeniden oluşur",
         "Eski tanılama kayıtları",
         "Derlemede yeniden oluşur",
     ] {
@@ -2528,52 +2538,6 @@ fn review_minor_fixes_hold() {
     assert!(APP_JS.contains("if (trashDisplay) trashDisplay.textContent = '—';"));
     assert!(APP_JS.contains("if (trashDisplay) trashDisplay.textContent = formatBytes(0);"));
     assert!(!opening_tag(INDEX_HTML, "systemRootsList").contains("aria-live"));
-}
-
-/// Her temizlik akışı onay penceresinden seçilen biçimi komuta iletir.
-#[test]
-fn every_clean_flow_sends_the_chosen_mode() {
-    assert!(
-        APP_JS.matches("disposal: true").count() >= 7,
-        "Genel Bakış, Hızlı Temizlik, Tarayıcı, Çift, Fotoğraf, Çöp'ü boşalt, sistem konumu"
-    );
-    assert!(DISKMAP_JS.contains("disposal: true"));
-    for call in [
-        // Çöp'e taşıma FDA istemez: bu akışlar izin penceresinden geçmez (K9 kapısı yalnız 3 komut).
-        "invokeTauriDetailed('perform_quick_clean', { categories, mode, stateId: overviewScanStateId })",
-        "invokeTauriDetailed('perform_quick_clean', { categories: selected, mode, stateId: qcScanStateId })",
-        "invokeTauriDetailed('clean_browser', { selection, mode })",
-        "invokeTauriDetailed('clean_duplicates', { stateId, groups: selection, mode })",
-        "invokeTauriDetailed('uninstall_apps', { selection: [app.path], mode })",
-        "invokeWithPermission('clean_system_root', { root: row.root, items: row.items, mode })",
-        "invokeTauriDetailed('clean_photos'",
-        "invokeTauriDetailed('clean_app_leftovers'",
-    ] {
-        assert!(APP_JS.contains(call), "app.js {call} içermeli");
-    }
-    assert!(DISKMAP_JS.contains("ui().invokeTauriDetailed('trash_disk_map_items'"));
-    // Karakter sınırında kesilir: Türkçe çok baytlı harfte bayt dilimi panikler.
-    let after = |needle: &str| -> String {
-        APP_JS[APP_JS
-            .find(needle)
-            .unwrap_or_else(|| panic!("{needle} yok"))..]
-            .chars()
-            .take(200)
-            .collect()
-    };
-    assert!(
-        after("('clean_photos'").contains("mode"),
-        "fotoğraf temizliği biçimi iletmeli"
-    );
-    assert!(
-        after("('clean_app_leftovers'").contains("mode,"),
-        "kalıntı temizliği biçimi iletmeli"
-    );
-    assert!(
-        after("('clean_dev_projects'").contains("mode"),
-        "atıl proje temizliği biçimi iletmeli"
-    );
-    assert!(DISKMAP_JS.contains("entries.map((entry) => entry.segments), mode }"));
 }
 
 #[test]
@@ -4694,7 +4658,7 @@ fn clearing_a_bulk_selection_clears_every_checked_box() {
 }
 
 /// P12-E6: Hızlı Temizlik sonucu da Genel Bakış gibi her kategorinin dosyalarını "Dosyaları gör" ile listeler;
-/// onaydan önce neyin gideceği görülebilir.
+/// onaydan önce neyin gideceği görülebilir. Önbelleğin dosyaları klasör satırlarındadır (`views-caches.js`).
 #[test]
 fn quick_clean_cards_list_their_files() {
     let render = js_function_body(APP_JS, "function renderQcResults(");

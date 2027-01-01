@@ -20,6 +20,9 @@ mod persistence;
 mod scanner;
 #[path = "../src/startup.rs"]
 mod startup;
+#[allow(dead_code)]
+#[path = "support/mod.rs"]
+mod support;
 #[path = "../src/system_metrics.rs"]
 mod system_metrics;
 #[path = "../src/tauri_commands/mod.rs"]
@@ -71,8 +74,10 @@ fn age_days(path: &Path, days: u64) {
 #[test]
 fn quick_clean_delete_mode_erases_without_trash_and_records_mode() {
     let (_guard, home) = home();
-    write(&home.join("Library/Caches/app/old.bin"), &[1u8; 64]);
-    age_days(&home.join("Library/Caches/app/old.bin"), 30);
+    let cache = home.join("Library/Caches/com.ornek.app/old.bin");
+    support::own_cache_of(&cache);
+    write(&cache, &[1u8; 64]);
+    age_days(&cache, 30);
 
     quick_cmd::start_quick_scan_at(&home).unwrap();
     let report =
@@ -81,7 +86,7 @@ fn quick_clean_delete_mode_erases_without_trash_and_records_mode() {
 
     assert_eq!(report.moved_count, 1, "{:?}", report.issues);
     assert_eq!(report.freed_bytes, 64);
-    assert!(!home.join("Library/Caches/app/old.bin").exists());
+    assert!(!cache.exists());
     assert!(!home.join(".Trash").exists(), "kalıcı biçim Çöp'e dokunmaz");
     let statistics = persistence::LocalStore::for_home(&home)
         .unwrap()

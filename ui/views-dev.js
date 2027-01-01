@@ -36,6 +36,12 @@
     return `<span title="${escapeAttr(label || shortText)}" class="px-2 py-0.5 rounded-full ${bgClass} text-on-surface font-label-sm text-label-sm uppercase font-bold border border-ink whitespace-nowrap shrink-0">${escapeHtml(shortText)}</span>`;
   }
 
+  /** `target` içinde Cargo'nun oluşturmadığı öğeler, adıyla; yeniden derleme bunları geri getirmez. */
+  function unknownNames(item) {
+    const names = item.unknownEntries || [];
+    return names.length > 3 ? `${names.slice(0, 3).join(', ')} ve ${names.length - 3} öğe daha` : names.join(', ');
+  }
+
   async function excludePath(path, triggerBtn) {
     if (!path) return;
     const res = await invokeTauriDetailed('add_excluded_path', { path });
@@ -148,6 +154,7 @@
               ${safetyBadgeHtml(item.safetyTier, item.safetyLabel)}
             </div>
             <span class="block font-body-sm text-body-sm text-on-surface-variant break-words">${escapeHtml(item.displayPath || '')} · ${(item.fileCount ?? 0).toLocaleString('tr-TR')} dosya · ${item.inactiveDays ?? 0} gündür değişmedi</span>
+            ${item.unknownEntries?.length ? `<span class="block font-body-sm text-body-sm font-bold text-on-surface break-words">Cargo'nun oluşturmadığı öğeler de içinde: ${escapeHtml(unknownNames(item))}</span>` : ''}
           </div>
         </div>
         <div class="flex items-center gap-2 shrink-0">
@@ -236,10 +243,14 @@
       const chosen = selectedItems();
       if (chosen.length === 0) return;
       const totalBytes = chosen.reduce((sum, it) => sum + (Number(it.sizeBytes) || 0), 0);
+      const unknown = chosen.filter((it) => it.unknownEntries?.length).map((it) => `${it.displayPath} (${unknownNames(it)})`);
       const signal = UI.exclusionSignal();
       const confirmed = await showConfirmModal({ signal,
         title: 'Seçilen atıl proje klasörleri temizlensin mi?',
         description: `Seçili ${chosen.length.toLocaleString('tr-TR')} derleme klasörü (${formatBytes(totalBytes)}) temizlenecek. Paket yöneticisiyle yeniden kurulabilir.`,
+        warningText: unknown.length
+          ? `Uyarı: Cargo'nun oluşturmadığı öğeler de klasörle birlikte gider; yeniden derleme bunları geri getirmez: ${unknown.join('; ')}.`
+          : null,
         details: chosen.map((it) => `${it.displayPath} (${formatBytes(it.sizeBytes ?? 0)})`),
         confirmText: 'Onayla ve Çöp Sepeti\'ne Taşı',
         cancelText: 'Vazgeç',

@@ -24,6 +24,9 @@ mod persistence;
 mod scanner;
 #[path = "../src/startup.rs"]
 mod startup;
+#[allow(dead_code)]
+#[path = "support/mod.rs"]
+mod support;
 #[path = "../src/system_metrics.rs"]
 mod system_metrics;
 #[path = "../src/tauri_commands/mod.rs"]
@@ -177,6 +180,7 @@ fn excluded_folder_is_skipped_in_quick_scan_and_dev_projects() {
     let drop_cache = home.join("Library/Caches/com.drop.app/data.bin");
     let late_cache = home.join("Library/Caches/com.late.app/data.bin");
     for p in [&keep_cache, &drop_cache, &late_cache] {
+        support::own_cache_of(p);
         std::fs::create_dir_all(p.parent().unwrap()).unwrap();
         std::fs::write(p, vec![1u8; 4096]).unwrap();
         set_mtime(p, old);
@@ -189,6 +193,9 @@ fn excluded_folder_is_skipped_in_quick_scan_and_dev_projects() {
         std::fs::create_dir_all(p.parent().unwrap()).unwrap();
         std::fs::write(p, vec![2u8; 4096]).unwrap();
         set_mtime(p, old);
+        let marker = p.parent().unwrap().with_file_name("package.json");
+        std::fs::write(&marker, b"{}").unwrap();
+        set_mtime(&marker, old);
     }
 
     tauri_commands::prefs::add_excluded_path_at(&home, "~/Library/Caches/com.keep.app").unwrap();
@@ -201,7 +208,8 @@ fn excluded_folder_is_skipped_in_quick_scan_and_dev_projects() {
         "yalnız hariç tutulmayan adaylar: {quick:?}"
     );
     let page =
-        tauri_commands::quick::quick_files_page(quick.state_id, "Caches".to_owned(), 0).unwrap();
+        tauri_commands::quick::quick_files_page(quick.state_id, "Caches".to_owned(), 0, None)
+            .unwrap();
     assert_eq!(page.items.len(), 2);
     assert!(
         page.items
@@ -209,13 +217,14 @@ fn excluded_folder_is_skipped_in_quick_scan_and_dev_projects() {
             .all(|item| !item.path.contains("com.keep.app"))
     );
     assert!(
-        tauri_commands::quick::quick_files_page(quick.state_id + 100, "Caches".to_owned(), 0)
+        tauri_commands::quick::quick_files_page(quick.state_id + 100, "Caches".to_owned(), 0, None)
             .is_err()
     );
     tauri_commands::prefs::add_excluded_path_at(&home, "~/Library/Caches/com.late.app").unwrap();
     let clean = tauri_commands::quick::perform_quick_clean_for(
         Some(quick.state_id),
         &["Caches".to_owned()],
+        None,
         Some(DisposalMode::Delete),
     )
     .unwrap();
@@ -249,6 +258,9 @@ fn whole_directory_selection_preserves_excluded_children_and_safe_siblings_remai
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         std::fs::write(&file, b"fixture").unwrap();
         set_mtime(&file, days_ago(now, 45));
+        let marker = work.join(project).join("package.json");
+        std::fs::write(&marker, b"{}").unwrap();
+        set_mtime(&marker, days_ago(now, 45));
     }
     let before = dev::scan_dev_projects_at(&home, &work, 30, now).unwrap();
     assert_eq!(before.items.len(), 2);
@@ -287,7 +299,7 @@ fn whole_directory_selection_preserves_excluded_children_and_safe_siblings_remai
     let file = disk
         .top_files
         .iter()
-        .find(|f| f.path.first().is_some_and(|name| name == "retained"))
+        .find(|f| f.path == ["retained", "node_modules", "keep.txt"])
         .unwrap();
     assert!(file.protected);
     let rejected = disk_map::trash_disk_map_items_with_mode(

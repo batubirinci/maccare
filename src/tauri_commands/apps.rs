@@ -10,7 +10,7 @@ use crate::{
     cleanup::{self, FallbackAppTrash, SystemTrash, TrashRecycle},
     model::DisposalMode,
     persistence::{ExclusionRules, LocalStore, OperationKind, StatsCategory},
-    scanner::{self, apps::AppBundle, selected::SelectedRoot},
+    scanner::{self, apps::AppBundle, orphans::SystemLinks, selected::SelectedRoot},
 };
 
 #[derive(Clone, Debug, Serialize, Default)]
@@ -409,6 +409,7 @@ struct LeftoverState {
     roots: Vec<AppScanRoot>,
     /// Includes read-only ownership roots that cannot be selected for uninstall.
     name_roots: Vec<AppScanRoot>,
+    links: SystemLinks,
     bundle_id: String,
     items: Vec<scanner::leftovers::Leftover>,
 }
@@ -544,13 +545,14 @@ pub(crate) fn scan_app_leftovers_at(
     roots: &[AppScanRoot],
     app_path: &str,
 ) -> std::io::Result<LeftoverScanDto> {
-    scan_app_leftovers_in(home, roots, roots, app_path)
+    scan_app_leftovers_in(home, roots, roots, &SystemLinks::native(), app_path)
 }
 
-fn scan_app_leftovers_in(
+pub(crate) fn scan_app_leftovers_in(
     home: &Path,
     roots: &[AppScanRoot],
     name_roots: &[AppScanRoot],
+    links: &SystemLinks,
     app_path: &str,
 ) -> std::io::Result<LeftoverScanDto> {
     let (root_path, relative) = roots
@@ -579,9 +581,15 @@ fn scan_app_leftovers_in(
         });
     let mut omitted = false;
     items.retain(|row| {
-        let ok =
-            name_ownership::require(name_roots, Some(&app), &identity.bundle_id, &home_dir, row)
-                .is_ok();
+        let ok = name_ownership::require(
+            name_roots,
+            links,
+            Some(&app),
+            &identity.bundle_id,
+            &home_dir,
+            row,
+        )
+        .is_ok();
         omitted |= !ok;
         ok
     });
@@ -627,6 +635,7 @@ fn scan_app_leftovers_in(
             app_inode: meta.ino(),
             roots: roots.to_vec(),
             name_roots: name_roots.to_vec(),
+            links: links.clone(),
             bundle_id: identity.bundle_id,
             items,
         });
@@ -683,6 +692,7 @@ pub(crate) fn clean_app_leftovers_with_mode(
         home,
         items,
         name_roots,
+        links,
         bundle_id,
         ..
     } = guard.take().expect("az önce doğrulandı");
@@ -706,7 +716,14 @@ pub(crate) fn clean_app_leftovers_with_mode(
     let home_dir = scanner::open_verified_home(&home)?;
     for &index in indexes {
         require_leftover(&rules, &home, &items[index])?;
-        name_ownership::require(&name_roots, None, &bundle_id, &home_dir, &items[index])?;
+        name_ownership::require(
+            &name_roots,
+            &links,
+            None,
+            &bundle_id,
+            &home_dir,
+            &items[index],
+        )?;
     }
     if mode == DisposalMode::Trash {
         scanner::trash_probe::check_trash(&home_dir)?;
@@ -719,7 +736,9 @@ pub(crate) fn clean_app_leftovers_with_mode(
         // Settings may have changed again since the batch preflight. Stop remaining work on doubt.
         if let Err(error) = leftover_rules(&home, &app_path)
             .and_then(|current| require_leftover(&current, &home, item))
-            .and_then(|()| name_ownership::require(&name_roots, None, &bundle_id, &home_dir, item))
+            .and_then(|()| {
+                name_ownership::require(&name_roots, &links, None, &bundle_id, &home_dir, item)
+            })
         {
             dto.failed_count += indexes.len() - position;
             dto.issues.push(super::issue_line(
@@ -763,7 +782,7 @@ pub fn scan_app_leftovers(app_path: String) -> Result<LeftoverScanDto, String> {
         path: "/System/Applications".into(),
         source: "System",
     });
-    scan_app_leftovers_in(&home, &roots, &owners, &app_path)
+    scan_app_leftovers_in(&home, &roots, &owners, &SystemLinks::native(), &app_path)
         .map_err(|error| super::describe_error(&error))
 }
 

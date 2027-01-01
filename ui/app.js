@@ -325,8 +325,9 @@
       .replace(/'/g, '&#039;');
   }
 
+  // HTML okunurken çıplak satır başı karakteri satır sonuna döner; öznitelikteki dosya adı aynen dönmeli.
   function escapeAttr(str) {
-    return escapeHtml(str);
+    return escapeHtml(str).replace(/\r/g, '&#13;');
   }
 
   /* ==========================================================================
@@ -1870,7 +1871,7 @@
    * Tarama yalnız kullanıcı tıklamasıyla başlar; sonuçlar ancak tarama bitince görünür.
    */
   const CATEGORY_INFO = {
-    Caches: { title: 'Uygulama önbellekleri', hint: 'Uygulamalar gerektiğinde yeniden oluşturur.', preselect: true },
+    Caches: { title: 'Uygulama önbellekleri', hint: 'Uygulamalar gerektiğinde yeniden oluşturur. Klasör klasör seçilir.', preselect: true },
     Logs: { title: 'Günlük dosyaları', hint: 'Eski tanılama kayıtları.', preselect: true },
     Development: { title: 'Geliştirme artıkları', hint: 'Xcode DerivedData ve simülatör önbellekleri.', preselect: true },
     Downloads: { title: 'Eski indirilenler', hint: '30 günden eski indirilen dosyalar. Kişisel olabilir, listeye göz atın.', preselect: false },
@@ -1904,6 +1905,7 @@
       if (el) el.disabled = busy;
     });
     document.querySelectorAll('#overviewResultList input[data-category]').forEach((input) => { input.disabled = busy; });
+    overviewCaches?.setBusy(busy);
     const cleanBtn = document.getElementById('cleanBtn');
     if (busy && cleanBtn) cleanBtn.disabled = true;
     refreshOverviewSelectAll();
@@ -1914,7 +1916,8 @@
     return `<ul class="mt-1.5 flex flex-col gap-1">${items.map((item) => `<li class="flex justify-between gap-3 font-body-sm text-body-sm text-on-surface"><span class="truncate" title="${escapeAttr(item.path)}">${escapeHtml(item.path)}</span><span class="shrink-0">${formatBytes(item.sizeBytes)}</span><button type="button" data-quick-exclude="${escapeAttr(item.path)}" aria-label="Hariç tut: ${escapeAttr(item.path)}" class="shrink-0 underline">Hariç tut</button></li>`).join('')}</ul>`;
   }
 
-  function bindQuickFiles(details, category, scanId, initialRows) {
+  /** `cacheFolder`: önbellek kategorisinde yalnız bu klasörün dosyaları. */
+  function bindQuickFiles(details, category, scanId, initialRows, cacheFolder) {
     let cursor = 0;
     let loading = false;
     let built = false;
@@ -1928,7 +1931,7 @@
       if (cursor === null) return;
       loading = true;
       try {
-        const res = await invokeTauriDetailed('quick_files_page', {stateId: scanId, category, cursor});
+        const res = await invokeTauriDetailed('quick_files_page', {stateId: scanId, category, cursor, cacheFolder});
         if (!details.isConnected) return;
         if (!res.ok) { showInvokeError(details, res); return; }
         details.querySelector('[data-next-files]')?.remove();
@@ -1952,6 +1955,18 @@
   // Kategori → { count, bytes }: onay penceresi neyin ne kadar gideceğini buradan söyler.
   let overviewCategoryTotals = new Map();
   let qcCategoryTotals = new Map();
+  // Önbellek klasör klasör seçilir (views-caches.js): kategorinin toplamı seçilen satırlarınkidir,
+  // kutusu kısmi seçimde `indeterminate` olur ve yine seçilidir.
+  let overviewCaches = null;
+  let qcCaches = null;
+  const isChosen = (box) => box.checked || box.indeterminate;
+  const overviewSizeHtml = ({ count, bytes }) => `<span class="font-headline-sm text-headline-sm text-on-surface block">${formatBytes(bytes)}</span><span class="font-body-sm text-body-sm text-on-surface-variant">${count.toLocaleString('tr-TR')} öğe</span>`;
+  const chosenCaches = (list) => list?.selection() ?? { keys: [], lines: [], warning: '' };
+  /** Temizlikten sonra ekrandan kalkan kategoriler: önbellek, son klasör satırı da gidince kalkar. */
+  function consumedCategories(cleaned, cacheList, keys) {
+    const cachesLeft = cleaned.includes('Caches') && cacheList?.drop(keys) > 0;
+    return cleaned.filter((category) => category !== 'Caches' || !cachesLeft);
+  }
   /** `"<kategori>: N öğe (X)"` satırları ve toplam: onay pencerelerinin ortak metni. */
   function confirmDetails(selected, totals, titleOf) {
     let items = 0;
@@ -1969,6 +1984,7 @@
     renderScanNotice('overviewNotice', scan.issues);
     const list = document.getElementById('overviewResultList');
     if (!list) return;
+    overviewCaches = null;
     overviewCategoryTotals = new Map((scan.categories || []).map((c) => [c.category, { count: c.itemCount ?? 0, bytes: Number(c.totalBytes) || 0 }]));
     overviewItemsByCategory = new Map();
     (scan.items || []).forEach((item) => {
@@ -1985,14 +2001,15 @@
       const info = CATEGORY_INFO[c.category] || { title: c.category, hint: '', preselect: false };
       const key = escapeAttr(c.category);
       const itemCount = c.itemCount ?? 0;
-      const details = itemCount
-        ? `<details class="mt-1.5" data-overview-files="${key}"><summary class="maccare-target cursor-pointer py-1.5 font-label-md text-label-md uppercase text-secondary">Dosyaları gör (${itemCount.toLocaleString('tr-TR')})</summary></details>`
-        : '';
+      const summary = (text) => `<summary class="maccare-target cursor-pointer py-1.5 font-label-md text-label-md uppercase text-secondary">${text}</summary>`;
+      const details = c.category === 'Caches'
+        ? `<p id="ovCacheNote" hidden class="mt-1.5 font-body-sm text-body-sm text-on-surface"></p><details class="mt-1.5">${summary('Klasörleri tek tek seç')}<div data-cache-folders class="mt-1.5"></div></details>`
+        : `<details class="mt-1.5" data-overview-files="${key}">${summary(`Dosyaları gör (${itemCount.toLocaleString('tr-TR')})`)}</details>`;
       return `<div data-overview-row="${key}" class="flex flex-col p-4 rounded-2xl border-2 border-ink bg-surface-container-lowest shadow-[3px_3px_0px_var(--c-shadow)]">
         <div class="flex items-center gap-3">
-          <input id="ovCat-${key}" type="checkbox" class="w-6 h-6 shrink-0 accent-[#4ECDC4] cursor-pointer" data-category="${key}" data-bytes="${Number(c.totalBytes) || 0}" aria-describedby="ovCatSize-${key}" ${info.preselect ? 'checked' : ''}>
+          <input id="ovCat-${key}" type="checkbox" class="w-6 h-6 shrink-0 accent-[#4ECDC4] cursor-pointer" data-category="${key}" aria-describedby="ovCatSize-${key}" ${info.preselect ? 'checked' : ''}>
           <label for="ovCat-${key}" class="flex-1 min-w-0 cursor-pointer"><span class="font-headline-sm text-headline-sm text-on-surface block">${escapeHtml(info.title)}</span><span class="font-body-sm text-body-sm text-on-surface-variant">${escapeHtml(info.hint)}</span></label>
-          <span id="ovCatSize-${key}" class="text-right shrink-0"><span class="font-headline-sm text-headline-sm text-on-surface block">${formatBytes(c.totalBytes)}</span><span class="font-body-sm text-body-sm text-on-surface-variant">${Number(c.itemCount).toLocaleString('tr-TR')} öğe</span></span>
+          <span id="ovCatSize-${key}" class="text-right shrink-0">${overviewSizeHtml(overviewCategoryTotals.get(c.category))}</span>
         </div>${details}</div>`;
     }).join('');
     list.querySelectorAll('input[data-category]').forEach((input) => input.addEventListener('change', updateOverviewSelection));
@@ -2000,17 +2017,32 @@
     list.querySelectorAll('details[data-overview-files]').forEach((details) => {
       bindQuickFiles(details, details.dataset.overviewFiles, scan.stateId, overviewItemsByCategory.get(details.dataset.overviewFiles) || []);
     });
+    const cacheHost = list.querySelector('[data-cache-folders]');
+    if (cacheHost) {
+      const size = document.getElementById('ovCatSize-Caches');
+      overviewCaches = window.MacCareUI.cacheFolderList({
+        host: cacheHost,
+        box: document.getElementById('ovCat-Caches'),
+        note: document.getElementById('ovCacheNote'),
+        scan,
+        onChange(chosen, found) {
+          overviewCategoryTotals.set('Caches', chosen);
+          size.innerHTML = overviewSizeHtml(found);
+          updateOverviewSelection();
+        },
+      });
+    }
     updateOverviewSelection();
   }
 
   function overviewSelectedCategories() {
-    return [...document.querySelectorAll('#overviewResultList input[data-category]:checked')].map((i) => i.dataset.category);
+    return [...document.querySelectorAll('#overviewResultList input[data-category]')].filter(isChosen).map((i) => i.dataset.category);
   }
 
-  // Toplu seçim: kişisel kategoriler (indirilenler, büyük dosyalar) yalnız tek tek seçilir.
+  // Toplu seçim: kişisel kategoriler (indirilenler, büyük dosyalar) ve tanınmayan önbellek klasörleri
+  // (`byHand`) yalnız tek tek seçilir.
   function overviewSelectableBoxes() {
-    return [...document.querySelectorAll('#overviewResultList input[data-category]')]
-      .filter((box) => !box.disabled && !PERSONAL_CATEGORIES.includes(box.dataset.category));
+    return overviewAllBoxes().filter((box) => !box.dataset.byHand && !PERSONAL_CATEGORIES.includes(box.dataset.category));
   }
   function overviewAllBoxes() {
     return [...document.querySelectorAll('#overviewResultList input[data-category]')].filter((box) => !box.disabled);
@@ -2019,12 +2051,12 @@
 
   function updateOverviewSelection() {
     refreshOverviewSelectAll();
-    const checked = [...document.querySelectorAll('#overviewResultList input[data-category]:checked')];
-    const bytes = checked.reduce((sum, input) => sum + Number(input.dataset.bytes || 0), 0);
+    const categories = overviewSelectedCategories();
+    const bytes = categories.reduce((sum, category) => sum + overviewCategoryTotals.get(category).bytes, 0);
     const totalEl = document.getElementById('overviewCleanableTotal');
     if (totalEl) totalEl.textContent = formatBytes(bytes);
     const cleanBtn = document.getElementById('cleanBtn');
-    if (cleanBtn) cleanBtn.disabled = overviewBusy || checked.length === 0;
+    if (cleanBtn) cleanBtn.disabled = overviewBusy || categories.length === 0;
   }
 
   // Her ekran kendi taramasının kimliğini saklar: arka uç tek küresel durum tutar; başka ekran
@@ -2099,13 +2131,14 @@
     if (categories.length === 0) return;
 
     const personal = categories.some((c) => PERSONAL_CATEGORIES.includes(c));
+    const caches = chosenCaches(overviewCaches);
     const summary = confirmDetails(categories, overviewCategoryTotals, (c) => (CATEGORY_INFO[c] ? CATEGORY_INFO[c].title : c));
     const signal = exclusionSignal();
     const confirmed = await showConfirmModal({ signal,
       title: 'Seçilen gruplar temizlensin mi?',
       description: `Seçili ${categories.length} grup (${summary.items.toLocaleString('tr-TR')} öğe, ${formatBytes(summary.bytes)}) temizlenecek.`,
-      warningText: personal ? 'Seçiminizde kişisel dosyalar var.' : null,
-      details: summary.lines,
+      warningText: [personal ? 'Seçiminizde kişisel dosyalar var.' : '', caches.warning].filter(Boolean).join(' ') || null,
+      details: [...summary.lines, ...caches.lines],
       confirmText: 'Onayla ve Çöp Sepeti\'ne Taşı',
       cancelText: 'Vazgeç',
       disposal: true
@@ -2117,7 +2150,7 @@
     setOverviewBusy(true);
     let res;
     try {
-      res = await invokeTauriDetailed('perform_quick_clean', { categories, mode, stateId: overviewScanStateId });
+      res = await invokeTauriDetailed('perform_quick_clean', { categories, cacheFolders: caches.keys, mode, stateId: overviewScanStateId });
     } finally {
       MacCareMotion.setButtonBusy(cleanBtn, false);
       setOverviewBusy(false);
@@ -2138,7 +2171,7 @@
     }
 
     // Seçilen kategoriler backend'de tüketildi (taşınan ya da taşınamayan); seçilmeyenler korunur.
-    categories.forEach((c) => document.querySelector(`#overviewResultList [data-overview-row="${CSS.escape(c)}"]`)?.remove());
+    consumedCategories(categories, overviewCaches, caches.keys).forEach((c) => document.querySelector(`#overviewResultList [data-overview-row="${CSS.escape(c)}"]`)?.remove());
     const remaining = document.querySelectorAll('#overviewResultList [data-overview-row]').length;
     if (remaining === 0) resetScanFlow('view-genel-bakis');
     updateOverviewSelection();
@@ -2259,12 +2292,16 @@
   }
 
   function qcSelectedCategories() {
-    return qcLiveCards().filter((c) => document.getElementById(c.check).checked).map((c) => c.category);
+    return qcLiveCards().filter((c) => isChosen(document.getElementById(c.check))).map((c) => c.category);
   }
 
-  // Toplu seçim: yalnız dolu, görünür ve etkin kategori kutuları (boş kategori seçilmez).
-  function qcSelectableBoxes() {
+  // Dolu, görünür ve etkin kategori kutuları (boş kategori seçilmez).
+  function qcAllBoxes() {
     return qcLiveCards().map((c) => document.getElementById(c.check)).filter((box) => !box.disabled);
+  }
+  // Toplu seçim: tanınmayan önbellek klasörleri (`byHand`) yalnız tek tek seçilir.
+  function qcSelectableBoxes() {
+    return qcAllBoxes().filter((box) => !box.dataset.byHand);
   }
   let refreshQcSelectAll = () => {};
 
@@ -2284,7 +2321,15 @@
       const box = document.getElementById(c.check);
       if (box) box.disabled = busy || !!box.dataset.empty;
     });
+    qcCaches?.setBusy(busy);
     updateQcSelection();
+  }
+
+  function showQcTotal(c, { count, bytes }) {
+    const sizeEl = document.getElementById(c.size);
+    if (sizeEl) sizeEl.textContent = formatBytes(bytes);
+    const countEl = document.getElementById(c.count);
+    if (countEl) countEl.textContent = count ? `${count.toLocaleString('tr-TR')} öğe bulundu` : 'Temizlenecek öğe yok';
   }
 
   function renderQcResults(scan) {
@@ -2293,8 +2338,8 @@
     const byCategory = {};
     (scan.categories || []).forEach((c) => { byCategory[c.category] = c; });
     QC_CARDS.forEach((c) => {
-      const data = byCategory[c.category] || { itemCount: 0, totalBytes: 0 };
-      const count = data.itemCount ?? 0;
+      const total = qcCategoryTotals.get(c.category) || { count: 0, bytes: 0 };
+      const { count } = total;
       const card = document.getElementById(c.card);
       const box = document.getElementById(c.check);
       if (card) card.hidden = false;
@@ -2305,10 +2350,19 @@
         box.checked = count > 0;
         box.disabled = count === 0;
       }
-      const sizeEl = document.getElementById(c.size);
-      if (sizeEl) sizeEl.textContent = formatBytes(data.totalBytes ?? 0);
-      const countEl = document.getElementById(c.count);
-      if (countEl) countEl.textContent = count ? `${count.toLocaleString('tr-TR')} öğe bulundu` : 'Temizlenecek öğe yok';
+      showQcTotal(c, total);
+    });
+    qcCaches = window.MacCareUI.cacheFolderList({
+      host: document.getElementById('qcCacheFolders'),
+      box: document.getElementById('qcCheckCaches'),
+      note: document.getElementById('qcCacheNote'),
+      scan,
+      onChange(chosen, found) {
+        qcCategoryTotals.set('Caches', chosen);
+        showQcTotal(QC_CARDS[0], found);
+        document.getElementById('qcCacheFoldersCard').hidden = found.count === 0;
+        updateQcSelection();
+      },
     });
     // Her kartın dosyaları (Genel Bakış'taki gibi): liste ilk açılışta kurulur, tümü gösterilir.
     const itemsByCategory = new Map();
@@ -2322,7 +2376,8 @@
       card.querySelector('details[data-qc-files]')?.remove();
       const items = itemsByCategory.get(c.category) || [];
       const count = byCategory[c.category]?.itemCount ?? 0;
-      if (!count) return;
+      // Önbelleğin dosyaları klasör satırlarındadır.
+      if (!count || c.category === 'Caches') return;
       const details = document.createElement('details');
       details.className = 'mt-1';
       details.dataset.qcFiles = c.category;
@@ -2345,9 +2400,10 @@
 
   function initQuickCleanControls() {
     window.addEventListener('maccare:excluded-paths-changed', () => {
-      overviewScanStateId = null; qcScanStateId = null;
+      overviewScanStateId = null; qcScanStateId = null; overviewCaches = null;
       document.getElementById('overviewResultList')?.replaceChildren();
       for (const c of QC_CARDS) { const box=document.getElementById(c.check); if (box) box.checked=false; }
+      qcCaches?.setAll(false);
       updateOverviewSelection(); updateQcSelection(); setOverviewHero(OVERVIEW_IDLE_HERO);
       for (const pane of ['view-genel-bakis', 'view-hizli-temizlik']) {
         const result = document.querySelector(`#${pane} [data-scan-results]`);
@@ -2363,6 +2419,7 @@
         const box = document.getElementById(c.check);
         if (box) box.checked = false;
       }
+      qcCaches.setAll(false);
       updateQcSelection();
       showReviewPane('view-hizli-temizlik');
       e.preventDefault();
@@ -2597,7 +2654,7 @@
       document.getElementById(c.check)?.addEventListener('change', updateQcSelection);
       bindRowSelect(document.getElementById(c.card), `#${c.card}`, `#${c.check}`);
     });
-    refreshQcSelectAll = bindSelectAll('qcSelectAllBtn', qcSelectableBoxes);
+    refreshQcSelectAll = bindSelectAll('qcSelectAllBtn', qcSelectableBoxes, qcAllBoxes);
 
     scanBtn?.addEventListener('click', async () => {
       if (qcBusy) return;
@@ -2630,11 +2687,13 @@
       if (selected.length === 0) return;
       const titleOf = (category) => QC_CARDS.find((c) => c.category === category)?.title ?? category;
       const summary = confirmDetails(selected, qcCategoryTotals, titleOf);
+      const caches = chosenCaches(qcCaches);
       const signal = exclusionSignal();
       const confirmed = await showConfirmModal({ signal,
         title: 'Seçilen kategoriler temizlensin mi?',
         description: `Seçili ${selected.length} kategori (${summary.items.toLocaleString('tr-TR')} öğe, ${formatBytes(summary.bytes)}) temizlenecek.`,
-        details: summary.lines,
+        warningText: caches.warning || null,
+        details: [...summary.lines, ...caches.lines],
         confirmText: 'Onayla ve Çöp Sepeti\'ne Taşı',
         cancelText: 'Vazgeç',
         disposal: true
@@ -2646,7 +2705,7 @@
       setQcBusy(true);
       let res;
       try {
-        res = await invokeTauriDetailed('perform_quick_clean', { categories: selected, mode, stateId: qcScanStateId });
+        res = await invokeTauriDetailed('perform_quick_clean', { categories: selected, cacheFolders: caches.keys, mode, stateId: qcScanStateId });
       } finally {
         MacCareMotion.setButtonBusy(cleanBtn, false);
         setQcBusy(false);
@@ -2665,7 +2724,8 @@
       }
 
       // Seçilen kategoriler tüketildi: kartları gizle, kalanlar temizlenebilir kalır.
-      QC_CARDS.filter((c) => selected.includes(c.category)).forEach((c) => {
+      const consumed = consumedCategories(selected, qcCaches, caches.keys);
+      QC_CARDS.filter((c) => consumed.includes(c.category)).forEach((c) => {
         const card = document.getElementById(c.card);
         if (card) card.hidden = true;
       });
@@ -2729,6 +2789,7 @@
     resetScanFlow,
     renderScanNotice,
     readCleanReport,
+    bindQuickFiles,
     bindRowSelect,
     bindSelectAll,
     selectAllLabel,

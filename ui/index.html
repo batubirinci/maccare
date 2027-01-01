@@ -1035,7 +1035,7 @@
           <div class="flex flex-wrap items-center justify-between gap-3">
             <p class="font-label-lg text-label-lg uppercase text-on-surface">Seçilen: <span id="overviewCleanableTotal" class="text-on-surface font-bold">0 B</span></p>
             <div class="flex flex-wrap gap-3">
-              <p id="overviewSelectAllHint" class="basis-full font-body-sm text-body-sm text-on-surface-variant">Kişisel dosyalar (eski indirilenler, büyük dosyalar) yalnız tek tek seçilir.</p>
+              <p id="overviewSelectAllHint" class="basis-full font-body-sm text-body-sm text-on-surface-variant">Kişisel dosyalar (eski indirilenler, büyük dosyalar) ve tanınmayan önbellek klasörleri yalnız tek tek seçilir.</p>
               <button id="overviewSelectAllBtn" type="button" disabled aria-describedby="overviewSelectAllHint" class="maccare-disableable px-4 py-3 rounded-xl bg-surface-container-lowest text-on-surface border-2 border-ink shadow-[2px_2px_0px_var(--c-shadow)] font-label-lg text-label-lg uppercase cursor-pointer">Tümünü seç (0)</button>
               <button id="overviewRescanBtn" type="button" aria-label="Sonuçları kapat ve yeniden tara" class="px-4 py-3 rounded-xl bg-surface-container-lowest text-on-surface border-2 border-ink shadow-[2px_2px_0px_var(--c-shadow)] font-label-lg text-label-lg uppercase cursor-pointer">Yeniden Tara</button>
               <button id="cleanBtn" type="button" disabled aria-label="Seçilenleri Temizle: seçili grupları onaydan sonra temizler; biçim onay penceresinde seçilir" class="maccare-disableable px-5 py-3 rounded-xl bg-primary-container text-on-surface font-label-lg text-label-lg uppercase border-2 border-ink shadow-[3px_3px_0px_var(--c-shadow)] hover:shadow-[1px_1px_0px_var(--c-shadow)] transition-all cursor-pointer">Seçilenleri Temizle</button>
@@ -1201,7 +1201,7 @@
             <div class="bg-surface-container-lowest border-2 border-ink rounded-2xl p-4 shadow-[2px_2px_0px_var(--c-shadow)] flex flex-col gap-2">
               <span class="material-symbols-outlined text-secondary text-[24px]" aria-hidden="true">folder_zip</span>
               <span class="font-label-lg text-label-lg uppercase text-on-surface font-bold">Önbellekler</span>
-              <p class="font-body-sm text-body-sm text-on-surface-variant">~/Library/Caches — uygulamalar gerektiğinde yeniden üretir.</p>
+              <p class="font-body-sm text-body-sm text-on-surface-variant">~/Library/Caches klasör klasör listelenir; MacCare'in tanımadığı klasör işaretsiz gelir.</p>
             </div>
             <div class="bg-surface-container-lowest border-2 border-ink rounded-2xl p-4 shadow-[2px_2px_0px_var(--c-shadow)] flex flex-col gap-2">
               <span class="material-symbols-outlined text-secondary text-[24px]" aria-hidden="true">description</span>
@@ -1262,9 +1262,10 @@
               <div>
                 <div id="qcCacheSize" class="font-display text-display text-on-surface font-extrabold mt-1">—</div>
                 <p id="qcCacheCount" class="font-body-sm text-body-sm text-on-surface-variant mt-1">Kullanıcı ve macOS kütüphanesi uygulama önbellekleri.</p>
+                <p id="qcCacheNote" hidden class="font-body-sm text-body-sm text-on-surface mt-1"></p>
               </div>
               <div class="pt-2 border-t border-ink/10 font-label-sm text-label-sm text-secondary font-bold uppercase">
-                Kendiliğinden yeniden oluşur
+                Tanınanlar yeniden oluşur
               </div>
             </div>
 
@@ -1303,6 +1304,12 @@
             </div>
           </section>
 
+          <!-- Önbelleğin klasörleri: her biri ayrı seçilir (views-caches.js) -->
+          <section id="qcCacheFoldersCard" hidden class="bg-surface-container-lowest border-2 border-ink rounded-2xl p-5 shadow-[3px_3px_0px_var(--c-shadow)] flex flex-col gap-3">
+            <span class="font-headline-sm text-headline-sm text-on-surface">Önbellek klasörleri</span>
+            <div id="qcCacheFolders"></div>
+          </section>
+
           <!-- Geliştirme Artıkları Bilgi Kartı (start_quick_scan sonrası gösterilir) -->
           <section id="qcDevInfoCard" hidden class="bg-surface-container-lowest border-2 border-ink rounded-2xl p-5 shadow-[3px_3px_0px_var(--c-shadow)] flex flex-col gap-3">
             <div class="flex items-start gap-4">
@@ -1314,7 +1321,7 @@
                   <span class="font-label-md text-label-md text-on-surface font-bold uppercase">Geliştirme artıkları özeti:</span>
                   <span id="qcDevStatusBadge" class="px-2 py-0.5 rounded-full bg-secondary-fixed text-on-surface font-label-sm uppercase border border-ink whitespace-nowrap">Tespit Edildi</span>
                 </div>
-                <p id="qcDevDescText" class="maccare-measure font-body-sm text-body-sm text-on-surface-variant mt-0.5">Homebrew, npm, pnpm, Yarn, Bun, pip, uv, Cargo, Gradle ve Xcode önbellekleri taranır.</p>
+                <p id="qcDevDescText" class="maccare-measure font-body-sm text-body-sm text-on-surface-variant mt-0.5">Homebrew, npm, pnpm, Yarn, Bun, pip, uv, Cargo ve Xcode önbellekleri taranır.</p>
               </div>
             </div>
             <ul id="qcDevRootsList" hidden class="flex flex-col gap-2"></ul>
@@ -3166,7 +3173,7 @@
         <p id="modalDesc" class="leading-relaxed"></p>
         <p id="modalIrreversible" hidden role="alert" class="p-3.5 rounded-xl bg-error text-on-primary text-body-sm leading-relaxed font-bold">Bu işlem geri alınamaz. Seçilen öğeler Çöp Sepeti'ne gitmeden silinir. Klasör seçiliyse taramadan sonra klasöre eklenen dosyalar da silinir.</p>
         <p id="modalSecureNote" hidden class="p-3 rounded-xl bg-surface-container-lowest border border-ink/20 text-body-sm text-on-surface-variant leading-relaxed"></p>
-        <div id="modalWarningBox" class="hidden p-3.5 rounded-xl bg-error-container/40 border border-error text-error text-body-sm leading-relaxed font-semibold"></div>
+        <div id="modalWarningBox" class="hidden p-3.5 rounded-xl bg-error-container/40 border border-error text-error text-body-sm leading-relaxed font-semibold break-words"></div>
         <div id="modalDetails" class="hidden max-h-40 overflow-y-auto p-3 rounded-xl bg-surface-container-lowest border border-ink/20 text-body-sm space-y-1"></div>
       </div>
       <!-- Eylem Butonları -->
@@ -3253,6 +3260,7 @@
   <script src="views-stats.js"></script>
   <script src="views-settings.js"></script>
   <script src="views-dev.js"></script>
+  <script src="views-caches.js"></script>
   <script src="maintenance-logic.js"></script>
   <script src="views-maintenance.js"></script>
   <script src="diskmap-logic.js"></script>

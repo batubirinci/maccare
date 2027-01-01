@@ -3,7 +3,7 @@
 #[path = "../src/scanner/orphans.rs"]
 mod core;
 use cap_std::{ambient_authority, fs::Dir};
-use core::{Activity, Mode, Review};
+use core::{Activity, Mode, Review, Roots, SystemLinks};
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -33,11 +33,12 @@ struct Fx {
 impl Fx {
     fn new() -> Self {
         let t = tempfile::tempdir().unwrap();
-        let home = t.path().join("home");
+        let base = t.path().canonicalize().unwrap();
+        let home = base.join("home");
         let roots = vec![
-            t.path().join("Shared"),
+            base.join("Shared"),
             home.join("Applications"),
-            t.path().join("System"),
+            base.join("System"),
         ];
         for p in &roots {
             fs::create_dir_all(p).unwrap();
@@ -45,14 +46,28 @@ impl Fx {
         fs::create_dir(home.join(".Trash")).unwrap();
         Self { _t: t, home, roots }
     }
+    /// The fixture's own user and "System" folder stand in for root and `/System`.
+    fn open(&self) -> std::io::Result<Roots> {
+        let open =
+            |p: &PathBuf| Dir::open_ambient_dir(p, ambient_authority()).map(|dir| (p.clone(), dir));
+        Ok(Roots {
+            shared: open(&self.roots[0])?,
+            user: Some(open(&self.roots[1])?),
+            system: open(&self.roots[2])?,
+            links: SystemLinks {
+                // SAFETY: `geteuid` has no preconditions and cannot fail.
+                owner: unsafe { libc::geteuid() },
+                tree: self.roots[2].clone(),
+            },
+        })
+    }
     fn preview(&self, m: Mode, activity: Activity) -> std::io::Result<Review> {
-        let mut dirs = vec![];
-        for p in &self.roots {
-            dirs.push((p.clone(), Dir::open_ambient_dir(p, ambient_authority())?));
-        }
+        self.preview_in(&self.open()?, m, activity)
+    }
+    fn preview_in(&self, roots: &Roots, m: Mode, activity: Activity) -> std::io::Result<Review> {
         core::preview(
             &dir(&self.home),
-            &dirs,
+            roots,
             m,
             &AtomicBool::new(false),
             &|_| {},
@@ -172,12 +187,7 @@ fn per_move_owner_check_detects_installation_between_confirmed_items() {
         );
     }
     let r = f.preview(Mode::Orphans, Activity::Stopped).unwrap();
-    let open = || {
-        f.roots
-            .iter()
-            .map(|p| (p.clone(), dir(p)))
-            .collect::<Vec<_>>()
-    };
+    let open = || f.open().unwrap();
     let cancel = AtomicBool::new(false);
     core::verify_owner(&open(), &r, &r.items[0], &cancel, &|_| Activity::Stopped).unwrap();
     app(&f.roots[1].join("Reinstalled.app"), "biz.missing.second");
@@ -217,11 +227,7 @@ fn exclusions_and_cancel_are_read_only() {
     let f = Fx::new();
     let p = f.home.join("Library/Caches/org.gone.data/a");
     write(&p, "x");
-    let ds = f
-        .roots
-        .iter()
-        .map(|p| (p.clone(), dir(p)))
-        .collect::<Vec<_>>();
+    let ds = f.open().unwrap();
     let h = dir(&f.home);
     let r = core::preview(
         &h,
@@ -301,4 +307,69 @@ fn system_application_root_and_apple_group_namespace_are_not_reset_targets() {
         );
         assert!(f.preview(Mode::Reset(path), Activity::Stopped).is_err());
     }
+}
+
+/// `/Applications/Safari.app` is Apple's own link into `/System` on current macOS.
+#[test]
+fn only_a_root_owned_app_link_into_the_system_tree_is_skipped() {
+    use std::os::unix::fs::symlink;
+    let f = Fx::new();
+    write(&f.home.join("Library/Preferences/org.gone.tool.plist"), "x");
+    let (shared, user, system) = (&f.roots[0], &f.roots[1], &f.roots[2]);
+    let safari = system.join("Cryptexes/Safari.app");
+    app(&safari, "net.system.browser");
+    symlink(&safari, shared.join("Safari.app")).unwrap();
+    let listed = f.preview(Mode::Orphans, Activity::Stopped).unwrap();
+    assert_eq!(listed.items.len(), 1, "{:?}", listed.issues);
+
+    // The same link owned by anyone else proves nothing about its target.
+    let mut foreign = f.open().unwrap();
+    foreign.links.owner += 1;
+    assert!(
+        f.preview_in(&foreign, Mode::Orphans, Activity::Stopped)
+            .is_err()
+    );
+
+    // Every other link still makes the inventory incomplete.
+    app(&user.join("Real.app"), "org.real.tool");
+    let on_data_volume = system.join("Volumes/Data/Users/x/Real.app");
+    app(&on_data_volume, "org.data.tool");
+    for (name, target) in [
+        ("Outside.app", user.join("Real.app")),
+        ("DataVolume.app", on_data_volume),
+        ("Folder", system.join("Cryptexes")),
+        ("Dangling.app", system.join("Gone.app")),
+        ("Climbing.app", system.join("../home/Applications/Real.app")),
+    ] {
+        let link = shared.join(name);
+        symlink(&target, &link).unwrap();
+        assert!(
+            f.preview(Mode::Orphans, Activity::Stopped).is_err(),
+            "{name} must stop the inventory"
+        );
+        fs::remove_file(link).unwrap();
+    }
+    assert!(f.preview(Mode::Orphans, Activity::Stopped).is_ok());
+}
+
+/// macOS does not create `~/Applications`; without it there is simply no user application.
+#[test]
+fn a_mac_without_a_user_applications_folder_still_has_a_complete_inventory() {
+    let f = Fx::new();
+    write(&f.home.join("Library/Preferences/org.gone.tool.plist"), "x");
+    app(&f.roots[0].join("Editor.app"), "io.example.editor");
+    write(
+        &f.home.join("Library/Preferences/io.example.editor.plist"),
+        "x",
+    );
+    let mut roots = f.open().unwrap();
+    roots.user = None;
+    let orphans = f
+        .preview_in(&roots, Mode::Orphans, Activity::Stopped)
+        .unwrap();
+    assert_eq!(orphans.items.len(), 1);
+    assert_eq!(orphans.items[0].name, "org.gone.tool.plist");
+    let reset = Mode::Reset(f.roots[0].join("Editor.app"));
+    let reset = f.preview_in(&roots, reset, Activity::Stopped).unwrap();
+    assert_eq!(reset.items.len(), 1);
 }
