@@ -1071,7 +1071,7 @@
   const DISPOSAL_BUSY = { Trash: 'Taşınıyor…', Delete: 'Siliniyor…', SecureDelete: 'Üzerine yazılıyor…' };
   const DISPOSAL_FAIL = { Trash: 'taşınamadı', Delete: 'silinemedi', SecureDelete: 'üzerine yazılarak silinemedi' };
   // Akış açıklamaları biçimden bağımsızdır; biçime özel kuyruk buradan eklenir (kalıcı uyarıyı #modalIrreversible verir).
-  const MODE_TAIL = { Trash: 'Öğeler Çöp Sepeti\'nden geri alınabilir; alan Çöp Sepeti boşaltılınca açılır.', Delete: '', SecureDelete: '' };
+  const MODE_TAIL = { Trash: 'Öğeler Çöp Sepeti\'nde durur, oradan elle geri taşıyabilirsiniz; alan Çöp Sepeti boşaltılınca açılır.', Delete: '', SecureDelete: '' };
 
   /** Çöp'e taşıma alan açmaz: sonuç metinleri bunu söyler (kalıcı biçimlerde ek not yok). */
   function trashSpaceNote(mode) {
@@ -1835,12 +1835,12 @@
   }
 
   function selectAllLabel(count, all) {
-    return `${all ? 'Seçimi temizle' : 'Tümünü seç'} (${count})`;
+    return `${all ? 'Seçimi kaldır' : 'Tümünü seç'} (${count})`;
   }
 
   // "Tümünü seç (N)": boxes() yalnız güvenli, etkin kutuları döndürür; hepsi seçiliyse kaldırır.
   // Kutular `change` olayıyla değişir, ekranın kendi özet/düğme mantığı çalışır. Etiket tazeleyiciyi döndürür.
-  // `clearBoxes`: "Seçimi temizle" bu kümeyi temizler (varsayılan `boxes`); kişisel satırlar gibi toplu seçime
+  // `clearBoxes`: "Seçimi kaldır" bu kümenin işaretini kaldırır (varsayılan `boxes`); kişisel satırlar gibi toplu seçime
   // girmeyen ama elle seçilmiş kutular da kaldırılsın diye ekran kendi tam kümesini verebilir.
   function bindSelectAll(btnId, boxes, clearBoxes = boxes) {
     const btn = document.getElementById(btnId);

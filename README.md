@@ -8,8 +8,9 @@ CCleaner'ın macOS sürümündeki güvenli iş akışlarını örnek alır; anca
 - Tarama yalnızca kullanıcı başlattığında çalışır; uygulama açılırken veya ekran
   değiştirirken hiçbir tarama başlamaz.
 - Varsayılan Çöp Sepeti'dir: seçilen öğeler ayrı bir onaydan sonra macOS Çöp Sepeti'ne
-  taşınır ve Finder'dan geri alınabilir. Kalıcı ve güvenli silme yalnız onay
-  penceresinde açıkça seçildiğinde yapılır.
+  `maccare-` ile başlayan adlarla taşınır. Geri almak için öğeyi Çöp Sepeti'nden elle eski
+  yerine taşırsınız; Finder'ın "Yerine Koy" komutu eski yeri bilmez. Kalıcı ve güvenli
+  silme yalnız onay penceresinde açıkça seçildiğinde yapılır.
 
 ![MacCare Genel Bakış: tarama sonuçları ve Çöp Sepeti'ne taşıma](docs/screenshots/genel-bakis.jpg)
 

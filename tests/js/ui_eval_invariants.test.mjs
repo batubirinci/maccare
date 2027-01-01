@@ -157,7 +157,7 @@ test('E1.1 & E1.2: Disk Haritası yapışkan çubuğu örtüşmez ve sağ liste 
   assert.ok(dmBar.includes('maccare-sticky-note') && dmBar.includes('flex-1 min-w-0'), '#dmStickyBar notu satırı paylaşarak yüksekliği küçültmeli');
 });
 
-test('E2.1: Çift Dosyalar ekranında mükerrer "Seçimi temizle" düğmesi yoktur', () => {
+test('E2.1: Çift Dosyalar ekranında mükerrer "Seçimi kaldır" düğmesi yoktur', () => {
   const dupStart = indexHtml.indexOf('id="view-cift-dosyalar"');
   const dupEnd = indexHtml.indexOf('id="view-fotograflar"', dupStart);
   const dupPane = indexHtml.slice(dupStart, dupEnd);

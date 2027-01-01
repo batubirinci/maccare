@@ -144,7 +144,8 @@ fn each_category_and_screen_title_has_one_name() {
 }
 
 /// P14-E21: yazım ve noktalama tek biçimde: "…" (üç nokta değil), "ve" (& değil), "salt okunur" (TDK),
-/// madde ayracı "·", yol ayracı "→", tek eylem tek ad ("Seçimi temizle"), arayüzde olmayan "Custy".
+/// madde ayracı "·", yol ayracı "→", arayüzde olmayan "Custy". İşaretleri kaldıran düğmenin tek adı "Seçimi kaldır"dır:
+/// bu uygulamada "temizle" silmek demektir ve "Seçilenleri Temizle" düğmesi aynı ekranda durur.
 #[test]
 fn spelling_and_punctuation_follow_one_style() {
     let mut found = offenders(&[
@@ -153,8 +154,8 @@ fn spelling_and_punctuation_follow_one_style() {
         "•",
         "›",
         "Custy",
-        "Seçimi kaldır",
-        "Seçimi Kaldır",
+        "Seçimi temizle",
+        "Seçimi Temizle",
         "Hiçbirini seçme",
     ]);
     for (name, number, line) in text_lines() {
@@ -821,4 +822,35 @@ fn the_overwrite_mode_is_named_for_what_it_does() {
     );
     assert!(APP_JS.contains("SecureDelete: 'Üzerine yazarak sil'"));
     assert!(INDEX_HTML.contains("<option value=\"SecureDelete\">Üzerine yazarak sil</option>"));
+}
+
+/// Çöp Sepeti'ne taşınan öğe "maccare-…" adıyla durur, eski yeri kaydedilmez: Finder'ın "Yerine Koy" komutu çalışmaz.
+/// Metinler yalnız elle geri taşımayı vaat eder.
+#[test]
+fn undo_texts_promise_only_what_a_trash_move_keeps() {
+    const README: &str = include_str!("../README.md");
+    let claims = [
+        "Finder'dan geri al",
+        "Finder’dan geri al",
+        "Sepeti'nden geri alınabilir",
+        "Sepeti\\'nden geri alınabilir",
+        "taşınanlar geri alınabilir",
+        "dilediğiniz an geri alınabilir",
+        ">Geri alınabilir<",
+    ];
+    let mut found = Vec::new();
+    for (name, number, line) in text_lines() {
+        for claim in claims {
+            if line.contains(claim) {
+                found.push(format!("{name}:{number}: {claim}"));
+            }
+        }
+    }
+    for claim in claims {
+        if README.contains(claim) {
+            found.push(format!("README.md: {claim}"));
+        }
+    }
+    assert!(found.is_empty(), "{}", found.join("\n"));
+    assert!(APP_JS.contains("elle geri taşıyabilirsiniz"));
 }

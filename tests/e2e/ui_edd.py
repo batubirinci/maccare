@@ -480,7 +480,7 @@ def run_interaction_evals(browser: Any, base_url: str) -> list[str]:
     after_second = page.locator("#view-cift-dosyalar input[type='checkbox']:checked").count()
     if initial_checked > 0:
         if after_first != 0:
-            failures.append(f"[I2 Duplicates] ilk tık (Seçimi temizle) seçimi sıfırlamadı: {after_first}")
+            failures.append(f"[I2 Duplicates] ilk tık (Seçimi kaldır) seçimi sıfırlamadı: {after_first}")
         if after_second == 0:
             failures.append("[I2 Duplicates] ikinci tık (Tümünü seç) hiçbir öğe seçmedi")
     else:
