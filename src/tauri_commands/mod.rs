@@ -58,6 +58,10 @@ const ENGLISH_MESSAGES: &[(&str, &str)] = &[
         "bir üst klasör açılırken değişti; yeniden deneyin",
     ),
     (
+        "listed folder changed while opening",
+        "klasör açılırken değişti; yeniden tarayın",
+    ),
+    (
         "device changed during scan",
         "öğe başka bir diske geçmiş; yeniden tarayın",
     ),

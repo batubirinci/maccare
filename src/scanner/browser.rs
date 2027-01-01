@@ -350,7 +350,7 @@ fn scan_chromium(
     ctl: &mut Ctl,
 ) {
     if let Some(ctx) = root_ctx(home, cache_root, result) {
-        for profile in profile_dirs(home, &ctx, is_chrome_profile) {
+        for profile in profile_dirs(home, &ctx, is_chrome_profile, result) {
             if !profile_opens(home, &ctx, &profile, result) {
                 continue;
             }
@@ -370,7 +370,7 @@ fn scan_chromium(
     let Some(ctx) = root_ctx(home, profiles_root, result) else {
         return;
     };
-    for profile in profile_dirs(home, &ctx, is_chrome_profile) {
+    for profile in profile_dirs(home, &ctx, is_chrome_profile, result) {
         if !profile_opens(home, &ctx, &profile, result) {
             continue;
         }
@@ -408,7 +408,7 @@ fn scan_chromium(
 
 fn scan_firefox(home: &Dir, result: &mut BrowserScanResult, ctl: &mut Ctl) {
     if let Some(ctx) = root_ctx(home, RootKind::FirefoxProfiles, result) {
-        for profile in profile_dirs(home, &ctx, |_| true) {
+        for profile in profile_dirs(home, &ctx, |_| true, result) {
             if !profile_opens(home, &ctx, &profile, result) {
                 continue;
             }
@@ -432,7 +432,7 @@ fn scan_firefox(home: &Dir, result: &mut BrowserScanResult, ctl: &mut Ctl) {
         }
     }
     if let Some(ctx) = root_ctx(home, RootKind::FirefoxCacheProfiles, result) {
-        for profile in profile_dirs(home, &ctx, |_| true) {
+        for profile in profile_dirs(home, &ctx, |_| true, result) {
             if !profile_opens(home, &ctx, &profile, result) {
                 continue;
             }
@@ -455,30 +455,59 @@ fn is_chrome_profile(name: &str) -> bool {
 
 /// List profile directories directly inside a root, rejecting hidden and
 /// symlinked entries and anything on a different device.
-fn profile_dirs(home: &Dir, ctx: &RootCtx, accept: impl Fn(&str) -> bool) -> Vec<String> {
+fn profile_dirs(
+    home: &Dir,
+    ctx: &RootCtx,
+    accept: impl Fn(&str) -> bool,
+    result: &mut BrowserScanResult,
+) -> Vec<String> {
     let mut names = Vec::new();
-    let Ok(root_dir) = open_root_dir(home, ctx) else {
-        return names;
+    let opened = open_root_dir(home, ctx).and_then(|root| Ok((root.read_dir(".")?, root)));
+    let (entries, root_dir) = match opened {
+        Ok(opened) => opened,
+        Err(error) => {
+            report_unreadable(ctx, Path::new(""), &error, result);
+            return names;
+        }
     };
-    let Ok(entries) = root_dir.read_dir(".") else {
-        return names;
-    };
-    for entry in entries.flatten() {
-        let name = entry.file_name();
+    for entry in entries {
+        let name = match entry {
+            Ok(entry) => entry.file_name(),
+            Err(error) => {
+                report_unreadable(ctx, Path::new(""), &error, result);
+                continue;
+            }
+        };
         let Some(name) = name.to_str() else { continue };
         if !accept(name) || name.starts_with('.') {
             continue;
         }
-        if let Ok(metadata) = root_dir.symlink_metadata(name)
-            && metadata.is_dir()
-            && !metadata.file_type().is_symlink()
-            && metadata.dev() == ctx.device
-        {
-            names.push(name.to_string());
+        match root_dir.symlink_metadata(name) {
+            Ok(metadata) if metadata.is_dir() && metadata.dev() == ctx.device => {
+                names.push(name.to_string());
+            }
+            Ok(_) => {}
+            Err(error) => report_unreadable(ctx, Path::new(name), &error, result),
         }
     }
     names.sort();
     names
+}
+
+/// A place that exists but could not be read is named in the scan issues: its files are missing
+/// from the totals. A missing one is normal (that data does not exist, or the browser just removed it).
+fn report_unreadable(
+    ctx: &RootCtx,
+    relative: &Path,
+    error: &io::Error,
+    result: &mut BrowserScanResult,
+) {
+    if error.kind() != io::ErrorKind::NotFound {
+        let place = Path::new(ctx.kind.label()).join(relative);
+        result
+            .issues
+            .push(format!("{} okunamadı: {error}", place.display()));
+    }
 }
 
 fn open_root_dir(home: &Dir, ctx: &RootCtx) -> io::Result<Dir> {
@@ -516,15 +545,18 @@ fn add_leaf(
     result: &mut BrowserScanResult,
     ctl: &mut Ctl,
 ) {
-    let Some((directory, name)) = open_parent(home, ctx, relative) else {
-        return;
+    let (directory, name) = match open_parent(home, ctx, relative) {
+        Ok(Some(opened)) => opened,
+        Ok(None) => return,
+        Err(error) => return report_unreadable(ctx, relative, &error, result),
     };
     result.inspected += 1;
     if ctl.tick(result.inspected) {
         return;
     }
-    let Ok(metadata) = directory.symlink_metadata(name.as_os_str()) else {
-        return;
+    let metadata = match directory.symlink_metadata(name.as_os_str()) {
+        Ok(metadata) => metadata,
+        Err(error) => return report_unreadable(ctx, relative, &error, result),
     };
     if metadata.file_type().is_symlink() || !metadata.is_file() || metadata.dev() != ctx.device {
         return;
@@ -564,79 +596,108 @@ fn walk_cache(
     if ctl.stopped {
         return;
     }
-    let Some(start) = open_rel_from_root(home, ctx, relative_root) else {
-        return;
+    // Yalnız `relative_root`tan buraya inen zincir açık kalır (açık dosya sınırı).
+    let start = open_rel_from_root(home, ctx, relative_root).and_then(|start| match start {
+        Some(start) => Ok(Some((start.read_dir(".")?, start))),
+        None => Ok(None),
+    });
+    let mut stack = match start {
+        Ok(Some((entries, start))) => vec![(start, entries, relative_root.to_path_buf())],
+        Ok(None) => return,
+        Err(error) => return report_unreadable(ctx, relative_root, &error, result),
     };
-    let Ok(root_meta) = start.metadata(".") else {
-        return;
-    };
-    let mut pending = vec![(start, relative_root.to_path_buf())];
-    while let Some((directory, relative_dir)) = pending.pop() {
-        let Ok(entries) = directory.read_dir(".") else {
-            continue;
+    while let Some((directory, entries, relative_dir)) = stack.last_mut() {
+        let entry = match entries.next() {
+            Some(Ok(entry)) => entry,
+            Some(Err(error)) => {
+                report_unreadable(ctx, relative_dir, &error, result);
+                continue;
+            }
+            None => {
+                stack.pop();
+                continue;
+            }
         };
-        for entry in entries.flatten() {
-            result.inspected += 1;
-            if ctl.tick(result.inspected) {
-                return;
-            }
-            let name = entry.file_name();
-            let Some(name) = name.to_str() else { continue };
-            let Ok(metadata) = directory.symlink_metadata(name) else {
-                continue;
-            };
-            if metadata.file_type().is_symlink() || metadata.dev() != root_meta.dev() {
-                continue;
-            }
-            let relative = relative_dir.join(name);
-            if metadata.is_dir() {
-                if let Ok(child) = verified_child(&directory, name.as_ref(), ctx.device) {
-                    pending.push((child, relative));
-                }
-                continue;
-            }
-            if !metadata.is_file() {
-                continue;
-            }
-            let locked_hint = browser_busy::unavailable(
-                directory.as_fd(),
-                name.as_ref(),
-                metadata.dev(),
-                metadata.ino(),
-            )
-            .unwrap_or(true);
-            result.entries.push(BrowserEntry {
-                browser,
-                profile: profile.to_string(),
-                category: BrowserCategory::Cache,
-                root: ctx.kind,
-                root_device: ctx.device,
-                root_inode: ctx.inode,
-                relative_path: relative,
-                size: metadata.len(),
-                modified: modified_of(&metadata),
-                device: metadata.dev(),
-                inode: metadata.ino(),
-                locked_hint,
-            });
+        result.inspected += 1;
+        if ctl.tick(result.inspected) {
+            return;
         }
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else { continue };
+        let relative = relative_dir.join(name);
+        let metadata = match directory.symlink_metadata(name) {
+            Ok(metadata) => metadata,
+            Err(error) => {
+                report_unreadable(ctx, &relative, &error, result);
+                continue;
+            }
+        };
+        if metadata.file_type().is_symlink() || metadata.dev() != ctx.device {
+            continue;
+        }
+        if metadata.is_dir() {
+            let opened =
+                super::open_listed(directory, name.as_ref(), metadata.dev(), metadata.ino())
+                    .and_then(|child| Ok((child.read_dir(".")?, child)));
+            match opened {
+                Ok((entries, child)) => stack.push((child, entries, relative)),
+                Err(error) => report_unreadable(ctx, &relative, &error, result),
+            }
+            continue;
+        }
+        if !metadata.is_file() {
+            continue;
+        }
+        let locked_hint = browser_busy::unavailable(
+            directory.as_fd(),
+            name.as_ref(),
+            metadata.dev(),
+            metadata.ino(),
+        )
+        .unwrap_or(true);
+        result.entries.push(BrowserEntry {
+            browser,
+            profile: profile.to_string(),
+            category: BrowserCategory::Cache,
+            root: ctx.kind,
+            root_device: ctx.device,
+            root_inode: ctx.inode,
+            relative_path: relative,
+            size: metadata.len(),
+            modified: modified_of(&metadata),
+            device: metadata.dev(),
+            inode: metadata.ino(),
+            locked_hint,
+        });
     }
 }
 
-fn open_parent(home: &Dir, ctx: &RootCtx, relative: &Path) -> Option<(Dir, PathBuf)> {
-    let parent = open_rel_from_root(home, ctx, relative.parent()?)?;
-    Some((parent, PathBuf::from(relative.file_name()?)))
+fn open_parent(home: &Dir, ctx: &RootCtx, relative: &Path) -> io::Result<Option<(Dir, PathBuf)>> {
+    let (Some(parent), Some(name)) = (relative.parent(), relative.file_name()) else {
+        return Ok(None);
+    };
+    Ok(open_rel_from_root(home, ctx, parent)?.map(|parent| (parent, PathBuf::from(name))))
 }
 
-fn open_rel_from_root(home: &Dir, ctx: &RootCtx, relative: &Path) -> Option<Dir> {
-    let mut current = open_root_dir(home, ctx).ok()?;
+/// `Ok(None)`: a folder on the way is missing or not a plain same-device folder (see
+/// `open_root_ctx`). `Err`: it exists but cannot be read.
+fn open_rel_from_root(home: &Dir, ctx: &RootCtx, relative: &Path) -> io::Result<Option<Dir>> {
+    let mut current = open_root_dir(home, ctx)?;
     for component in relative.components() {
         let std::path::Component::Normal(name) = component else {
-            return None;
+            return Ok(None);
         };
-        current = verified_child(&current, name, ctx.device).ok()?;
+        let listed = match current.symlink_metadata(name) {
+            Ok(metadata) => metadata,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(error),
+        };
+        if listed.file_type().is_symlink() || !listed.is_dir() || listed.dev() != ctx.device {
+            return Ok(None);
+        }
+        current = super::open_listed(&current, name, listed.dev(), listed.ino())?;
     }
-    Some(current)
+    Ok(Some(current))
 }
 
 fn modified_of(metadata: &cap_std::fs::Metadata) -> SystemTime {
